@@ -23,6 +23,7 @@ const prompt = "请用中文完成一篇不少于2200个汉字的长文，主题
 // transport after the first real task_created event so the 30-second idle indicator is observable;
 // no SSE event is fabricated or altered.
 let idlePauseMs = 0;
+let proxiedResponseBody = "";
 const diagnostics = { post: null, response: null, sse_first_events_raw: "", frontend_event_callback_count: 0, console_errors: [], page_errors: [], failure: null, panel_dom: "" };
 const safeHeaders = headers => Object.fromEntries(Object.entries(headers || {}).map(([key, value]) => [key, /authorization|cookie|token|secret/i.test(key) ? (value ? "[REDACTED; present]" : "") : String(value).slice(0, 2000)]));
 const tlsDir = fs.mkdtempSync(path.join(os.tmpdir(), "live-task-proxy-tls-"));
@@ -56,6 +57,7 @@ const proxyServer = https.createServer({ key: fs.readFileSync(tlsKeyPath), cert:
       const { value, done } = await reader.read();
       if (done) break;
       const text = decoder.decode(value, { stream: true });
+      if (proxiedResponseBody.length < 20000000) proxiedResponseBody += text.slice(0, 20000000 - proxiedResponseBody.length);
       if (diagnostics.response.body_first_500.length < 500) diagnostics.response.body_first_500 += text.slice(0, 500 - diagnostics.response.body_first_500.length);
       if (sseCapture.length < 12000) {
         sseCapture += text.slice(0, 12000 - sseCapture.length);
@@ -163,12 +165,12 @@ try {
   }, null, { timeout: 300000 });
   await page.screenshot({ path: path.join(evidenceDir, "03-task-done.png"), fullPage: false });
 
-  const network = chatResponses.findLast(x => x.body);
-  assert.ok(network, "browser must have made a real chat request to the Worker");
-  assert.equal(network.status, 200, "real Worker chat request must succeed");
-  assert.match(network.contentType, /text\/event-stream/i, "browser must receive the real Worker SSE response");
+  assert.ok(diagnostics.post, "browser must have made a real chat request to the Worker");
+  assert.ok(diagnostics.response, "proxy must capture the real Worker response");
+  assert.equal(diagnostics.response.status, 200, "real Worker chat request must succeed");
+  assert.match(diagnostics.response.headers["content-type"] || "", /text\\/event-stream/i, "browser must receive the real Worker SSE response");
 
-  const raw = Buffer.from(network.body).toString("utf8");
+  const raw = proxiedResponseBody;
   let output = "";
   const events = [];
   for (const block of raw.split(/\r?\n\r?\n/)) {
