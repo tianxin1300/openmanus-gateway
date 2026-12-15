@@ -14145,17 +14145,20 @@ async function handle(request, env, ctx) {
           return;
         }   // 终态审计成功后才真正写 DONE
         const output = s.charAt(0) === "d" || s.charAt(0) === "{" ? cleanLinks(s) : s;
+        let visibleDelta = "";
         if (wantStream && output.startsWith("data: ")) {
           const rawData = output.slice(5).trim();
           if (rawData && rawData !== "[DONE]") {
             try {
               const parsed = JSON.parse(rawData);
               const delta = parsed?.choices?.[0]?.delta?.content;
-              if (typeof delta === "string" && delta) await emitProgressForText(delta);
+              if (typeof delta === "string") visibleDelta = delta;
             } catch {}
           }
         }
-        return rawWrite(output);
+        const written = await rawWrite(output);
+        if (visibleDelta) await emitProgressForText(visibleDelta);
+        return written;
       };
       const sse = (t) => "data: " + JSON.stringify({ choices: [{ delta: { content: t } }] }) + "\n\n";
       const cid = "chatcmpl-" + rand(8), cts = Math.floor(Date.now() / 1000);

@@ -52,6 +52,7 @@ test('LIVE-TASK-003: streamed output emits progress every 200 characters and fin
   assert.match(worker, /const emitProgressForText = async/);
   assert.match(worker, /Array\.from\(String\(value \|\| ""\)\)\.length/);
   assert.match(worker, /if \(rest\) await write\(sse\(rest\)\)/);
+  assert.match(worker, /const written = await rawWrite\(output\);\s*if \(visibleDelta\) await emitProgressForText\(visibleDelta\)/);
 });
 
 test('LIVE-TASK-004: chat frontend parses named SSE events and displays a mobile-safe timeline above the composer', () => {
