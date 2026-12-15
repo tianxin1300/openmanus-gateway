@@ -26,7 +26,9 @@ test('all chat requests use only Groq primary, Groq backup, Gemini, then OpenRou
 test('finish_reason=length resumes with the next provider and preserves already emitted text', () => {
   assert.match(route, /noAutoContinue: options\.noAutoContinue === true \|\| opts\.canonicalRotation === true/);
   assert.match(route, /opts\.canonicalRotation && r\.finish_reason === "length"/);
-  assert.match(route, /partial = all \|\| r\.text; hops\+\+; attempts\+\+; continue;/);
+  assert.match(route, /partial = all \|\| r\.text; hops\+\+; attempts\+\+;/);
+  assert.match(route, /continue providerLoop/);
+  assert.match(route, /name === "Groq" && model === "openai\/gpt-oss-20b"/);
   assert.match(route, /content: partial/);
   assert.match(route, /从断开的地方直接往下写，不要重复上面已写的内容/);
   assert.match(route, /finish_reason: r\.finish \|\| ""/);
