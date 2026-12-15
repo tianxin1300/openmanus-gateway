@@ -100,10 +100,28 @@ test('callback verifies the GitHub installation, binds it to the initiating prod
     assert.equal(JSON.parse(stored[1]).installation_id, '9001');
     assert.equal(JSON.parse(stored[1]).github_user_id, '77');
     assert.equal(JSON.parse(stored[1]).github_user_login, 'alice');
-    assert.deepEqual(JSON.parse(stored[1]).selected_repository_ids, [], 'multiple GitHub-selected repositories still require an explicit product selection');
+    assert.deepEqual(JSON.parse(stored[1]).selected_repository_ids, ['101', '202'], 'all repositories explicitly authorized in the GitHub App installation are synchronized as product selections');
     assert.ok(!stored[1].includes('user-access-token-test'), 'temporary OAuth user token must not be persisted');
     const replay = await githubAppRoute(new Request(callbackUrl), e, null);
     assert.equal(replay.status, 400);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('callback synchronizes all repositories explicitly selected in the GitHub App installation', async () => {
+  const { githubAppRoute } = await githubAppModule;
+  const kv = memoryKV(), e = env(kv), mock = githubMock();
+  const originalFetch = globalThis.fetch; globalThis.fetch = mock.fetchMock;
+  try {
+    const started = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-two-repos');
+    const installUrl = new URL((await started.json()).install_url);
+    const callback = await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + installUrl.searchParams.get('state')), e, null);
+    assert.equal(callback.status, 302);
+    const status = await githubAppRoute(request('/api/github/app/status'), e, 'product-user-two-repos');
+    const data = await status.json();
+    assert.equal(data.connected, true);
+    assert.deepEqual(data.repositories.map(repo => repo.full_name), ['alice/alpha', 'alice/beta']);
+    assert.deepEqual(data.selected_repository_ids, ['101', '202']);
+    assert.deepEqual(data.repositories.filter(repo => repo.selected).map(repo => repo.id), ['101', '202']);
   } finally { globalThis.fetch = originalFetch; }
 });
 
