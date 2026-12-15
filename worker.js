@@ -14349,7 +14349,8 @@ async function handle(request, env, ctx) {
             if (wantStream) await rawWrite(sse("❌ 执行审计未能完成，结果不可确认"));
             else await rawWrite(JSON.stringify({ error: "execution_audit_unavailable", choices: [{ message: { role: "assistant", content: "❌ 执行审计未能完成，结果不可确认" } }] }));
           } else if (wantStream) {
-            if (apiOutcome === "completed") await emitTaskEvent("task_done", { chars_written: progressChars, total_chars: progressChars, status: "completed" });
+            if (apiOutcome === "completed" && b.writing_rotation !== true) await emitTaskEvent("task_done", { chars_written: progressChars, total_chars: progressChars, status: "completed" });
+            else if (apiOutcome === "completed") await emitTaskEvent("task_continue", { chars_written: progressChars, status: "continuing", reason: "长文模型轮换请求结束，等待前端判断是否续写" });
             else await emitTaskEvent("task_failed", { chars_written: progressChars, status: apiOutcome, error: "执行未能完成" });
             if (streamDoneRequested) await rawWrite("data: [DONE]\n\n");
           } else {

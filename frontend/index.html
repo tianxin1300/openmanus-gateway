@@ -2454,7 +2454,7 @@ async function requestReply(c, am) {
   ctrl = new AbortController();
   const t0 = Date.now(); let got = false;
   const taskTimeline = [];
-  let taskLastEventAt = Date.now(), taskState = "running";
+  let taskLastEventAt = Date.now(), taskState = "running", taskTerminal = false, taskWatch = null;
   const taskLive = $("task-live"), taskLiveText = $("task-live-text"), taskLivePanel = $("task-live-panel"), taskLiveTrigger = $("task-live-trigger");
   if (taskLive) { taskLive.hidden = false; taskLive.dataset.state = "running"; }
   if (taskLiveText) taskLiveText.textContent = "任务已提交，等待服务器状态…";
@@ -2486,6 +2486,7 @@ async function requestReply(c, am) {
   };
   const onTaskEvent = (type, e) => {
     taskLastEventAt = Date.now(); taskLive.hidden = false;
+    if (type === "task_done" || type === "task_failed") { taskTerminal = true; if (taskWatch) clearInterval(taskWatch); }
     const label = taskEventLabel(type, e);
     if (type === "model_retry" || type === "model_timeout" || type === "model_error") taskState = "retry";
     else if (type === "task_failed") taskState = "failed";
@@ -2499,7 +2500,8 @@ async function requestReply(c, am) {
     const open = taskLivePanel.hidden; taskLivePanel.hidden = !open;
     taskLiveTrigger.setAttribute("aria-expanded", String(open)); $("task-live-arrow").textContent = open ? "⌄" : "⌃";
   };
-  const taskWatch = setInterval(() => {
+  window.__omTaskStatusEvent = onTaskEvent;
+  taskWatch = setInterval(() => {
     if (!busy || taskLive.hidden || Date.now() - taskLastEventAt <= 30000) return;
     taskLive.dataset.state = "retry"; taskLiveText.textContent = "超过 30 秒无进展，正在检查…";
   }, 1000);
@@ -2572,7 +2574,7 @@ async function requestReply(c, am) {
       am.text = (partial ? partial + "\n\n" : "") + "❌ " + (e.name === "AbortError" ? "已停止或超过 5 分钟没有回复" : (e.message === "Failed to fetch" ? "网络连接失败" : e.message));
     }
   } finally {
-    clearInterval(tick); clearTimeout(killer); clearInterval(taskWatch); if (raf) cancelAnimationFrame(raf);
+    clearInterval(tick); clearTimeout(killer); if (taskTerminal || am.failed || am.stopped) clearInterval(taskWatch); if (raf) cancelAnimationFrame(raf);
     busy = false; ctrl = null; $("send").textContent = "发送"; $("send").classList.remove("is-stop");
     if (window.WorkspaceStores) window.WorkspaceStores.SessionStore.set({ busy: false });
   }
@@ -4266,7 +4268,9 @@ async function llmCall(c, messages, signal, options = {}) {
     if (!r.ok) throw new Error("服务返回 " + r.status);
     const ct = r.headers.get("content-type") || "";
     if (r.body && ct.includes("text/event-stream")) {
-      const extra = {}, out = await readSSE(r, () => {}, extra);
+      const extra = {}, out = await readSSE(r, () => {}, extra, (type, event) => {
+        if (typeof window.__omTaskStatusEvent === "function") window.__omTaskStatusEvent(type, event);
+      });
       if (!out.trim()) throw new Error("模型没有返回内容");
       if (/^❌/.test(out.trim())) throw new Error(out.trim().replace(/^❌\s*/, ""));
       return { text: out.trim(), finish_reason: extra.finish_reason || "", err: extra.meta?.err || "" };
@@ -4312,7 +4316,11 @@ async function llmCall(c, messages, signal, options = {}) {
       }
       if (piece) full += (full && !/\s$/.test(full) && !/^\s/.test(piece) ? "\n" : "") + piece;
       const chars = Array.from(full).length;
-      if (complete || (!result.err && result.finish_reason !== "length" && chars >= 2000)) return full.trim();
+      if (complete || (!result.err && result.finish_reason !== "length" && chars >= 2000)) {
+        if (typeof window.__omTaskStatusEvent === "function") window.__omTaskStatusEvent("task_done", { task_id: taskId, server_time: new Date().toISOString(), chars_written: chars, total_chars: chars, status: "completed" });
+        return full.trim();
+      }
+      if (typeof window.__omTaskStatusEvent === "function") window.__omTaskStatusEvent("task_continue", { task_id: taskId, server_time: new Date().toISOString(), chars_written: chars, reason: "本模型输出结束，按轮换顺序继续生成" });
       lastError = result.err || (result.finish_reason === "length" ? slot.provider + " 输出触及长度上限" : slot.provider + " 输出未达到本节目标长度");
     } catch (e) {
       if (signal && signal.aborted) { if (full.trim()) e.partial = full.trim(); throw e; }
@@ -4322,6 +4330,7 @@ async function llmCall(c, messages, signal, options = {}) {
   if (full.trim()) {
     const error = new Error("本节尚未达到 2000 字且模型轮换已用完；已保留未完成正文，可继续续写。" + (lastError ? " 最后状态：" + lastError : ""));
     error.partial = full.trim();
+    if (typeof window.__omTaskStatusEvent === "function") window.__omTaskStatusEvent("task_failed", { task_id: taskId, server_time: new Date().toISOString(), chars_written: Array.from(full).length, error: error.message });
     throw error;
   }
   throw new Error("长论文模型轮换失败：" + (lastError || "Groq、Gemini、OpenRouter 均未返回内容"));
