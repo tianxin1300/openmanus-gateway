@@ -5843,7 +5843,7 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
       continue;
     }
     if (name === "Gemini") {
-      for (const key of getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY)) { if (opts.abortAt && Date.now() > opts.abortAt) break; const r = await tryGemini(withCode(build()), key, name === requested ? opts.model : "", { details: true, modelOnly: opts.modelOnly, maxTokens: opts.maxTokens }); dbgStat("Gemini", !!r, "没返回内容（过载 / 限流 / 超时）"); if (r && r.text) {
+      for (const key of getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY)) { if (opts.abortAt && Date.now() > opts.abortAt) break; const r = await tryGemini(withCode(build()), key, opts.canonicalRotation ? "gemini-3.5-flash-lite" : (name === requested ? opts.model : ""), { details: true, modelOnly: opts.canonicalRotation || opts.modelOnly, maxTokens: opts.maxTokens }); dbgStat("Gemini", !!r, "没返回内容（过载 / 限流 / 超时）"); if (r && r.text) {
           if (opts.canonicalRotation && r.finish_reason === "length") {
             if (wantStream) await emit2(r.text); else all += r.text;
             partial = all || r.text; hops++; attempts++; continue;
@@ -7286,10 +7286,10 @@ async function hotGuard(env, msgs, ctx, requested, model, mem) {
     if (links.some((u) => !allowed.has(u))) return { ok: false, why: "出现材料里没有的链接", n: links.length };
     return { ok: true, why: "", n: links.length };
   };
-  let r = await tryAllFree(msgs, env, async () => {}, false, requested, { model, memory: mem }), c = r && r.text ? check(r.text) : { ok: false, why: "没有返回", n: 0 };
+  let r = await tryAllFree(msgs, env, async () => {}, false, requested, { model, memory: mem, canonicalRotation: true }), c = r && r.text ? check(r.text) : { ok: false, why: "没有返回", n: 0 };
   if (c.ok) return { ...r, streamed: false, text: r.text + "\n\n（链接检查：通过，" + c.n + " 条带链接）" };
   const msgs2 = mergeSys(msgs, "上一版回答不合格（" + c.why + "）。重写：每条必须是“- 标题 一句话 [来源名](链接)”；链接原样取自热榜材料，不许省略、不许改写、不许编；材料里该条没有链接就在后面写“没查到链接”；不要写材料里没有的栏目（天气、待办）。");
-  const r2 = await tryAllFree(msgs2, env, async () => {}, false, requested, { model, memory: mem }), c2 = r2 && r2.text ? check(r2.text) : { ok: false, why: "没有返回", n: 0 };
+  const r2 = await tryAllFree(msgs2, env, async () => {}, false, requested, { model, memory: mem, canonicalRotation: true }), c2 = r2 && r2.text ? check(r2.text) : { ok: false, why: "没有返回", n: 0 };
   if (c2.ok) return { ...r2, streamed: false, text: r2.text + "\n\n（链接检查：第一次" + c.why + "，已重跑，" + c2.n + " 条带链接）" };
   return { text: ctx + "\n\n（链接检查：模型两次都没按格式带链接（" + c2.why + "），已直接给出热榜原文，链接都是真实的）", from: (r2 && r2.from) || (r && r.from) || "热榜原文", streamed: false, err: "" };
 }
