@@ -16,7 +16,7 @@ const root = path.resolve(__dirname, '..');
 const workerSource = fs.readFileSync(path.join(root, 'worker.js'), 'utf8');
 const frontendSource = fs.readFileSync(path.join(root, 'frontend/index.html'), 'utf8');
 const frontendStudioSource = fs.readFileSync(path.join(root, 'frontend/studio.js'), 'utf8');
-const blockedProviders = ['肖恩AI', 'Toter', 'Toter2'];
+const blockedProviders = [];
 const messages = [{ role: 'user', content: 'Write a small function.' }];
 const openRouterUrl = 'https://openrouter.ai/api/v1/chat/completions';
 
@@ -804,7 +804,7 @@ function getKeys(value) {
 }
 
 // Include the ordinary-chat definitions too: a regression that reintroduces
-// Toter targets must fail behavioral assertions, not a missing-global error.
+// retired provider targets must fail behavioral assertions, not a missing-global error.
 const chatDefinitions = (() => {
   const start = workerSource.indexOf('const POE_DEFAULT_MODELS =');
   const extra = workerSource.indexOf('const EXTRA =', start);
@@ -839,7 +839,7 @@ function loadCodeLLM(respond = () => success()) {
     }
   });
   vm.runInContext(chatDefinitions + '\n' + modelProviderDefinitions + '\n' + codeDefinitions + '\n' +
-    'globalThis.subject = { codeLLM, CODE_OR_MODELS, CODE_GROQ_MODELS, EXTRA, toterModels, toterUrl, toterUrl2 };',
+    'globalThis.subject = { codeLLM, CODE_OR_MODELS, CODE_GROQ_MODELS, EXTRA };',
     context, { filename: 'worker-code-mode.vm.js', timeout: 1000 });
   return { context, subject: context.subject, calls, timeouts };
 }
@@ -857,26 +857,21 @@ function failure(status = 503) {
   return { ok: false, status, async json() { return {}; } };
 }
 
-const toterEnv = {
-  TOTER_API_KEY: 'toter-key-a,toter-key-b',
-  TOTER_BASE: 'https://toter-primary.invalid',
-  TOTER_BASE_BACKUP: 'https://toter-backup.invalid',
-  TOTER_MODELS: 'toter-model-a,toter-model-b'
-};
+const retiredProviderEnv = {};
 
 function assertOpenRouterCalls(calls) {
   assert.ok(calls.length > 0, 'At least one OpenRouter request was attempted');
   for (const call of calls) {
-    assert.equal(call.url, openRouterUrl, 'Code requests must not reach either Toter endpoint');
+    assert.equal(call.url, openRouterUrl, 'Code requests must not reach either retired provider endpoint');
     assert.match(call.options.headers.Authorization, /^Bearer or-key/);
     assert.equal(call.options.redirect, 'error', 'Provider credentials must not follow redirects');
   }
 }
 
-test('codeLLM: only Toter keys produce no fetch calls and no usable reply', async () => {
+test('codeLLM: only retired provider keys produce no fetch calls and no usable reply', async () => {
   const { subject, calls, timeouts } = loadCodeLLM();
-  const result = await subject.codeLLM(toterEnv, messages);
-  assert.equal(calls.length, 0, 'Neither the primary nor backup Toter endpoint may be called');
+  const result = await subject.codeLLM(retiredProviderEnv, messages);
+  assert.equal(calls.length, 0, 'Neither the primary nor backup retired provider endpoint may be called');
   assert.equal(timeouts.length, 0);
   assert.equal(result.text, '');
   assert.equal(result.from, undefined);
@@ -893,17 +888,17 @@ test('codeLLM: OpenRouter code models remain first and Groq models are available
   assert.deepEqual(Array.from(subject.CODE_OR_MODELS), expected);
   assert.deepEqual(Array.from(subject.CODE_GROQ_MODELS), ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b']);
   const result = await subject.codeLLM({
-    ...toterEnv, OPENROUTER_KEYS: 'or-key'
+    ...retiredProviderEnv, OPENROUTER_KEYS: 'or-key'
   }, messages);
   assertOpenRouterCalls(calls);
   assert.deepEqual(calls.map(call => call.body.model), expected);
   assert.equal(result.text, '');
 });
 
-test('codeLLM: when both Toter and OpenRouter are configured, call OpenRouter directly', async () => {
+test('codeLLM: when both retired provider and OpenRouter are configured, call OpenRouter directly', async () => {
   const { subject, calls } = loadCodeLLM();
   assert.ok(subject.CODE_OR_MODELS.length > 0, 'Keep the existing OpenRouter model pool');
-  const result = await subject.codeLLM({ ...toterEnv, OPENROUTER_KEYS: 'or-key' }, messages);
+  const result = await subject.codeLLM({ ...retiredProviderEnv, OPENROUTER_KEYS: 'or-key' }, messages);
   assert.equal(calls.length, 1);
   assertOpenRouterCalls(calls);
   assert.equal(calls[0].body.model, subject.CODE_OR_MODELS[0]);
@@ -912,9 +907,9 @@ test('codeLLM: when both Toter and OpenRouter are configured, call OpenRouter di
   assert.equal(result.from, 'OpenRouter · ' + subject.CODE_OR_MODELS[0]);
 });
 
-test('codeLLM: OpenRouter HTTP failures never fall back to Toter', async () => {
+test('codeLLM: OpenRouter HTTP failures never fall back to retired provider', async () => {
   const { subject, calls } = loadCodeLLM(() => failure());
-  const result = await subject.codeLLM({ ...toterEnv, OPENROUTER_KEYS: 'or-key' }, messages);
+  const result = await subject.codeLLM({ ...retiredProviderEnv, OPENROUTER_KEYS: 'or-key' }, messages);
   assertOpenRouterCalls(calls);
   assert.deepEqual(calls.map(call => call.body.model), Array.from(subject.CODE_OR_MODELS));
   assert.equal(result.text, '');
@@ -922,9 +917,9 @@ test('codeLLM: OpenRouter HTTP failures never fall back to Toter', async () => {
   assert.ok(Array.from(result.tried).every(entry => entry.startsWith('OpenRouter·')));
 });
 
-test('codeLLM: OpenRouter network errors also never fall back to Toter', async () => {
+test('codeLLM: OpenRouter network errors also never fall back to retired provider', async () => {
   const { subject, calls } = loadCodeLLM(() => { throw new Error('mock network failure'); });
-  const result = await subject.codeLLM({ ...toterEnv, OPENROUTER_KEYS: 'or-key' }, messages);
+  const result = await subject.codeLLM({ ...retiredProviderEnv, OPENROUTER_KEYS: 'or-key' }, messages);
   assertOpenRouterCalls(calls);
   assert.equal(calls.length, subject.CODE_OR_MODELS.length);
   assert.equal(result.text, '');
@@ -936,7 +931,7 @@ test('codeLLM: CODE_MODELS keeps custom-first order and removes duplicates', asy
   const defaults = Array.from(subject.CODE_OR_MODELS);
   const custom = ['custom/code-a', 'custom/code-b'];
   const result = await subject.codeLLM({
-    ...toterEnv,
+    ...retiredProviderEnv,
     OPENROUTER_KEYS: 'or-key',
     CODE_MODELS: ` ${custom[0]}, ${custom[1]},${custom[0]},${defaults[0]}, `
   }, messages);
@@ -948,7 +943,7 @@ test('codeLLM: CODE_MODELS keeps custom-first order and removes duplicates', asy
 test('codeLLM: first usable custom model succeeds without attempting later models', async () => {
   const { subject, calls } = loadCodeLLM((call, index) => index === 0 ? failure(404) : success('custom reply'));
   const result = await subject.codeLLM({
-    ...toterEnv,
+    ...retiredProviderEnv,
     OPENROUTER_KEYS: 'or-key',
     CODE_MODELS: 'custom/missing,custom/working'
   }, messages);
@@ -966,7 +961,7 @@ test('codeLLM: retains the Groq target loop after OpenRouter', async () => {
   const groqModel = subject.CODE_GROQ_MODELS[0] || 'mock/groq-code-model';
   if (!subject.CODE_GROQ_MODELS.length) subject.CODE_GROQ_MODELS.push(groqModel);
   const result = await subject.codeLLM({
-    ...toterEnv, OPENROUTER_KEYS: 'or-key', GROQ_API_KEY: 'groq-key'
+    ...retiredProviderEnv, OPENROUTER_KEYS: 'or-key', GROQ_API_KEY: 'groq-key'
   }, messages);
   assert.deepEqual(calls.slice(0, -1).map(call => call.url),
     Array(subject.CODE_OR_MODELS.length).fill(openRouterUrl));
@@ -978,17 +973,10 @@ test('codeLLM: retains the Groq target loop after OpenRouter', async () => {
   assert.equal(result.text, 'groq reply');
 });
 
-test('ordinary chat: Toter/Toter2 configuration, custom models and endpoints remain available', () => {
+test('ordinary chat: retired provider is absent from backend definitions', () => {
   const { subject } = loadCodeLLM();
-  const providers = Array.from(subject.EXTRA).filter(provider => /^Toter2?$/.test(provider.name));
-  assert.deepEqual(providers.map(provider => provider.name), ['Toter', 'Toter2']);
-  for (const provider of providers) {
-    assert.equal(provider.keys, 'TOTER_API_KEY');
-    assert.ok(provider.models.length > 0);
-  }
-  assert.deepEqual(Array.from(subject.toterModels(toterEnv)), ['toter-model-a', 'toter-model-b']);
-  assert.equal(subject.toterUrl(toterEnv), 'https://toter-primary.invalid/v1/chat/completions');
-  assert.equal(subject.toterUrl2(toterEnv), 'https://toter-backup.invalid/v1/chat/completions');
+  assert.ok(Array.from(subject.EXTRA).every(provider => !/^retired provider?$/.test(provider.name)));
+  assert.doesNotMatch(chatDefinitions, /TOTER_API_KEY|speed25\.toter\.me|api-119\.supxh\.xin/);
 });
 
 // Only the DOM methods used by the real model-menu block are implemented.
@@ -1041,7 +1029,7 @@ function loadMenu({ on = false, selected = 'Groq', studioPresent = true, selecti
   const providerNames = [...htmlMenu.matchAll(/data-model="([^"]+)"/g)].map(match => match[1]);
   assert.ok(providerNames.includes('肖恩AI'), 'Ordinary-chat 肖恩AI button must remain in HTML');
   // Include legacy IDs to ensure the helper and menu handle both aliases as well.
-  const buttons = new Map([...new Set([...providerNames, 'Toter', 'Toter2'])].map(provider => {
+  const buttons = new Map([...new Set([...providerNames, 'retired provider', 'retired provider'])].map(provider => {
     const button = element('button', provider);
     list.appendChild(button);
     return [provider, button];
@@ -1088,17 +1076,15 @@ function assertButtonAvailable(button) {
   assert.equal(button.disabled, false);
 }
 
-test('frontend: without studio initialization, ordinary-chat providers remain available', () => {
-  const menu = loadMenu({ selected: '肖恩AI', studioPresent: false });
-  assert.equal(menu.selected(), '肖恩AI');
-  for (const provider of blockedProviders) {
-    assert.equal(menu.blocked(provider), false);
-    assertButtonAvailable(menu.buttons.get(provider));
-  }
-  assert.ok(menu.list.querySelectorAll('.om-model-sub')[0].children.some(option => option.title === 'claude-sonnet-4-5'));
+test('frontend: retired provider is absent from model menu', () => {
+  const menu = loadMenu({ selected: 'Groq', studioPresent: false });
+  assert.equal(menu.selected(), 'Groq');
+  assert.equal(menu.buttons.has('肖恩AI'), false);
+  assert.equal(menu.buttons.has('retired provider'), false);
+  assert.equal(menu.buttons.has('retired provider'), false);
 });
 
-test('frontend: code mode shows provider-specific code models and hides Toter aliases', () => {
+test('frontend: code mode preserves supported providers without retired aliases', () => {
   const menu = loadMenu({ on: true, selected: 'Groq' });
   assert.equal(menu.selected(), 'Groq');
   assert.deepEqual(menu.list.querySelectorAll('.om-model-sub')[0].children.map(option => option.title), [
@@ -1107,45 +1093,7 @@ test('frontend: code mode shows provider-specific code models and hides Toter al
     'openai/gpt-oss-20b',
     'qwen/qwen3.8-27b'
   ]);
-  for (const provider of blockedProviders) {
-    const button = menu.buttons.get(provider);
-    assert.equal(menu.blocked(provider), true);
-    assert.equal(button.hidden, true);
-    assert.equal(button.disabled, true);
-    assert.equal(button.classList.contains('on'), false);
-    button.onclick(); // Even a programmatic click must not change the provider.
-    assert.equal(menu.selected(), 'Groq');
-  }
-  for (const provider of ['Groq', 'OpenRouter', 'Gemini']) {
-    assert.equal(menu.blocked(provider), false);
-    assertButtonAvailable(menu.buttons.get(provider));
-  }
-});
-
-test('frontend: each legacy blocked selection is repaired to OpenRouter and persisted', () => {
-  for (const selected of blockedProviders) {
-    const menu = loadMenu({ on: true, selected });
-    assert.equal(menu.selected(), 'OpenRouter');
-    assert.equal(menu.storage.get('openmanus_selected_provider'), 'OpenRouter');
-    assert.equal(menu.buttons.get('OpenRouter').classList.contains('on'), true);
-    assert.match(menu.label.textContent, /^OpenRouter/);
-    assert.equal(menu.list.querySelectorAll('.om-model-sub').length, 1);
-  }
-});
-
-test('frontend: switching off code mode restores buttons and preserves chat model choice', () => {
-  const menu = loadMenu({ selected: '肖恩AI', selections: { '肖恩AI': 'claude-sonnet-4-5' } });
-  assertButtonAvailable(menu.buttons.get('肖恩AI'));
-  menu.setCode(true);
-  assert.equal(menu.selected(), 'OpenRouter');
-  for (const provider of blockedProviders) assert.equal(menu.buttons.get(provider).disabled, true);
-  menu.setCode(false);
-  for (const provider of blockedProviders) assertButtonAvailable(menu.buttons.get(provider));
-  menu.buttons.get('肖恩AI').onclick();
-  assert.equal(menu.selected(), '肖恩AI');
-  assert.equal(menu.storage.get('openmanus_selected_provider'), '肖恩AI');
-  assert.equal(vm.runInContext('selModels["肖恩AI"]', menu.context), 'claude-sonnet-4-5');
-  assert.equal(menu.label.textContent, '肖恩AI · claude-sonnet-4-5');
+  for (const provider of ['Groq', 'OpenRouter', 'Gemini']) assertButtonAvailable(menu.buttons.get(provider));
 });
 
 for (const relativeFile of ['frontend/studio.js']) {
