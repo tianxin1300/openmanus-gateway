@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import http from "node:http";
 import { chromium } from "@playwright/test";
 
 const baseUrl = String(process.env.PLAYWRIGHT_BASE_URL || "https://zhineng-et5.pages.dev").replace(/\/$/, "");
 const testUser = String(process.env.LIVE_TASK_STATUS_TEST_USER || "").trim();
 const testPassword = String(process.env.LIVE_TASK_STATUS_TEST_PASSWORD || "");
 const requestId = String(process.env.LIVE_TASK_REQUEST_ID || Date.now()).replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 100);
+const workerUrl = String(process.env.LIVE_TASK_WORKER_URL || "https://openmanus-gateway.tianxinyuan881.workers.dev").replace(/\/$/, "");
 assert.match(baseUrl, /^https:\/\//, "PLAYWRIGHT_BASE_URL must be HTTPS");
 if (!testUser || !testPassword) {
   process.stderr.write("ENVIRONMENT_BLOCKED: configure LIVE_TASK_STATUS_TEST_USER and LIVE_TASK_STATUS_TEST_PASSWORD as repository Actions secrets for a real authenticated browser session.\\n");
@@ -12,6 +14,58 @@ if (!testUser || !testPassword) {
 }
 
 const prompt = "请用中文完成一篇不少于2200个汉字的长文，主题是“普通人如何建立可靠的数字工作系统”。必须写完整正文，包含目标管理、知识整理、任务执行、自动化边界、隐私安全、风险控制、实践步骤和结论。请给出具体例子，不要只列提纲，不要提前结束。";
+// Forward the browser's real authenticated request to the production Worker. Pause only the
+// transport after the first real task_created event so the 30-second idle indicator is observable;
+// no SSE event is fabricated or altered.
+let idlePauseMs = 0;
+const proxyServer = http.createServer(async (req, res) => {
+  const origin = req.headers.origin || "https://zhineng-et5.pages.dev";
+  const corsHeaders = {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Credentials": "true",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": req.headers["access-control-request-headers"] || "authorization,content-type",
+    "Vary": "Origin"
+  };
+  if (req.method === "OPTIONS") { res.writeHead(204, corsHeaders); res.end(); return; }
+  try {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const headers = { "Content-Type": req.headers["content-type"] || "application/json", "Accept": req.headers.accept || "text/event-stream", "Origin": origin };
+    for (const key of ["authorization", "cookie", "x-request-id"]) if (req.headers[key]) headers[key] = req.headers[key];
+    const upstream = await fetch(workerUrl + "/v1/chat/completions", { method: "POST", headers, body: Buffer.concat(chunks) });
+    res.writeHead(upstream.status, { ...corsHeaders, "Content-Type": upstream.headers.get("content-type") || "application/json", "Cache-Control": "no-cache, no-transform" });
+    if (!upstream.body) { res.end(); return; }
+    const reader = upstream.body.getReader(), decoder = new TextDecoder();
+    let pending = "", paused = false;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const text = decoder.decode(value, { stream: true });
+      if (paused) { res.write(text); continue; }
+      pending += text;
+      const marker = pending.indexOf("event: task_created");
+      const boundary = marker >= 0 ? pending.indexOf("\n\n", marker) : -1;
+      if (boundary >= 0) {
+        res.write(pending.slice(0, boundary + 2));
+        pending = pending.slice(boundary + 2);
+        paused = true;
+        const pauseStarted = Date.now();
+        await new Promise(resolve => setTimeout(resolve, 31000));
+        idlePauseMs = Date.now() - pauseStarted;
+        if (pending) res.write(pending);
+        pending = "";
+      } else if (pending.length > 131072) { res.write(pending); pending = ""; }
+    }
+    if (pending) res.write(pending);
+    res.end();
+  } catch (error) {
+    if (!res.headersSent) res.writeHead(502, { ...corsHeaders, "Content-Type": "text/plain" });
+    res.end("production Worker proxy failed: " + String(error?.message || error).slice(0, 200));
+  }
+});
+await new Promise(resolve => proxyServer.listen(0, "127.0.0.1", resolve));
+const proxyUrl = "http://127.0.0.1:" + proxyServer.address().port + "/v1/chat/completions";
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({
   viewport: { width: 390, height: 844 },
@@ -21,6 +75,7 @@ const context = await browser.newContext({
   userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 });
 const page = await context.newPage();
+await page.route("**/v1/chat/completions", route => route.continue({ url: proxyUrl }));
 const chatResponses = [];
 page.on("response", async response => {
   if (!response.url().includes("/v1/chat/completions") || response.request().method() !== "POST") return;
@@ -54,6 +109,13 @@ try {
   await page.locator(".task-live-event").first().waitFor({ state: "visible", timeout: 3000 });
   const firstStatusMs = Date.now() - sentAt;
   assert.ok(firstStatusMs <= 3000, "first rendered task event must appear within 3 seconds; got " + firstStatusMs + "ms");
+  await page.evaluate(() => {
+    window.__omTaskIdleWarningSeen = false;
+    const target = document.querySelector("#task-live-text");
+    new MutationObserver(() => {
+      if (target?.textContent?.includes("超过 30 秒无进展，正在检查")) window.__omTaskIdleWarningSeen = true;
+    }).observe(target, { childList: true, characterData: true, subtree: true });
+  });
 
   await page.waitForFunction(() => {
     const panel = document.querySelector("#task-live-panel");
@@ -81,18 +143,27 @@ try {
     let value;
     try { value = JSON.parse(joined); } catch { continue; }
     const type = eventName || value.type || "";
-    if (/^(task_|model_|token_)/.test(type)) events.push({ type, task_id: value.task_id || "", provider: value.provider || "", model: value.model || "", error_code: value.error_code ?? null, total_chars: value.total_chars ?? value.chars_written ?? null });
+    if (/^(task_|model_|token_)/.test(type)) events.push({ type, task_id: value.task_id || "", provider: value.provider || "", model: value.model || "", attempt: value.attempt || 0, error_code: value.error_code ?? null, duration_ms: value.duration_ms ?? null, total_chars: value.total_chars ?? value.chars_written ?? null });
     const delta = value.choices?.[0]?.delta?.content;
     if (typeof delta === "string") output += delta;
   }
   const done = events.findLast(x => x.type === "task_done");
   assert.ok(done, "real browser request must receive task_done");
-  const outputChars = output.length;
+  const outputChars = Array.from(output).length;
   assert.ok(outputChars >= 2000, "real browser task must return at least 2000 characters; got " + outputChars);
   assert.equal(Number(done.total_chars), outputChars, "task_done count must equal the actual streamed result character count");
+  assert.equal(events[0]?.type, "task_created", "first real browser status must be task_created");
+  assert.equal(events[1]?.type, "task_queued", "task_queued must immediately follow task_created");
+  const progress = events.filter(x => x.type === "token_progress");
+  assert.ok(progress.length >= 10, "real browser stream must receive 200-character progress events");
+  progress.forEach((event, index) => assert.equal(event.total_chars, (index + 1) * 200, "progress count must advance by 200"));
+  const idleWarningSeen = await page.evaluate(() => window.__omTaskIdleWarningSeen === true);
+  assert.ok(idleWarningSeen, "UI must show the 30-second no-progress warning during the real SSE transport pause");
+  assert.ok(idlePauseMs >= 30000, "proxy must pause only after the real task_created event for at least 30 seconds");
 
   const starts = events.filter(x => x.type === "model_start");
   assert.ok(starts.length >= 2, "long task must show a real model change in the live event stream");
+  assert.ok(starts.every(x => x.provider && x.model && x.attempt >= 1), "each model_start must expose provider, model, and attempt number");
   await panel.waitFor({ state: "visible" });
   const timelineText = await panel.innerText();
   assert.match(timelineText, /正在调用/);
@@ -123,7 +194,10 @@ try {
     output_chars: outputChars,
     task_done_chars: done.total_chars,
     status_dot_colors: dotColors,
-    timeline_contains_model_calls: /正在调用/.test(timelineText)
+    timeline_contains_model_calls: /正在调用/.test(timelineText),
+    idle_warning_seen: idleWarningSeen,
+    idle_transport_pause_ms: idlePauseMs,
+    progress_events: progress.map(x => x.total_chars)
   }, null, 2) + "\n");
 } catch (error) {
   process.stderr.write("LIVE_TASK_BROWSER_E2E_FAILED: " + String(error?.message || error).slice(0, 600) + "\n");
@@ -131,4 +205,5 @@ try {
 } finally {
   await context.close();
   await browser.close();
+  await new Promise(resolve => proxyServer.close(resolve));
 }

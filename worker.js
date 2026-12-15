@@ -14093,22 +14093,27 @@ async function handle(request, env, ctx) {
       let b = {}; try { b = JSON.parse(raw); } catch {}
       const apiTaskId = codeTaskId(b.task_id) || codeNewTaskId();
       const apiRequestId = String(request.headers.get("x-request-id") || b.request_id || ("openai-" + apiTaskId)).slice(0, 160);
-      const apiPrincipal = (await userFromReq(request, env, url, String(b.token || "")).catch(() => "")) || "anonymous";
-      const apiParent = await codeChannelExecutionParentTaskResolve(env, "openai_api", apiPrincipal, b.parent_task_id, apiTaskId);
-      if (!apiParent.ok) return json({ error: apiParent.error }, apiParent.status);
-      const apiExecution = codeChannelExecutionContext("openai_api", apiPrincipal, apiTaskId, apiRequestId, "openai:" + apiRequestId,
-        apiParent.parent_task_id ? { parent_task_id: apiParent.parent_task_id } : {});
-      if (!apiExecution) return json({ error: "execution_context_rejected" }, 503);
-      if (!(await codeChannelExecutionRecord(env, apiExecution, { type: "request_received", path }, { status: "accepted", stage: "request_received" }))) return json({ error: "execution_audit_unavailable" }, 503);
+      let apiPrincipal = "anonymous", apiExecution = null, apiAuditReady = false;
       let apiOutcome = "completed";
       const msgs = (Array.isArray(b.messages) ? b.messages : [{ role: "user", content: String(b.prompt || "") }])
         .map((m) => m && m.role === "tool" ? { role: "user", content: "【工具返回】" + (typeof m.content === "string" ? m.content : textOf(m.content)) } : m)   // v91：只有“工具都失败、退回纯文本”时才用到；正常 Function Calling 走下面的 b.messages 原样转发
         .filter((m) => m && ["system", "user", "assistant"].includes(m.role)).slice(-40);
-      if (!(await codeChannelExecutionRecord(env, apiExecution, { type: "intent_declared", intent: "chat_completion" }, { status: "accepted", stage: "intent_declared" })) ||
-          !(await codeChannelExecutionRecord(env, apiExecution, { type: "authorization_decided", decision: "allow" }, { status: "accepted", stage: "authorization_decided" }))) return json({ error: "execution_audit_unavailable" }, 503);
 
-      // 前端带 stream:true 就返回 SSE 流；老前端不带，就返回一整段 JSON（等待期间只发空格保活）
+      // SSE 请求先建立流并立即报告 task_created；身份/父任务/审计检查仍在任何模型或工具执行之前完成。
+      // 非流式兼容路径保持原有的同步拒绝语义。
       const wantStream = b.stream === true;
+      if (!wantStream) {
+        apiPrincipal = (await userFromReq(request, env, url, String(b.token || "")).catch(() => "")) || "anonymous";
+        const apiParent = await codeChannelExecutionParentTaskResolve(env, "openai_api", apiPrincipal, b.parent_task_id, apiTaskId);
+        if (!apiParent.ok) return json({ error: apiParent.error }, apiParent.status);
+        apiExecution = codeChannelExecutionContext("openai_api", apiPrincipal, apiTaskId, apiRequestId, "openai:" + apiRequestId,
+          apiParent.parent_task_id ? { parent_task_id: apiParent.parent_task_id } : {});
+        if (!apiExecution) return json({ error: "execution_context_rejected" }, 503);
+        if (!(await codeChannelExecutionRecord(env, apiExecution, { type: "request_received", path }, { status: "accepted", stage: "request_received" })) ||
+            !(await codeChannelExecutionRecord(env, apiExecution, { type: "intent_declared", intent: "chat_completion" }, { status: "accepted", stage: "intent_declared" })) ||
+            !(await codeChannelExecutionRecord(env, apiExecution, { type: "authorization_decided", decision: "allow" }, { status: "accepted", stage: "authorization_decided" }))) return json({ error: "execution_audit_unavailable" }, 503);
+        apiAuditReady = true;
+      }
       const { readable, writable } = new TransformStream();
       const writer = writable.getWriter();
       const enc = new TextEncoder();
@@ -14120,14 +14125,37 @@ async function handle(request, env, ctx) {
         const payload = { type, task_id: apiTaskId, server_time: new Date().toISOString(), ...detail };
         await rawWrite("event: " + type + "\ndata: " + JSON.stringify(payload) + "\n\n");
       };
+      const emitProgressForText = async (value) => {
+        progressChars += Array.from(String(value || "")).length;
+        while (progressChars >= nextProgressChars) {
+          await emitTaskEvent("token_progress", { chars_written: nextProgressChars });
+          nextProgressChars += 200;
+        }
+      };
       const rawWrite = (s) => {
         if (!wantStream && !responseFlushed) { responseBuffer.push(s); return Promise.resolve(); }
         return writer.write(enc.encode(s)).catch(() => {});
       };
       const san = linkSanitizer();   // v91：流式时挡住“可能还没写完的链接”，写完判断含 % 就整段去掉
       const write = async (s) => {
-        if (s === "data: [DONE]\n\n") { streamDoneRequested = true; const rest = san.flush(); if (rest) await rawWrite(sse(rest)); return; }   // 终态审计成功后才真正写 DONE
-        return rawWrite(s.charAt(0) === "d" || s.charAt(0) === "{" ? cleanLinks(s) : s);   // 整段输出（非流式 JSON / 工具轮文本）直接清；保活的空格不动
+        if (s === "data: [DONE]\n\n") {
+          streamDoneRequested = true;
+          const rest = san.flush();
+          if (rest) await write(sse(rest));
+          return;
+        }   // 终态审计成功后才真正写 DONE
+        const output = s.charAt(0) === "d" || s.charAt(0) === "{" ? cleanLinks(s) : s;
+        if (wantStream && output.startsWith("data: ")) {
+          const rawData = output.slice(5).trim();
+          if (rawData && rawData !== "[DONE]") {
+            try {
+              const parsed = JSON.parse(rawData);
+              const delta = parsed?.choices?.[0]?.delta?.content;
+              if (typeof delta === "string" && delta) await emitProgressForText(delta);
+            } catch {}
+          }
+        }
+        return rawWrite(output);
       };
       const sse = (t) => "data: " + JSON.stringify({ choices: [{ delta: { content: t } }] }) + "\n\n";
       const cid = "chatcmpl-" + rand(8), cts = Math.floor(Date.now() / 1000);
@@ -14136,11 +14164,6 @@ async function handle(request, env, ctx) {
       const emit = async (t) => {
         const piece = String(t || "");
         if (wantStream) {
-          progressChars += piece.length;
-          while (progressChars >= nextProgressChars) {
-            await emitTaskEvent("token_progress", { chars_written: nextProgressChars });
-            nextProgressChars += 200;
-          }
           const o = san.push(piece); if (o) await write(sse(o));
           return;
         }
@@ -14152,6 +14175,18 @@ async function handle(request, env, ctx) {
         try {
           await emitTaskEvent("task_created", { status: "running" });
           await emitTaskEvent("task_queued", { status: "running", queue: "chat_completion" });
+          if (wantStream) {
+            apiPrincipal = (await userFromReq(request, env, url, String(b.token || "")).catch(() => "")) || "anonymous";
+            const apiParent = await codeChannelExecutionParentTaskResolve(env, "openai_api", apiPrincipal, b.parent_task_id, apiTaskId);
+            if (!apiParent.ok) throw new Error(apiParent.error || "parent_task_forbidden");
+            apiExecution = codeChannelExecutionContext("openai_api", apiPrincipal, apiTaskId, apiRequestId, "openai:" + apiRequestId,
+              apiParent.parent_task_id ? { parent_task_id: apiParent.parent_task_id } : {});
+            if (!apiExecution) throw new Error("execution_context_rejected");
+            if (!(await codeChannelExecutionRecord(env, apiExecution, { type: "request_received", path }, { status: "accepted", stage: "request_received" })) ||
+                !(await codeChannelExecutionRecord(env, apiExecution, { type: "intent_declared", intent: "chat_completion" }, { status: "accepted", stage: "intent_declared" })) ||
+                !(await codeChannelExecutionRecord(env, apiExecution, { type: "authorization_decided", decision: "allow" }, { status: "accepted", stage: "authorization_decided" }))) throw new Error("execution_audit_unavailable");
+            apiAuditReady = true;
+          }
           // v91：长期记忆的用户（登录用户 > AGENT_USER）+ 原生 Function Calling。Dify 的 FunctionCalling 策略会带 tools 过来：
           // 4 种 role 原样转给 Groq，Groq 回 tool_calls 就按 OpenAI 格式（content:null）回给 Dify；Groq 全部失败才退回下面原来的纯文本流程
           const lmUser = await lmUserOf(request, env, url, b.token);
@@ -14372,16 +14407,18 @@ async function handle(request, env, ctx) {
         } finally {
           clearInterval(ping);
           const terminalType = apiOutcome === "completed" ? "response_ready" : "handler_failed";
-          const terminal = await codeChannelExecutionRecord(env, apiExecution, { type: terminalType }, { status: apiOutcome, stage: terminalType });
+          const terminal = apiAuditReady && apiExecution
+            ? await codeChannelExecutionRecord(env, apiExecution, { type: terminalType }, { status: apiOutcome, stage: terminalType })
+            : true;
           if (!terminal) {
             apiOutcome = "audit_failed";
             console.error("[openai] terminal execution audit unavailable", apiTaskId);
-            // Non-streaming output is still buffered; streaming output may already contain deltas,
-            // but it never receives the success terminator when terminal evidence is absent.
             responseBuffer.length = 0;
             responseFlushed = true;
-            if (wantStream) await rawWrite(sse("❌ 执行审计未能完成，结果不可确认"));
-            else await rawWrite(JSON.stringify({ error: "execution_audit_unavailable", choices: [{ message: { role: "assistant", content: "❌ 执行审计未能完成，结果不可确认" } }] }));
+            if (wantStream) {
+              await emitTaskEvent("task_failed", { chars_written: progressChars, status: "audit_failed", error: "执行审计未能完成，结果不可确认" });
+              await rawWrite(sse("❌ 执行审计未能完成，结果不可确认"));
+            } else await rawWrite(JSON.stringify({ error: "execution_audit_unavailable", choices: [{ message: { role: "assistant", content: "❌ 执行审计未能完成，结果不可确认" } }] }));
           } else if (wantStream) {
             if (apiOutcome === "completed" && b.writing_rotation !== true) await emitTaskEvent("task_done", { chars_written: progressChars, total_chars: progressChars, status: "completed" });
             else if (apiOutcome === "completed") await emitTaskEvent("task_continue", { chars_written: progressChars, status: "continuing", reason: "长文模型轮换请求结束，等待前端判断是否续写" });
@@ -14401,7 +14438,7 @@ async function handle(request, env, ctx) {
         : { ...JH, "Cache-Control": "no-cache, no-transform" };
       responseHeaders["X-OpenManus-Task-Id"] = apiTaskId;
       responseHeaders["X-OpenManus-Request-Id"] = apiRequestId;
-      responseHeaders["X-OpenManus-Trace-Id"] = apiExecution.trace_id;
+      responseHeaders["X-OpenManus-Trace-Id"] = apiRequestId;
       return new Response(readable, { headers: responseHeaders });
     }
 

@@ -15,6 +15,11 @@ test('LIVE-TASK-001: streamed task events are server-stamped and correlated to t
   assert.match(worker, /emitTaskEvent\("task_queued"/);
   assert.match(worker, /emitTaskEvent\("task_done"/);
   assert.match(worker, /emitTaskEvent\("task_failed"/);
+  assert.match(worker, /apiAuditReady && apiExecution/);
+  assert.match(worker, /responseHeaders\["X-OpenManus-Trace-Id"\] = apiRequestId/);
+  const createdAt = worker.indexOf('await emitTaskEvent("task_created"');
+  const streamIdentityAt = worker.indexOf('if (wantStream) {\\n            apiPrincipal =');
+  assert.ok(createdAt >= 0 && streamIdentityAt > createdAt, "SSE task_created must be flushed before asynchronous identity/audit preflight");
 });
 
 test('LIVE-TASK-002: provider rotation emits provider/model start, timeout, error and retry events', () => {
@@ -44,6 +49,9 @@ test('LIVE-TASK-003: streamed output emits progress every 200 characters and fin
   assert.match(worker, /while \(progressChars >= nextProgressChars\)/);
   assert.match(worker, /nextProgressChars \+= 200/);
   assert.match(worker, /total_chars: progressChars/);
+  assert.match(worker, /const emitProgressForText = async/);
+  assert.match(worker, /Array\.from\(String\(value \|\| ""\)\)\.length/);
+  assert.match(worker, /if \(rest\) await write\(sse\(rest\)\)/);
 });
 
 test('LIVE-TASK-004: chat frontend parses named SSE events and displays a mobile-safe timeline above the composer', () => {

@@ -35,7 +35,7 @@ function consumeBlock(block) {
     }
     assert.equal(payload.task_id, taskId, type + " must carry the server task id");
     assert.ok(payload.server_time, type + " must carry server_time");
-    events.push({ type, server_time: payload.server_time, provider: payload.provider || "", model: payload.model || "", chars_written: payload.chars_written || payload.total_chars || 0, error_code: payload.error_code || "" });
+    events.push({ type, server_time: payload.server_time, provider: payload.provider || "", model: payload.model || "", attempt: payload.attempt || 0, chars_written: payload.chars_written || payload.total_chars || 0, error_code: payload.error_code || "", duration_ms: payload.duration_ms ?? null });
     if (type === "model_start") {
       assert.ok(payload.provider, "model_start must include provider");
       assert.ok(payload.model, "model_start must include model");
@@ -95,17 +95,26 @@ try {
   assert.ok(modelStarts.length > 0, "at least one model_start event is required");
   assert.ok(doneEvent, "task_done event is required");
   const totalChars = Array.from(full).length;
+  assert.equal(events[0]?.type, "task_created", "the first real status event must be task_created");
+  assert.equal(events[1]?.type, "task_queued", "task_queued must immediately follow task_created");
   assert.ok(totalChars >= 2000, "real long task must generate at least 2000 characters; got " + totalChars);
-  assert.ok(Number(doneEvent.total_chars || doneEvent.chars_written) >= 2000, "task_done must report at least 2000 characters");
+  const progressEvents = events.filter(x => x.type === "token_progress");
+  assert.ok(progressEvents.length >= 10, "200-character token_progress events must be emitted throughout the long task");
+  progressEvents.forEach((event, index) => {
+    assert.equal(event.chars_written, (index + 1) * 200, "token_progress must advance in exact 200-character increments");
+  });
+  assert.equal(Number(doneEvent.total_chars || doneEvent.chars_written), totalChars, "task_done total must exactly equal the actual streamed response character count");
   process.stdout.write(JSON.stringify({
     result: "PASS",
     task_id: taskId,
     first_status_ms: firstStatusMs,
     model_attempts: modelStarts,
     event_count: events.length,
-    progress_events: events.filter(x => x.type === "token_progress").length,
+    progress_events: progressEvents.length,
+    progress_char_sequence: progressEvents.map(x => x.chars_written),
     total_chars: totalChars,
-    task_done_chars: doneEvent.total_chars || doneEvent.chars_written
+    task_done_chars: doneEvent.total_chars || doneEvent.chars_written,
+    event_sequence: events.map(x => x.type)
   }, null, 2) + "\n");
 } catch (error) {
   process.stderr.write("LIVE_TASK_STATUS_E2E_FAILED: " + String(error && error.message || error).slice(0, 3000) + "\n");
