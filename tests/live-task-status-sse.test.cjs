@@ -26,6 +26,8 @@ test('LIVE-TASK-002: provider rotation emits provider/model start, timeout, erro
   assert.match(worker, /const failureMeta = \{\};\s*try \{\s*const r = await callOAI/);
   assert.match(worker, /duration_ms: Number\(failureMeta\.duration_ms\) \|\| 0/);
   assert.match(worker, /status: r\.status \|\| 0, detail: r\.detail \|\| r\.err/);
+  assert.match(worker, /const canonicalOrder = \["OpenRouter", "Groq", "Gemini", "NVIDIA"\]/);
+  assert.match(worker, /requested && canonicalOrder\.includes\(requested\) \? \[requested, \.\.\.canonicalOrder\.filter/);
   assert.match(worker, /return name === requested && opts\.model \? \[opts\.model, \.\.\.canonical\.filter/);
   assert.match(worker, /return \(name === requested && opts\.model\)/);
   assert.match(worker, /onModelEvent\("task_continue"/);
