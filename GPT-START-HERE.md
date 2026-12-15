@@ -1,6 +1,6 @@
 # GPT 项目接手入口（所有对话必读）
 
-> **最高优先级：每次新对话/接手先读取仓库根目录首文件 [`!GPT-FIRST-READ.md`](./!GPT-FIRST-READ.md)，再读本文件。不得将本文件或聊天记忆替代首文件。**
+> **最高优先级：每次新对话/接手先读取仓库根目录首文件 [`GPT-FIRST-READ.md`](./GPT-FIRST-READ.md)，再读本文件。不得将本文件或聊天记忆替代首文件。**
 
 > 本文件是聚合体仓库的统一入口。任何 GPT / ChatGPT 新对话、分支执行 Agent 或自动化协作者，在对 `tianxin1300/openmanus-gateway` 开始分析、编码、测试、审计或调度前，必须先读取本文件，再按下列顺序读取权威资料。不要要求用户重复提供仓库中已经记录的连接器、权限、工作流、令牌 Secret 名称或历史决策。
 
@@ -8,30 +8,31 @@
 ## 仓库置顶工具与配置检查（每次任务首先执行）
 
 1. **GitHub Connector：** 使用当前会话真实可用的 `mcp__GitHub__...` 工具和 schema；先读仓库当前 main、权威文档及相关 PR/分支/Actions 证据，不得凭记忆猜测。
-2. **Actions 调度：** 首选 main 上 `.github/workflows/controlled-workflow-dispatch-relay.yml` 的直接 `workflow_dispatch`，传入 `target_workflow`、`target_ref`、`target_inputs`；核验 Relay HTTP 204、Relay Job 和目标 Run 的 event/ref/完整 SHA。PR #77 仅为 Legacy fallback，不是默认或唯一入口。
+2. **Actions 调度：** 首选 main 上 `.github/workflows/controlled-workflow-dispatch-relay.yml` 的直接 `workflow_dispatch`，传入 `target_workflow`、`target_ref`、`target_inputs`；核验 Relay HTTP 200（含 workflow_run_id）或历史 HTTP 204、Relay Job 和目标 Run 的 event/ref/完整 SHA。PR #77 仅为 Legacy fallback，不是默认或唯一入口。
 3. **Cloudflare 配置：** 仓库 Settings → Secrets and variables → Actions → **Variables** 是用户指定的 Cloudflare 配置核对入口；检查现有变量名称、用途和 workflow 引用。并同时读取 `CLOUDFLARE-ACTIONS-AUTHORIZATION.md` 核对 Secrets 注入。Cloudflare API Token 明文必须保存在 **Secrets**，不得放入 Variables 或任何仓库文本；绝不读取、输出或索取明文。
 4. **禁止误判：** Secret 值无法通过普通仓库接口读取，不代表未配置；不得把平台 GitHub Connector、仓库自建 MCP endpoint 与 Actions Relay 混为一谈。不得拿旧 PR #77 替代当前 Relay 主路径。
 
-权威细节：[GITHUB-CONNECTOR-OPERATING-CONTRACT.md](./GITHUB-CONNECTOR-OPERATING-CONTRACT.md)、[CLOUDFLARE-ACTIONS-AUTHORIZATION.md](./CLOUDFLARE-ACTIONS-AUTHORIZATION.md) 和当前 Relay YAML。
+权威细节：[GITHUB-CONNECTOR-OPERATING-CONTRACT.md](./GITHUB-CONNECTOR-OPERATING-CONTRACT.md)、[GITHUB-APP-INSTALLATION-AUTH.md](./GITHUB-APP-INSTALLATION-AUTH.md)、[CLOUDFLARE-ACTIONS-AUTHORIZATION.md](./CLOUDFLARE-ACTIONS-AUTHORIZATION.md) 和当前 Relay YAML。
 
 
 ## 1. 权威读取顺序
 
-1. `GPT-START-HERE.md`（本文件）：入口、优先级和必读清单。
-2. `AGENTS.md`：所有工程 Agent 共用的强制执行入口。
-3. `BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md`：必须先读的唯一治理权威；按其中步骤查重并复用现有分支、PR、提交和测试。
-4. `AGENT-CONTINUITY-AND-HANDOFF.md`：当前项目状态、活动 PR、跨对话交接。
-5. `PROJECT-MEMORY.md`：长期决策和 Connector → Relay → Actions 操作链。
-6. `ACCEPTANCE.md`：验收状态、精确 SHA、Run / Job 证据和未核销项。
-7. 当前 `main`、相关分支和 PR、相关提交/文件差异以及最新精确 SHA Actions 证据；再读本任务专题文档。
-8. 涉及 Cloudflare Actions 凭据时，读取 `CLOUDFLARE-ACTIONS-AUTHORIZATION.md`。
+1. `GPT-FIRST-READ.md`：仓库首读入口和不可跳过的执行门禁。
+2. `GPT-START-HERE.md`（本文件）：入口、优先级和必读清单。
+3. `AGENTS.md`：所有工程 Agent 共用的强制执行入口。
+4. `BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md`：必须先读的唯一治理权威；按其中步骤查重并复用现有分支、PR、提交和测试。
+5. `AGENT-CONTINUITY-AND-HANDOFF.md`：当前项目状态、活动 PR、跨对话交接。
+6. `PROJECT-MEMORY.md`：长期决策和 Connector → Relay → Actions 操作链。
+7. `ACCEPTANCE.md`：验收状态、精确 SHA、Run / Job 证据和未核销项。
+8. 当前 `main`、相关分支和 PR、相关提交/文件差异以及最新精确 SHA Actions 证据；再读本任务专题文档。
+9. 涉及 Cloudflare Actions 凭据时，读取 `CLOUDFLARE-ACTIONS-AUTHORIZATION.md`。
 
 如历史交接、旧摘要与当前 main / PR / 新鲜 Actions 证据冲突，以当前仓库代码和最新可验证证据为准；权威文档负责记录规则，不可替代真实运行证据。
 
 ## 2. GitHub Connector 与 Actions 调度
 
 - **平台工具边界：** 当前会话的 `mcp__GitHub__...` 工具组可读写仓库资源，但当前工具清单没有原生 `workflow_dispatch` 动作。每次以真实工具 schema 为准。
-- **当前 Relay 主路径：** `.github/workflows/controlled-workflow-dispatch-relay.yml` 在 main 中为 active，并直接支持 `workflow_dispatch`。Relay workflow ref 使用 `main`，输入字段为 `target_workflow`（目标 workflow 文件名）、`target_ref`（目标分支/commit ref）、`target_inputs`（JSON 字符串，缺省 `{}`）。Relay 完成校验后使用 `DISPATCH_TOKEN` 调用 GitHub API；必须检查 Relay Run/Job 日志的 HTTP 204，再核对目标 Run 的 event、ref 和完整 SHA。
+- **当前 Relay 主路径：** `.github/workflows/controlled-workflow-dispatch-relay.yml` 在 main 中为 active，并直接支持 `workflow_dispatch`。Relay workflow ref 使用 `main`，输入字段为 `target_workflow`（目标 workflow 文件名）、`target_ref`（目标分支/commit ref）、`target_inputs`（JSON 字符串，缺省 `{}`）。Relay workflow_dispatch 路径使用当前仓库受信 Relay；Relay Job 使用本次运行短时、仓库范围的 GitHub Actions token（Actions write）触发目标 workflow，不读取全局 Worker `GITHUB_TOKEN`。必须核对 HTTP 200（含 workflow_run_id）或历史 HTTP 204，并回读目标 Run 的 event、ref 和完整 SHA。PR #77 issue_comment 仅保留在原仓库作为 legacy。
 - **仓库内调用证据：** `.github/workflows/apply-v105.yml` 已通过 GitHub API 调用 Relay 的 `workflow_dispatch`，workflow ref 为 `main`，并传入上述三个输入。这是仓库内 workflow 到 Relay 的真实调用方式，不代表当前 ChatGPT Connector 或自建 MCP 已提供直接 dispatch 工具。
 - **PR #77 仅为 Legacy fallback：** Relay 仍保留 `issue_comment` 触发器，限 PR #77 且作者关联为 OWNER/MEMBER/COLLABORATOR，评论以 `/dispatch ` 开头。它不是唯一入口，也不是默认路径；不得再写成“固定唯一 Relay 入口”。
 - **自建 MCP endpoint 是独立资产：** `https://my-github-mcp.tianxinyuan881.workers.dev/mcp`。历史记录中曾成功执行 MCP initialize/tools/list 与只读 get_file；最近一次记录为 HTTP 1010 `browser_signature_banned`。Server 源码、当前工具 schema、认证/allowlist/写入授权及是否暴露 dispatch 均未验证。不得猜测工具名，不得把它与平台 Connector 混为一谈，也不得宣称当前可用或不存在。
