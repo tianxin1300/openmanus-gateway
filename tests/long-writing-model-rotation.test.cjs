@@ -15,10 +15,15 @@ test('long-writing llmCall reads finish_reason and rotates in the requested prov
   const slots = frontend.match(/const slots = \[([\s\S]*?)\n  \];/);
   assert.ok(slots, 'long-writing provider slots exist');
   assert.deepEqual([...slots[1].matchAll(/provider: "([^"]+)", model: "([^"]+)"/g)].map(m => [m[1], m[2]]), [
+    ['OpenRouter', 'z-ai/glm-5.3:free'],
+    ['OpenRouter', 'meta/muse-ember-1.1:free'],
+    ['OpenRouter', 'google/gemma-4-31b:free'],
     ['Groq', 'openai/gpt-oss-120b'],
     ['Groq', 'openai/gpt-oss-20b'],
+    ['Gemini', 'gemini-3.8-flash'],
     ['Gemini', 'gemini-3.5-flash-lite'],
-    ['OpenRouter', 'inclusionai/ling-3.2-flash:free']
+    ['英伟达', 'nvidia/nemotron-3-ultra-550b-a55b'],
+    ['英伟达', 'NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4']
   ]);
   assert.match(frontend, /writing_rotation: true, max_tokens: 4096/);
   assert.match(frontend, /CHAPTER_COMPLETE/);

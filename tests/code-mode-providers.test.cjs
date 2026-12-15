@@ -115,18 +115,14 @@ function loadCodeRunnerDO(fetchImpl) {
 }
 
 
-test('worker and frontend expose only the requested Groq, OpenRouter and NVIDIA model lists', () => {
-  const expectedGroq = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
+test('worker and frontend expose only the requested Groq, OpenRouter, Gemini and NVIDIA model lists', () => {
+  const expectedGroq = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
   const expectedOpenRouter = [
-    'inclusionai/ling-3.2-flash:free', 'particle-ai/particle-1:free',
-    'baidu/ernie-5.5-flash-preview:free', 'nvidia/nemotron-3-ultra:free',
-    'google/gemma-4-26b-a4b:free', 'nvidia/nemotron-3.5-super-vl:free'
+    'z-ai/glm-5.3:free', 'meta/muse-ember-1.1:free', 'google/gemma-4-31b:free'
   ];
   const expectedNvidia = [
-    'nemotron-3-super-550b-a55b', 'nemotron-3.5-super-vl-120b-a12b',
-    'nemotron-3.5-flash-30b-a3b', 'minimax-m3.1-flash',
-    'nemotron-3-nano-omni-30b-a3b', 'glm-5-3-flash', 'nemotron-3.5-bolt-e4b',
-    'laguna-xs-2.1', 'stepfun-step-5-preview', 'mistral-large-4', 'kimi-k3.1-pro'
+    'nvidia/nemotron-3-ultra-550b-a55b',
+    'NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4'
   ];
   const list = (source, key) => {
     const match = source.match(new RegExp(`${key}: \\[([\\s\\S]*?)\\]`));
@@ -140,9 +136,12 @@ test('worker and frontend expose only the requested Groq, OpenRouter and NVIDIA 
   const nvidiaBlock = nvidiaTail.match(/models: \[([\s\S]*?)\n\s*\], max:/);
   assert.ok(nvidiaBlock, 'NVIDIA list exists');
   assert.deepEqual([...nvidiaBlock[1].matchAll(/"([^"]+)"/g)].map(m => m[1]), expectedNvidia);
-  assert.ok(frontendSource.includes('"Groq": ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]'));
-  assert.ok(frontendSource.includes('"OpenRouter": ["inclusionai/ling-3.2-flash:free", "particle-ai/particle-1:free", "baidu/ernie-5.5-flash-preview:free", "nvidia/nemotron-3-ultra:free", "google/gemma-4-26b-a4b:free", "nvidia/nemotron-3.5-super-vl:free"]'));
-  assert.ok(frontendSource.includes('"英伟达": ["nemotron-3-super-550b-a55b", "nemotron-3.5-super-vl-120b-a12b", "nemotron-3.5-flash-30b-a3b", "minimax-m3.1-flash", "nemotron-3-nano-omni-30b-a3b", "glm-5-3-flash", "nemotron-3.5-bolt-e4b", "laguna-xs-2.1", "stepfun-step-5-preview", "mistral-large-4", "kimi-k3.1-pro"]'));
+  assert.ok(frontendSource.includes('"Groq": ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]'));
+  assert.ok(frontendSource.includes('"OpenRouter": ["z-ai/glm-5.3:free", "meta/muse-ember-1.1:free", "google/gemma-4-31b:free"]'));
+  assert.ok(frontendSource.includes('"Gemini": ["gemini-3.8-flash", "gemini-3.5-flash-lite"]'));
+  assert.ok(frontendSource.includes('"英伟达": ["nvidia/nemotron-3-ultra-550b-a55b", "NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4"]'));
+  assert.ok(frontendSource.includes('"Gemini": ["gemini-4-neon", "gemini-4-hydrogen"]'));
+  assert.ok(frontendSource.includes('"英伟达": ["moonshotai/kimi-k3.1-pro"]'));
   for (const old of ['nvidia/nemotron-3-ultra-550b-a55b:free', 'google/gemma-4-26b-a4b-it:free', 'liquid/lfm-3-1.7b:free', 'nvidia/nemotron-3.5-parse']) {
     assert.doesNotMatch(workerSource.match(/const WORK_MODELS = \{[\s\S]*?\n\};/)[0], new RegExp(old.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   }
@@ -832,6 +831,9 @@ function loadCodeLLM(respond = () => success()) {
       timeouts.push(ms);
       return undefined; // No AbortSignal timers are created.
     },
+    async tryGemini(_messages, _key, model) { globalThis.geminiCalls.push(model); return globalThis.geminiRespond(model); },
+    geminiCalls: [],
+    geminiRespond: () => null,
     async fetch(url, options) {
       const call = { url: String(url), options, body: JSON.parse(options.body) };
       calls.push(call);
@@ -839,9 +841,9 @@ function loadCodeLLM(respond = () => success()) {
     }
   });
   vm.runInContext(chatDefinitions + '\n' + modelProviderDefinitions + '\n' + codeDefinitions + '\n' +
-    'globalThis.subject = { codeLLM, CODE_OR_MODELS, CODE_GROQ_MODELS, EXTRA };',
+    'globalThis.subject = { codeLLM, CODE_OR_MODELS, CODE_GROQ_MODELS, CODE_GEMINI_MODELS, CODE_NVIDIA_MODELS, EXTRA };',
     context, { filename: 'worker-code-mode.vm.js', timeout: 1000 });
-  return { context, subject: context.subject, calls, timeouts };
+  return { context, subject: context.subject, calls, timeouts, geminiCalls: context.geminiCalls };
 }
 
 function success(content = '  mocked code reply  ') {
@@ -886,13 +888,25 @@ test('codeLLM: OpenRouter code models remain first and Groq models are available
     'nvidia/nemotron-3.5-super-vl:free'
   ];
   assert.deepEqual(Array.from(subject.CODE_OR_MODELS), expected);
-  assert.deepEqual(Array.from(subject.CODE_GROQ_MODELS), ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b']);
+  assert.deepEqual(Array.from(subject.CODE_GROQ_MODELS), ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
+  assert.deepEqual(Array.from(subject.CODE_GEMINI_MODELS), ['gemini-4-neon', 'gemini-4-hydrogen']);
+  assert.deepEqual(Array.from(subject.CODE_NVIDIA_MODELS), ['moonshotai/kimi-k3.1-pro']);
   const result = await subject.codeLLM({
     ...retiredProviderEnv, OPENROUTER_KEYS: 'or-key'
   }, messages);
   assertOpenRouterCalls(calls);
   assert.deepEqual(calls.map(call => call.body.model), expected);
   assert.equal(result.text, '');
+});
+
+test('codeLLM: Gemini code models rotate in the configured order after OpenRouter and Groq', async () => {
+  const { subject, context, calls, geminiCalls } = loadCodeLLM(() => failure());
+  context.geminiRespond = model => model === 'gemini-4-hydrogen' ? { text: 'gemini code reply', finish_reason: 'stop' } : null;
+  const result = await subject.codeLLM({ ...retiredProviderEnv, GEMINI_API_KEY: 'gem-key' }, messages);
+  assert.equal(calls.length, 0, 'OpenRouter and Groq have no configured keys');
+  assert.deepEqual(Array.from(geminiCalls), ['gemini-4-neon', 'gemini-4-hydrogen']);
+  assert.equal(result.from, 'Gemini · gemini-4-hydrogen');
+  assert.equal(result.text, 'gemini code reply');
 });
 
 test('codeLLM: when both retired provider and OpenRouter are configured, call OpenRouter directly', async () => {
@@ -926,31 +940,25 @@ test('codeLLM: OpenRouter network errors also never fall back to retired provide
   assert.ok(Array.from(result.tried).every(entry => entry.includes('mock network failure')));
 });
 
-test('codeLLM: CODE_MODELS keeps custom-first order and removes duplicates', async () => {
+test('codeLLM: legacy CODE_MODELS cannot override the approved fixed OpenRouter rotation', async () => {
   const { subject, calls } = loadCodeLLM(() => failure());
-  const defaults = Array.from(subject.CODE_OR_MODELS);
-  const custom = ['custom/code-a', 'custom/code-b'];
   const result = await subject.codeLLM({
     ...retiredProviderEnv,
     OPENROUTER_KEYS: 'or-key',
-    CODE_MODELS: ` ${custom[0]}, ${custom[1]},${custom[0]},${defaults[0]}, `
+    CODE_MODELS: 'custom/obsolete,custom/other'
   }, messages);
   assertOpenRouterCalls(calls);
-  assert.deepEqual(calls.map(call => call.body.model), [...new Set([...custom, ...defaults])]);
+  assert.deepEqual(calls.map(call => call.body.model), Array.from(subject.CODE_OR_MODELS));
   assert.equal(result.text, '');
 });
 
-test('codeLLM: first usable custom model succeeds without attempting later models', async () => {
-  const { subject, calls } = loadCodeLLM((call, index) => index === 0 ? failure(404) : success('custom reply'));
-  const result = await subject.codeLLM({
-    ...retiredProviderEnv,
-    OPENROUTER_KEYS: 'or-key',
-    CODE_MODELS: 'custom/missing,custom/working'
-  }, messages);
+test('codeLLM: a failed OpenRouter primary advances to the configured second model', async () => {
+  const { subject, calls } = loadCodeLLM((call, index) => index === 0 ? failure(404) : success('backup reply'));
+  const result = await subject.codeLLM({ ...retiredProviderEnv, OPENROUTER_KEYS: 'or-key' }, messages);
   assertOpenRouterCalls(calls);
-  assert.deepEqual(calls.map(call => call.body.model), ['custom/missing', 'custom/working']);
-  assert.equal(result.text, 'custom reply');
-  assert.equal(result.from, 'OpenRouter · custom/working');
+  assert.deepEqual(calls.map(call => call.body.model), ['z-ai/glm-5.3:free', 'meta/muse-ember-1.1:free']);
+  assert.equal(result.text, 'backup reply');
+  assert.equal(result.from, 'OpenRouter · meta/muse-ember-1.1:free');
 });
 
 test('codeLLM: retains the Groq target loop after OpenRouter', async () => {

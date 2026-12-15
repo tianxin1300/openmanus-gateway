@@ -13,13 +13,17 @@ const routeStart = worker.indexOf('async function tryAllFree(');
 const routeEnd = worker.indexOf('// ================= v34 连接器', routeStart);
 const route = worker.slice(routeStart, routeEnd);
 
-test('all chat requests use only Groq primary, Groq backup, Gemini, then OpenRouter', () => {
+test('all chat requests rotate OpenRouter, Groq, Gemini, then NVIDIA', () => {
   assert.match(handler, /canonicalRotation: !writingRotation/);
   assert.match(worker, /canonicalRotation: true/); // hot-news validation retries use the same provider chain
-  assert.match(route, /opts\.canonicalRotation \? \["Groq", "Gemini", "OpenRouter"\]/);
+  assert.match(route, /opts\.canonicalRotation \? \["OpenRouter", "Groq", "Gemini", "NVIDIA"\]/);
   assert.match(route, /openai\/gpt-oss-120b", "openai\/gpt-oss-20b/);
+  assert.match(route, /gemini-3\.8-flash/);
   assert.match(route, /gemini-3\.5-flash-lite/);
-  assert.match(route, /inclusionai\/ling-3\.2-flash:free/);
+  assert.match(route, /z-ai\/glm-5\.3:free/);
+  assert.match(route, /meta\/muse-ember-1\.1:free/);
+  assert.match(route, /google\/gemma-4-31b:free/);
+  assert.match(route, /NVIDIA-Nemotron-3\.5-Super-VL-120B-A12B-NVFP4/);
   assert.match(route, /modelOnly: opts\.canonicalRotation \|\| opts\.modelOnly/);
 });
 

@@ -405,16 +405,10 @@ function workRuntime() {
 }
 // 工作用模型：仅保留用户指定的 Groq 官方与 OpenRouter 免费文本模型。
 const WORK_MODELS = {
-  groq: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
-  openrouter: [
-    "inclusionai/ling-3.2-flash:free",
-    "particle-ai/particle-1:free",
-    "baidu/ernie-5.5-flash-preview:free",
-    "nvidia/nemotron-3-ultra:free",
-    "google/gemma-4-26b-a4b:free",
-    "nvidia/nemotron-3.5-super-vl:free"
-  ],
-  gemini: ["gemini-3.5-flash-lite"]
+  groq: ["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
+  openrouter: ["z-ai/glm-5.3:free", "meta/muse-ember-1.1:free", "google/gemma-4-31b:free"],
+  gemini: ["gemini-3.8-flash", "gemini-3.5-flash-lite"],
+  geminiCode: ["gemini-4-neon", "gemini-4-hydrogen"]
 };
 // ===== v100：代码助手（只加不改）=====
 // 不动 WORK_SYSTEM_PROMPT（飞书 / 待办 / 地图 / 文件解读都靠它）和原来的聊天模型轮换。
@@ -426,35 +420,29 @@ const WORK_MODELS = {
 const CODE_MODEL_ID = "claude-sonnet-4-5";
 const CODE_SYSTEM_PROMPT = "你是一个专业的代码助手，只负责写代码。用户说什么功能，你就直接给完整、可运行的代码，不要只讲思路；改完直接给完整代码（整份文件，不要省略，不要写“其余不变”）。不要删掉原有功能。代码放在带语言标记的 ``` 代码块里，代码块外最多写一两句说明。";
 const CODE_OR_MODELS = [
-  "particle-ai/particle-1:free",
-  "baidu/ernie-5.5-flash-preview:free",
-  "nvidia/nemotron-3.5-super-vl:free"
+  "z-ai/glm-5.3:free",
+  "meta/muse-ember-1.1:free",
+  "nvidia/nemotron-3.5-lightning:free"
 ];
-const CODE_GROQ_MODELS = [
-  "openai/gpt-oss-120b",
-  "openai/gpt-oss-20b",
-  "qwen/qwen3.8-27b"
-];
-const CODE_NVIDIA_MODELS = [
-  "nemotron-3-super-550b-a55b",
-  "nemotron-3.5-super-vl-120b-a12b",
-  "minimax-m3.1-flash",
-  "glm-5-3-flash",
-  "laguna-xs-2.1",
-  "stepfun-step-5-preview",
-  "mistral-large-4",
-  "kimi-k3.1-pro"
-];
+const CODE_GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
+const CODE_GEMINI_MODELS = ["gemini-4-neon", "gemini-4-hydrogen"];
+const CODE_NVIDIA_MODELS = ["moonshotai/kimi-k3.1-pro"];
 const CODE_PUSH_LIMIT = 40000;   // 被改的原文件超过这个字数，不让模型整份重写，也不推送
 async function codeLLM(env, msgs, budgetMs) {
   const tried = [], t0 = Date.now(), budget = Math.max(15000, Number(budgetMs) || 110000), targets = [];
-  for (const m of [...new Set([...getKeys(env.CODE_MODELS), ...CODE_OR_MODELS])]) targets.push({ name: "OpenRouter", url: "https://openrouter.ai/api/v1/chat/completions", keys: getKeys(env.OPENROUTER_KEYS), model: m });
+  for (const m of CODE_OR_MODELS) targets.push({ name: "OpenRouter", url: "https://openrouter.ai/api/v1/chat/completions", keys: getKeys(env.OPENROUTER_KEYS), model: m });
   for (const m of CODE_GROQ_MODELS) targets.push({ name: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", keys: getKeys(env.GROQ_KEYS || env.GROQ_API_KEY), model: m });
+  for (const m of CODE_GEMINI_MODELS) targets.push({ name: "Gemini", url: "", keys: getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY), model: m });
   for (const m of CODE_NVIDIA_MODELS) targets.push({ name: "NVIDIA", url: "https://integrate.api.nvidia.com/v1/chat/completions", keys: getKeys(env.NVIDIA_KEYS), model: m });
   for (const t of targets) {
     for (const key of t.keys) {
       const left = budget - (Date.now() - t0); if (left < 8000) return { text: "", tried };
       try {
+        if (t.name === "Gemini") {
+          const result = await tryGemini(msgs, key, t.model, { details: true, modelOnly: true, maxTokens: 16000 });
+          if (!result || !result.text) { tried.push(t.name + "·" + t.model + " 空回复/请求失败"); continue; }
+          return { text: result.text, from: t.name + " · " + t.model, truncated: result.finish_reason === "length", tried };
+        }
         const r = await modelProviderFetch(t.url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key }, body: JSON.stringify({ model: t.model, messages: msgs, temperature: 0.2, max_tokens: 16000 }), signal: T(Math.min(60000, left)) }, t.name);
         if (!r.ok) { tried.push(t.name + "·" + t.model + " HTTP " + r.status); if (r.status === 404) break; continue; }
         const j = await r.json().catch(() => null), c = j && j.choices && j.choices[0];
@@ -5086,14 +5074,8 @@ async function modelProviderFetch(raw, init = {}, provider = "") {
   return fetch(target, { ...(init || {}), redirect: "error" });
 }
 
-async function getGroqModel(key) {
-  return cached("groq:" + key.slice(-6), async () => {
-    try {
-      const r = await modelProviderFetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: "Bearer " + key }, signal: T(8000) }, "Groq");
-      const ids = ((await r.json()).data || []).map((x) => x.id);
-      return pickGood(ids, WORK_MODELS.groq) || WORK_MODELS.groq[0];
-    } catch { return "openai/gpt-oss-120b"; }
-  });
+async function getGroqModel(_key) {
+  return WORK_MODELS.groq[0];
 }
 async function getOpenRouterModel(key) {
   return cached("or:" + key.slice(-6), async () => {
@@ -5113,12 +5095,11 @@ async function getGeminiModel(key) {
         const names = ((await r.json()).models || [])
           .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
           .map((m) => m.name.replace("models/", ""));
-        const pick = names.find((n) => n.includes("3.5-flash-lite")) || names.find((n) => n.includes("flash-lite-latest")) || names.find((n) => n.includes("3-flash")) ||
-          names.find((n) => n.includes("flash") && !n.includes("image") && !n.includes("lite") && !n.includes("2.5")) || names.find((n) => n.includes("flash")) || names[0];
+        const pick = WORK_MODELS.gemini.find((n) => names.includes(n));
         if (pick) return { ver, model: pick, all: names.slice(0, 12) };
       }
     } catch {}
-    return { ver: "v1", model: "gemini-3.5-flash-lite", all: [] };
+    return { ver: "v1", model: WORK_MODELS.gemini[0], all: [] };
   });
 }
 
@@ -5285,17 +5266,8 @@ const EXTRA = [
     { name: "DeepSeek", url: "https://api.deepseek.com/chat/completions", keys: "DEEPSEEK_KEYS", models: ["deepseek-chat"], max: 8192 },
     { name: "Zhipu", url: "https://open.bigmodel.cn/api/paas/v4/chat/completions", keys: "ZHIPU_KEYS", models: ["glm-4.7-flash", "glm-4.6v-flash"], max: 16384 }, // v17: 你拍的图里 AskZ 说免费就这 2 个，4.5-flash 已是旧的
     { name: "NVIDIA", url: "https://integrate.api.nvidia.com/v1/chat/completions", keys: "NVIDIA_KEYS", models: [
-      "nemotron-3-super-550b-a55b",
-      "nemotron-3.5-super-vl-120b-a12b",
-      "nemotron-3.5-flash-30b-a3b",
-      "minimax-m3.1-flash",
-      "nemotron-3-nano-omni-30b-a3b",
-      "glm-5-3-flash",
-      "nemotron-3.5-bolt-e4b",
-      "laguna-xs-2.1",
-      "stepfun-step-5-preview",
-      "mistral-large-4",
-      "kimi-k3.1-pro"
+      "nvidia/nemotron-3-ultra-550b-a55b",
+      "NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4"
     ], max: 32768 },
     // GitHubModels 已移除：models.github.ai 对所有请求（含 /catalog/models、无鉴权、假 token）一律回 200 + text/plain "OK"，
     // models.inference.ai.azure.com 无 DNS 记录（Cloudflare 530 / error 1016）——两个入口都不可用，等官方修好再加回
@@ -5765,12 +5737,12 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
   oai.Zhipu = { ...oai.Zhipu, nsMs: 20000 };   // v98e-tools：非流式（飞书群问答）智谱最多等 20 秒，不再默认等 60 秒；网页流式不受影响   // v93：火山模型可用 VOLCANO_MODEL 改
   // 用户在前端选了供应商 + 具体模型：先试这个模型，通了就用；不通再按原来的顺序兜底
   const skipSet = new Set(opts.skip || []);   // v93：只给“测试备用”口令用，跳过指定来源
-  const order = (opts.canonicalRotation ? ["Groq", "Gemini", "OpenRouter"] : (opts.providerOnly ? (requested && SRC_ORDER.includes(requested) ? [requested] : []) : (requested && SRC_ORDER.includes(requested) ? [requested, ...SRC_ORDER.filter((x) => x !== requested && !AUTO_SKIP.has(x))] : SRC_ORDER.filter((x) => !AUTO_SKIP.has(x))))).filter((x) => !skipSet.has(x));
+  const order = (opts.canonicalRotation ? ["OpenRouter", "Groq", "Gemini", "NVIDIA"] : (opts.providerOnly ? (requested && SRC_ORDER.includes(requested) ? [requested] : []) : (requested && SRC_ORDER.includes(requested) ? [requested, ...SRC_ORDER.filter((x) => x !== requested && !AUTO_SKIP.has(x))] : SRC_ORDER.filter((x) => !AUTO_SKIP.has(x))))).filter((x) => !skipSet.has(x));
   const pick = (name, list) => {
     if (opts.canonicalRotation) {
-      if (name === "Groq") return ["openai/gpt-oss-120b", "openai/gpt-oss-20b"].filter((x) => list.includes(x));
-      if (name === "Gemini") return ["gemini-3.5-flash-lite"];
-      if (name === "OpenRouter") return ["inclusionai/ling-3.2-flash:free"].filter((x) => list.includes(x));
+      if (name === "Groq") return WORK_MODELS.groq.filter((x) => list.includes(x));
+      if (name === "OpenRouter") return WORK_MODELS.openrouter.filter((x) => list.includes(x));
+      if (name === "NVIDIA") return ["nvidia/nemotron-3-ultra-550b-a55b", "NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4"].filter((x) => list.includes(x));
       return [];
     }
     if (name === requested && opts.modelOnly && opts.model && list.includes(opts.model)) return [opts.model];
@@ -5804,6 +5776,7 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
                 if (!r.streamed) { all += r.text; await emit(r.text); }
                 partial = all || r.text; hops++; attempts++;
                 if (name === "Groq" && model === "openai/gpt-oss-20b") continue providerLoop;
+                if (name === "Groq" && model === "openai/gpt-oss-20b") continue providerLoop;
                 continue;
               }
               if (r.err && r.streamed && hops < (opts.canonicalRotation ? 3 : 2) && all.trim()) { hops++; partial = all; attempts++; continue; }   // 写到一半断了：换下一个模型接着写
@@ -5818,14 +5791,24 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
       continue;
     }
     if (name === "Gemini") {
-      for (const key of getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY)) { if (opts.abortAt && Date.now() > opts.abortAt) break; const r = await tryGemini(withCode(build()), key, opts.canonicalRotation ? "gemini-3.5-flash-lite" : (name === requested ? opts.model : ""), { details: true, modelOnly: opts.canonicalRotation || opts.modelOnly, maxTokens: opts.maxTokens }); dbgStat("Gemini", !!r, "没返回内容（过载 / 限流 / 超时）"); if (r && r.text) {
-          if (opts.canonicalRotation && r.finish_reason === "length") {
-            if (wantStream) await emit2(r.text); else all += r.text;
-            partial = all || r.text; hops++; attempts++; continue providerLoop;
+      const geminiModels = opts.canonicalRotation ? WORK_MODELS.gemini : [name === requested && opts.model ? opts.model : ""];
+      for (const key of getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY)) {
+        for (const geminiModel of geminiModels) {
+          if (opts.abortAt && Date.now() > opts.abortAt) break;
+          const r = await tryGemini(withCode(build()), key, geminiModel, { details: true, modelOnly: opts.canonicalRotation || opts.modelOnly, maxTokens: opts.maxTokens });
+          dbgStat("Gemini", !!r, "没返回内容（过载 / 限流 / 超时）");
+          if (r && r.text) {
+            if (opts.canonicalRotation && r.finish_reason === "length") {
+              if (wantStream) await emit2(r.text); else all += r.text;
+              partial = all || r.text; hops++; attempts++; continue;
+            }
+            if (wantStream && partial) await emit2(r.text);
+            return { text: (opts.canonicalRotation && (all || r.text)) || r.text, from: "Gemini:" + (geminiModel || ""), streamed: !!(wantStream && partial), err: "", resumed: hops > 0, finish_reason: r.finish_reason || "" };
           }
-          if (wantStream && partial) await emit2(r.text);
-          return { text: (opts.canonicalRotation && (all || r.text)) || r.text, from: "Gemini", streamed: !!(wantStream && partial), err: "", resumed: hops > 0, finish_reason: r.finish_reason || "" };
-        } attempts++; }
+          attempts++;
+        }
+      }
+      continue;
     } else if (name === "Coze") {
       if (!env.COZE_API_TOKEN || !env.COZE_BOT_ID) continue;
       const ck = cbKey("Coze", "bot", env.COZE_API_TOKEN);
@@ -12560,7 +12543,7 @@ async function handle(request, env, ctx) {
       });
       const nvidia = probe("nvidia", async () => {
         const keys = getKeys(env.NVIDIA_KEYS); if (!keys.length) return { hasKey: false };
-        return await chatProbe("https://integrate.api.nvidia.com/v1/chat/completions", keys[0], "nemotron-3-super-550b-a55b");
+        return await chatProbe("https://integrate.api.nvidia.com/v1/chat/completions", keys[0], "nvidia/nemotron-3-ultra-550b-a55b");
       });
       // v99s：Poe / Coze / 火山豆包 / Dify 的探针（和其它 agent 同一个结构；Dify 只读应用信息，不消耗对话额度）
       const volcano = probe("volcano", async () => { const keys = getKeys(env.VOLCANO_API_KEY); if (!keys.length) return { hasKey: false }; return await chatProbe("https://ark.cn-beijing.volces.com/api/v3/chat/completions", keys[0], volcanoModels(env)[0]); });
