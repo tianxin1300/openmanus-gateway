@@ -9313,12 +9313,14 @@ async function fsLLMMsgs(env, msgs, info, total, accept) {      // 多轮 messag
     launch();
   });
 }
-// ===== v99z 模型探针：/api/debug/llmprobe?token=REG_TOKEN —— 对 7 个模型源（Zhipu / Groq / OpenRouter / Gemini / NVIDIA / Coze / Volcano）各发一条“在线?”，逐个报谁通 / 耗时 / 为什么不通（status / hasKey / error）；不返回任何密钥值 =====
+// ===== llmprobe：8 个活动模型源串行探测；GitHub Models 仅保留退役标记，不发请求 =====
 async function llmProbeReport(env, url) {
   const tok = String(url.searchParams.get("token") || "").trim(), want = String(env.REG_TOKEN || "").trim();
   if (!want || tok !== want) return json({ ok: false, msg: "token 不对：要 ?token=REG_TOKEN（Worker 没配 REG_TOKEN 就用不了）" }, 403);
+  const PROBE_REVISION = "llmprobe-2026-12-15-retired-github-models-v1";
+  if (url.searchParams.get("meta") === "1") return json({ ok: true, probe_revision: PROBE_REVISION, providers: ["Groq", "Gemini", "OpenRouter", "NVIDIA", "Zhipu", "GitHub Models (retired)", "Coze", "Volcano", "Dify"] });
   const PROBE_MS = 30000, probeMsgs = [{ role: "user", content: "你好" }];
-  const PROBE_SRCS = ["Groq", "Gemini", "OpenRouter", "NVIDIA", "Zhipu", "GitHub Models", "Coze", "Volcano", "Dify"];
+  const PROBE_SRCS = ["Groq", "Gemini", "OpenRouter", "NVIDIA", "Zhipu", "Coze", "Volcano", "Dify"];
   const mask = (raw, key) => { let v = String(raw == null ? "" : raw); if (key) v = v.split(String(key)).join("***"); return v.replace(/Bearer\s+[A-Za-z0-9._\-]{8,}/gi, "Bearer ***").replace(/\bsk-[A-Za-z0-9._\-]{8,}/g, "sk-***").replace(/[A-Za-z0-9_\-]{40,}/g, "***").replace(/\s+/g, " ").trim().slice(0, 500); };
   const timeoutOf = (e) => !!e && (e.name === "TimeoutError" || e.name === "AbortError" || /timeout|aborted/i.test(String(e.message || "")));
   const fail = (status, raw, key) => ({ status: status == null ? "error" : status, error_raw: mask(raw, key) || ("HTTP " + status) });
@@ -9357,7 +9359,6 @@ async function llmProbeReport(env, url) {
     if (name === "Gemini") return await probeGemini();
     if (name === "Coze") return await probeCoze();
     if (name === "Dify") return await probeDify();
-    if (name === "GitHub Models") return await probeCompat(name, { url: "https://models.github.ai/inference/chat/completions", provider: "GitHubModels", keyEnv: "GH_PAT", model: "openai/gpt-4o-mini" });
     const specs = {
       Groq: { url: "https://api.groq.com/openai/v1/chat/completions", keyEnv: "GROQ_KEYS", model: (WORK_MODELS.groq || [])[0] },
       OpenRouter: { url: "https://openrouter.ai/api/v1/chat/completions", keyEnv: "OPENROUTER_KEYS", model: (WORK_MODELS.openrouter || [])[0] },
@@ -9369,8 +9370,9 @@ async function llmProbeReport(env, url) {
   };
   const rows = [];
   for (const name of PROBE_SRCS) { const started = Date.now(), r = await probeSource(name); rows.push({ source: name, ok: !!r.reply, status: r.status == null ? "error" : r.status, configured: r.configured !== false && r.status !== "not_configured", ms: r.ms == null ? Date.now() - started : r.ms, model: r.model || "", reply: r.reply || "", ...(r.error_raw ? { error_raw: r.error_raw } : {}) }); }
-  const poeConfigured = getKeys(env.POE_API_KEY || env.POE_KEYS).length > 0;
-  return json({ ok: true, at: new Date().toISOString(), prompt: "你好", execution: "serial", order: PROBE_SRCS, poe: { configured: poeConfigured, status: poeConfigured ? "configured_but_disabled" : "not_configured", error_raw: poeConfigured ? "检测到 POE_API_KEY，但 Poe 已从轮换摘除；未发起请求" : "未配置 POE_API_KEY / POE_KEYS；未发起任何 Poe 请求" }, summary: rows.filter((x) => x.ok).length + "/" + rows.length + " 个源成功回复", rows });
+  rows.splice(5, 0, { source: "GitHub Models", ok: false, status: "retired", configured: false, ms: 0, model: "", reply: "", error_raw: "GitHub Models 已退役；未发起请求" });
+  const order = [...PROBE_SRCS.slice(0, 5), "GitHub Models (retired)", ...PROBE_SRCS.slice(5)];
+  return json({ ok: true, at: new Date().toISOString(), probe_revision: PROBE_REVISION, prompt: "你好", execution: "serial", order, summary: rows.filter((x) => x.ok).length + "/" + rows.length + " 个源成功回复", rows });
 }
 // 热榜：只取缓存里的前 n 条（各平台按名次轮流取，保证每个平台都有），给模型总结 / 写进文档的都是这一份
 async function hotTop(env, n) {
