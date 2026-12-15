@@ -191,7 +191,7 @@ async function callback(request, env, url) {
       authorizedInstallation = rows.find(item => String(item.id) === installationId && String(item.app_id) === config.appId) || null;
       if (authorizedInstallation || rows.length < 100) break;
     }
-    if (!authorizedInstallation) throw new Error("The signed-in GitHub user does not have access to this GitHub App installation");
+    if (!authorizedInstallation) { const error = new Error("The signed-in GitHub user does not have access to this GitHub App installation"); error.status = 403; throw error; }
     const jwt = await appJwt(env);
     const installation = await githubRequest("/app/installations/" + installationId, jwt);
     const token = await installationToken(env, installationId);
