@@ -1027,9 +1027,8 @@ function loadMenu({ on = false, selected = 'Groq', studioPresent = true, selecti
   const label = element();
   const htmlMenu = extract(frontendSource, 'id="model-list"', '</div></section>');
   const providerNames = [...htmlMenu.matchAll(/data-model="([^"]+)"/g)].map(match => match[1]);
-  assert.ok(providerNames.includes('肖恩AI'), 'Ordinary-chat 肖恩AI button must remain in HTML');
-  // Include legacy IDs to ensure the helper and menu handle both aliases as well.
-  const buttons = new Map([...new Set([...providerNames, 'retired provider', 'retired provider'])].map(provider => {
+  assert.ok(!providerNames.includes('肖恩AI'), 'Retired provider must not remain in HTML');
+  const buttons = new Map(providerNames.map(provider => {
     const button = element('button', provider);
     list.appendChild(button);
     return [provider, button];
