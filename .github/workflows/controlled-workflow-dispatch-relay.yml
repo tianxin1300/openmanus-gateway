@@ -211,7 +211,7 @@ jobs:
             exit 1
           }
           python3 - <<'PY'
-          import base64, json, os, urllib.error, urllib.request
+          import base64, json, os, re, urllib.error, urllib.request
           from urllib.parse import quote
           repo = os.environ.get("CURRENT_REPOSITORY", "")
           if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
