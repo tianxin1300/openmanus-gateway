@@ -71,7 +71,7 @@ test('installation preparation dispatch is main-only and requires exact one-run 
   const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
   assert.match(relay, /explicit_installation = lower == "installation-environment-prepare\.yml"/);
   assert.match(relay, /not explicit_installation and lower not in production_deploys/);
-  assert.match(relay, /if ref != "main" or set\(inputs\) != \{"request_id", "ref", "authorize_installation"\} or inputs\.get\("ref"\) != "main":/);
+  assert.match(relay, /if ref != "main" or set\(inputs\) != required or inputs\.get\("ref"\) != "main":/);
   assert.match(relay, /inputs\.get\("authorize_installation"\) != "yes"/);
   assert.match(relay, /agentos-install-main-\[a-z0-9-\]\{8,80\}/);
 });
