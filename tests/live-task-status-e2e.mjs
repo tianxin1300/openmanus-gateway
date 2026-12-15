@@ -35,7 +35,7 @@ function consumeBlock(block) {
     }
     assert.equal(payload.task_id, taskId, type + " must carry the server task id");
     assert.ok(payload.server_time, type + " must carry server_time");
-    events.push({ type, server_time: payload.server_time, provider: payload.provider || "", model: payload.model || "", attempt: payload.attempt || 0, chars_written: payload.chars_written || payload.total_chars || 0, error_code: payload.error_code || "", duration_ms: payload.duration_ms ?? null });
+    events.push({ type, task_id: payload.task_id || "", server_time: payload.server_time, provider: payload.provider || "", model: payload.model || "", attempt: payload.attempt || 0, chars_written: payload.chars_written || payload.total_chars || 0, error_code: payload.error_code || "", duration_ms: payload.duration_ms ?? null });
     if (type === "model_start") {
       assert.ok(payload.provider, "model_start must include provider");
       assert.ok(payload.model, "model_start must include model");
@@ -98,7 +98,8 @@ try {
   assert.equal(events[0]?.type, "task_created", "the first real status event must be task_created");
   assert.equal(events[1]?.type, "task_queued", "task_queued must immediately follow task_created");
   const realTaskId = events[0]?.task_id;
-  assert.ok(realTaskId && Number.isFinite(Date.parse(events[0]?.server_time || "")), "first status must include task_id and server_time");
+  assert.equal(realTaskId, taskId, "first status must include the exact server task_id");
+  assert.ok(Number.isFinite(Date.parse(events[0]?.server_time || "")), "first status must include server_time");
   assert.ok(events.every(x => x.task_id === realTaskId && Number.isFinite(Date.parse(x.server_time || ""))), "all status events must retain task_id and server_time");
   assert.ok(totalChars >= 2000, "real long task must generate at least 2000 characters; got " + totalChars);
   const progressEvents = events.filter(x => x.type === "token_progress");
