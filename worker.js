@@ -5066,7 +5066,7 @@ async function feishuRead(env, f) {
 
 const MODEL_PROVIDER_HOSTS = new Set([
   "api.groq.com", "openrouter.ai", "api.cerebras.ai", "api.deepseek.com", "open.bigmodel.cn",
-  "integrate.api.nvidia.com", "generativelanguage.googleapis.com", "api.poe.com",
+  "integrate.api.nvidia.com", "generativelanguage.googleapis.com", 
   "ark.cn-beijing.volces.com", "speed25.toter.me", "api-119.supxh.xin", "api.anthropic.com",
   "api.coze.cn", "api.coze.com", "fanyi-api.baidu.com", "openapi.youdao.com",
   "api-inference.huggingface.co", "image.pollinations.ai"
@@ -5075,7 +5075,7 @@ function modelProviderUrl(raw, provider = "") {
   let target;
   try { target = new URL(String(raw)); } catch { throw new Error("模型供应商 URL 无效"); }
   const host = target.hostname.toLowerCase();
-  const configuredProvider = ["Toter", "Toter2", "Coze", "Dify", "Tgmeng", "ShanghaiBus", "Kaggle"].includes(String(provider));
+  const configuredProvider = ["Toter", "Toter2", "Coze", "Dify", "Tgmeng", "ShanghaiBus", "GitHubModels"].includes(String(provider));
   const privateOrLocal = rpPrivate(host) || host.includes(":") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
   if (target.protocol !== "https:" || target.username || target.password || target.port || target.hash || privateOrLocal ||
       (!MODEL_PROVIDER_HOSTS.has(host) && !configuredProvider)) {
@@ -5280,9 +5280,6 @@ async function claudeStream(key, model, system, messages, emit) {
   return { text, refusal, err, streamed: !!text };
 }
 const RIVA_MODEL = "nvidia/riva-translate-4b-instruct-v2";   // v29：翻译专用，不进聊天模型排队，见 rivaTranslate()
-// v93：Poe 默认用的机器人名（Poe 的“模型名”就是机器人名）。名字不对或想换，在 Worker 环境变量 POE_MODELS 里填，逗号分隔，不用改代码
-const POE_DEFAULT_MODELS = ["GPT-4o-mini", "Gemini-2.5-Flash"];
-const poeModels = (env) => { const l = getKeys(env && env.POE_MODELS); return l.length ? l : POE_DEFAULT_MODELS; };
 const VOLCANO_DEFAULT_MODELS = ["doubao-seed-1.6-flash"];   // v93：火山方舟（豆包）。想换模型/接入点在环境变量 VOLCANO_MODEL 里填，逗号分隔
 const volcanoModels = (env) => { const l = getKeys(env && env.VOLCANO_MODEL); return l.length ? l : VOLCANO_DEFAULT_MODELS; };
 // v102：肖恩AI（go.toter.me，OpenAI 兼容中转站）。Key 只放环境变量 TOTER_API_KEY（多个用逗号分隔）；可选 TOTER_BASE（主接口，默认 https://speed25.toter.me）、TOTER_BASE_BACKUP（备用接口，默认 https://api-119.supxh.xin）、TOTER_MODELS（逗号分隔，默认使用下方列表）。
@@ -5317,17 +5314,16 @@ const EXTRA = [
     ], max: 32768 },
     // GitHubModels 已移除：models.github.ai 对所有请求（含 /catalog/models、无鉴权、假 token）一律回 200 + text/plain "OK"，
     // models.inference.ai.azure.com 无 DNS 记录（Cloudflare 530 / error 1016）——两个入口都不可用，等官方修好再加回
-    { name: "Poe", url: "https://api.poe.com/v1/chat/completions", keys: "POE_API_KEY", models: POE_DEFAULT_MODELS, max: 8192, ms: 10000 },   // v93 备用：只放环境变量 POE_API_KEY
     { name: "Volcano", url: "https://ark.cn-beijing.volces.com/api/v3/chat/completions", keys: "VOLCANO_API_KEY", models: VOLCANO_DEFAULT_MODELS, max: 8192, ms: 10000 },   // v93 备用：火山豆包，只放环境变量 VOLCANO_API_KEY
     { name: "Toter", url: TOTER_DEFAULT_BASE + "/v1/chat/completions", keys: "TOTER_API_KEY", models: TOTER_DEFAULT_MODELS, max: 8192, ms: 10000 },
     { name: "Toter2", url: TOTER_BACKUP_BASE + "/v1/chat/completions", keys: "TOTER_API_KEY", models: TOTER_DEFAULT_MODELS, max: 8192, ms: 10000 },   // v103：肖恩AI 备用接口   // v102 备用：肖恩AI，只放环境变量 TOTER_API_KEY（真正调用时地址/模型取 toterUrl / toterModels）
   ];
 
 // 前端“模型”面板发来的 provider 名 → 内部来源名
-const PROVIDER_ALIAS = { groq: "Groq", gemini: "Gemini", openrouter: "OpenRouter", nvidia: "NVIDIA", "英伟达": "NVIDIA", zhipu: "Zhipu", "智谱": "Zhipu", cerebras: "Cerebras", deepseek: "DeepSeek", claude: "Claude", poe: "Poe", coze: "Coze", "扣子": "Coze", volcano: "Volcano", "火山": "Volcano", "火山豆包": "Volcano", "豆包": "Volcano", doubao: "Volcano", toter: "Toter", "肖恩": "Toter", "肖恩ai": "Toter", toter2: "Toter2", "肖恩ai备用": "Toter2" };
+const PROVIDER_ALIAS = { groq: "Groq", gemini: "Gemini", openrouter: "OpenRouter", nvidia: "NVIDIA", "英伟达": "NVIDIA", zhipu: "Zhipu", "智谱": "Zhipu", cerebras: "Cerebras", deepseek: "DeepSeek", claude: "Claude", coze: "Coze", "扣子": "Coze", volcano: "Volcano", "火山": "Volcano", "火山豆包": "Volcano", "豆包": "Volcano", doubao: "Volcano", toter: "Toter", "肖恩": "Toter", "肖恩ai": "Toter", toter2: "Toter2", "肖恩ai备用": "Toter2" };
 const normProvider = (p) => PROVIDER_ALIAS[String(p || "").toLowerCase().replace(/\s+/g, "")] || "";
-// v93：Poe / Coze / 火山豆包 排在 Gemini 之后、Kaggle 之前（Kaggle 在 tryAllFree 全部失败后才用）。前面的都挂了才轮到它们，不抢额度
-const SRC_ORDER = ["Groq", "OpenRouter", "Cerebras", "DeepSeek", "Zhipu", "NVIDIA", "Gemini", "Poe", "Coze", "Volcano", "Toter", "Toter2", "CFAI", "Claude"];
+// 供应商轮换列表：Poe 未配置并已摘除，Kaggle 不参与任何模型轮换。
+const SRC_ORDER = ["Groq", "OpenRouter", "Cerebras", "DeepSeek", "Zhipu", "NVIDIA", "Gemini", "Coze", "Volcano", "Toter", "Toter2", "CFAI", "Claude"];
 // v101：GitHub Models 摘掉——两个入口都不可用（详见 EXTRA 里的说明），探针退回 7 源
 const AUTO_SKIP = new Set([]);
 
@@ -5590,7 +5586,7 @@ async function mtRun(one, env, text, to, gap) {
   return outs.join("\n");
 }
 // v95：翻译主力 = 聚合体模型（Groq gpt-oss-120b → OpenRouter → Gemini，跟聊天同一套）；百度 → 有道 → Riva 只在聚合体都没返回时才用
-const AGG_TR_SKIP = ["Cerebras", "DeepSeek", "Zhipu", "NVIDIA", "Poe", "Coze", "Volcano", "Toter", "Toter2", "CFAI", "Claude"];   // 只留 Groq / OpenRouter / Gemini
+const AGG_TR_SKIP = ["Cerebras", "DeepSeek", "Zhipu", "NVIDIA", "Coze", "Volcano", "Toter", "Toter2", "CFAI", "Claude"];   // 只留 Groq / OpenRouter / Gemini
 function trDir(text) { return cjkRatio(String(text || "")) > 0.5 ? "en" : "zh"; }   // 中文 > 50% 当中文翻英文；否则当英文翻中文
 async function aggTranslate(env, text, to) {
   const srcLang = to === "en" ? "中文" : "英文", dstLang = to === "en" ? "英文" : "简体中文";
@@ -5755,10 +5751,9 @@ function stripLastUser(msgs, prefix, repl = "") {
   else if (Array.isArray(m.content)) next[i] = { ...m, content: m.content.map((x) => x && x.type === "text" && typeof x.text === "string" ? { ...x, text: x.text.replace(prefix, repl) } : x) };
   return next;
 }
-// 口令“测试备用[ Poe|Coze|火山]：xxx”：不带名字 = Poe / Coze / 火山豆包 三个各测一遍；带名字 = 只测那一个（不会悄悄换成别的）
+// 口令“测试备用[Coze|火山]：xxx”：只测指定的备用供应商，不做隐式轮换。
 async function runBackupTest(env, msgs, which) {
   const defs = [
-    { id: "Poe", label: "Poe", ok: () => getKeys(env.POE_API_KEY).length > 0, miss: "POE_API_KEY" },
     { id: "Coze", label: "Coze", ok: () => !!(env.COZE_API_TOKEN && env.COZE_BOT_ID), miss: "COZE_API_TOKEN / COZE_BOT_ID" },
     { id: "Volcano", label: "火山豆包", ok: () => getKeys(env.VOLCANO_API_KEY).length > 0, miss: "VOLCANO_API_KEY" },
     { id: "Toter", label: "肖恩AI", ok: () => getKeys(env.TOTER_API_KEY).length > 0, miss: "TOTER_API_KEY" },
@@ -5785,7 +5780,6 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
     OpenRouter: { url: "https://openrouter.ai/api/v1/chat/completions", keys: "OPENROUTER_KEYS", models: WORK_MODELS.openrouter, trim: false, ms: 10000, body: (m, ms) => ({ model: m, messages: ms, max_tokens: 32768 }) },
     ...Object.fromEntries(EXTRA.map((p) => [p.name, { url: p.url, keys: p.keys, models: p.models, trim: true, ms: p.ms, body: (m, ms) => ({ model: m, messages: ms, temperature: 0.3, max_tokens: p.max }) }]))
   };
-  oai.Poe = { ...oai.Poe, models: poeModels(env) };   // v93：Poe 的机器人名可用 POE_MODELS 改
   oai.Volcano = { ...oai.Volcano, models: volcanoModels(env) };
   oai.Toter = { ...oai.Toter, models: toterModels(env), url: toterUrl(env) };   // v102
   oai.Toter2 = { ...oai.Toter2, models: toterModels(env), url: toterUrl2(env) };   // v103：备用接口，同 Key、同模型清单
@@ -7007,45 +7001,6 @@ function fbSystem(items, q) {
   return L.join("\n");
 }
 
-// Kaggle：流式转发。首字节最多等 100 秒（模型冷启动），之后 60 秒没新内容就算断
-async function kaggleStream(agg, msgs, emit) {
-  const ac = new AbortController();
-  let timer, got = false;
-  const arm = (ms) => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), ms); };
-  try {
-    arm(100000);
-    const endpoint = modelProviderUrl(agg + "/v1/chat/completions", "Kaggle");
-    const r = await fetch(endpoint, {
-      method: "POST", redirect: "error", signal: ac.signal,
-      headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0", Accept: "*/*" },
-      body: JSON.stringify({ model: "openmanus-qwen", messages: msgs, stream: true })
-    });
-    if (!r.ok) return { got, err: "Kaggle返回 " + r.status };
-    const reader = r.body.getReader();
-    const dec = new TextDecoder();
-    let buf = "";
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let i;
-      while ((i = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, i).trim();
-        buf = buf.slice(i + 1);
-        if (!line.startsWith("data:")) continue;
-        const d = line.slice(5).trim();
-        if (d === "[DONE]") continue;
-        let t = "";
-        try { t = JSON.parse(d).choices?.[0]?.delta?.content || ""; } catch {}
-        if (t) { got = true; arm(60000); await emit(t); }
-      }
-    }
-    return { got, err: got ? "" : "Kaggle空回复" };
-  } catch (e) {
-    return { got, err: e.name === "AbortError" ? "Kaggle响应超时" : e.message };
-  } finally { clearTimeout(timer); }
-}
-
 async function probe(label, fn) { try { return await fn(); } catch (e) { return { error: label + ": " + String(e) }; } }
 // v33 /debug 探针：旧版 max_tokens 只给 32，推理型模型把额度全花在“思考”上，正文是空的，会被误判成坏了。
 // 现在给 512，并多返回：是否有思考内容(reasoning_chars)、耗时(ms)、正文为空时的原始返回片段(raw)，能分清“模型坏了”和“只是思考太长”。
@@ -7067,7 +7022,6 @@ const DBG_AGENTS = [
   { id: "Gemini", cn: "Gemini", need: ["GEMINI_KEYS"] },
   { id: "Zhipu", cn: "智谱", need: ["ZHIPU_KEYS"] },
   { id: "NVIDIA", cn: "英伟达 NVIDIA", need: ["NVIDIA_KEYS"] },
-  { id: "Poe", cn: "Poe", need: ["POE_API_KEY"] },
   { id: "Coze", cn: "Coze 扣子", need: ["COZE_API_TOKEN", "COZE_BOT_ID"] },
   { id: "Volcano", cn: "火山豆包", need: ["VOLCANO_API_KEY"] },
   { id: "Dify", cn: "Dify", need: ["DIFY_APP_KEY"] },
@@ -9314,7 +9268,7 @@ async function fsOwns(env, msg) {      // 建文档 / 写表 / 建日程等动�
   try { const v = await env.KV.get("fsseen:" + mid); return v == null || v === n; } catch { return true; }
 }
 const fsSleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// v98e-tools：模型轮换 = Zhipu → Groq → OpenRouter → Gemini → 其余有密钥的（Cerebras / DeepSeek / NVIDIA / Poe / Coze / 火山…），不只试 3 个。
+// 模型轮换只从 SRC_ORDER 选择；Poe 未配置并已摘除，Kaggle 不再作为失败兜底。
 // “错开启动”：Zhipu 先发；5.5 秒没回就再启动 Groq（Zhipu 不停），再 3.5 秒没回启动 OpenRouter……谁先回出有效内容就用谁；前一个失败会立刻启动下一个。总预算 15 秒（后面还要写文档，整条链路 26 秒）。
 const FS_CHUNK = 12;      // 写文档分块：每次最多写 12 个块，不再一次 50 块
 const FS_LLM_FIRST = ["Zhipu", "Groq", "OpenRouter", "Gemini"];
@@ -9384,159 +9338,60 @@ async function fsLLMMsgs(env, msgs, info, total, accept) {      // 多轮 messag
 async function llmProbeReport(env, url) {
   const tok = String(url.searchParams.get("token") || "").trim(), want = String(env.REG_TOKEN || "").trim();
   if (!want || tok !== want) return json({ ok: false, msg: "token 不对：要 ?token=REG_TOKEN（Worker 没配 REG_TOKEN 就用不了）" }, 403);
-  const PROBE_SRCS = ["Zhipu", "Groq", "OpenRouter", "Gemini", "NVIDIA", "Coze", "Volcano"];
-  const PROBE_MS = 30000, probeMsgs = [{ role: "user", content: "请只回复两个字：在线" }];
-  // 错误文本：取对方返回里的 message，压成一行，抹掉密钥，只留前 200 字
-  const pickErr = (raw, status, key) => {
-    let s = String(raw || "").trim();
-    try { const j = JSON.parse(s); const m = (j && j.error && (j.error.message || j.error.code)) || (j && (j.message || j.msg || j.error_msg)); if (m) s = typeof m === "string" ? m : JSON.stringify(m); } catch {}
-    s = String(s || "").replace(/\s+/g, " ").trim();
-    if (key) s = s.split(String(key)).join("***");
-    s = s.replace(/Bearer\s+[A-Za-z0-9._\-]{8,}/gi, "Bearer ***").replace(/\bsk-[A-Za-z0-9._\-]{8,}/g, "sk-***").replace(/[A-Za-z0-9_\-]{40,}/g, "***");
-    if (!s) s = "HTTP " + status;
-    return s.slice(0, 200);
-  };
+  const PROBE_MS = 30000, probeMsgs = [{ role: "user", content: "你好" }];
+  const PROBE_SRCS = ["Groq", "Gemini", "OpenRouter", "Toter", "NVIDIA", "Zhipu", "GitHub Models", "Coze", "Volcano", "Dify"];
+  const mask = (raw, key) => { let v = String(raw == null ? "" : raw); if (key) v = v.split(String(key)).join("***"); return v.replace(/Bearer\s+[A-Za-z0-9._\-]{8,}/gi, "Bearer ***").replace(/\bsk-[A-Za-z0-9._\-]{8,}/g, "sk-***").replace(/[A-Za-z0-9_\-]{40,}/g, "***").replace(/\s+/g, " ").trim().slice(0, 500); };
   const timeoutOf = (e) => !!e && (e.name === "TimeoutError" || e.name === "AbortError" || /timeout|aborted/i.test(String(e.message || "")));
-  // OpenAI 兼容的 5 个源：url / 首个模型 / 读 Key 的环境变量
-  const oaiSpec = (name) => {
-    if (name === "Zhipu") return { url: "https://open.bigmodel.cn/api/paas/v4/chat/completions", models: ["glm-4.7-flash", "glm-4.6v-flash"], keyEnv: "ZHIPU_KEYS", thinkOff: true };
-    if (name === "Groq") return { url: "https://api.groq.com/openai/v1/chat/completions", models: WORK_MODELS.groq, keyEnv: "GROQ_KEYS" };
-    if (name === "OpenRouter") return { url: "https://openrouter.ai/api/v1/chat/completions", models: WORK_MODELS.openrouter, keyEnv: "OPENROUTER_KEYS" };
-    const p = EXTRA.find((x) => x.name === name);
-    if (!p) return null;
-    return { url: p.url, models: name === "Volcano" ? volcanoModels(env) : p.models, keyEnv: p.keys };
-  };
-  // 从 OpenAI 兼容返回里取正文：兼容 content 为字符串 / 分段数组（部分网关这么返回）
-  const pickText = (j) => {
-    const ch = (j && j.choices && j.choices[0]) || {}, m = ch.message || {};
-    let c = m.content != null ? m.content : ch.text;
-    if (Array.isArray(c)) c = c.map((p) => (typeof p === "string" ? p : (p && (p.text || p.content)) || "")).join("");
-    return { text: String(c || "").trim(), finish: String(ch.finish_reason || "") };
-  };
-  // HTTP 200 但取不到正文时，把对方原始返回压成一行附上（抹掉 Key），便于定位是哪家的怪格式
-  // 注意：必须用响应原文，不能用 JSON.parse 后的对象——body 不是 JSON 时对象是 {}，会误报成“对方回了 {}”
-  const rawSnippet = (text, key) => {
-    let s = String(text == null ? "" : text);
-    if (key) s = s.split(String(key)).join("***");
-    s = s.replace(/Bearer\s+[A-Za-z0-9._\-]{8,}/gi, "Bearer ***").replace(/\bsk-[A-Za-z0-9._\-]{8,}/g, "sk-***").replace(/[A-Za-z0-9_\-]{40,}/g, "***");
-    return s.replace(/\s+/g, " ").slice(0, 180) || "空 body（HTTP 200 但对方一个字都没回）";
-  };
-  const probeOAI = async (name) => {
-    const spec = oaiSpec(name);
-    if (!spec) return { status: "error", hasKey: false, err: "代码里没有这个源的配置" };
-    const keys = getKeys(env[spec.keyEnv]);
-    if (!keys.length) return { status: "nokey", hasKey: false, err: "没有配置 " + spec.keyEnv };
-    const key = keys[0], deadline = Date.now() + PROBE_MS, notes = [];
-    let last = { status: "error", hasKey: true, err: "没有返回内容" };
-    for (const model of (spec.models || []).slice(0, 6)) {
-      const left = deadline - Date.now(); if (left < 3000) break;
-      const body = { model, messages: probeMsgs, max_tokens: 512, temperature: 0 };
-      if (spec.thinkOff) body.thinking = { type: "disabled" };          // 智谱：关思考，否则小预算全被推理吃光
-      if (/gpt-oss/i.test(model)) body.reasoning_effort = "low";        // Groq 推理型模型：少想一点
-      let res;
-      try { res = await chatOpenAI(spec.url, key, body, {}, left, name); }
-      catch (e) { const t = timeoutOf(e); notes.push(model + (t ? ":timeout" : ":error")); last = { status: t ? "timeout" : "error", hasKey: true, err: pickErr(e && e.message, "error", key) }; if (t) break; continue; }
-      if (!res.ok) {
-        last = { status: res.status, hasKey: true, err: pickErr(await res.text().catch(() => ""), res.status, key) };
-        notes.push(model + ":" + res.status);
-        if (res.status === 429) return { status: 429, hasKey: true, err: "限流 / 额度用完：" + last.err };
-        if (res.status === 401 || res.status === 403) return last;     // Key 问题，换模型没用
-        continue;                                                      // 400/404 → 模型名失效，换下一个
-      }
-      const txt = await res.text().catch(() => "");
-      let j = {}; try { j = JSON.parse(txt); } catch {}
-      const { text, finish } = pickText(j);
-      if (text) return { text, from: name + ":" + model, status: res.status, hasKey: true, err: "" };
-      notes.push(model + ":200空" + (finish ? "(" + finish + ")" : ""));
-      last = { status: res.status, hasKey: true, err: "HTTP 200 但正文为空（finish_reason=" + (finish || "无") + "，content-type=" + (res.headers.get("content-type") || "无") + (res.url && res.url !== spec.url ? "，最终地址=" + res.url : "") + "，原始返回：" + rawSnippet(txt, key) + "）" };
-    }
-    if (notes.length > 1) last.err = "已试 " + notes.length + " 个模型（" + notes.join(" / ") + "）：" + last.err;
-    return last;
+  const fail = (status, raw, key) => ({ status: status == null ? "error" : status, error_raw: mask(raw, key) || ("HTTP " + status) });
+  const readResult = async (res, key, getAnswer) => { const raw = await res.text().catch(() => ""); if (!res.ok) return fail(res.status, raw, key); let j = {}; try { j = JSON.parse(raw); } catch {} const answer = getAnswer(j); return answer ? { status: res.status, reply: String(answer).replace(/\s+/g, " ").slice(0, 80) } : fail(res.status, raw || "HTTP 200 但正文为空", key); };
+  const probeCompat = async (name, spec) => {
+    const keys = getKeys(env[spec.keyEnv]); if (!keys.length) return { status: "not_configured", configured: false, error_raw: "没有配置 " + spec.keyEnv };
+    const key = keys[0], started = Date.now();
+    try { const endpoint = modelProviderUrl(spec.url, spec.provider || name); const res = await chatOpenAI(endpoint, key, { model: spec.model, messages: probeMsgs, max_tokens: 256, temperature: 0 }, {}, PROBE_MS, spec.provider || name);
+      return { ...(await readResult(res, key, (j) => { const c = j.choices && j.choices[0], m = c && c.message, content = m && m.content; return Array.isArray(content) ? content.map((x) => typeof x === "string" ? x : x && (x.text || x.content) || "").join("") : content; })), ms: Date.now() - started, model: spec.model };
+    } catch (e) { return { ...fail(timeoutOf(e) ? "timeout" : "error", e && e.message, key), ms: Date.now() - started, model: spec.model }; }
   };
   const probeGemini = async () => {
-    const keys = getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY);
-    if (!keys.length) return { status: "nokey", hasKey: false, err: "没有配置 GEMINI_KEYS" };
-    const key = keys[0], deadline = Date.now() + PROBE_MS, notes = [];
-    let last = { status: "error", hasKey: true, err: "没有返回内容" };
-    for (const model of WORK_MODELS.gemini) {
-      const left = deadline - Date.now(); if (left < 3000) break;
-      const send = () => modelProviderFetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
-        method: "POST", signal: T(Math.max(3000, deadline - Date.now())), headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
-        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "请只回复两个字：在线" }] }], generationConfig: { maxOutputTokens: 512 } })
-      });
-      try {
-        let res = await send();
-        if (res.status === 503) { await new Promise((rz) => setTimeout(rz, 800)); if (Date.now() + 3000 < deadline) res = await send(); }   // 503=模型过载，瞬时，重试一次
-        if (!res.ok) {
-          last = { status: res.status, hasKey: true, err: pickErr(await res.text().catch(() => ""), res.status, key) };
-          notes.push(model + ":" + res.status);
-          if (res.status === 401 || res.status === 403 || res.status === 429) return { ...last, err: "（" + notes.join(" / ") + "）" + last.err };
-          continue;                                                     // 404 → 模型下线，换下一个
-        }
-        const txt = await res.text().catch(() => "");
-        let j = {}; try { j = JSON.parse(txt); } catch {}
-        const cand = (j && j.candidates && j.candidates[0]) || {};
-        const parts = (cand.content && cand.content.parts) || [];
-        const text = parts.filter((p) => p && p.text && !p.thought).map((p) => p.text).join("").trim();
-        if (text) return { text, from: "Gemini:" + model, status: res.status, hasKey: true, err: "" };
-        notes.push(model + ":200空" + (cand.finishReason ? "(" + cand.finishReason + ")" : ""));
-        last = { status: res.status, hasKey: true, err: "HTTP 200 但正文为空（finishReason=" + (cand.finishReason || "无") + "，原始返回：" + rawSnippet(txt, key) + "）" };
-      } catch (e) {
-        const t = timeoutOf(e);
-        notes.push(model + (t ? ":timeout" : ":error"));
-        last = { status: t ? "timeout" : "error", hasKey: true, err: pickErr(e && e.message, "error", key) };
-        if (t) break;
-      }
-    }
-    if (notes.length > 1) last.err = "已试 " + notes.length + " 个模型（" + notes.join(" / ") + "）：" + last.err;
-    return last;
+    const keys = getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY); if (!keys.length) return { status: "not_configured", configured: false, error_raw: "没有配置 GEMINI_KEYS / GEMINI_API_KEY" };
+    const key = keys[0], model = (WORK_MODELS.gemini || [])[0] || "gemini-3.5-flash-lite", started = Date.now();
+    try { const res = await modelProviderFetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", redirect: "error", signal: T(PROBE_MS), headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "你好" }] }], generationConfig: { maxOutputTokens: 256, temperature: 0 } }) }, "Gemini");
+      return { ...(await readResult(res, key, (j) => (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((p) => p.text || "").join(""))), ms: Date.now() - started, model };
+    } catch (e) { return { ...fail(timeoutOf(e) ? "timeout" : "error", e && e.message, key), ms: Date.now() - started, model }; }
   };
   const probeCoze = async () => {
-    const token = String(env.COZE_API_TOKEN || "").trim(), bot = String(env.COZE_BOT_ID || "").trim();
-    if (!token || !bot) return { status: "nokey", hasKey: false, err: "没有配置 COZE_API_TOKEN / COZE_BOT_ID" };
-    const base = String(env.COZE_API_BASE || "https://api.coze.cn").replace(/\/+$/, "");
-    try {
-      const res = await modelProviderFetch(base + "/v3/chat", {
-        method: "POST", signal: T(PROBE_MS), headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-        body: JSON.stringify({ bot_id: bot, user_id: "openmanus-gateway", stream: true, auto_save_history: false, additional_messages: [{ role: "user", content: "请只回复两个字：在线", content_type: "text" }] })
-      });
-      if (!res.ok || !res.body) return { status: res.status, hasKey: true, err: pickErr(await res.text().catch(() => ""), res.status, token) };
-      const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "", ev = "", text = "", fail = "";
-      for (;;) {
-        const { value, done } = await reader.read(); if (done) break;
-        buf += dec.decode(value, { stream: true }); let nl;
-        while ((nl = buf.indexOf("\n")) >= 0) {
-          const line = buf.slice(0, nl).replace(/\r$/, ""); buf = buf.slice(nl + 1);
-          if (line.startsWith("event:")) { ev = line.slice(6).trim(); continue; }
-          if (!line.startsWith("data:")) continue;
-          const raw = line.slice(5).trim(); if (!raw || raw === '"[DONE]"') continue;
-          let d; try { d = JSON.parse(raw); } catch { continue; }
-          if (ev === "conversation.message.delta" && d && d.type === "answer" && d.content) text += d.content;
-          else if (ev === "conversation.message.completed" && d && d.type === "answer" && d.content) text += d.content;
-          else if (ev === "conversation.chat.failed") fail = "Coze：" + String((d && d.last_error && d.last_error.msg) || (d && d.msg) || "对话失败");
-          else if (ev === "error") fail = "Coze：" + String((d && d.msg) || (d && d.code) || "出错");
-        }
-        if (text.length > 40) break;
-      }
-      if (String(text).trim()) return { text: String(text).trim(), from: "Coze", status: res.status, hasKey: true, err: "" };
-      return { status: res.status, hasKey: true, err: pickErr(fail || "HTTP 200 但没有正文（流里没有 answer 内容，可能机器人没发布成 API 应用）", res.status, token) };
-    } catch (e) { return { status: timeoutOf(e) ? "timeout" : "error", hasKey: true, err: pickErr(e && e.message, "error", token) }; }
+    const key = String(env.COZE_API_TOKEN || "").trim(), bot = String(env.COZE_BOT_ID || "").trim(); if (!key || !bot) return { status: "not_configured", configured: false, error_raw: "没有配置 COZE_API_TOKEN / COZE_BOT_ID" };
+    const started = Date.now();
+    try { const base = String(env.COZE_API_BASE || "https://api.coze.cn").replace(/\/+$/, ""), endpoint = modelProviderUrl(base + "/v3/chat", "Coze");
+      const res = await modelProviderFetch(endpoint, { method: "POST", redirect: "error", signal: T(PROBE_MS), headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ bot_id: bot, user_id: "openmanus-llm-probe", stream: false, auto_save_history: false, additional_messages: [{ role: "user", content: "你好", content_type: "text" }] }) }, "Coze");
+      return { ...(await readResult(res, key, (j) => j.data && (j.data.answer || j.data.content || (j.data.messages || []).filter((m) => m.type === "answer").map((m) => m.content).join("")) || j.answer || "")), ms: Date.now() - started };
+    } catch (e) { return { ...fail(timeoutOf(e) ? "timeout" : "error", e && e.message, key), ms: Date.now() - started }; }
   };
-  const rows = await Promise.all(PROBE_SRCS.map(async (name) => {
-    const t0 = Date.now(); let r;
-    if (name === "Gemini") r = await probeGemini();
-    else if (name === "Coze") r = await probeCoze();
-    else r = await probeOAI(name);
-    const row = { source: name, ok: !!(r && r.text), ms: Date.now() - t0, from: (r && r.text && r.from) || "" , reply: String((r && r.text) || "").replace(/\s+/g, " ").slice(0, 40) };
-    if (!row.ok) {
-      row.status = r && r.status != null ? r.status : "timeout";
-      row.hasKey = !!(r && r.hasKey);
-      row.error = String((r && r.err) || "没有返回内容（空回复 / 超时 / 报错）").slice(0, 200);
-    }
-    dbgStat(name, row.ok, row.ok ? "" : row.error); return row;
-  }));
-  const okN = rows.filter((x) => x.ok).length;
-  return json({ ok: true, at: new Date().toISOString(), summary: okN + "/" + rows.length + " 个源能回话", per_source_budget_ms: PROBE_MS, rows });
+  const probeDify = async () => {
+    const key = String(env.DIFY_APP_KEY || "").trim(); if (!key) return { status: "not_configured", configured: false, error_raw: "没有配置 DIFY_APP_KEY" };
+    const started = Date.now();
+    try { const base = String(env.DIFY_API_BASE || "https://api.dify.ai/v1").trim().replace(/\/+$/, ""), endpoint = modelProviderUrl(base + "/chat-messages", "Dify");
+      const res = await modelProviderFetch(endpoint, { method: "POST", redirect: "error", signal: T(PROBE_MS), headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ inputs: {}, query: "你好", response_mode: "blocking", user: "openmanus-llm-probe" }) }, "Dify");
+      return { ...(await readResult(res, key, (j) => j.answer || j.data && j.data.answer || "")), ms: Date.now() - started };
+    } catch (e) { return { ...fail(timeoutOf(e) ? "timeout" : "error", e && e.message, key), ms: Date.now() - started }; }
+  };
+  const probeSource = async (name) => {
+    if (name === "Gemini") return await probeGemini();
+    if (name === "Coze") return await probeCoze();
+    if (name === "Dify") return await probeDify();
+    if (name === "Toter") return await probeCompat(name, { url: toterUrl(env), provider: "Toter", keyEnv: "TOTER_API_KEY", model: toterModels(env)[0] });
+    if (name === "GitHub Models") return await probeCompat(name, { url: "https://models.github.ai/inference/chat/completions", provider: "GitHubModels", keyEnv: "GH_PAT", model: "openai/gpt-4o-mini" });
+    const specs = {
+      Groq: { url: "https://api.groq.com/openai/v1/chat/completions", keyEnv: "GROQ_KEYS", model: (WORK_MODELS.groq || [])[0] },
+      OpenRouter: { url: "https://openrouter.ai/api/v1/chat/completions", keyEnv: "OPENROUTER_KEYS", model: (WORK_MODELS.openrouter || [])[0] },
+      NVIDIA: { url: "https://integrate.api.nvidia.com/v1/chat/completions", keyEnv: "NVIDIA_KEYS", model: "nemotron-3-super-550b-a55b" },
+      Zhipu: { url: "https://open.bigmodel.cn/api/paas/v4/chat/completions", keyEnv: "ZHIPU_KEYS", model: "glm-4.7-flash" },
+      Volcano: { url: "https://ark.cn-beijing.volces.com/api/v3/chat/completions", keyEnv: "VOLCANO_API_KEY", model: volcanoModels(env)[0] }
+    };
+    return await probeCompat(name, specs[name]);
+  };
+  const rows = [];
+  for (const name of PROBE_SRCS) { const started = Date.now(), r = await probeSource(name); rows.push({ source: name, ok: !!r.reply, status: r.status == null ? "error" : r.status, configured: r.configured !== false && r.status !== "not_configured", ms: r.ms == null ? Date.now() - started : r.ms, model: r.model || "", reply: r.reply || "", ...(r.error_raw ? { error_raw: r.error_raw } : {}) }); }
+  return json({ ok: true, at: new Date().toISOString(), prompt: "你好", execution: "serial", order: PROBE_SRCS, poe: { configured: false, status: "not_configured", error_raw: "未配置 POE_API_KEY；未发起任何 Poe 请求" }, summary: rows.filter((x) => x.ok).length + "/" + rows.length + " 个源成功回复", rows });
 }
 // 热榜：只取缓存里的前 n 条（各平台按名次轮流取，保证每个平台都有），给模型总结 / 写进文档的都是这一份
 async function hotTop(env, n) {
@@ -12647,20 +12502,12 @@ async function handle(request, env, ctx) {
     }
     if (path === "/agg") return json({ agg: AGG, source });
 
-    // ---- 调试：Kaggle + 三家云端模型一起测（并行，各自有超时）----
+    // ---- 调试：云端供应商健康检查（不请求 Poe / Kaggle）----
     if (path === "/debug") {
       const dbgText = url.searchParams.get("format") === "text", dbgRes = (v) => dbgText ? new Response((v.agents_lines || ["（没有 agent 状态）"]).join("\n"), { headers: { ...CORS, "Content-Type": "text/plain; charset=utf-8" } }) : json(v);      // v99s：?format=text 一行一个
       const dc = mcache.get("debug"); if (dc && !url.searchParams.get("feishu_doc") && Date.now() - dc.t < 60000) return dbgRes(dc.v);
       // v21：用户要求 /debug 不上锁，直接就能看，不用 REG_TOKEN
       // 注意：这里只返回每个模型通不通，不返回 Key 的值，不会泄露 Key
-      const kaggle = probe("kaggle", async () => {
-        if (!AGG) return { configured: false };
-        try {
-          const endpoint = modelProviderUrl(AGG + "/api/tags", "Kaggle");
-          const r = await fetch(endpoint, { signal: T(8000), redirect: "error", headers: { "User-Agent": "Mozilla/5.0" } });
-          return { configured: true, source, agg: AGG, status: r.status, online: r.ok };
-        } catch (e) { return { configured: true, source, agg: AGG, online: false, error: e.name === "TimeoutError" ? "超时" : e.message }; }
-      });
       const groq = probe("groq", async () => {
         const keys = getKeys(env.GROQ_KEYS || env.GROQ_API_KEY); if (!keys.length) return { hasKey: false };
         const m = await getGroqModel(keys[0]);
@@ -12699,7 +12546,6 @@ async function handle(request, env, ctx) {
         return await chatProbe("https://integrate.api.nvidia.com/v1/chat/completions", keys[0], "nemotron-3-super-550b-a55b");
       });
       // v99s：Poe / Coze / 火山豆包 / Dify 的探针（和其它 agent 同一个结构；Dify 只读应用信息，不消耗对话额度）
-      const poe = probe("poe", async () => { const keys = getKeys(env.POE_API_KEY); if (!keys.length) return { hasKey: false }; return await chatProbe("https://api.poe.com/v1/chat/completions", keys[0], poeModels(env)[0]); });
       const volcano = probe("volcano", async () => { const keys = getKeys(env.VOLCANO_API_KEY); if (!keys.length) return { hasKey: false }; return await chatProbe("https://ark.cn-beijing.volces.com/api/v3/chat/completions", keys[0], volcanoModels(env)[0]); });
       const coze = probe("coze", async () => { if (!(env.COZE_API_TOKEN && env.COZE_BOT_ID)) return { hasKey: false }; const t0 = Date.now(); const r = await Promise.race([cozeChat(env, [{ role: "user", content: "请只回复两个字：在线" }], null), new Promise((res) => setTimeout(() => res(null), 20000))]); return r && r.text ? { hasKey: true, status: 200, ms: Date.now() - t0, reply: String(r.text).slice(0, 80) } : { hasKey: true, error: (r && r.err) || "20 秒内没有回复（Key 不对 / 机器人没发布成 API / 超时）" }; });
       const dify = probe("dify", async () => { const key = String(env.DIFY_APP_KEY || "").trim(); if (!key) return { hasKey: false }; const base = String(env.DIFY_API_BASE || "https://api.dify.ai/v1").trim().replace(/\/$/, ""); const endpoint = modelProviderUrl(base + "/info", "Dify"); const t0 = Date.now(); const r = await fetch(endpoint, { headers: { Authorization: "Bearer " + key }, redirect: "error", signal: T(8000) }); return r.ok ? { hasKey: true, status: r.status, ms: Date.now() - t0, reply: "应用信息可读" } : { hasKey: true, status: r.status, error: "Dify 返回 " + r.status }; });
@@ -12719,9 +12565,9 @@ async function handle(request, env, ctx) {
         out.raw_content = res.err ? { ok: false, step: res.step, error: res.err, feishu_code: res.feishuCode } : { ok: true, title: res.title, chars: res.content.length };
         return out;
       });
-      const [k, g, o, m, z, n, fs, pe, vo, cz, df] = await Promise.all([kaggle, groq, openrouter, gemini, zhipu, nvidia, feishu, poe, volcano, coze, dify]);
-      const ag = await dbgAgents(env, { Groq: g, OpenRouter: o, Gemini: m, Zhipu: z, NVIDIA: n, Poe: pe, Coze: cz, Volcano: vo, Dify: df });
-      const dv = { agents: ag.rows, agents_lines: ag.lines, kaggle: k, groq: g, openrouter: o, gemini: m, zhipu: z, nvidia: n, poe: pe, coze: cz, volcano: vo, dify: df, feishu: fs, cooling_down: [...DOWN].filter(([, t]) => t > Date.now()).map(([x, t]) => x.split("|").slice(0, 2).join(" ") + "（还剩 " + Math.ceil((t - Date.now()) / 1000) + " 秒）"), cached_for_seconds: 60 };
+      const [g, o, m, z, n, fs, vo, cz, df] = await Promise.all([groq, openrouter, gemini, zhipu, nvidia, feishu, volcano, coze, dify]);
+      const ag = await dbgAgents(env, { Groq: g, OpenRouter: o, Gemini: m, Zhipu: z, NVIDIA: n, Coze: cz, Volcano: vo, Dify: df });
+      const dv = { agents: ag.rows, agents_lines: ag.lines, groq: g, openrouter: o, gemini: m, zhipu: z, nvidia: n, coze: cz, volcano: vo, dify: df, feishu: fs, cooling_down: [...DOWN].filter(([, t]) => t > Date.now()).map(([x, t]) => x.split("|").slice(0, 2).join(" ") + "（还剩 " + Math.ceil((t - Date.now()) / 1000) + " 秒）"), cached_for_seconds: 60 };
       if (!url.searchParams.get("feishu_doc")) mcache.set("debug", { t: Date.now(), v: dv });
       return dbgRes(dv);
     }
@@ -13472,7 +13318,6 @@ async function handle(request, env, ctx) {
         { id: "OpenRouter", name: "OpenRouter", models: WORK_MODELS.openrouter },
         { id: "英伟达", name: "英伟达", models: ex("NVIDIA") },
         { id: "智谱", name: "智谱", models: ex("Zhipu") },
-        { id: "Poe", name: "Poe", models: poeModels(env) },
         { id: "Coze", name: "Coze", models: [] },
         { id: "火山豆包", name: "火山豆包", models: volcanoModels(env) },
         { id: "肖恩AI", name: "肖恩AI", models: toterModels(env) }
@@ -14308,7 +14153,7 @@ async function handle(request, env, ctx) {
             if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
             clearInterval(ping); return;
           }
-          // 工作模式：先走云端大模型，Kaggle 当备用（Kaggle 断了也不影响干活）
+          // 工作模式：仅使用云端模型供应商；Kaggle 不参与聊天、探针或模型轮换。
           const requested = normProvider(b.provider);
           const requestedModel = typeof b.model === "string" ? b.model.trim().slice(0, 120) : "";   // v29：前端选的具体模型，先试它，不通再按原顺序兜底
           // v95：翻译请求 → 先判方向，聚合体（Groq gpt-oss-120b → OpenRouter → Gemini）翻；聚合体没返回才退到百度 / 有道
@@ -14354,8 +14199,8 @@ async function handle(request, env, ctx) {
             }
           } catch {}
           { const cognitive = await agentContextBuild(env, { user: lmUser, channel: "openai_api", includeProjectMemory: false, includePreferences: false }); if (cognitive.systemPrompt) msgs2 = mergeSys(msgs2, cognitive.systemPrompt); }   // 统一上下文构建器：OpenAI 协议保留原始消息/工具结构，记忆读取与其他入口同源
-          // v93：口令“测试备用[ Poe|Coze|火山]：你好”——不走前面的来源，直接测 Poe / Coze / 火山豆包，回答里写明是谁答的
-          const tm = lastText.match(/^\s*测试备用\s*(poe|coze|火山豆包|火山|豆包|volcano|toter2|toter|肖恩ai备用|肖恩ai|肖恩)?\s*[:：]?\s*/i);
+          // 口令“测试备用[Coze|火山]：你好”——只测指定的备用来源。
+          const tm = lastText.match(/^\s*测试备用\s*(coze|火山豆包|火山|豆包|volcano|toter2|toter|肖恩ai备用|肖恩ai)?\s*[:：]?\s*/i);
           if (tm) msgs2 = stripLastUser(msgs2, tm[0], lastText.slice(tm[0].length).trim() ? "" : "你好");
           const which = tm && tm[1] ? (normProvider(tm[1]) || "") : "";
           const writingRotation = b.writing_rotation === true;
@@ -14367,7 +14212,7 @@ async function handle(request, env, ctx) {
             if (mem && memUser) { try { mem.last_from = freeFirst.from; mem.updated_at = Date.now(); await env.KV.put(memKey(memUser, b.project_id), JSON.stringify(mem)); } catch {} }
             if (wantStream) await write("data: " + JSON.stringify({ choices: [{ delta: { content: "" } }], meta: { from: freeFirst.from, requested: requested || undefined, model: requestedModel || undefined, resumed: freeFirst.resumed || undefined, finish_reason: freeFirst.finish_reason || "", err: freeFirst.err || "" } }) + "\n\n");
           } else {
-            await emit("❌ Groq、Gemini、OpenRouter 均不可用。本次请求已停止；Kaggle 不参与任何聊天或模型轮换。");
+            await emit("❌ 当前允许的云端模型供应商均不可用，本次请求已停止；不会调用 Kaggle。");
           }
           if (!interrupted) { let f = connRes ? connFooter(connRes, lastText) : ""; const kf = wantsKb ? kbFooter(kbHits) : ""; if (kf) f = f ? f + "\n" + kf : "\n\n" + kf; if (f) await emit(f); }
           if (interrupted) await notify("回复中断：" + interrupted);
