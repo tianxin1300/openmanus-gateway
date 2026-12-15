@@ -18,7 +18,7 @@ test('LIVE-TASK-001: streamed task events are server-stamped and correlated to t
   assert.match(worker, /apiAuditReady && apiExecution/);
   assert.match(worker, /responseHeaders\["X-OpenManus-Trace-Id"\] = apiRequestId/);
   const createdAt = worker.indexOf('await emitTaskEvent("task_created"');
-  const streamIdentityAt = worker.indexOf('if (wantStream) {\\n            apiPrincipal =');
+  const streamIdentityAt = worker.indexOf('apiPrincipal = (await userFromReq', createdAt);
   assert.ok(createdAt >= 0 && streamIdentityAt > createdAt, "SSE task_created must be flushed before asynchronous identity/audit preflight");
 });
 

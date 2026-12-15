@@ -36,7 +36,9 @@ test('S2-AUDIT-FAIL-CLOSED-01: OpenAI terminal audit failure is observable and c
   const start = worker.indexOf('if (path === "/v1/chat/completions" && request.method === "POST")');
   const end = worker.indexOf('// 不存在的 /api/ 接口要明确报错', start);
   const route = worker.slice(start, end);
-  assert.match(route, /const terminal = await codeChannelExecutionRecord/);
+  assert.match(route, /const terminal = apiAuditReady && apiExecution\s*\?\s*await codeChannelExecutionRecord/);
+  assert.match(route, /apiAuditReady = true/);
+  assert.match(route, /if \(!terminal\)/);
   assert.match(route, /apiOutcome = "audit_failed"/);
   assert.doesNotMatch(route, /codeChannelExecutionRecord\([^\n]+\)\.catch\(\(\) => null\)/);
 });
