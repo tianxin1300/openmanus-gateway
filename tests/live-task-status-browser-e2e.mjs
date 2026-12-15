@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import http from "node:http";
 import { chromium } from "@playwright/test";
 
@@ -7,6 +9,8 @@ const testUser = String(process.env.LIVE_TASK_STATUS_TEST_USER || "").trim();
 const testPassword = String(process.env.LIVE_TASK_STATUS_TEST_PASSWORD || "");
 const requestId = String(process.env.LIVE_TASK_REQUEST_ID || Date.now()).replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 100);
 const workerUrl = String(process.env.LIVE_TASK_WORKER_URL || "https://openmanus-gateway.tianxinyuan881.workers.dev").replace(/\/$/, "");
+const evidenceDir = "artifacts";
+fs.mkdirSync(evidenceDir, { recursive: true });
 assert.match(baseUrl, /^https:\/\//, "PLAYWRIGHT_BASE_URL must be HTTPS");
 if (!testUser || !testPassword) {
   process.stderr.write("ENVIRONMENT_BLOCKED: configure LIVE_TASK_STATUS_TEST_USER and LIVE_TASK_STATUS_TEST_PASSWORD as repository Actions secrets for a real authenticated browser session.\\n");
@@ -51,7 +55,7 @@ const proxyServer = http.createServer(async (req, res) => {
         pending = pending.slice(boundary + 2);
         paused = true;
         const pauseStarted = Date.now();
-        await new Promise(resolve => setTimeout(resolve, 31000));
+        await new Promise(resolve => setTimeout(resolve, 45000));
         idlePauseMs = Date.now() - pauseStarted;
         if (pending) res.write(pending);
         pending = "";
@@ -109,6 +113,7 @@ try {
   await page.locator(".task-live-event").first().waitFor({ state: "visible", timeout: 3000 });
   const firstStatusMs = Date.now() - sentAt;
   assert.ok(firstStatusMs <= 3000, "first rendered task event must appear within 3 seconds; got " + firstStatusMs + "ms");
+  await page.screenshot({ path: path.join(evidenceDir, "01-task-created.png"), fullPage: false });
   await page.evaluate(() => {
     window.__omTaskIdleWarningSeen = false;
     const target = document.querySelector("#task-live-text");
@@ -117,10 +122,16 @@ try {
     }).observe(target, { childList: true, characterData: true, subtree: true });
   });
 
+  await page.waitForFunction(() => window.__omTaskIdleWarningSeen === true, null, { timeout: 55000 });
+  const idleWarningText = await page.locator("#task-live-text").innerText();
+  assert.match(idleWarningText, /超过 30 秒无进展，正在检查/);
+  await page.screenshot({ path: path.join(evidenceDir, "02-no-progress-warning.png"), fullPage: false });
+
   await page.waitForFunction(() => {
     const panel = document.querySelector("#task-live-panel");
     return panel && /任务完成，共\s*\d+\s*字/.test(panel.innerText);
   }, null, { timeout: 300000 });
+  await page.screenshot({ path: path.join(evidenceDir, "03-task-done.png"), fullPage: false });
 
   const network = chatResponses.findLast(x => x.body);
   assert.ok(network, "browser must have made a real chat request to the Worker");
@@ -183,7 +194,7 @@ try {
     return result;
   });
 
-  process.stdout.write(JSON.stringify({
+  const evidence = {
     result: "PASS",
     page: baseUrl,
     viewport: "iPhone-sized 390x844",
@@ -196,9 +207,13 @@ try {
     status_dot_colors: dotColors,
     timeline_contains_model_calls: /正在调用/.test(timelineText),
     idle_warning_seen: idleWarningSeen,
+    idle_warning_text: idleWarningText,
     idle_transport_pause_ms: idlePauseMs,
-    progress_events: progress.map(x => x.total_chars)
-  }, null, 2) + "\n");
+    progress_events: progress.map(x => x.total_chars),
+    screenshots: ["01-task-created.png", "02-no-progress-warning.png", "03-task-done.png"]
+  };
+  fs.writeFileSync(path.join(evidenceDir, "evidence.json"), JSON.stringify(evidence, null, 2) + "\\n");
+  process.stdout.write(JSON.stringify(evidence, null, 2) + "\\n");
 } catch (error) {
   process.stderr.write("LIVE_TASK_BROWSER_E2E_FAILED: " + String(error?.message || error).slice(0, 600) + "\n");
   process.exitCode = 1;
