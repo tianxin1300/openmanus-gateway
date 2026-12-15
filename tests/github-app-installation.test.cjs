@@ -70,15 +70,27 @@ function env(kv) {
     GITHUB_TOKEN: 'legacy-global-token-must-not-be-used'
   };
 }
+async function getAuthorizationUrl(githubAppRoute, e, started) {
+  const payload = await started.json();
+  assert.equal(payload.ok, true);
+  assert.match(payload.install_url, /^https:\/\/gateway\.test\/api\/github\/app\/install\?ticket=/);
+  const launch = await githubAppRoute(new Request(payload.install_url), e, null);
+  assert.equal(launch.status, 302);
+  const target = new URL(launch.headers.get('Location'));
+  assert.equal(target.origin, 'https://github.com');
+  assert.equal(target.pathname, '/login/oauth/authorize');
+  assert.equal(target.searchParams.get('redirect_uri'), 'https://gateway.test/api/github/app/callback');
+  return target;
+}
 
 test('GitHub App connect uses a product-user-bound, one-time installation state', async () => {
   const { githubAppRoute } = await githubAppModule;
   const kv = memoryKV(), e = env(kv);
-  const started = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-1');
+  const started = await githubAppRoute(request('/api/github/app/install', 'POST', {}), e, 'product-user-1');
   assert.equal(started.status, 200);
-  const { authorization_url } = await started.json();
-  assert.match(authorization_url, /^https:\/\/github\.com\/login\/oauth\/authorize\?client_id=Iv1\.test-client-id&state=/);
-  const state = new URL(authorization_url).searchParams.get('state');
+  const authorization = await getAuthorizationUrl(githubAppRoute, e, started);
+  assert.equal(authorization.searchParams.get('client_id'), 'Iv1.test-client-id');
+  const state = authorization.searchParams.get('state');
   assert.equal(state.length, 64);
   assert.ok([...kv.values.keys()].some(key => key.startsWith('github:app:state:v1:')));
 });
@@ -88,8 +100,8 @@ test('existing App Installation is bound after OAuth without opening the install
   const kv = memoryKV(), e = env(kv), mock = githubMock();
   const originalFetch = globalThis.fetch; globalThis.fetch = mock.fetchMock;
   try {
-    const started = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-existing-install');
-    const authorizationUrl = new URL((await started.json()).authorization_url);
+    const started = await githubAppRoute(request('/api/github/app/install', 'POST', {}), e, 'product-user-existing-install');
+    const authorizationUrl = await getAuthorizationUrl(githubAppRoute, e, started);
     assert.equal(authorizationUrl.pathname, '/login/oauth/authorize');
     const state = authorizationUrl.searchParams.get('state');
     const callback = await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + state), e, null);
@@ -111,8 +123,8 @@ test('OAuth-first connect falls through to a state-bound install page only when 
   const originalFetch = globalThis.fetch;
   try {
     globalThis.fetch = githubMock({ authorizedInstallations: [] }).fetchMock;
-    const started = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-new-install');
-    const authorizationUrl = new URL((await started.json()).authorization_url);
+    const started = await githubAppRoute(request('/api/github/app/install', 'POST', {}), e, 'product-user-new-install');
+    const authorizationUrl = await getAuthorizationUrl(githubAppRoute, e, started);
     const firstState = authorizationUrl.searchParams.get('state');
     const firstCallback = await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + firstState), e, null);
     assert.equal(firstCallback.status, 302);
@@ -141,8 +153,8 @@ test('callback verifies the GitHub installation, binds it to the initiating prod
   const kv = memoryKV(), e = env(kv), mock = githubMock();
   const originalFetch = globalThis.fetch; globalThis.fetch = mock.fetchMock;
   try {
-    const started = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-2');
-    const installUrl = new URL((await started.json()).authorization_url);
+    const started = await githubAppRoute(request('/api/github/app/install', 'POST', {}), e, 'product-user-2');
+    const installUrl = await getAuthorizationUrl(githubAppRoute, e, started);
     const callbackUrl = 'https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + installUrl.searchParams.get('state');
     const response = await githubAppRoute(new Request(callbackUrl), e, null);
     assert.equal(response.status, 302);
@@ -165,8 +177,8 @@ test('callback synchronizes all repositories explicitly selected in the GitHub A
   const kv = memoryKV(), e = env(kv), mock = githubMock();
   const originalFetch = globalThis.fetch; globalThis.fetch = mock.fetchMock;
   try {
-    const started = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-two-repos');
-    const installUrl = new URL((await started.json()).authorization_url);
+    const started = await githubAppRoute(request('/api/github/app/install', 'POST', {}), e, 'product-user-two-repos');
+    const installUrl = await getAuthorizationUrl(githubAppRoute, e, started);
     const callback = await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + installUrl.searchParams.get('state')), e, null);
     assert.equal(callback.status, 302);
     const status = await githubAppRoute(request('/api/github/app/status'), e, 'product-user-two-repos');
@@ -185,8 +197,8 @@ test('legacy single-repository installation automatically syncs newly authorized
   try {
     const initial = githubMock({ repositories: [repoRows[0]] });
     globalThis.fetch = initial.fetchMock;
-    const started = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-legacy-sync');
-    const installUrl = new URL((await started.json()).authorization_url);
+    const started = await githubAppRoute(request('/api/github/app/install', 'POST', {}), e, 'product-user-legacy-sync');
+    const installUrl = await getAuthorizationUrl(githubAppRoute, e, started);
     await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + installUrl.searchParams.get('state')), e, null);
 
     const expanded = githubMock();
@@ -215,8 +227,8 @@ test('callback preselects the sole repository explicitly granted during GitHub A
   const kv = memoryKV(), e = env(kv), mock = githubMock({ repositories: [repoRows[0]] });
   const originalFetch = globalThis.fetch; globalThis.fetch = mock.fetchMock;
   try {
-    const started = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-single-repo');
-    const installUrl = new URL((await started.json()).authorization_url);
+    const started = await githubAppRoute(request('/api/github/app/install', 'POST', {}), e, 'product-user-single-repo');
+    const installUrl = await getAuthorizationUrl(githubAppRoute, e, started);
     const callback = await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + installUrl.searchParams.get('state')), e, null);
     assert.equal(callback.status, 302);
     const status = await githubAppRoute(request('/api/github/app/status'), e, 'product-user-single-repo');
@@ -232,8 +244,8 @@ test('callback rejects a spoofed installation ID that the OAuth user cannot acce
   const kv = memoryKV(), e = env(kv), mock = githubMock();
   const originalFetch = globalThis.fetch; globalThis.fetch = mock.fetchMock;
   try {
-    const start = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-spoof');
-    const installUrl = new URL((await start.json()).authorization_url);
+    const start = await githubAppRoute(request('/api/github/app/install', 'POST', {}), e, 'product-user-spoof');
+    const installUrl = await getAuthorizationUrl(githubAppRoute, e, start);
     const callbackUrl = 'https://gateway.test/api/github/app/callback?installation_id=9002&code=oauth-code-12345678&state=' + installUrl.searchParams.get('state');
     const response = await githubAppRoute(new Request(callbackUrl), e, null);
     assert.equal(response.status, 403);
@@ -250,8 +262,8 @@ test('callback refuses to guess when the GitHub user has multiple App installati
   const kv = memoryKV(), e = env(kv), mock = githubMock({ authorizedInstallations: installations });
   const originalFetch = globalThis.fetch; globalThis.fetch = mock.fetchMock;
   try {
-    const start = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-multi-install');
-    const installUrl = new URL((await start.json()).authorization_url);
+    const start = await githubAppRoute(request('/api/github/app/install', 'POST', {}), e, 'product-user-multi-install');
+    const installUrl = await getAuthorizationUrl(githubAppRoute, e, start);
     const callbackUrl = 'https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + installUrl.searchParams.get('state');
     const response = await githubAppRoute(new Request(callbackUrl), e, null);
     assert.equal(response.status, 409);
@@ -264,8 +276,8 @@ test('repository selection is a server-side subset of the live installation and 
   const kv = memoryKV(), e = env(kv), mock = githubMock();
   const originalFetch = globalThis.fetch; globalThis.fetch = mock.fetchMock;
   try {
-    const start = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-3');
-    const installUrl = new URL((await start.json()).authorization_url);
+    const start = await githubAppRoute(request('/api/github/app/install', 'POST', {}), e, 'product-user-3');
+    const installUrl = await getAuthorizationUrl(githubAppRoute, e, start);
     await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + installUrl.searchParams.get('state')), e, null);
     const before = await githubAppRoute(request('/api/github/app/status'), e, 'product-user-3');
     const status = await before.json();
@@ -306,8 +318,8 @@ test('removed installation repositories are removed from saved selection before 
   const kv = memoryKV(), e = env(kv), initial = githubMock();
   const originalFetch = globalThis.fetch; globalThis.fetch = initial.fetchMock;
   try {
-    const start = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-4');
-    const installUrl = new URL((await start.json()).authorization_url);
+    const start = await githubAppRoute(request('/api/github/app/install', 'POST', {}), e, 'product-user-4');
+    const installUrl = await getAuthorizationUrl(githubAppRoute, e, start);
     await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + installUrl.searchParams.get('state')), e, null);
     await githubAppRoute(request('/api/github/app/repositories', 'PUT', { selected_repository_ids: ['101'] }), e, 'product-user-4');
   } finally { globalThis.fetch = originalFetch; }
@@ -323,7 +335,7 @@ test('removed installation repositories are removed from saved selection before 
 
 test('missing App configuration fails closed and never falls back to GITHUB_TOKEN', async () => {
   const { githubAppRoute } = await githubAppModule;
-  const result = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), { KV: memoryKV(), GITHUB_TOKEN: 'must-not-be-used' }, 'product-user-5');
+  const result = await githubAppRoute(request('/api/github/app/install', 'POST', {}), { KV: memoryKV(), GITHUB_TOKEN: 'must-not-be-used' }, 'product-user-5');
   assert.equal(result.status, 503);
   assert.match((await result.json()).msg, /GITHUB_APP_ID/);
 });
