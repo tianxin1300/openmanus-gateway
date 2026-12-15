@@ -154,7 +154,7 @@ try {
     let value;
     try { value = JSON.parse(joined); } catch { continue; }
     const type = eventName || value.type || "";
-    if (/^(task_|model_|token_)/.test(type)) events.push({ type, task_id: value.task_id || "", provider: value.provider || "", model: value.model || "", attempt: value.attempt || 0, error_code: value.error_code ?? null, duration_ms: value.duration_ms ?? null, total_chars: value.total_chars ?? value.chars_written ?? null });
+    if (/^(task_|model_|token_)/.test(type)) events.push({ type, task_id: value.task_id || "", server_time: value.server_time || "", provider: value.provider || "", model: value.model || "", attempt: value.attempt || 0, error_code: value.error_code ?? null, duration_ms: value.duration_ms ?? null, total_chars: value.total_chars ?? value.chars_written ?? null });
     const delta = value.choices?.[0]?.delta?.content;
     if (typeof delta === "string") output += delta;
   }
@@ -165,6 +165,10 @@ try {
   assert.equal(Number(done.total_chars), outputChars, "task_done count must equal the actual streamed result character count");
   assert.equal(events[0]?.type, "task_created", "first real browser status must be task_created");
   assert.equal(events[1]?.type, "task_queued", "task_queued must immediately follow task_created");
+  const realTaskId = events[0]?.task_id;
+  assert.ok(realTaskId, "first status event must include task_id");
+  assert.ok(Number.isFinite(Date.parse(events[0]?.server_time || "")), "first status event must include a valid server_time");
+  assert.ok(events.every(x => x.task_id === realTaskId && Number.isFinite(Date.parse(x.server_time || ""))), "all real status events must retain the same task_id and server_time");
   const progress = events.filter(x => x.type === "token_progress");
   assert.ok(progress.length >= 10, "real browser stream must receive 200-character progress events");
   progress.forEach((event, index) => assert.equal(event.total_chars, (index + 1) * 200, "progress count must advance by 200"));
@@ -178,6 +182,11 @@ try {
   await panel.waitFor({ state: "visible" });
   const timelineText = await panel.innerText();
   assert.match(timelineText, /正在调用/);
+  for (const start of starts) {
+    assert.ok(timelineText.includes(start.provider), "model switch row must show provider " + start.provider);
+    assert.ok(timelineText.includes(start.model), "model switch row must show model " + start.model);
+    assert.ok(timelineText.includes("第 " + start.attempt + " 次尝试"), "model switch row must show attempt number " + start.attempt);
+  }
   assert.ok(starts.some((x, i) => i > 0 && x.model !== starts[0].model), "second model_start must identify a different model");
   const observedStates = await taskLive.evaluate(el => el.dataset.state);
   assert.ok(["running", "retry"].includes(observedStates), "successful task status must remain non-failed in the UI");
@@ -198,7 +207,8 @@ try {
     result: "PASS",
     page: baseUrl,
     viewport: "iPhone-sized 390x844",
-    task_id: events.find(x => x.type === "task_created")?.task_id || "",
+    task_id: realTaskId,
+    task_created_server_time: events[0].server_time,
     first_status_ms: firstStatusMs,
     model_attempts: starts,
     event_count: events.length,

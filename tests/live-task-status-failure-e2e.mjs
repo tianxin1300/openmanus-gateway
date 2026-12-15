@@ -88,18 +88,25 @@ try {
   assert.equal(failedStart.model, invalidModel, "the intentionally invalid model must be attempted first; events=" + JSON.stringify(events));
   const errorIndex = events.findIndex((e, i) => i > firstStart && (e.type === "model_error" || e.type === "model_timeout"));
   assert.ok(errorIndex > firstStart, "real upstream failure event must follow the first model_start");
+  assert.equal(events[firstStart].attempt, 1, "the first model_start must be attempt 1");
   const failure = events[errorIndex];
+  assert.ok(Number.isFinite(Date.parse(failure.server_time)), "real upstream failure must carry server_time");
   assert.ok([404, 429, "timeout"].includes(failure.error_code), "first upstream model must produce a real 404/429/timeout; got " + JSON.stringify({ failure, events }));
   assert.ok(Number.isFinite(failure.duration_ms) && failure.duration_ms >= 0, "failure duration_ms must be recorded");
   const retryIndex = events.findIndex((e, i) => i > errorIndex && e.type === "model_retry");
   assert.ok(retryIndex > errorIndex, "model_retry must follow model_error/model_timeout");
+  assert.equal(retryIndex, errorIndex + 1, "model_retry must immediately follow the real upstream failure event");
   assert.equal(events[retryIndex].error_code, failure.error_code, "model_retry must carry the first upstream error code");
   assert.ok(events[retryIndex].duration_ms >= 0, "model_retry must carry the first attempt duration");
   const nextStartIndex = events.findIndex((e, i) => i > retryIndex && e.type === "model_start");
   assert.ok(nextStartIndex > retryIndex, "next model_start must follow model_retry");
+  assert.equal(nextStartIndex, retryIndex + 1, "the next model_start must immediately follow model_retry");
+  assert.equal(events[nextStartIndex].attempt, events[retryIndex].attempt, "fallback model_start must expose the retry attempt number");
+  assert.ok(Number.isFinite(Date.parse(events[retryIndex].server_time)) && Number.isFinite(Date.parse(events[nextStartIndex].server_time)), "retry and fallback start must carry server_time");
   assert.notEqual(events[nextStartIndex].model, invalidModel, "fallback must start a different model");
   assert.ok(taskDone, "fallback must complete and emit task_done");
   assert.ok(output.trim().length > 0, "fallback must return real model output");
+  assert.equal(Number(taskDone.total_chars || taskDone.chars_written), Array.from(output).length, "task_done must equal actual fallback output characters");
 
   process.stdout.write(JSON.stringify({
     result: "PASS",
