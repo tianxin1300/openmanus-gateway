@@ -77,7 +77,7 @@ test('GitHub App connect uses a product-user-bound, one-time installation state'
   const started = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-1');
   assert.equal(started.status, 200);
   const { authorization_url } = await started.json();
-  assert.match(authorization_url, /^https:\/\/github\.com\/apps\/openmanus-gateway-app\/installations\/new\?state=/);
+  assert.match(authorization_url, /^https:\/\/github\.com\/login\/oauth\/authorize\?client_id=Iv1\.test-client-id&state=/);
   const state = new URL(authorization_url).searchParams.get('state');
   assert.equal(state.length, 64);
   assert.ok([...kv.values.keys()].some(key => key.startsWith('github:app:state:v1:')));
