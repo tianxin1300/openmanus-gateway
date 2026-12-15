@@ -54,8 +54,8 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import base64, json, os, re
-          if os.environ.get("CURRENT_REPOSITORY") != "tianxin1300/openmanus-gateway":
-              raise SystemExit("Relay is restricted to tianxin1300/openmanus-gateway")
+          if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", os.environ.get("CURRENT_REPOSITORY", "")):
+              raise SystemExit("Relay requires a valid GitHub repository context")
           if os.environ["EVENT_NAME"] == "issue_comment":
               if os.environ.get("COMMENT_NUMBER") != "77" or os.environ.get("COMMENT_IS_PULL_REQUEST") != "true":
                   raise SystemExit("Dispatch comments are accepted only on the relay PR thread")
@@ -213,9 +213,9 @@ jobs:
           python3 - <<'PY'
           import base64, json, os, urllib.error, urllib.request
           from urllib.parse import quote
-          repo = "tianxin1300/openmanus-gateway"
-          if os.environ.get("CURRENT_REPOSITORY") != repo:
-              raise SystemExit("Relay is restricted to tianxin1300/openmanus-gateway")
+          repo = os.environ.get("CURRENT_REPOSITORY", "")
+          if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+              raise SystemExit("Relay requires a valid GitHub repository context")
           token = os.environ["DISPATCH_TOKEN"]
           request = json.loads(base64.b64decode(os.environ["REQUEST_B64"]))
           headers = {
@@ -306,7 +306,7 @@ jobs:
           {
             echo "## Controlled workflow dispatch relay"
             echo
-            echo "- Repository: tianxin1300/openmanus-gateway"
+            echo "- Repository: ${{ github.repository }}"
             echo "- Trigger: $EVENT_NAME"
             echo "- Result: $JOB_RESULT"
             echo "- Token: read from DISPATCH_TOKEN at runtime; never printed"
