@@ -30,5 +30,11 @@ jobs:
         env:
           LIVE_TASK_WORKER_URL: https://openmanus-gateway.tianxinyuan881.workers.dev
           LIVE_TASK_STATUS_TEST_TOKEN: ${{ secrets.LIVE_TASK_STATUS_TEST_TOKEN }}
-          LIVE_TASK_REQUEST_ID: ${{ github.event.inputs.request_id || github.run_id }}
+          LIVE_TASK_REQUEST_ID: ${{ github.event.inputs.request_id || github.run_id }}-long
         run: node tests/live-task-status-e2e.mjs
+      - name: Run real upstream 404 and provider fallback against deployed Worker
+        env:
+          LIVE_TASK_WORKER_URL: https://openmanus-gateway.tianxinyuan881.workers.dev
+          LIVE_TASK_STATUS_TEST_TOKEN: ${{ secrets.LIVE_TASK_STATUS_TEST_TOKEN }}
+          LIVE_TASK_REQUEST_ID: ${{ github.event.inputs.request_id || github.run_id }}-failure
+        run: node tests/live-task-status-failure-e2e.mjs
