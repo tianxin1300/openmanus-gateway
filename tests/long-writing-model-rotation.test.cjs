@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..');
 const frontend = fs.readFileSync(path.join(root, 'frontend/index.html'), 'utf8');
@@ -91,4 +92,41 @@ test('Zhipu primary and free fallback are wired into chat, code, Feishu, and dia
   assert.ok(frontend.includes('provider: "智谱", model: "glm-5.4"'));
   assert.ok(frontend.includes('provider: "智谱", model: "glm-4.7-flash"'));
   assert.doesNotMatch(worker, /glm-4\.6v-flash/);
+});
+
+test('Gemini chat fallback tries gemini-3.5-flash-lite after gemini-3.8-flash is overloaded', async () => {
+  const start = worker.indexOf('async function tryGemini(');
+  const end = worker.indexOf('// v32：Claude 模型', start);
+  assert.ok(start >= 0 && end > start, 'tryGemini implementation exists');
+  const calls = [];
+  const sandbox = {
+    WORK_MODELS: { gemini: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'] },
+    getGeminiModel: async () => ({ ver: 'v1beta', model: 'gemini-3.8-flash' }),
+    toGemini: () => [{ role: 'user', parts: [{ text: '你好' }] }],
+    T: ms => ({ timeout: ms }),
+    modelProviderFetch: async url => {
+      const model = url.match(/models\/([^:]+):generateContent/)[1];
+      calls.push(model);
+      if (model === 'gemini-3.8-flash') return { ok: false, status: 503 };
+      return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: 'Gemini fallback ok' }] }, finishReason: 'STOP' }] }) };
+    }
+  };
+  vm.runInNewContext(worker.slice(start, end) + '\nglobalThis.testTryGemini = tryGemini;', sandbox);
+  const result = await sandbox.testTryGemini([{ role: 'user', content: '你好' }], 'test-key', '', { details: true });
+  assert.deepEqual(calls, ['gemini-3.8-flash', 'gemini-3.5-flash-lite']);
+  assert.equal(result.text, 'Gemini fallback ok');
+});
+
+test('live provider probe rotates OpenRouter models, tries both Gemini text models, and streams Coze without saving history', () => {
+  const start = worker.indexOf('async function llmProbeReport(env, url, request) {');
+  const end = worker.indexOf('// 热榜：只取缓存里的前 n 条', start);
+  const probe = worker.slice(start, end);
+  assert.match(probe, /llmprobe-2026-12-15-provider-fallback-stream-v2/);
+  assert.match(probe, /const probeOpenRouter = async \(\) =>/);
+  assert.match(probe, /for \(const model of models\)/);
+  assert.match(probe, /const models = WORK_MODELS\.gemini/);
+  assert.match(probe, /stream: true, auto_save_history: false/);
+  assert.match(probe, /conversation\.message\.delta/);
+  assert.match(probe, /name === "OpenRouter"\) return await probeOpenRouter\(\)/);
+  assert.match(probe, /r\.models_tried \? \{ models_tried: r\.models_tried \}/);
 });
