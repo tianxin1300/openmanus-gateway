@@ -136,9 +136,14 @@
   }
   function ghAppRefresh(quiet) {
     if (!loggedIn()) {
-      if (!quiet) ghAppMessage("请先登录聚合体，再读取 GitHub App 安装状态。");
+      if (ghAppPanel) ghAppPanel.hidden = false;
+      if (ghAppConnectButton) ghAppConnectButton.setAttribute("aria-expanded", "true");
+      ghAppMessage("服务端状态：无法查询（请先登录聚合体）；登录后会自动读取 GitHub App Installation。");
       return Promise.resolve(null);
     }
+    if (ghAppPanel) ghAppPanel.hidden = false;
+    if (ghAppConnectButton) ghAppConnectButton.setAttribute("aria-expanded", "true");
+    ghAppMessage("服务端状态：正在查询 GitHub App Installation…");
     return api("/api/github/app/status", { cache: "no-store", rawUnauthorized: true }).then(function (r) {
       return r.json().catch(function () { return { ok: false, msg: "GitHub 状态响应无法解析（HTTP " + r.status + "）" }; });
     }).then(function (j) {
@@ -146,48 +151,32 @@
       ghAppConnected = !!j.connected;
       ghAppRepos = Array.isArray(j.repositories) ? j.repositories : [];
       ghAppSelected = Array.isArray(j.selected_repository_ids) ? j.selected_repository_ids.map(String) : [];
-      if (ghAppConnectButton) ghAppConnectButton.textContent = ghAppConnected ? "GitHub 仓库" : "连接 GitHub";
-      if (ghAppPanel) ghAppRender(j);
+      if (ghAppConnectButton) {
+        ghAppConnectButton.textContent = ghAppConnected ? "GitHub 仓库" : "连接 GitHub";
+        ghAppConnectButton.setAttribute("aria-expanded", "true");
+      }
+      if (ghAppPanel) {
+        ghAppPanel.hidden = false;
+        ghAppRender(j);
+      }
+      var names = ghAppRepos.map(function (repo) { return repo.full_name; }).filter(Boolean);
+      ghAppMessage(ghAppConnected
+        ? "服务端状态：已安装 · GitHub 账号 @" + (j.account && j.account.login || "unknown") +
+          " · Installation 授权仓库 " + ghAppRepos.length + " 个 · 聚合体已选 " + ghAppSelected.length +
+          " 个" + (names.length ? "：" + names.join("、") : "")
+        : "服务端状态：未安装（当前聚合体账号没有可用的 GitHub App Installation）");
       return j;
     }).catch(function (e) {
-      if (!quiet) ghAppMessage("GitHub 状态读取失败：" + (e && e.message || e));
+      if (ghAppPanel) ghAppPanel.hidden = false;
+      ghAppMessage("服务端状态：查询失败 · " + (e && e.message || e));
+      if (!quiet) toast("GitHub Installation 状态查询失败");
       return null;
     });
   }
   function ghAppResumeAfterInstall() {
-    var params;
-    try { params = new URLSearchParams(window.location.search || ""); } catch (e) { params = null; }
-    if (!params || params.get("github_app") !== "connected") return ghAppRefresh(true);
-    if (ghAppPanel) ghAppPanel.hidden = false;
-    if (ghAppConnectButton) ghAppConnectButton.setAttribute("aria-expanded", "true");
-    ghAppMessage("GitHub 已完成授权，正在读取 Installation 和仓库权限…");
-    var attempt = 0;
-    function verifyReturn() {
-      attempt += 1;
-      ghAppRefresh(false).then(function (data) {
-        if (data && data.connected) {
-          if (ghAppPanel) ghAppPanel.hidden = false;
-          if (ghAppConnectButton) {
-            ghAppConnectButton.textContent = "GitHub 仓库";
-            ghAppConnectButton.setAttribute("aria-expanded", "true");
-          }
-          ghAppMessage("已连接 @" + (data.account && data.account.login || "GitHub") + "，已同步 " + ghAppRepos.length + " 个授权仓库。");
-          try {
-            params.delete("github_app");
-            var suffix = params.toString();
-            history.replaceState(null, "", window.location.pathname + (suffix ? "?" + suffix : "") + window.location.hash);
-          } catch (e) {}
-          return;
-        }
-        if (data && data.ok && attempt < 16) {
-          ghAppMessage("GitHub 回跳已收到，正在等待 Installation 状态同步…（" + attempt + "/16）");
-          setTimeout(verifyReturn, 750);
-        } else if (data && data.ok) {
-          ghAppMessage("GitHub 已回跳，但当前聚合体账号尚未读到 Installation。请确认使用发起连接时的同一聚合体账号，然后点“刷新 GitHub 仓库”。");
-        }
-      });
-    }
-    verifyReturn();
+    // Installation 状态属于服务端持久状态；每次页面初始化/刷新都主动读取，
+    // 不依赖 GitHub 是否把浏览器自动带回并附加 query 参数。
+    return ghAppRefresh(false);
   }
   function ghAppRender(data) {
     if (!ghAppPanel) return;
