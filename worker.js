@@ -5792,8 +5792,14 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
   oai.Zhipu = { ...oai.Zhipu, nsMs: 20000 };   // v98e-tools：非流式（飞书群问答）智谱最多等 20 秒，不再默认等 60 秒；网页流式不受影响   // v93：火山模型可用 VOLCANO_MODEL 改
   // 用户在前端选了供应商 + 具体模型：先试这个模型，通了就用；不通再按原来的顺序兜底
   const skipSet = new Set(opts.skip || []);   // v93：只给“测试备用”口令用，跳过指定来源
-  const order = (opts.providerOnly ? (requested && SRC_ORDER.includes(requested) ? [requested] : []) : (requested && SRC_ORDER.includes(requested) ? [requested, ...SRC_ORDER.filter((x) => x !== requested && !AUTO_SKIP.has(x))] : SRC_ORDER.filter((x) => !AUTO_SKIP.has(x)))).filter((x) => !skipSet.has(x));
+  const order = (opts.canonicalRotation ? ["Groq", "Gemini", "OpenRouter"] : (opts.providerOnly ? (requested && SRC_ORDER.includes(requested) ? [requested] : []) : (requested && SRC_ORDER.includes(requested) ? [requested, ...SRC_ORDER.filter((x) => x !== requested && !AUTO_SKIP.has(x))] : SRC_ORDER.filter((x) => !AUTO_SKIP.has(x))))).filter((x) => !skipSet.has(x));
   const pick = (name, list) => {
+    if (opts.canonicalRotation) {
+      if (name === "Groq") return ["openai/gpt-oss-120b", "openai/gpt-oss-20b"].filter((x) => list.includes(x));
+      if (name === "Gemini") return ["gemini-3.5-flash-lite"];
+      if (name === "OpenRouter") return ["inclusionai/ling-3.2-flash:free"].filter((x) => list.includes(x));
+      return [];
+    }
     if (name === requested && opts.modelOnly && opts.model && list.includes(opts.model)) return [opts.model];
     return (name === requested && opts.model && list.includes(opts.model)) ? [opts.model, ...list.filter((x) => x !== opts.model)] : list;
   };
@@ -5818,11 +5824,15 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
           if (opts.abortAt && Date.now() > opts.abortAt) return null;      // v98e：调用方给的截止时间到了，不再试后面的模型
           if (!opts.noBreaker && !forced && cbDown(ck)) { skippedCB = true; continue; }
           try {
-            const r = await callOAI(src, key, model, withCode(build()), wantStream, emit2, { maxTokens: opts.maxTokens, noAutoContinue: opts.providerOnly === true });
+            const r = await callOAI(src, key, model, withCode(build()), wantStream, emit2, { maxTokens: opts.maxTokens, noAutoContinue: opts.providerOnly === true || opts.canonicalRotation === true });
             if (r) {
               lastFrom = name + ":" + model; lastFinish = r.finish_reason || ""; lastErr = r.err || ""; dbgStat(name, true);
-              if (r.err && r.streamed && hops < 2 && all.trim()) { hops++; partial = all; attempts++; continue; }   // 写到一半断了：换下一个模型接着写
-              return { text: r.text, from: lastFrom, streamed: r.streamed, err: r.err, resumed: hops > 0, contRounds: r.rounds || 0, finish_reason: r.finish_reason || "" };
+              if (opts.canonicalRotation && r.finish_reason === "length") {
+                if (!r.streamed) { all += r.text; await emit(r.text); }
+                partial = all || r.text; hops++; attempts++; continue;
+              }
+              if (r.err && r.streamed && hops < (opts.canonicalRotation ? 3 : 2) && all.trim()) { hops++; partial = all; attempts++; continue; }   // 写到一半断了：换下一个模型接着写
+              return { text: (opts.canonicalRotation && (all || r.text)) || r.text, from: lastFrom, streamed: r.streamed || !!(opts.canonicalRotation && wantStream && all), err: r.err, resumed: hops > 0, contRounds: r.rounds || 0, finish_reason: r.finish_reason || "" };
             }
           } catch {}
           dbgStat(name, false, model + " 没返回内容（报错 / 限流 / 超时 / 空回复）");
@@ -5833,7 +5843,14 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
       continue;
     }
     if (name === "Gemini") {
-      for (const key of getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY)) { if (opts.abortAt && Date.now() > opts.abortAt) break; const r = await tryGemini(withCode(build()), key, name === requested ? opts.model : "", { details: true, modelOnly: opts.modelOnly, maxTokens: opts.maxTokens }); dbgStat("Gemini", !!r, "没返回内容（过载 / 限流 / 超时）"); if (r && r.text) { if (wantStream && partial) await emit2(r.text); return { text: r.text, from: "Gemini", streamed: !!(wantStream && partial), err: "", resumed: hops > 0, finish_reason: r.finish_reason || "" }; } attempts++; }
+      for (const key of getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY)) { if (opts.abortAt && Date.now() > opts.abortAt) break; const r = await tryGemini(withCode(build()), key, name === requested ? opts.model : "", { details: true, modelOnly: opts.modelOnly, maxTokens: opts.maxTokens }); dbgStat("Gemini", !!r, "没返回内容（过载 / 限流 / 超时）"); if (r && r.text) {
+          if (opts.canonicalRotation && r.finish_reason === "length") {
+            if (wantStream) await emit2(r.text); else all += r.text;
+            partial = all || r.text; hops++; attempts++; continue;
+          }
+          if (wantStream && partial) await emit2(r.text);
+          return { text: (opts.canonicalRotation && (all || r.text)) || r.text, from: "Gemini", streamed: !!(wantStream && partial), err: "", resumed: hops > 0, finish_reason: r.finish_reason || "" };
+        } attempts++; }
     } else if (name === "Coze") {
       if (!env.COZE_API_TOKEN || !env.COZE_BOT_ID) continue;
       const ck = cbKey("Coze", "bot", env.COZE_API_TOKEN);
@@ -14340,7 +14357,7 @@ async function handle(request, env, ctx) {
           if (tm) msgs2 = stripLastUser(msgs2, tm[0], lastText.slice(tm[0].length).trim() ? "" : "你好");
           const which = tm && tm[1] ? (normProvider(tm[1]) || "") : "";
           const writingRotation = b.writing_rotation === true;
-           const freeFirst = tm ? { text: await runBackupTest(env, msgs2, which), from: "测试备用", streamed: false, err: "" } : (hotCtx && !writingRotation ? await hotGuard(env, msgs2, hotCtxM, requested, requestedModel, mem) : await tryAllFree(msgs2, env, emit, wantStream, requested, { model: requestedModel, memory: mem, providerOnly: writingRotation, modelOnly: writingRotation, maxTokens: writingRotation ? Math.min(4096, Math.max(512, Number(b.max_tokens) || 4096)) : undefined }));
+          const freeFirst = tm ? { text: await runBackupTest(env, msgs2, which), from: "测试备用", streamed: false, err: "" } : (hotCtx && !writingRotation ? await hotGuard(env, msgs2, hotCtxM, requested, requestedModel, mem) : await tryAllFree(msgs2, env, emit, wantStream, requested, { model: requestedModel, memory: mem, providerOnly: writingRotation, modelOnly: writingRotation, canonicalRotation: !writingRotation, maxTokens: writingRotation ? Math.min(4096, Math.max(512, Number(b.max_tokens) || 4096)) : undefined }));
           let interrupted = "";
           if (freeFirst) {
             if (!freeFirst.streamed) await emit(freeFirst.text);
@@ -14348,13 +14365,7 @@ async function handle(request, env, ctx) {
             if (mem && memUser) { try { mem.last_from = freeFirst.from; mem.updated_at = Date.now(); await env.KV.put(memKey(memUser, b.project_id), JSON.stringify(mem)); } catch {} }
             if (wantStream) await write("data: " + JSON.stringify({ choices: [{ delta: { content: "" } }], meta: { from: freeFirst.from, requested: requested || undefined, model: requestedModel || undefined, resumed: freeFirst.resumed || undefined, finish_reason: freeFirst.finish_reason || "", err: freeFirst.err || "" } }) + "\n\n");
           } else {
-            if (b.disable_kaggle_fallback === true) {
-              await emit("❌ Groq、Gemini、OpenRouter 等云端模型均不可用，本次长文请求已按设置跳过 Kaggle。");
-            } else {
-              const r = AGG ? await kaggleStream(AGG, msgs, emit) : { got: false, err: "还没有 Kaggle 链接" };
-              if (!r.got) await emit("❌ 云端模型都失败了" + (r.err ? "，Kaggle 也不可用（" + r.err + "），请稍后再试" : "，请稍后再试"));
-              else interrupted = r.err || "";
-            }
+            await emit("❌ Groq、Gemini、OpenRouter 均不可用。本次请求已停止；Kaggle 不参与任何聊天或模型轮换。");
           }
           if (!interrupted) { let f = connRes ? connFooter(connRes, lastText) : ""; const kf = wantsKb ? kbFooter(kbHits) : ""; if (kf) f = f ? f + "\n" + kf : "\n\n" + kf; if (f) await emit(f); }
           if (interrupted) await notify("回复中断：" + interrupted);
