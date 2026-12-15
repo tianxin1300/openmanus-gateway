@@ -1,0 +1,153 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { webcrypto, generateKeyPairSync } = require('node:crypto');
+globalThis.crypto = webcrypto;
+
+const { githubAppRoute } = await import('../github-app.js');
+const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+
+function memoryKV() {
+  const values = new Map();
+  return {
+    values,
+    async get(key, type) {
+      const value = values.get(key);
+      if (value == null) return null;
+      return type === 'json' ? JSON.parse(value) : value;
+    },
+    async put(key, value) { values.set(key, String(value)); },
+    async delete(key) { values.delete(key); }
+  };
+}
+const repoRows = [
+  { id: 101, full_name: 'alice/alpha', name: 'alpha', owner: { login: 'alice' }, private: true, default_branch: 'main' },
+  { id: 202, full_name: 'alice/beta', name: 'beta', owner: { login: 'alice' }, private: false, default_branch: 'trunk' }
+];
+function githubMock({ repositories = repoRows, failInstall = false } = {}) {
+  const calls = [];
+  const fetchMock = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = init.method || 'GET';
+    const authorization = new Headers(init.headers || {}).get('Authorization') || '';
+    calls.push({ path: url.pathname + url.search, method, authorization, body: init.body ? JSON.parse(init.body) : null });
+    const ok = data => new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (url.pathname === '/app/installations/9001' && method === 'GET') {
+      if (failInstall) return new Response(JSON.stringify({ message: 'installation revoked' }), { status: 404 });
+      return ok({ id: 9001, account: { id: 77, login: 'alice' } });
+    }
+    if (url.pathname === '/app/installations/9001/access_tokens' && method === 'POST') return ok({ token: 'installation-token-test', expires_at: '2099-01-01T00:00:00Z' });
+    if (url.pathname === '/installation/repositories') return ok({ total_count: repositories.length, repositories });
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml')) return ok({ id: 1, path: '.github/workflows/controlled-workflow-dispatch-relay.yml', state: 'active' });
+    if (url.pathname.endsWith('/actions/workflows/verify-project.yml')) return ok({ id: 2, path: '.github/workflows/verify-project.yml', state: 'active' });
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') return new Response(null, { status: 204 });
+    return new Response(JSON.stringify({ message: 'not mocked: ' + method + ' ' + url.pathname }), { status: 404 });
+  };
+  return { calls, fetchMock };
+}
+function request(path, method = 'GET', body) {
+  return new Request('https://gateway.test' + path, {
+    method,
+    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+}
+function env(kv) {
+  return {
+    KV: kv,
+    GITHUB_APP_ID: '12345',
+    GITHUB_APP_SLUG: 'openmanus-gateway-app',
+    GITHUB_APP_PRIVATE_KEY: privatePem,
+    GITHUB_APP_FRONTEND_URL: 'https://zhineng-et5.pages.dev',
+    GITHUB_TOKEN: 'legacy-global-token-must-not-be-used'
+  };
+}
+
+test('GitHub App connect uses a product-user-bound, one-time installation state', async () => {
+  const kv = memoryKV(), e = env(kv);
+  const started = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-1');
+  assert.equal(started.status, 200);
+  const { install_url } = await started.json();
+  assert.match(install_url, /^https:\/\/github\.com\/apps\/openmanus-gateway-app\/installations\/new\?state=/);
+  const state = new URL(install_url).searchParams.get('state');
+  assert.equal(state.length, 64);
+  assert.ok([...kv.values.keys()].some(key => key.startsWith('github:app:state:v1:')));
+});
+
+test('callback verifies the GitHub installation, binds it to the initiating product user, and consumes state once', async () => {
+  const kv = memoryKV(), e = env(kv), mock = githubMock();
+  const originalFetch = globalThis.fetch; globalThis.fetch = mock.fetchMock;
+  try {
+    const started = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-2');
+    const installUrl = new URL((await started.json()).install_url);
+    const callbackUrl = 'https://gateway.test/api/github/app/callback?installation_id=9001&setup_action=install&state=' + installUrl.searchParams.get('state');
+    const response = await githubAppRoute(new Request(callbackUrl), e, null);
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get('Location'), 'https://zhineng-et5.pages.dev/?github_app=connected');
+    const stored = [...kv.values.entries()].find(([key]) => key.startsWith('github:app:installation:v1:'));
+    assert.ok(stored);
+    assert.equal(JSON.parse(stored[1]).user, 'product-user-2');
+    assert.equal(JSON.parse(stored[1]).installation_id, '9001');
+    const replay = await githubAppRoute(new Request(callbackUrl), e, null);
+    assert.equal(replay.status, 400);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('repository selection is a server-side subset of the live installation and dispatch defaults to deny', async () => {
+  const kv = memoryKV(), e = env(kv), mock = githubMock();
+  const originalFetch = globalThis.fetch; globalThis.fetch = mock.fetchMock;
+  try {
+    const start = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-3');
+    const installUrl = new URL((await start.json()).install_url);
+    await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?installation_id=9001&setup_action=install&state=' + installUrl.searchParams.get('state')), e, null);
+    const before = await githubAppRoute(request('/api/github/app/status'), e, 'product-user-3');
+    const status = await before.json();
+    assert.equal(status.connected, true);
+    assert.deepEqual(status.repositories.map(item => item.id), ['101', '202']);
+    const denied = await githubAppRoute(request('/api/github/app/dispatch', 'POST', { repository_id: '101' }), e, 'product-user-3');
+    assert.equal(denied.status, 403);
+    const saved = await githubAppRoute(request('/api/github/app/repositories', 'PUT', { selected_repository_ids: ['101'] }), e, 'product-user-3');
+    assert.equal(saved.status, 200);
+    const outside = await githubAppRoute(request('/api/github/app/repositories', 'PUT', { selected_repository_ids: ['999'] }), e, 'product-user-3');
+    assert.equal(outside.status, 403);
+    const dispatched = await githubAppRoute(request('/api/github/app/dispatch', 'POST', { repository_id: '101', target_ref: 'main' }), e, 'product-user-3');
+    assert.equal(dispatched.status, 202);
+    const result = await dispatched.json();
+    assert.equal(result.repository, 'alice/alpha');
+    assert.equal(result.relay_workflow, 'controlled-workflow-dispatch-relay.yml');
+    assert.equal(result.target_workflow, 'verify-project.yml');
+    const post = mock.calls.find(call => call.method === 'POST' && call.path.endsWith('/dispatches'));
+    assert.ok(post);
+    assert.equal(post.authorization, 'Bearer installation-token-test');
+    assert.equal(post.body.ref, 'main');
+    assert.equal(post.body.inputs.target_workflow, 'verify-project.yml');
+    assert.deepEqual(JSON.parse(post.body.inputs.target_inputs).ref, 'main');
+    assert.ok(mock.calls.every(call => call.authorization !== 'Bearer legacy-global-token-must-not-be-used'));
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('removed installation repositories are removed from saved selection before dispatch', async () => {
+  const kv = memoryKV(), e = env(kv), initial = githubMock();
+  const originalFetch = globalThis.fetch; globalThis.fetch = initial.fetchMock;
+  try {
+    const start = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-4');
+    const installUrl = new URL((await start.json()).install_url);
+    await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?installation_id=9001&setup_action=install&state=' + installUrl.searchParams.get('state')), e, null);
+    await githubAppRoute(request('/api/github/app/repositories', 'PUT', { selected_repository_ids: ['101'] }), e, 'product-user-4');
+  } finally { globalThis.fetch = originalFetch; }
+  const revoked = githubMock({ repositories: [repoRows[1]] });
+  globalThis.fetch = revoked.fetchMock;
+  try {
+    const denied = await githubAppRoute(request('/api/github/app/dispatch', 'POST', { repository_id: '101' }), e, 'product-user-4');
+    assert.equal(denied.status, 403);
+    const stored = [...kv.values.entries()].find(([key]) => key.startsWith('github:app:installation:v1:'));
+    assert.deepEqual(JSON.parse(stored[1]).selected_repository_ids, []);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('missing App configuration fails closed and never falls back to GITHUB_TOKEN', async () => {
+  const result = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), { KV: memoryKV(), GITHUB_TOKEN: 'must-not-be-used' }, 'product-user-5');
+  assert.equal(result.status, 503);
+  assert.match((await result.json()).msg, /GITHUB_APP_ID/);
+});
