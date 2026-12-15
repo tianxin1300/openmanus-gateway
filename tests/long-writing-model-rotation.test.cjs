@@ -29,8 +29,10 @@ test('long-writing requests keep task lineage and never fall back to Kaggle', ()
   assert.match(frontend, /task_id: h\.task_id, parent_task_id: h\.parent_task_id/);
   assert.match(worker, /const writingRotation = b\.writing_rotation === true/);
   assert.match(worker, /providerOnly: writingRotation, modelOnly: writingRotation/);
-  assert.match(worker, /if \(b\.disable_kaggle_fallback === true\)/);
-  assert.match(worker, /本次长文请求已按设置跳过 Kaggle/);
+  assert.equal((worker.match(/kaggleStream\(/g) || []).length, 1, 'Kaggle streaming function remains unused');
+  const chatStart = worker.indexOf('const writingRotation = b.writing_rotation === true;');
+  const chatEnd = worker.indexOf('if (!interrupted)', chatStart);
+  assert.doesNotMatch(worker.slice(chatStart, chatEnd), /kaggleStream|AGG/);
 });
 
 test('long-writing model rotation gets one attempt per provider/model and exposes truncation metadata', () => {
