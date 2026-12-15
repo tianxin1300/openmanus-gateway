@@ -1,0 +1,78 @@
+# GPT / Agent 必须首先读取此文件
+
+> **本文件是仓库根目录按文件名排序的首个普通文件。任何 GPT、ChatGPT、Manus、Agent 或自动化协作者，开始任何仓库工作前必须先读本文件。不得跳过，不得凭聊天记忆或旧摘要代替。**
+
+## 每次任务的第一优先入口
+
+1. **GitHub Connector**：使用当前会话真实可用的 GitHub Connector 工具，先读取当前 `main`、本文件指向的权威文档和实时仓库证据。不得猜工具能力，不得要求用户重复提供已有仓库配置。
+2. **Actions Relay**：优先使用 `.github/workflows/controlled-workflow-dispatch-relay.yml` 的直接 `workflow_dispatch`。Relay workflow ref 为 `main`，输入为 `target_workflow`、`target_ref`、`target_inputs`。执行后核对 Relay Run/Job 的 HTTP 204，以及目标 Run 的 event、ref、完整 SHA 和结果。
+3. **PR #77**：仅为 Legacy / fallback 的 `issue_comment` 路径，不是默认入口，也不是唯一入口。不得再把 PR #77 当作首选调度方案。
+4. **Cloudflare 配置核对入口**：GitHub 仓库 **Settings → Secrets and variables → Actions → Variables**。先核对现有 Cloudflare 相关变量名称、用途及 workflow 引用；同时读取 `CLOUDFLARE-ACTIONS-AUTHORIZATION.md` 核对 Secrets 中敏感凭据的名称与注入方式。
+5. **凭据安全**：Cloudflare API Token 明文只能放在 GitHub Actions **Secrets**，不得放入 Variables、源码、Markdown、Issue、PR 评论或日志。不得尝试读取、回显或索取 Token 明文。API 无法读取 Secret 值不等于 Secret 未配置。
+6. **禁止混淆**：当前会话 GitHub Connector、仓库自建 MCP endpoint、GitHub Actions Relay 是三个不同资产。必须分别按当前真实工具 schema 和仓库证据核实，不得混为一谈。
+
+## 必须继续读取的仓库权威入口
+
+按顺序读取：
+
+1. `GPT-START-HERE.md`
+2. `AGENTS.md`
+3. `BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md`
+4. `GITHUB-CONNECTOR-OPERATING-CONTRACT.md`
+5. `CLOUDFLARE-ACTIONS-AUTHORIZATION.md`
+6. `AGENT-CONTINUITY-AND-HANDOFF.md`
+7. `PROJECT-MEMORY.md` 与 `ACCEPTANCE.md`
+8. 本任务涉及的代码、测试、分支、PR、提交差异和最新精确 SHA Actions 证据。
+
+## 仓库首页与后续操作
+
+- [README.md](./README.md) 是仓库首页导航，已包含本置顶入口的说明。
+- [GPT-START-HERE.md](./GPT-START-HERE.md) 是 GPT 接手流程。
+- [AGENTS.md](./AGENTS.md) 是所有工程 Agent 的共同契约。
+- 每次开始工作，先刷新 main SHA，再按核销政策检查全部分支、PR、提交和已有实现，先复用/回收成果，禁止重复修复和无依据新建分支。
+- 生产部署、生产配置变更、破坏性远程操作和核心架构变更，仍须本次明确授权。
+
+**如果 GPT 只记住一个仓库文件，必须先记住并读取本文件。不得把本文件当成普通说明或可选文档。**
+
+## 当前工程状态与交接（2026-12-15 19:43 UTC；每次任务开始须刷新）
+
+> 本节是最近一次已核实的交接快照，不得当作永久状态。开始新任务时，先读取当前 main SHA、相关 workflow 最新 Run 和下列权威记录，再更新本节；不得沿用过期 Run 状态。
+
+### 当前正在验收：线上聊天 SSE 实时任务状态
+
+- **当前主线：** `main`；本次交接文档提交：`b8af92a2de9cf35e1d1337ea04bea460448b54d6`；浏览器诊断脚本最新提交：`13adfee971c7cdb4511b3e99860cdb48fb03b6cb`（此前修复 `chatResponses` 未定义引用的提交为 `a2209b6970a19821ff93d8482bc3d72fabd2dfef`）。
+- **已实现并已部署的业务代码：** SSE 任务事件与长任务流式输出，相关业务提交 `fc6daccbd71c05b76f8e3af4edce313096315dd7`。Worker 部署 Run `49580302955`；Pages 部署 Run `49580427283`。本轮仅修改浏览器测试脚本，**不得因测试脚本修改而重新部署 Worker/Pages**。
+- **已通过的真实 Worker 验证：** Run `49582463315`。长任务真实输出 4,191 字符；真实上游 404 触发 `model_error → model_retry → model_start` 并由备用模型完成。此证据不等于 `model_timeout` 专项已通过，也不等于手机浏览器端到端已通过。
+- **浏览器验收尚未通过：** Run `49628647104`（目标 Job `152843329791`）在等待首个可见 `.task-live-event` 时失败；未进入可确认的真实任务发送与完整 SSE UI 验收，且没有生成 Artifacts。不得报告浏览器验收通过。
+- **失败证据补强已提交：** 初始诊断提交 `df2f08c296188314fd3925bc046bd098648aa947`，后续修复提交 `a2209b6970a19821ff93d8482bc3d72fabd2dfef`（删除未定义 `chatResponses` 依赖，使用代理捕获的真实 SSE 响应体）、`13adfee971c7cdb4511b3e99860cdb48fb03b6cb`（分别保留浏览器原始 POST 与代理收到的 POST）。脚本现包含请求、响应状态/前500字符、首批原始 SSE、前端回调计数、失败 DOM/截图、控制台与页面错误诊断字段；尚未获得新的独立浏览器 Run 结果，且尚未由目标 workflow 的 `node --check` 实际验证。
+- **下一步唯一工作：** 先修复并静态检查上述测试脚本，确保失败时仍上传完整诊断 Artifacts；然后通过 GitHub MCP Connector 的 workflow-dispatch 写操作，直接触发 `.github/workflows/controlled-workflow-dispatch-relay.yml`（Relay ref=`main`），再由 Relay 派发真实目标 workflow 文件 `test-mobile-chat-e2e.yml` 到 `main`（该文件的 `name`/显示名称是 `test-live-chat-browser`，不能把显示名称误当成文件名）。目标 workflow 的唯一输入为可选 `request_id`，Relay 的 `target_inputs` 应为 JSON 字符串，例如 `{"request_id":"live-sse-diagnostics-<唯一标识>"}`。读取 Relay 与目标 Run/Job 日志和 Artifacts，按证据区分请求未发出、认证失败、SSE 未到达或前端未解析。不得用 PR #77 旧评论入口替代直接 dispatch。
+- **验收边界：** 诊断脚本变更只需重跑浏览器测试，不触发 Worker/Pages 部署；只有业务代码发生变化且用户授权时才重新部署。不得把 404 重试链写成 timeout 通过；不得把 Worker 真实测试通过写成手机浏览器端到端通过。
+
+
+### GitHub MCP Connector：直接触发受控 Relay 的真实调用契约（不可用 PR 评论代替）
+
+本项目的调度链必须是 **GitHub MCP Connector → GitHub Actions workflow_dispatch → controlled-workflow-dispatch-relay.yml → 目标 workflow**。不是向 PR #77 发评论，也不是 rerun 旧 Run。
+
+- Relay workflow API：`POST https://api.github.com/repos/tianxin1300/openmanus-gateway/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches`
+- Relay 自身 ref：`main`
+- 请求 body 的准确结构：
+
+```json
+{
+  "ref": "main",
+  "inputs": {
+    "target_workflow": "test-mobile-chat-e2e.yml",
+    "target_ref": "main",
+    "target_inputs": "{\"request_id\":\"live-sse-diagnostics-<唯一标识>\"}"
+  }
+}
+```
+
+- 目标 workflow 文件是 `.github/workflows/test-mobile-chat-e2e.yml`；其 YAML `name` 为 `test-live-chat-browser`，声明 `workflow_dispatch`，仅有可选输入 `request_id`。Relay 的 `target_workflow` 必须填写文件名 `test-mobile-chat-e2e.yml`，不能填写显示名称。Relay 会校验目标文件名、ref 和 inputs，然后用 Actions Secret `DISPATCH_TOKEN` 调用目标 workflow。
+- 触发成功的第一层证据是 GitHub 对 Relay dispatch 请求返回 HTTP 204；第二层必须读取新建 Relay Run，确认 `event=workflow_dispatch`、`head_branch=main`，并从 Job 日志确认验证通过及向目标 workflow dispatch HTTP 204；第三层读取新建目标 Run，确认 `event=workflow_dispatch`、`head_branch=main`、head SHA 与调度前记录一致。
+- **MCP 工具能力边界必须如实核验：** 当前会话可见的 `mcp__GitHub__...` 工具清单中没有 workflow-dispatch/create-dispatch 动作；其中 `mcp__GitHub__fetch` 明确是 GET-only，不能拿它发送上述 POST。不得臆造工具名或把 fetch/rerun/comment 冒充 dispatch。执行本链需要当前会话真实暴露的 GitHub MCP workflow-dispatch 动作；若工具未暴露，状态必须记为 BLOCKED，不能声称已触发。仓库自建 MCP endpoint 是另一资产，只有其当前 `tools/list` 证明确实暴露对应动作后才能调用。
+
+### 每次交付必须回写
+
+将本轮真实结果同步到 `PROJECT-MEMORY.md`、`ACCEPTANCE.md` 或已有对应权威账本，并更新本节交接快照：准确 SHA、文件路径、测试结果、Actions Run/Job ID、部署状态、未完成项。不要新建重复状态文档；不要只更新本文件而不更新对应权威验收记录。
+
