@@ -397,6 +397,18 @@ The following is an operational handoff procedure, not product architecture. It 
 - Canonical tool/dispatch contract: [GITHUB-CONNECTOR-OPERATING-CONTRACT.md](./GITHUB-CONNECTOR-OPERATING-CONTRACT.md), section 8.
 
 
+## 2026-12-14 handoff — Workbench UEAP task/Agent/run lineage
+
+- Current main baseline at recovery: `8aec5d73bd9877ed1061175d36e06d8dc2a6e87f`.
+- Historical source PR #403 remains a stale 54-file / 48-ahead / 73-behind branch and was not merged wholesale. Its missing Workbench UEAP runtime slice was recovered into PR #1454.
+- PR #1454: Draft; branch `p0/task-correlation-event-envelope-20261214`; exact code/test head `5cce7a149a538c23536d3dddecee31d55a1d1e71`.
+- Implemented: server-authored event envelope and Actor attribution; task correlation and per-Agent-run identity; `task.received`; model-call started/completed intent/outcome with fail-closed persistence; pending record lineage; workflow context, verify/deploy/both run records and child-run index carry `correlation_id` + `agent_run_id`.
+- Exact-head Run [49288785587](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49288785587): L1 1,040 PASS; L2 58 PASS; L3 GitHub lifecycle and Workbench merge transaction PASS; L4 SKIPPED.
+- No merge to main, no production deployment, no dependency change.
+- Still open: cross-entry UEAP adapters, unified Audit Core/Evidence Ledger, deadline/budget/cancel/approval/revocation propagation, full P0 Trust integration and L4 real browser/device/Worker runtime.
+- Next: obtain explicit main-merge authorization; before merge, rescan current main, every open PR and Actions; after authorized merge, validate the merge SHA and reconcile PR #403's remaining independent non-UEAP deltas.
+
+
 ---
 
 ## Mandatory branch and deliverable reconciliation gate (2026-12-14)

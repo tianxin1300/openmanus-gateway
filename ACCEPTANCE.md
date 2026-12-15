@@ -2360,6 +2360,19 @@ This is local evidence for the integrated code tree. It does not close the separ
 The Connector → Relay → cleanup workflow path is proven for preview. Actual deletion has not yet been executed or accepted by this run. Every deletion requires a new review of the preview candidates and explicit user confirmation; the workflow additionally requires `confirm=DELETE`. No scheduled/unattended deletion is enabled. Never use direct delete-ref to bypass these controls.
 
 
+## 2026-12-14 — P0 UEAP Workbench task/agent/run lineage (PR #1454)
+
+**Status:** exact-head validated PR slice; pending mainline integration, not an overall P0 acceptance.
+
+- Base main SHA: `8aec5d73bd9877ed1061175d36e06d8dc2a6e87f`.
+- PR #1454 Draft head: `5cce7a149a538c23536d3dddecee31d55a1d1e71`.
+- Scope: Workbench task/correlation/Agent-run lineage, server-authored event envelope and Actor attribution, model-call intent/outcome, workflow-run and child-run lineage.
+- Exact-head Actions Run [49288785587](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49288785587): L1 1,040/1,040 PASS; L2 affected integration 58/58 PASS; L3 GitHub lifecycle and Workbench merge transaction E2E PASS; L4 SKIPPED.
+- Audit writes are fail-closed before model execution and after model outcomes. No new dependency or AgentOS state-machine rewrite.
+
+**Acceptance boundary:** this is a Workbench vertical adapter only. It does not establish cross-entry UEAP, unified Audit Core/Evidence Ledger, full deadline/budget/cancel/recovery/approvalRef propagation, or real L4 browser/device/Worker runtime acceptance. Keep the P0 UEAP and Audit Core acceptance denominators unchanged. PR #1454 is not merged; no production deployment is claimed.
+
+
 ---
 
 ## Mandatory branch and deliverable reconciliation gate (2026-12-14)
