@@ -38,7 +38,7 @@ jobs:
             throw new Error('Configured API_BASE is not a valid HTTPS origin; no probe requests were sent.');
           }
 
-          const expectedRevision = 'llmprobe-2026-12-15-provider-fallback-stream-v2';
+          const expectedRevision = 'llmprobe-2026-12-15-provider-fallback-stream-zhipu-both-v3';
           const expectedProviders = [
             'Groq', 'Gemini', 'OpenRouter', 'NVIDIA', 'Zhipu',
             'GitHub Models (retired)', 'Coze', 'Volcano', 'Dify'
