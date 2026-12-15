@@ -38,6 +38,7 @@ function githubMock({ repositories = repoRows, failInstall = false } = {}) {
     }
     if (url.pathname === '/app/installations/9001/access_tokens' && method === 'POST') return ok({ token: 'installation-token-test', expires_at: '2099-01-01T00:00:00Z' });
     if (url.pathname === '/installation/repositories') return ok({ total_count: repositories.length, repositories });
+    if (url.pathname.endsWith('/contents/.github/workflows/controlled-workflow-dispatch-relay.yml')) return ok({ sha: 'a5e874c776c5a66084166403b812dd1f11d868bc' });
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml')) return ok({ id: 1, path: '.github/workflows/controlled-workflow-dispatch-relay.yml', state: 'active' });
     if (url.pathname.endsWith('/actions/workflows/verify-project.yml')) return ok({ id: 2, path: '.github/workflows/verify-project.yml', state: 'active' });
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') return new Response(JSON.stringify({ workflow_run_id: 555, html_url: 'https://github.com/alice/alpha/actions/runs/555' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -124,6 +125,8 @@ test('repository selection is a server-side subset of the live installation and 
     const post = mock.calls.find(call => call.method === 'POST' && call.path.endsWith('/dispatches'));
     assert.ok(post);
     assert.equal(post.authorization, 'Bearer installation-token-test');
+    const tokenMint = mock.calls.find(call => call.method === 'POST' && call.path.endsWith('/access_tokens'));
+    assert.deepEqual(tokenMint.body.permissions, { actions: 'write', contents: 'read' });
     assert.equal(post.body.ref, 'main');
     assert.equal(post.body.inputs.target_workflow, 'verify-project.yml');
     assert.deepEqual(JSON.parse(post.body.inputs.target_inputs).ref, 'main');
