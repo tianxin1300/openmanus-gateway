@@ -12,7 +12,9 @@ function loadContext() {
   const redactEnd = worker.indexOf('async function codeProjectOverview', redactStart);
   const start = worker.indexOf('async function agentContextBuild(env, input = {})');
   const end = worker.indexOf('function fsAgentHistoryMessages(', start);
-  assert.ok(redactStart >= 0 && redactEnd > redactStart && start >= 0 && end > start, 'redactor and AgentOS context builder exist');
+  const envelopeStart = worker.indexOf('function agentExecutionEnvelope(', start - 5000);
+  const envelopeEnd = worker.indexOf('async function agentContextBuild(', envelopeStart);
+  assert.ok(redactStart >= 0 && redactEnd > redactStart && envelopeStart >= 0 && envelopeEnd > envelopeStart && start >= 0 && end > start, 'redactor, execution envelope, and AgentOS context builder exist');
   const calls = [];
   const sandbox = {
     String, Number, Math, Array, JSON,
@@ -35,7 +37,7 @@ function loadContext() {
       .filter(x => x && ['user', 'assistant'].includes(x.role) && x.content !== currentText)
       .slice(-12)
   };
-  vm.runInNewContext(worker.slice(redactStart, redactEnd) + worker.slice(start, end) + '\nglobalThis.api = { agentContextBuild };', sandbox);
+  vm.runInNewContext(worker.slice(redactStart, redactEnd) + worker.slice(envelopeStart, envelopeEnd) + worker.slice(start, end) + '\nglobalThis.api = { agentContextBuild };', sandbox);
   return { api: sandbox.api, calls };
 }
 
@@ -111,21 +113,23 @@ test('UCK-CTX-006: OpenAI-compatible chat uses the same context builder for tool
 
 
 test('UCK-CTX-007: scheduled tasks resolve their owner from the storage key and use shared user context', () => {
-  const promptStart = worker.indexOf('async function execTaskPrompt(t, env, user)');
+  const promptStart = worker.indexOf('async function execTaskPrompt(t, env, user, executionContext = null)');
   const promptEnd = worker.indexOf('async function runDueTasks', promptStart);
   const dueStart = promptEnd;
   const dueEnd = worker.indexOf('/* ===== EXP_CORE', dueStart);
   assert.ok(promptStart >= 0 && promptEnd > promptStart && dueEnd > dueStart);
   const prompt = worker.slice(promptStart, promptEnd);
   const due = worker.slice(dueStart, dueEnd);
-  assert.match(prompt, /agentContextBuild\(env, \{ user, channel: "schedule"/);
+  assert.match(prompt, /agentContextBuild\(env,\s*\{\s*user, channel: "schedule"/);
+  assert.match(prompt, /task_id: executionContext && executionContext\.task_id/);
+  assert.match(prompt, /request_id: executionContext && executionContext\.request_id/);
   assert.match(due, /const taskUser = String\(k\.name \|\| ""\)\.startsWith\("tasks:"\)/);
-  assert.match(due, /execTaskPrompt\(t, env, taskUser\)/);
+  assert.match(due, /execTaskPrompt\(t, env, taskUser, taskExecution\)/);
 });
 
 
 test('UCK-CTX-008: scheduled task owner is passed through to the shared memory context without cross-user mixing', async () => {
-  const promptStart = worker.indexOf('async function execTaskPrompt(t, env, user)');
+  const promptStart = worker.indexOf('async function execTaskPrompt(t, env, user, executionContext = null)');
   const promptEnd = worker.indexOf('async function runDueTasks', promptStart);
   const dueStart = promptEnd;
   const dueEnd = worker.indexOf('/* ===== EXP_CORE', dueStart);
@@ -133,6 +137,7 @@ test('UCK-CTX-008: scheduled task owner is passed through to the shared memory c
 
   const contextCalls = [];
   const modelCalls = [];
+  const auditEvents = [];
   const records = new Map([
     ['tasks:alice', [{ id: 'alice-task', prompt: 'Give me a concise reminder', enabled: true, repeat: 'daily', timezone: 'UTC', last_run_day: '' }]],
     ['tasks:bob', [{ id: 'bob-task', prompt: 'Give me a concise reminder', enabled: true, repeat: 'daily', timezone: 'UTC', last_run_day: '' }]]
@@ -150,6 +155,13 @@ test('UCK-CTX-008: scheduled task owner is passed through to the shared memory c
       return { text: 'scheduled response' };
     },
     stripApiLinks: (text) => ({ text, links: [] }),
+    codeNewTaskId: () => 'generated-task-id',
+    codeChannelExecutionContext: (channel, principal, taskId, requestId, session, ueap) => ({
+      task_id: taskId, request_id: requestId, trace_id: requestId,
+      policy: { ok: true, scope: { principal, channel, session, taskKey: taskId } },
+      ueap: { agent_run_id: taskId, ...ueap }
+    }),
+    codeChannelExecutionRecord: async (_env, execution, event, fields) => { auditEvents.push({ execution, event, fields }); return { ok: true }; },
     taskIsDue: () => true,
     validTz: (value) => value || 'UTC',
     nowIn: () => ({ day: '2026-12-03' }),
@@ -172,10 +184,14 @@ test('UCK-CTX-008: scheduled task owner is passed through to the shared memory c
   assert.equal(ran, 2);
   assert.deepEqual(contextCalls.map((item) => item.user), ['alice', 'bob']);
   assert.ok(contextCalls.every((item) => item.channel === 'schedule' && item.includeProjectMemory === false));
+  assert.ok(contextCalls.every((item) => item.task_id === 'generated-task-id'));
+  assert.deepEqual(contextCalls.map((item) => item.request_id), ['schedule-task:alice-task', 'schedule-task:bob-task']);
   assert.match(modelCalls[0][0].content, /MEMORY_CONTEXT_FOR:alice/);
   assert.match(modelCalls[1][0].content, /MEMORY_CONTEXT_FOR:bob/);
   assert.doesNotMatch(modelCalls[0][0].content, /MEMORY_CONTEXT_FOR:bob/);
   assert.doesNotMatch(modelCalls[1][0].content, /MEMORY_CONTEXT_FOR:alice/);
   assert.equal(records.get('tasks:alice')[0].last_status, 'ok');
   assert.equal(records.get('tasks:bob')[0].last_status, 'ok');
+  assert.deepEqual(auditEvents.map((item) => item.event.type), ['task_execution_started', 'intent_declared', 'authorization_decided', 'task_execution_completed', 'task_execution_started', 'intent_declared', 'authorization_decided', 'task_execution_completed']);
+  assert.ok(auditEvents.every((item) => item.execution.ueap.recovery === 'retry_next_schedule'));
 });

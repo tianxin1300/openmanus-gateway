@@ -17,12 +17,12 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   const branchPreview = fs.readFileSync(path.join(root, '.github/workflows/deploy-branch-preview.yml'), 'utf8');
   const codeAutoDebug = fs.readFileSync(path.join(root, '.github/workflows/code-auto-debug-cloudflare-e2e.yml'), 'utf8');
   const prepare = fs.readFileSync(path.join(root, '.github/workflows/installation-environment-prepare.yml'), 'utf8');
-  const wrangler = fs.readFileSync(path.join(root, 'wrangler.toml'), 'utf8');
   const verifyProject = fs.readFileSync(path.join(root, '.github/workflows/verify-project.yml'), 'utf8');
   const diagReport = fs.readFileSync(path.join(root, '.github/workflows/diag-report.yml'), 'utf8');
   const cronAgent = fs.readFileSync(path.join(root, '.github/workflows/cron-issue-agent.yml'), 'utf8');
   const action = fs.readFileSync(path.join(root, '.github/actions/installation-cache/action.yml'), 'utf8');
   const deployWorker = fs.readFileSync(path.join(root, '.github/workflows/deploy-worker.yml'), 'utf8');
+  const wrangler = fs.readFileSync(path.join(root, 'wrangler.toml'), 'utf8');
 
   for (const [label, source] of [['test-project', testProject], ['branch-preview', branchPreview], ['code-auto-debug', codeAutoDebug]]) {
     assert.ok(source.includes('uses: ./.github/actions/installation-cache'), label + ' must restore prepared tools');
@@ -45,9 +45,18 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.ok(l4Job.includes("needs.fast-validation.outputs.l4_required == 'true'"));
   assert.doesNotMatch(l4Job, /GLOBAL_INSTALLATION_FREEZE/);
   assert.ok(l4Job.includes('uses: ./.github/actions/installation-cache'));
-  assert.ok(l4Job.includes('wrangler: ${{ github.event_name == \'pull_request\' }}'));
-  assert.ok(l4Job.includes('playwright: ${{ github.event_name == \'pull_request\' }}'));
+  assert.ok(l4Job.includes('wrangler: true'));
+  assert.ok(l4Job.includes('playwright: true'));
+  assert.ok(l4Job.includes('container_runtime: true'));
+  assert.ok(l4Job.includes('steps.output-canary.outcome == \'success\''));
+  assert.ok(l4Job.includes('DIAGNOSTICS_SKIPPED'));
+  assert.ok(l4Job.includes('Record bounded L4 diagnostic status'));
+  assert.ok(testProject.includes('authorize_l4'));
+  assert.ok(testProject.includes("inputs.ref == 'fix/p0-agent-execution-chain'"));
+  assert.ok(fastJob.includes('Force L4 for explicitly authorized P0 dispatch'));
+  assert.ok(fastJob.includes('steps.plan.outputs.l4_required'));
   assert.ok(l4Job.includes('Deploy isolated Cloudflare Pages PR preview'));
+  assert.ok(l4Job.includes('../node_modules/.bin/wrangler pages deploy'));
   assert.ok(l4Job.includes('Verify Pages Preview in Chromium before device E2E'));
   assert.ok(l4Job.includes('Playwright UI E2E · WebKit · iPad 9th generation'));
   assert.doesNotMatch(testProject, /^  push:/m);
@@ -62,9 +71,16 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.doesNotMatch(cronAgent, /GLOBAL_INSTALLATION_FREEZE/);
 
   assert.match(action, /ENVIRONMENT_BLOCKED: prepared Wrangler cache is missing/);
-  assert.match(action, /ENVIRONMENT_BLOCKED: prepared Playwright browser cache is incomplete/);
+  assert.match(action, /ENVIRONMENT_BLOCKED: prepared Playwright browser executable is missing/);
+  assert.match(action, /container_runtime/);
+  assert.match(action, /PLAYWRIGHT_BROWSERS_PATH/);
   assert.match(action, /ENVIRONMENT_BLOCKED: runner image lacks browser libraries/);
+  assert.match(action, /minibrowser-wpe/);
+  assert.match(action, /LD_LIBRARY_PATH=.*ldd/);
+  assert.match(prepare, /prepare-l4-container/);
+  assert.match(prepare, /container-v1/);
   assert.match(prepare, /playwright install chromium webkit/);
+  assert.match(prepare, /L4_CONTAINER_ENVIRONMENT_PREPARED/);
   assert.match(prepare, /npm install --no-save/);
   assert.match(prepare, /if: steps\.browser-cache\.outputs\.cache-hit != 'true'/);
   assert.match(prepare, /if: steps\.node-cache\.outputs\.cache-hit != 'true'/);

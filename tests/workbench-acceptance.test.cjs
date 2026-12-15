@@ -363,6 +363,19 @@ test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser runtime libraries are fail-closed v
   assert.ok(workflow.includes('browser.close()'));
   assert.ok(workflow.includes('./node_modules/.bin/playwright test --project=chromium-iphone'));
   assert.ok(workflow.includes('./node_modules/.bin/playwright test --project=webkit-ipad9'));
+  for (const project of ["chromium-iphone", "webkit-iphone", "webkit-iphone13pro", "webkit-ipad9"]) {
+    assert.ok(workflow.includes(`PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/${project}`));
+    assert.ok(workflow.includes(`--output=test-results/${project}`));
+  }
+});
+
+test('ACCEPTANCE L3-WORKBENCH-CAS-01: live GitHub merge E2E waits for the expected compare diff', () => {
+  const workflow = fs.readFileSync(path.join(root, '.github/workflows/test-project.yml'), 'utf8');
+  assert.match(workflow, /const waitForComparePath = async \(base, head, expectedPath\) =>/);
+  assert.match(workflow, /for \(let attempt = 1; attempt <= 12; attempt\+\+\)/);
+  assert.match(workflow, /change\.filename === expectedPath/);
+  assert.match(workflow, /await waitForComparePath\(casBaseBranch, casHeadBranch, casFilePath\)/);
+  assert.match(workflow, /did not expose expected disposable file/);
 });
 
 test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-03: Pages workflow verifies the immutable deployment URL and retains a bounded branch alias for diagnostics', () => {
@@ -760,6 +773,49 @@ test('ACCEPTANCE DISCARD-AUDIT-RECOVERY-01: deleted branches retain a durable au
   assert.equal(history[0].kind, 'workbench_discard');
   assert.equal(history[0].actor, 'owner');
   assert.equal(deletes, 2);
+});
+
+test('ACCEPTANCE DISCARD-TASK-RECOVERY-01: task-event failure keeps the deleted branch recovery record for retry', async () => {
+  const repo = 'owner/repo';
+  let record = { repo, branch: 'code/discard-task-event', project: 'p', status: 'active', task_id: 'task-discard-12345678', baseBranch: 'main', baseCommit: 'a'.repeat(40) };
+  const history = [];
+  let deletes = 0, taskEventAttempts = 0, recordPresentAtTaskEvent = true;
+  const kv = {
+    async get() { return record; },
+    async put(_key, value) { record = JSON.parse(value); },
+    async delete() { record = null; }
+  };
+  const discard = runFunction(sourceOf('async function codeWorkbenchBranchDiscardUnlocked(', 'async function codeWorkbenchBranchDiscard('), 'codeWorkbenchBranchDiscardUnlocked', {
+    codeRepoOk: () => true, codePushGuard: () => '', codeWorkbenchBranchKey: () => 'key',
+    codeDeleteBranch: async () => (++deletes === 1 ? { ok: true } : { ok: false, status: 404 }),
+    codeHistoryLoad: async () => history,
+    codeHistorySave: async (_env, _user, _repo, rows) => { history.splice(0, history.length, ...rows); },
+    codeTaskRecord: async (_env, _user, _repo, id, patch) => {
+      if (patch && patch.status === 'discarded') {
+        recordPresentAtTaskEvent = recordPresentAtTaskEvent && !!record;
+        if (++taskEventAttempts === 1) throw new Error('task-event-outage');
+      }
+      return { task_id: id, status: patch.status };
+    }
+  });
+  const env = { KV: kv };
+
+  const failed = await discard(env, 'owner', { repo, branch: record.branch, task_id: record.task_id });
+  assert.equal(failed.ok, false);
+  assert.equal(failed.task_event_saved, false);
+  assert.equal(failed.recovery_record_saved, true);
+  assert.equal(record.status, 'discard_task_record_failed');
+  assert.equal(deletes, 1);
+  assert.equal(record.branch, 'code/discard-task-event');
+  assert.equal(recordPresentAtTaskEvent, true, 'recovery record remains until the task terminal event is durable');
+
+  const retried = await discard(env, 'owner', { repo, branch: record.branch, task_id: record.task_id });
+  assert.equal(retried.ok, true);
+  assert.equal(retried.task_id, 'task-discard-12345678');
+  assert.equal(record, null, 'branch record is cleared only after task event persistence succeeds');
+  assert.equal(deletes, 2, 'retry treats the already-removed Git ref as idempotent');
+  assert.equal(taskEventAttempts, 2);
+  assert.equal(history.filter(row => row.kind === 'workbench_discard').length, 1);
 });
 
 test('ACCEPTANCE LOCK-CLEANUP-01: failed or cancelled claim releases its operation lock and permits the next task', async () => {
@@ -2050,10 +2106,11 @@ test('P2-CHECKPOINT-007: first original blob checkpoint is durable before manual
       order.push(patch.checkpoint_files ? 'checkpoint' : 'event');
       return { task_id: id, checkpoint: { version: 1, files: { 'src/app.js': { base_blob_sha: originalSha } } } };
     },
+    codeWorkbenchBranchKey: () => 'save-key',
     codeUpdateFile: async () => { order.push('write'); return { ok: true, url: 'https://github.com/example/commit/1' }; }
   });
   const env = { KV: {
-    get: async () => ({ save_events: [] }),
+    get: async () => ({ branch: 'code/save', save_events: [] }),
     put: async () => {}
   } };
   const result = await save(env, 'owner', {

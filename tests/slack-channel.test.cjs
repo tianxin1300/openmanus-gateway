@@ -16,6 +16,20 @@ async function signSlackRequest(secret, timestamp, rawBody) {
   return 'v0=' + Array.from(new Uint8Array(sigBuf), b => b.toString(16).padStart(2, '0')).join('');
 }
 
+function auditKV() {
+  const rows = new Map();
+  return {
+    async get(key, type) {
+      const value = rows.get(key);
+      return type === 'json' && typeof value === 'string' ? JSON.parse(value) : value ?? null;
+    },
+    async put(key, value) { rows.set(key, value); },
+    async list({ prefix, limit }) {
+      return { keys: [...rows.keys()].filter(key => key.startsWith(prefix)).slice(0, limit).map(name => ({ name })) };
+    }
+  };
+}
+
 test('SLACK-001: GET /api/slack/events returns endpoint diagnostics without exposing secret values', async () => {
   const { default: worker } = await import('../worker.js');
   const env = {
@@ -144,7 +158,8 @@ test('SLACK-004: @Gemini app_mention cleans mention tags, enforces Chinese reply
     const env = {
       SLACK_SIGNING_SECRET: secret,
       SLACK_BOT_TOKEN: 'xoxb-mock-bot-token',
-      GEMINI_API_KEY: 'mock-gemini-key'
+      GEMINI_API_KEY: 'mock-gemini-key',
+      KV: auditKV()
     };
 
     const rawBody = JSON.stringify({
@@ -207,7 +222,7 @@ test('SLACK-004: @Gemini app_mention cleans mention tags, enforces Chinese reply
 test('SLACK-005: bot messages are ignored and duplicate event_ids are deduplicated', async () => {
   const { default: worker } = await import('../worker.js');
   const secret = 'signing_secret_bot_guard';
-  const env = { SLACK_SIGNING_SECRET: secret };
+  const env = { SLACK_SIGNING_SECRET: secret, KV: auditKV() };
   const now = Math.floor(Date.now() / 1000);
 
   // 1. Bot message is ignored
