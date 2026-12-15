@@ -85,7 +85,7 @@ try {
   assert.ok(firstStart >= 0, "first model_start is required");
   const failedStart = events[firstStart];
   assert.equal(failedStart.provider, "OpenRouter");
-  assert.equal(failedStart.model, invalidModel, "the intentionally invalid model must be attempted first");
+  assert.equal(failedStart.model, invalidModel, "the intentionally invalid model must be attempted first; events=" + JSON.stringify(events));
   const errorIndex = events.findIndex((e, i) => i > firstStart && (e.type === "model_error" || e.type === "model_timeout"));
   assert.ok(errorIndex > firstStart, "real upstream failure event must follow the first model_start");
   const failure = events[errorIndex];
