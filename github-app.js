@@ -116,6 +116,14 @@ async function loadInstallation(env, user) {
 async function getLiveConnection(env, user) {
   const record = await loadInstallation(env, user);
   if (!record) return { record: null, repositories: [], token: "" };
+  const installation = await githubRequest("/app/installations/" + encodeURIComponent(record.installation_id), await appJwt(env));
+  const account = installation.data.account || {};
+  if (installation.data.suspended_at || String(account.id || "") !== String(record.account_id || "") ||
+      String(account.login || "").toLowerCase() !== String(record.account_login || "").toLowerCase()) {
+    const error = new Error("GitHub App Installation is suspended or no longer matches the bound account");
+    error.status = 403;
+    throw error;
+  }
   const token = await installationToken(env, record.installation_id);
   const repositories = await listInstallationRepositories(token);
   const liveIds = new Set(repositories.map(repo => repo.id));
