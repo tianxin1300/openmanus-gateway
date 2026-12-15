@@ -27,28 +27,43 @@
 
 文件更新、分支创建、提交和 PR 创建等写操作只能在用户授权范围内执行；更新既有文件前先读取当前 blob SHA，避免覆盖并行修改。读取权限、评论权限和代码写入权限必须分别验证，不能互相推断。
 
-## 3. 固定调度链：Connector → PR #77 → Relay → Actions
+## 3. 当前主路径：直接 workflow_dispatch Relay
 
-1. **读取目标状态。** 使用 Connector 检查最新 main SHA、目标分支/PR head branch 与完整 head SHA、PR 状态、目标 workflow 文件及当前 Actions 记录。调度前确认目标 ref 确实解析到预期提交。
-2. **检查 Relay 规则。** 读取 main 上的 .github/workflows/controlled-workflow-dispatch-relay.yml，核对 workflow 文件名、类别 allowlist、ref 约束、inputs schema、目标 workflow 是否存在且 active。不得凭历史规则猜测当前 allowlist。
-3. **创建调度评论。** 使用 mcp__GitHub__add_comment_to_issue，目标固定为 repo_full_name=tianxin1300/openmanus-gateway、pr_number=77，评论格式为：
-   > /dispatch {"workflow":"test-project.yml","ref":"目标分支名","inputs":{}}
-   workflow/ref/inputs 必须是本次已核实的真实值；不得把示例原样发送。PR #77 已合并并关闭，但其评论线程仍是仓库固定 Relay 入口；不要新建替代 PR。
-4. **确认评论写入。** 记录 Connector 返回的 comment ID，并使用 mcp__GitHub__fetch_issue_comments 重新读取 PR #77 评论，核对评论作者、时间和正文。评论写入成功只证明调度请求已提交到 GitHub 评论事件。
-5. **确认 Relay。** 查询该 comment 对应的 controlled-workflow-dispatch-relay.yml issue_comment Run；使用 mcp__GitHub__fetch_workflow_run_jobs 取得 Job ID，再用 mcp__GitHub__fetch_workflow_job_logs 读取日志。正常派发应确认请求通过 repository、作者身份、workflow 类别、ref 和 inputs 校验，并确认 GitHub API dispatch 请求被接受（HTTP 204）。如果日志明确出现 SKIP_DUPLICATE_ACTIVE_DISPATCH，表示同一目标 SHA 已有 queued/in_progress 的 test-project Run，Relay 按幂等规则跳过重复派发；此时应定位并验证那条已存在的目标 Run，不得把它误判为 Relay 失败，也不得重复评论。其他 skipped/failure 不能视为成功。
-6. **确认目标 workflow。** 查询目标 workflow run，核对 event=workflow_dispatch、目标 workflow、ref/branch 和目标 SHA。若目标 ref 是 branch，需将它解析到实际 head SHA，再与调度前记录的 SHA 对比。只有目标 run 的相关检查实际通过，才可报告测试 PASS。
-7. **处理延迟和失败。** 如果评论已写入但暂未看到 Relay run，继续读取评论和 Actions 记录并排查事件延迟/过滤条件；在第一条评论是否已处理查清前禁止重复评论。若 Relay 或目标 Job 失败，读取 Job logs，按最小范围修复后重新验证。
+Relay 文件 `.github/workflows/controlled-workflow-dispatch-relay.yml` 在当前 main 中为 active，支持直接 `workflow_dispatch`。直接触发 Relay 的请求结构如下（示意，不是要求照抄执行）：
 
-## 4. Relay 的当前安全边界
+```yaml
+ref: main
+inputs:
+  target_workflow: "verify-project.yml"
+  target_ref: "目标分支或 commit SHA"
+  target_inputs: "{}"
+```
 
-- Relay workflow：.github/workflows/controlled-workflow-dispatch-relay.yml。
-- 仓库硬绑定：tianxin1300/openmanus-gateway。
-- 评论入口：仅 PR #77 的 pull-request issue_comment，且作者关联必须为 OWNER、MEMBER 或 COLLABORATOR；评论必须以 /dispatch 开头。
-- Relay 会解析 JSON，并拒绝未支持字段、无效 ref、非标量或超长 inputs、非 workflow 文件名、缺失/非 active workflow，以及不符合类别或具体 workflow schema 的请求。
-- 测试、E2E、验证和 Preview workflow 按当前 YAML 的窄类别规则放行；Preview 仅限明确的 preview workflow。
-- 当前 YAML 对生产 workflow 仅保留 deploy-project.yml 与 deploy-worker.yml 的窄技术例外：必须以 main 为 workflow ref，inputs 必须恰为 ref=main 与符合 agentos-main-... 格式的 request_id。其他 production/release/live workflow 仍被拒绝。
-- **技术 allowlist 不等于用户授权。** 任何生产部署、生产配置/资源变更仍须取得本次操作的明确授权，并遵守仓库 owner gate 和生产安全流程。
-- DISPATCH_TOKEN 只在 Relay Actions job 运行时从 GitHub Secret 读取；不得写入源码、Markdown、Issue/PR 评论、日志、聊天或提交历史。不得要求用户重复提供已有 Secret 明文。
+字段含义：
+- `target_workflow`：目标 workflow 文件名（只允许 Relay YAML 中的白名单类别/特殊例外）。
+- `target_ref`：目标 workflow 的分支或 commit ref。
+- `target_inputs`：目标 workflow 输入的 JSON 字符串，必须符合该 workflow 的专属 schema；不需要输入时为 `{}`。
+
+Relay 会校验仓库固定为 `tianxin1300/openmanus-gateway`、目标 workflow 文件名、类别 allowlist、ref、输入类型和 workflow 专属参数，然后从 Actions Secret 读取 `DISPATCH_TOKEN`，调用目标 workflow 的 GitHub API dispatch endpoint。Relay Job 日志中必须出现校验成功和 HTTP 204，之后还要单独核对目标 Run。
+
+仓库内调用方证据：`.github/workflows/apply-v105.yml` 使用 GitHub API 调用 `controlled-workflow-dispatch-relay.yml/dispatches`，Relay workflow ref 为 `main`，输入为 `target_workflow`、`target_ref`、`target_inputs`。这证明仓库内 workflow 可以直接调用 Relay；不证明 ChatGPT 平台 Connector 或自建 MCP endpoint 暴露相同动作。
+
+## 4. PR #77 评论入口：Legacy / fallback
+
+Relay 仍保留 `issue_comment` 触发器，但仅接受 PR #77 的 pull-request 顶层评论，作者关联必须为 OWNER、MEMBER 或 COLLABORATOR，评论正文以 `/dispatch ` 开头。该入口用于兼容历史调用，不是唯一入口，也不是当前默认调度方式。
+
+只有直接 `workflow_dispatch` 入口确实不可用且当前会话具备评论权限时，才考虑 fallback：
+1. 读取目标 workflow 当前 allowlist/schema、目标 ref 与完整 SHA。
+2. 向 PR #77 发布格式为 `/dispatch {"workflow":"目标.yml","ref":"目标ref","inputs":{}}` 的评论。
+3. 记录 comment ID 并回读评论；确认 Relay 的 `issue_comment` Run 和 Job 日志。
+4. 核对目标 workflow Run 的 event、ref、head SHA。第一条评论是否已处理未查清前不得重复评论。
+
+不得把 PR #77 描述为固定唯一入口；历史文档中此类表述已过时。
+
+## 5. 两种 GitHub Connector 必须区分
+
+- **ChatGPT 平台 GitHub Connector：** 当前会话暴露为 `mcp__GitHub__...` 工具组。当前工具清单没有原生 `workflow_dispatch` 动作；存在 fetch、文件读取/更新、PR/Issue 评论等具体工具，使用前仍须核对实时 schema。
+- **仓库自建 MCP endpoint：** `https://my-github-mcp.tianxinyuan881.workers.dev/mcp`，是独立资产，不等于平台 Connector 或 Relay。仓库验收记录显示此前 initialize/tools/list 与只读 get_file 曾成功，后续 endpoint 探测返回 HTTP 1010 `browser_signature_banned`。Server 源码、部署仓库、当前工具 schema、认证、仓库 allowlist、写入授权以及是否暴露 workflow dispatch 均未验证。不得猜测工具名或宣称已具备 dispatch 能力；需要源码/部署证据与当前安全实测才能关闭此缺口。
 
 ## 5. 结果判定与审计记录
 

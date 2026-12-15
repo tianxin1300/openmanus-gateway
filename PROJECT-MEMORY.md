@@ -21,38 +21,39 @@ This summary is a navigation/continuity aid. It does not override the linked nor
 
 ## 名称、位置与职责边界（不要混淆）
 
-### 1. GitHub Connector 是什么、在哪里
-- **GitHub Connector** 指 ChatGPT 中连接用户 GitHub 账号/仓库的连接器（也可在 ChatGPT 产品界面中归类为 GitHub App/Connector）。它属于 ChatGPT 的连接能力，不是本仓库的 npm 依赖、源码目录、GitHub Actions workflow，也不是用户需要部署到 Cloudflare 的服务。
-- **入口位置：** 在 ChatGPT 的设置中进入 **Apps / Connectors（应用/连接器）**，查找 GitHub 并完成账号授权；具体菜单名称可能随 ChatGPT 客户端版本调整。连接后，当前对话可通过 GitHub Connector 提供的工具读取和操作该授权账号有权访问的仓库。
-- **权限范围：** 以用户在 GitHub 授权/安装时授予的权限及仓库访问范围为准。连接器可用操作由当前会话实际提供的工具决定；不能假定拥有未授予的权限，也不能把“能读取”推断成“能写入”或“能触发任意 workflow”。
-- **在本项目中的用途：** 读取仓库文件、分支、提交、PR、Issue、评论和 Actions 运行信息；在权限允许且用户授权的范围内，创建/更新分支文件、提交、PR 元数据和评论等。实际操作前应检查目标分支、文件 SHA、PR head SHA 和授权边界。
+### 1. ChatGPT GitHub Connector
+- 当前会话可用的平台连接器是 `mcp__GitHub__...` 工具组；它与仓库自建的 GitHub MCP Worker 是两个不同执行面。
+- 每次操作必须以当前会话真实暴露的工具和 schema 为准。当前平台工具组支持仓库/文件/分支/PR/Actions 读取及授权范围内的文件、PR、评论等写操作；**当前工具清单没有原生 `workflow_dispatch` 动作**。不得把这项能力缺失扩大解释成 Relay 不存在或 Actions 无法调度。
+- 平台连接器的读取、评论、文件写入权限不能互相推断；执行前检查具体工具、目标 SHA 和授权边界。
 
-### 2. 仓库里的受控 Relay 是什么
-- 仓库路径：`.github/workflows/controlled-workflow-dispatch-relay.yml`。
-- 它是项目自身的 GitHub Actions 工作流，不是 GitHub Connector。它监听 PR 的 `issue_comment` 事件，识别并校验约定格式的 `/dispatch` 评论、目标 workflow 白名单、目标分支及参数，再使用仓库 Secret `DISPATCH_TOKEN` 请求 GitHub API 发起真正的 `workflow_dispatch`。
-- PR #77 是本项目已验证的调度入口 PR。助手通过 GitHub Connector 在 PR #77 创建顶层评论，Relay 收到事件后才执行调度。Relay 不会因为助手在聊天里写出一段命令就自动运行。
+### 2. 仓库受控 Relay（当前主路径）
+- 唯一现有 Relay：`.github/workflows/controlled-workflow-dispatch-relay.yml`；当前 main 中该 workflow 为 **active**。
+- Relay 同时声明两种触发器：**直接 `workflow_dispatch`（当前主路径）**和旧式 `issue_comment`（PR #77 兼容入口）。
+- 直接触发 Relay 时，workflow 自身的 ref 应指向包含该 Relay 定义的分支（正常使用 `main`）；三个输入字段为：
+  - `target_workflow`：目标 workflow 文件名，例如 `verify-project.yml`；
+  - `target_ref`：目标 workflow 要执行的分支或 commit ref；
+  - `target_inputs`：目标 workflow inputs 的 JSON 字符串，缺省为 `{}`。
+- Relay 校验仓库身份、目标 workflow 文件名/类别、ref 和具体 inputs schema，再从 Actions Secret 读取 `DISPATCH_TOKEN` 调用 GitHub workflow-dispatch API。日志必须实际确认校验通过及 HTTP 204；不能只凭触发请求已提交就报告成功。
+- 仓库已有调用方证据：`.github/workflows/apply-v105.yml` 使用 GitHub API 对 `controlled-workflow-dispatch-relay.yml/dispatches` 发起请求，workflow ref 为 `main`，并传入上述三个字段。这证明仓库内 workflow 调用 Relay 的方式，不证明 ChatGPT 平台 Connector 或自建 MCP endpoint 已暴露同一动作。
 
-### 3. GitHub Actions 是什么
-- GitHub Actions 是 GitHub 托管的自动化执行环境；真正的测试、构建、预览和验证任务在这里运行。
-- Connector 创建评论只是发出触发事件；Relay 成功校验并调用 API（预期 HTTP 204）后，目标 workflow 才会启动。评论成功 ≠ Relay 成功 ≠ 目标 workflow 成功，必须逐层核实。
+### 3. PR #77 评论入口（Legacy / fallback）
+- Relay 仍保留 `issue_comment` 触发器，但只接受 PR #77 的顶层评论，作者关联须为 OWNER、MEMBER 或 COLLABORATOR，正文以 `/dispatch ` 开头。
+- PR #77 评论路径是历史兼容入口，不是唯一入口，也不再是默认调度方式。只有在直接 workflow_dispatch 确实不可用、且当前会话具备评论权限时，才考虑此 fallback；先查清现有评论是否已处理，严禁重复触发。
+- 旧文档中“固定 Relay 评论入口”“必须通过 PR #77 评论调度”等说法均已过时，以本节和 `GITHUB-CONNECTOR-OPERATING-CONTRACT.md` 为准。
 
-## 🚨 永久操作规则：必须由助手执行 Connector → Relay → Actions
-> **不要再要求用户手动发布调度评论，也不要因为 Connector 没有原生 `workflow_dispatch` 动作就判断无法调度。历史已验证：助手可以通过 GitHub Connector 创建 PR 评论，触发仓库内的受控中继工作流。**
+### 4. 仓库自建 GitHub MCP endpoint（独立且尚未完成验证）
+- 用户已有 endpoint：`https://my-github-mcp.tianxinyuan881.workers.dev/mcp`。它不是 ChatGPT 平台的 `mcp__GitHub__...` Connector，也不是 Relay 本身；不得要求用户重复提供已有资产或凭据。
+- 仓库验收记录显示：此前未认证 MCP `initialize` / `tools/list` 曾返回工具清单，`get_file` 曾读取仓库文件并返回 HTTP 200；后续对 endpoint 的探测返回 Cloudflare HTTP 1010 `browser_signature_banned`。Server 源码位置、部署仓库、当前工具 schema、服务端认证、仓库 allowlist、写入授权及是否提供 Relay dispatch 工具均**未验证**。
+- 因此不得臆造 MCP 工具名/参数，不得宣称该 endpoint 当前可直接 dispatch，也不得把历史 `tools/list` 结果当作当前部署状态。要完成该项验证，必须取得该 Worker 的源码/部署配置只读证据，并在获准的安全环境中实测当前 `tools/list` 与对应工具调用；不读取或输出 Secret 明文。
 
-**标准执行链：**
-1. 先读取目标 PR 的最新 head branch 与完整 head SHA，并确认目标 workflow 在白名单中。
-2. 使用 GitHub Connector 的 `mcp__GitHub__add_comment_to_issue`，向专用中继 PR **#77** 创建顶层评论，格式为：
-   `/dispatch {"workflow":"test-project.yml","ref":"目标分支名","inputs":{}}`
-   workflow、ref 和 inputs 必须替换为本次真实目标；不得猜测。
-3. 记录 Connector 返回的 comment ID，并重新读取 PR #77 评论，确认评论确实创建且内容准确。
-4. 查询 Actions，确认该评论触发 `controlled-workflow-dispatch-relay.yml` 的 `issue_comment` Run；检查 relay 日志中的校验结果及 GitHub API `workflow_dispatch` 成功响应（HTTP 204）。
-5. 再确认目标 workflow Run 已启动，并核对其 `event=workflow_dispatch`、目标分支和 `head_sha` 与第 1 步记录的最新 SHA 完全一致。只报告实际查证到的状态。
-6. 若评论已创建但 relay 尚未出现，继续查询和排查事件延迟/过滤条件；**在查清第一条评论是否被处理前，不得重复发评论**，防止重复消耗 Actions。
-7. 若 relay 或目标 Run 失败，读取 Jobs/Logs，定位原因，在隔离分支最小修复，再按同一链路重新调度。
+### 5. Actions 调度验收
+- 先记录目标 workflow、目标 ref 与解析后的完整 head SHA，并从 main 读取 Relay 当前 allowlist/schema 和目标 workflow active 状态。
+- 直接调度时，记录 Relay Run ID、event、workflow ref、inputs；检查 Relay Job 日志中的校验结果和 HTTP 204；随后确认目标 workflow Run 的 event、ref、head SHA 与预期完全一致。
+- 评论 fallback 时额外记录 comment ID、回读评论，并确认 Relay 的 `issue_comment` Run。不得把评论创建成功、Relay 成功或旧 SHA 的历史成功单独说成目标任务 PASS。
+- 结果必须区分 PASS、FAIL、SKIPPED、BLOCKED、QUEUED、IN_PROGRESS、NOT_RUN、NOT_REQUIRED。生产部署/生产配置变更仍须本次单独明确授权；Relay 技术 allowlist 不构成用户授权。
+- `DISPATCH_TOKEN` 只允许在 Actions 运行时从 GitHub Secret 读取；不得读取、请求、评论、提交或输出 Secret 明文。
 
-**硬性边界：** 不要求用户代发评论；不把“评论创建成功”说成“workflow 已启动”；不把旧 SHA 的成功 Run 当作新 head 的验证；不把 skipped 当作 passed；工作分支成果应主动回收并按验证结果整合；涉及合并 main、生产部署或生产配置变更时，分别取得明确授权。若 Connector 动作或 relay 确实不可用，先给出具体错误证据，再说明阻塞点，不得凭记忆否认已验证能力。
-
-**已验证的历史依据：** PR #77 的 Connector 评论曾成功触发 relay Run `46782823422`（成功，HTTP 204），随后触发 `verify-project` Run `46782835180`（成功，709/709 测试及构建通过）。这条机制是项目既定操作路径，换对话也必须继续遵守。
+---
 
 ---
 
