@@ -276,8 +276,21 @@ jobs:
           req = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
           try:
               with urllib.request.urlopen(req, timeout=20) as response:
-                  if response.status != 204:
+                  if response.status not in {200, 204}:
                       raise SystemExit(f"GitHub dispatch returned unexpected HTTP {response.status}")
+                  raw_result = response.read()
+                  if raw_result:
+                      try:
+                          dispatch_result = json.loads(raw_result)
+                          run_id = dispatch_result.get("workflow_run_id")
+                          if run_id:
+                              print(f"GitHub accepted target workflow dispatch (HTTP {response.status}); target Run ID: {run_id}")
+                          else:
+                              print(f"GitHub accepted target workflow dispatch (HTTP {response.status}).")
+                      except json.JSONDecodeError:
+                          print(f"GitHub accepted target workflow dispatch (HTTP {response.status}); response body was not JSON.")
+                  else:
+                      print(f"GitHub accepted target workflow dispatch (HTTP {response.status}).")
           except urllib.error.HTTPError as error:
               # GitHub's validation response contains the actionable reason (for example,
               # an invalid ref or workflow input). It does not contain the bearer token.
@@ -294,7 +307,7 @@ jobs:
               raise SystemExit(f"GitHub workflow dispatch failed (HTTP {error.code})")
           except Exception:
               raise SystemExit("GitHub workflow dispatch request failed")
-          print("GitHub accepted the workflow dispatch request (HTTP 204).")
+          print("GitHub accepted the workflow dispatch request (HTTP 200 or 204).")
           PY
 
       - name: Summary
