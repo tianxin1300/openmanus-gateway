@@ -5135,12 +5135,13 @@ async function chatOpenAI(url, key, body, extraHeaders = {}, ms = 25000, provide
 // 一旦已经输出过文字，就不会再换模型，而是带着 err 返回，由上层提示“回复中断”。
 async function streamOpenAI(url, key, body, emit, { firstMs = 45000, idleMs = 45000, extraHeaders = {}, provider = "" } = {}) {
   const ac = new AbortController();
+  const startedAt = Date.now();
   let idle, first, full = "", err = "", finish = "";
   const armIdle = () => { clearTimeout(idle); idle = setTimeout(() => ac.abort(), idleMs); };
   try {
     armIdle(); first = setTimeout(() => ac.abort(), firstMs);
     const res = await modelProviderFetch(url, { method: "POST", signal: ac.signal, headers: { Authorization: "Bearer " + key, "Content-Type": "application/json", ...extraHeaders }, body: JSON.stringify({ ...body, stream: true }) }, provider);
-    if (!res.ok || !res.body) { const detail = res.ok ? "" : String(await res.text().catch(() => "")).slice(0, 400); return { text: "", err: "HTTP " + res.status, status: res.status, detail }; }
+    if (!res.ok || !res.body) { const detail = res.ok ? "上游响应没有 SSE body" : String(await res.text().catch(() => "")).slice(0, 400); return { text: "", err: "HTTP " + res.status, status: res.status, detail, duration_ms: Date.now() - startedAt }; }
     const reader = res.body.getReader(), dec = new TextDecoder();
     let buf = "";
     const onLine = async (line) => {
@@ -5163,7 +5164,7 @@ async function streamOpenAI(url, key, body, emit, { firstMs = 45000, idleMs = 45
   } catch (e) {
     err = e.name === "AbortError" ? (full ? "上游模型长时间没有新内容" : "上游模型首字超时") : (e.message || "上游连接中断");
   } finally { clearTimeout(idle); clearTimeout(first); }
-  return { text: full, err, finish };
+  return { text: full, err, finish, status: err ? 0 : 200, detail: err, duration_ms: Date.now() - startedAt };
 }
 async function tryOpenAIStream(url, key, body, emit, provider = "") { const r = await streamOpenAI(url, key, body, emit, { provider }); return r.text.trim() ? r.text : null; }
 async function tryGroq(messages, key) {
@@ -5327,7 +5328,7 @@ async function streamWithContinue(src, key, body, emit, options = {}) {
     if (!r.text.trim()) { r = { ...r, text: "", finish: "" }; break; }
     text += r.text.slice(overlapCut(tail, r.text));
   }
-  return { text, err: r.err, finish: r.finish, rounds };
+  return { text, err: r.err, finish: r.finish, rounds, status: r.status || 0, detail: r.detail || r.err || "", duration_ms: r.duration_ms || 0 };
 }
 // ---- v33：模型熔断。某个 Key+模型刚失败，5 分钟内先跳过，不再每次都白等它失败（只存在内存里，不占 KV）。全都在冷却时会无视熔断再试一遍 ----
 const DOWN = new Map(), DOWN_MS = 5 * 60 * 1000;
@@ -5339,11 +5340,12 @@ async function callOAI(src, key, model, messages, wantStream, emit, options = {}
   if (Number.isFinite(options.maxTokens) && options.maxTokens > 0) body = { ...body, max_tokens: options.maxTokens };
   for (let attempt = 0; attempt < 4; attempt++) {
     if (attempt > 0 && options.onModelEvent) await options.onModelEvent("model_retry", { provider: options.provider || src.provider || "", model, attempt: attempt + 1, reason: "上游请求重试" });
+    const attemptStartedAt = Date.now();
     let status = 200, detail = "";
     if (wantStream) {
       const r = await streamWithContinue(src, key, body, emit, { noAutoContinue: options.noAutoContinue === true });
       if (r.text.trim()) return { text: r.text, err: r.err, streamed: true, rounds: r.rounds, finish_reason: r.finish || "" };   // 保留最终 finish_reason，供长文跨模型续写判断
-      status = r.status || 200; detail = r.detail || "";
+      status = r.status || 0; detail = r.detail || r.err || "";
     } else {
       const res = await chatOpenAI(src.url, key, body, {}, src.nsMs || src.ms || 60000, src.provider || "");
       if (res.ok) {
@@ -5353,14 +5355,15 @@ async function callOAI(src, key, model, messages, wantStream, emit, options = {}
       }
       status = res.status; detail = String(await res.text().catch(() => "")).slice(0, 400);
     }
-    if (options.onModelEvent) {
-      const timedOut = !status || /timeout|timed out|超过 .*秒|aborted/i.test(detail);
-      await options.onModelEvent(timedOut ? "model_timeout" : "model_error", {
-        provider: options.provider || src.provider || "", model, attempt: attempt + 1,
-        error_code: status || (timedOut ? "timeout" : "unknown"),
-        error: String(detail || (timedOut ? "模型请求超时" : "模型请求失败")).replace(/Bearer\s+\S+/gi, "Bearer ***").slice(0, 180)
-      });
-    }
+    const durationMs = Date.now() - attemptStartedAt;
+    const timedOut = !status || /timeout|timed out|超过 .*秒|aborted/i.test(detail);
+    const errorCode = status || (timedOut ? "timeout" : "unknown");
+    if (options.failureMeta) Object.assign(options.failureMeta, { error_code: errorCode, duration_ms: durationMs });
+    if (options.onModelEvent) await options.onModelEvent(timedOut ? "model_timeout" : "model_error", {
+      provider: options.provider || src.provider || "", model, attempt: attempt + 1,
+      error_code: errorCode, duration_ms: durationMs,
+      error: String(detail || (timedOut ? "模型请求超时" : "模型请求失败")).replace(/Bearer\s+\S+/gi, "Bearer ***").slice(0, 180)
+    });
     const mt = body.max_tokens || body.max_completion_tokens || 0, next = mt > 16384 ? 16384 : mt > 8192 ? 8192 : mt > 2048 ? 2048 : 0;
     if (status === 400 && next && TOKEN_ERR.test(detail)) { body = { ...body, max_tokens: next }; delete body.max_completion_tokens; continue; }
     return null;
@@ -5772,8 +5775,8 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
       if (name === "NVIDIA") return ["nvidia/nemotron-3-ultra-550b-a55b", "NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4"].filter((x) => list.includes(x));
       return [];
     }
-    if (name === requested && opts.modelOnly && opts.model && list.includes(opts.model)) return [opts.model];
-    return (name === requested && opts.model && list.includes(opts.model)) ? [opts.model, ...list.filter((x) => x !== opts.model)] : list;
+    if (name === requested && opts.modelOnly && opts.model) return [opts.model];
+    return (name === requested && opts.model) ? [opts.model, ...list.filter((x) => x !== opts.model)] : list;
   };
   // 前一个模型失败/中断后，后面的模型带着记忆“接着做”，不是重新开始
   let attempts = 0, hops = 0, partial = "", all = "", lastFrom = "", lastFinish = "", lastErr = "", skippedCB = false;
@@ -5797,7 +5800,8 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
           if (opts.abortAt && Date.now() > opts.abortAt) return null;      // v98e：调用方给的截止时间到了，不再试后面的模型
           if (!opts.noBreaker && !forced && cbDown(ck)) { skippedCB = true; continue; }
           try {
-            const r = await callOAI(src, key, model, withCode(build()), wantStream, emit2, { maxTokens: opts.maxTokens, noAutoContinue: opts.providerOnly === true || opts.canonicalRotation === true, onModelEvent: opts.onModelEvent, provider: name });
+            const failureMeta = {};
+            const r = await callOAI(src, key, model, withCode(build()), wantStream, emit2, { maxTokens: opts.maxTokens, noAutoContinue: opts.providerOnly === true || opts.canonicalRotation === true, onModelEvent: opts.onModelEvent, provider: name, failureMeta });
             if (r) {
               lastFrom = name + ":" + model; lastFinish = r.finish_reason || ""; lastErr = r.err || ""; dbgStat(name, true);
               if (opts.canonicalRotation && r.finish_reason === "length") {
@@ -5817,7 +5821,7 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
             }
           } catch {}
           dbgStat(name, false, model + " 没返回内容（报错 / 限流 / 超时 / 空回复）");
-          if (opts.onModelEvent) await opts.onModelEvent("model_retry", { provider: name, model, attempt: attempts + 2, reason: "当前模型不可用，准备切换下一个模型" });
+          if (opts.onModelEvent) await opts.onModelEvent("model_retry", { provider: name, model, attempt: attempts + 2, reason: "当前模型不可用，准备切换下一个模型", error_code: failureMeta.error_code || "unknown", duration_ms: Number(failureMeta.duration_ms) || 0 });
           cbMark(ck);
           attempts++;
         }
