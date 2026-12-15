@@ -5341,10 +5341,10 @@ function overlapCut(prev, next) {   // 续写开头如果重复了上文结尾�
   for (let k = max; k >= 8; k--) if (prev.endsWith(next.slice(0, k))) return k;
   return 0;
 }
-async function streamWithContinue(src, key, body, emit) {
+async function streamWithContinue(src, key, body, emit, options = {}) {
   const so = { ...(src.ms ? { firstMs: src.ms } : {}), provider: src.provider || "" };   // v91：Groq / OpenRouter 10 秒内没出正文就放弃、换下一个模型（Gemini 等不设，保持原来的 45 秒）
   let r = await streamOpenAI(src.url, key, body, emit, so), text = r.text, rounds = 0;
-  while (text.trim() && !r.err && r.finish === "length" && rounds < AUTO_CONT_MAX) {
+  while (!options.noAutoContinue && text.trim() && !r.err && r.finish === "length" && rounds < AUTO_CONT_MAX) {
     rounds++;
     const tail = text.slice(-200), msgs = [...body.messages, { role: "assistant", content: text }, { role: "user", content: CONT_PROMPT }];
     let head = "", released = false;
@@ -5371,7 +5371,7 @@ async function callOAI(src, key, model, messages, wantStream, emit, options = {}
   for (let attempt = 0; attempt < 4; attempt++) {
     let status = 200, detail = "";
     if (wantStream) {
-      const r = await streamWithContinue(src, key, body, emit);
+      const r = await streamWithContinue(src, key, body, emit, { noAutoContinue: options.noAutoContinue === true });
       if (r.text.trim()) return { text: r.text, err: r.err, streamed: true, rounds: r.rounds, finish_reason: r.finish || "" };   // 保留最终 finish_reason，供长文跨模型续写判断
       status = r.status || 200; detail = r.detail || "";
     } else {
@@ -5798,7 +5798,7 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
     return (name === requested && opts.model && list.includes(opts.model)) ? [opts.model, ...list.filter((x) => x !== opts.model)] : list;
   };
   // 前一个模型失败/中断后，后面的模型带着记忆“接着做”，不是重新开始
-  let attempts = 0, hops = 0, partial = "", all = "", lastFrom = "", skippedCB = false;
+  let attempts = 0, hops = 0, partial = "", all = "", lastFrom = "", lastFinish = "", lastErr = "", skippedCB = false;
   const emit2 = (t) => { all += t; return emit(t); };
   const build = () => {
     if (opts.raw || (!attempts && !partial)) return messages;
@@ -5818,9 +5818,9 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
           if (opts.abortAt && Date.now() > opts.abortAt) return null;      // v98e：调用方给的截止时间到了，不再试后面的模型
           if (!opts.noBreaker && !forced && cbDown(ck)) { skippedCB = true; continue; }
           try {
-            const r = await callOAI(src, key, model, withCode(build()), wantStream, emit2, { maxTokens: opts.maxTokens });
+            const r = await callOAI(src, key, model, withCode(build()), wantStream, emit2, { maxTokens: opts.maxTokens, noAutoContinue: opts.providerOnly === true });
             if (r) {
-              lastFrom = name + ":" + model; dbgStat(name, true);
+              lastFrom = name + ":" + model; lastFinish = r.finish_reason || ""; lastErr = r.err || ""; dbgStat(name, true);
               if (r.err && r.streamed && hops < 2 && all.trim()) { hops++; partial = all; attempts++; continue; }   // 写到一半断了：换下一个模型接着写
               return { text: r.text, from: lastFrom, streamed: r.streamed, err: r.err, resumed: hops > 0, contRounds: r.rounds || 0, finish_reason: r.finish_reason || "" };
             }
@@ -5873,7 +5873,7 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
   // 有模型因为熔断被跳过、而且还什么都没输出：无视熔断再完整试一遍，免得“全在冷却”时直接失败
   if (skippedCB && !all.trim() && !opts.noBreaker) return tryAllFree(rawMsgs, env, emit, wantStream, requested, { ...opts, noBreaker: true });
   // 所有模型都用完了，但前面已经写出一部分：把已写的留给用户，不丢
-  if (all.trim()) return { text: all, from: lastFrom, streamed: true, err: "上游模型中断，后面的模型也没能接上", resumed: hops > 0 };
+  if (all.trim()) return { text: all, from: lastFrom, streamed: true, err: lastErr || "上游模型中断，后面的模型也没能接上", resumed: hops > 0, finish_reason: lastFinish };
   return null;
 }
 
@@ -14346,7 +14346,7 @@ async function handle(request, env, ctx) {
             if (!freeFirst.streamed) await emit(freeFirst.text);
             interrupted = freeFirst.err || "";   // 所有模型都接不上才会走到这：只提示，已写的内容保留
             if (mem && memUser) { try { mem.last_from = freeFirst.from; mem.updated_at = Date.now(); await env.KV.put(memKey(memUser, b.project_id), JSON.stringify(mem)); } catch {} }
-            if (wantStream) await write("data: " + JSON.stringify({ choices: [{ delta: { content: "" } }], meta: { from: freeFirst.from, requested: requested || undefined, model: requestedModel || undefined, resumed: freeFirst.resumed || undefined, finish_reason: freeFirst.finish_reason || "" } }) + "\n\n");
+            if (wantStream) await write("data: " + JSON.stringify({ choices: [{ delta: { content: "" } }], meta: { from: freeFirst.from, requested: requested || undefined, model: requestedModel || undefined, resumed: freeFirst.resumed || undefined, finish_reason: freeFirst.finish_reason || "", err: freeFirst.err || "" } }) + "\n\n");
           } else {
             if (b.disable_kaggle_fallback === true) {
               await emit("❌ Groq、Gemini、OpenRouter 等云端模型均不可用，本次长文请求已按设置跳过 Kaggle。");
