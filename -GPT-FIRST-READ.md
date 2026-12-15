@@ -77,12 +77,12 @@
 将本轮真实结果同步到 `PROJECT-MEMORY.md`、`ACCEPTANCE.md` 或已有对应权威账本，并更新本节交接快照：准确 SHA、文件路径、测试结果、Actions Run/Job ID、部署状态、未完成项。不要新建重复状态文档；不要只更新本文件而不更新对应权威验收记录。
 
 
-### GitHub App 多仓库授权（2026-12-16 代码已入 main；凭据未配置）
+### GitHub App 多仓库授权（2026-12-16；iPad 首次跳转已实测，回跳恢复修复已部署）
 
-- 权威专题：[GITHUB-APP-INSTALLATION-AUTH.md](./GITHUB-APP-INSTALLATION-AUTH.md)。App 建议名称、权限、Callback URL、Worker Variables/Secrets 和其他仓库 Relay 前置条件都以该文件为准。
-- 前端新增“连接 GitHub / GitHub 仓库”面板；产品登录态发起安装，后端 state 绑定产品用户。OAuth callback 会交换一次性 code，调用 `GET /user` 与 `GET /user/installations`，确认该 GitHub 用户有权访问本 App 的 Installation；若回调未携带 installation_id，只在用户恰好只有一个 App Installation 时自动选择，多安装返回 409，不猜测。
-- OAuth user access token 仅在 callback 用于身份/Installation 归属验证，验证后丢弃、不持久化。后端用 App JWT 生成短时 Installation Token；每次读取/保存/dispatch 都重新核验 Installation、账户、仓库授权范围和服务端保存的用户选择。
-- App 不读取全局 Worker `GITHUB_TOKEN`。现有 `GITHUB_TOKEN` plain_text 与独立 `MCP_DISPATCH_TOKEN` Secret 保持原样。
-- 触发只允许用户选择的仓库默认分支，固定目标 `verify-project.yml`；必须有 active 的 `controlled-workflow-dispatch-relay.yml`，且 Relay Git blob SHA 精确匹配 `a5e874c776c5a66084166403b812dd1f11d868bc`。其他仓库需要先复制完全相同的受信 Relay 文件并提供 active 的 `verify-project.yml`。
-- **尚未完成真实验收：** GitHub App 尚未注册，Cloudflare Worker `openmanus-gateway` 的 App credentials 尚未配置；未部署本轮代码，未进行真实 OAuth、Installation 授权、多仓库切换或线上 dispatch。不得报告已通过。
-
+- 权威专题：[GITHUB-APP-INSTALLATION-AUTH.md](./GITHUB-APP-INSTALLATION-AUTH.md)。App `openmanus-gateway-app` 已由用户安装，授权方式为 Only select repositories，用户确认选中 `tianxin1300/openmanus-gateway`；iPad Connect GitHub 触摸与跳转实机通过。
+- 回跳恢复实现：`github-app.js` 在 Installation 仅包含一个授权仓库时将其自动保存为产品端初始选择；多仓库时不猜测，仍要求用户手动勾选并保存。前端 `frontend/studio.js` 在 `github_app=connected` 回跳标记下主动重读服务端 Installation 状态，显示并展开仓库面板，处理 KV 状态传播延迟；成功后清除一次性 URL 标记。按钮触摸处理未修改。
+- OAuth user access token 只用于 callback 的 GitHub 身份/Installation 归属验证，验证后丢弃、不持久化。后端用 App JWT 生成短时 Installation Token；每次读取/保存/dispatch 都重新核验 Installation、账户、仓库授权范围和服务端保存的用户选择。
+- App 不读取全局 Worker `GITHUB_TOKEN`。本轮没有修改 `GITHUB_TOKEN`、`API_BASE`、Cloudflare Worker bindings 或任何 App secret 值。
+- 固定目标 workflow 为 `verify-project.yml`；跨仓库 dispatch 仍要求受信 Relay 内容 SHA 精确匹配 `a5e874c776c5a66084166403b812dd1f11d868bc`，并仅允许用户已选仓库默认分支。
+- **本轮代码 SHA：** `240165cf95331e30c282e7b8931c8b87cf616fcc`。L1/L2 + Build Run [49674207661](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49674207661) success；Pages Run [49674274763](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49674274763) success；Worker Run [49674292977](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49674292977) success。Worker Version `6c3d52f6-3825-43b4-95fd-00ac8adad16f`，Cloudflare Deployment `0083aa58-3ec9-4d9d-893d-f17936c01f63`；Pages Deployment `64ce6c24-abd0-4cb4-acbc-c6438ae4a496`。
+- **尚待真实用户复验：** 用户需在 iPad 从 GitHub 安装页返回聚合体，确认按钮显示“GitHub 仓库”、状态显示已连接、`tianxin1300/openmanus-gateway` 默认已勾选，并可保存切换仓库。尚未声称用户端回跳状态 E2E 或跨仓库 dispatch 已实测通过。
