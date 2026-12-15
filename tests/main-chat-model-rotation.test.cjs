@@ -16,7 +16,8 @@ const route = worker.slice(routeStart, routeEnd);
 test('all chat requests rotate OpenRouter, Groq, Gemini, then NVIDIA', () => {
   assert.match(handler, /canonicalRotation: !writingRotation/);
   assert.match(worker, /canonicalRotation: true/); // hot-news validation retries use the same provider chain
-  assert.match(route, /opts\.canonicalRotation \? \["OpenRouter", "Groq", "Gemini", "NVIDIA"\]/);
+  assert.match(route, /const canonicalOrder = \["OpenRouter", "Groq", "Gemini", "NVIDIA"\]/);
+  assert.match(route, /requested && canonicalOrder\.includes\(requested\) \? \[requested, \.\.\.canonicalOrder\.filter/);
   assert.match(route, /models: WORK_MODELS\.groq/);
   assert.match(route, /WORK_MODELS\.groq\.filter/);
   assert.match(worker, /const WORK_MODELS = \{/);
