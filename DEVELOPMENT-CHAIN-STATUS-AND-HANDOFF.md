@@ -1,5 +1,7 @@
 # 开发链路状态与跨对话交接基线
 
+> **历史记录说明：** 本文件主要保存截至 2026-12-06 的开发链诊断和交接快照。其内的 SHA、PR、门禁与环境状态仅描述记录当时情况，不作为当前状态或通用启动必读。当前交接请从 [AGENT-CONTINUITY-AND-HANDOFF.md](./AGENT-CONTINUITY-AND-HANDOFF.md) 最新日期段开始；当前代码、workflow 与运行证据须重新核对。
+
 > **Document ownership (2026-12-07):** This file owns engineering execution, branch/PR workflow and cross-conversation handoff only. Product decisions belong to GLOBAL-PRODUCT-ARCHITECTURE.md; eight capability-module boundaries to CORE-CAPABILITY-ARCHITECTURE.md; the only P0–P7 priority sequence to AI-TEAM-ROADMAP.md; architecture-to-code mapping to ARCHITECTURE-VERIFIED-GAP-REGISTER.md; acceptance evidence to ACCEPTANCE.md; AgentOS cognition and AG audit/governance design to their respective specialist documents. This handoff must link to those authorities rather than redefine them.
 
 > 更新时间：2026-12-04  

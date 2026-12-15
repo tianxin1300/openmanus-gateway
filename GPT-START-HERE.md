@@ -1,19 +1,12 @@
-# GPT 项目接手入口（所有对话必读）
+# GPT 项目接手补充
 
-> 本文件是聚合体仓库的统一入口。任何 GPT / ChatGPT 新对话、分支执行 Agent 或自动化协作者，在对 `tianxin1300/openmanus-gateway` 开始分析、编码、测试、审计或调度前，必须先读取本文件，再按下列顺序读取权威资料。不要要求用户重复提供仓库中已经记录的连接器、权限、工作流、令牌 Secret 名称或历史决策。
+> 仓库唯一强制工程入口是 [AGENTS.md](./AGENTS.md)。GPT 会话先按其分阶段顺序读取与任务相关的政策、状态、验收和模块资料；本页只补充 GPT 连接器与工具操作信息，不另设一套启动顺序。不要要求用户重复提供仓库中已记录的连接器、权限、工作流、令牌 Secret 名称或历史决策。
 
-## 1. 权威读取顺序
+## 1. 阅读与证据
 
-1. `GPT-START-HERE.md`（本文件）：入口、优先级和必读清单。
-2. `AGENTS.md`：所有工程 Agent 共用的强制执行入口。
-3. `BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md`：必须先读的唯一治理权威；按其中步骤查重并复用现有分支、PR、提交和测试。
-4. `AGENT-CONTINUITY-AND-HANDOFF.md`：当前项目状态、活动 PR、跨对话交接。
-5. `PROJECT-MEMORY.md`：长期决策和 Connector → Relay → Actions 操作链。
-6. `ACCEPTANCE.md`：验收状态、精确 SHA、Run / Job 证据和未核销项。
-7. 当前 `main`、相关分支和 PR、相关提交/文件差异以及最新精确 SHA Actions 证据；再读本任务专题文档。
-8. 涉及 Cloudflare Actions 凭据时，读取 `CLOUDFLARE-ACTIONS-AUTHORIZATION.md`。
+按 [AGENTS.md](./AGENTS.md) 和 [分支、PR 与交付成果核销政策](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md) 读取当前任务所需资料。交接和验收文档按相关范围查阅，不要求先通读所有专题与历史记录。涉及 Cloudflare Actions 凭据时，再读 `CLOUDFLARE-ACTIONS-AUTHORIZATION.md`。
 
-如历史交接、旧摘要与当前 main / PR / 新鲜 Actions 证据冲突，以当前仓库代码和最新可验证证据为准；权威文档负责记录规则，不可替代真实运行证据。
+历史交接与当前 main、PR 或 Actions 证据冲突时，以最新可验证代码和精确 SHA 证据为准。文档记录规则和历史，不替代真实运行证据。
 
 ## 2. GitHub Connector 与 Actions 调度
 
@@ -37,16 +30,9 @@
 
 ## 4. 当前执行硬边界
 
-- 必须先按 `BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md` 查当前 main、所有分支和 PR 的完整状态及相关成果差异，然后核对目标 PR 的 base/head、完整 SHA、历史验收记录和最新 Actions 证据；不要沿用过期摘要。
-- 不得要求用户重复提供仓库、PR、分支或既有验收信息；先查项目账本和 GitHub。不得把未合并分支中的成果描述为 main 已完成。
-- 安装冻结只禁止安装和新增依赖，不是全项目只读；Build 当前独立禁用，不得执行 `npm run build` 或触发会运行 Build 的流程。
-- L1 / L2 / 静态检查可推进，不得被 L3 / L4 环境阻塞；各层状态必须区分 PASS、FAIL、SKIPPED、BLOCKED、NOT RUN、NOT_REQUIRED。
-- 隔离 Preview 与生产部署分开；生产部署需要单独明确授权。
-- 仅在确实需要用户决策、授权或遇到无法绕过的真实阻塞时暂停。不要重复查询同一个旧 Run，不要空转。
-- 工作方式：优先复用现有分支、PR、提交和测试成果；只有证明没有可复用工作项时才创建新分支/PR。完成最新 main、全部相关分支/PR、差异和精确 SHA 验证后，及时回收并整合已验证的独有成果，不得因历史 Draft/冻结标签将其搁置，也不得重复堆积同类 PR。
-- 合并与部署：mainline 整合按当前用户指令、PR 检查和仓库门禁推进；生产部署、生产配置/资源变更分别遵守各自明确授权与安全门禁。不得把某个历史任务的“暂不合并/暂不部署”扩大成全项目长期禁令，也不得把 Preview 当成生产部署。
-- 文件范围：不改与当前任务无关的文件或工作流。`worker.js` 可在既定路线和真实缺口范围内做最小必要修改并补齐测试；不得无依据整文件覆盖或重写 AgentOS 核心/精密状态机。任何仍有效的具体冻结项必须核实其当前范围和证据。
-- 已有实现和验收通过的事项先查证、去重；测试通过后按授权及时合并并更新权威记录，不围绕已完成事项重复打转。
+- 全项目执行门槛、权限和安全边界以 [AGENTS.md](./AGENTS.md) 与核销政策为准；本页不重复维护这些规则。
+- 当前仓库的 Build 开关与安装条件，以最新的 `AGENTS.md`、handoff 和 workflow 为准；不得从历史交接推断当前门禁。
+- GitHub Connector → Relay → Actions 的专项核验按第 2 节和 [GITHUB-CONNECTOR-OPERATING-CONTRACT.md](./GITHUB-CONNECTOR-OPERATING-CONTRACT.md) 执行。Preview 与生产部署分开；生产部署、配置或资源变更仍须相应授权。
 
 ## 5. 文档维护规则
 

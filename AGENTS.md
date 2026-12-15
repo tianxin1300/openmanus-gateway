@@ -6,21 +6,19 @@ This file is the mandatory entry point for every coding, review, test, documenta
 
 The product goal is to build OpenManus Gateway as a reliable multi-agent work system: understand a user's goal, plan, assign work, execute through models/tools, verify, repair, obtain required approval, deliver, and retain traceable evidence.
 
-All agents share one project context and one delivery discipline. Do not behave as isolated chat sessions. Before inspecting or changing project work, read:
-1. `BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md` — the single authoritative repository-wide duplicate-work and branch/PR gate;
-2. `AGENT-CONTINUITY-AND-HANDOFF.md` — current project state, active PR inventory and handoff protocol;
-3. `ACCEPTANCE.md` — authoritative acceptance status and evidence;
-4. `PROJECT-MEMORY.md` — durable constraints and decisions;
-5. the relevant architecture/constraint document for the touched module;
-6. the target PR, branch, tests and latest exact-SHA Actions evidence.
+All agents share one project context and one delivery discipline. Do not behave as isolated chat sessions. Use this staged reading order:
+1. Read `BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md`, the single repository-wide duplicate-work and branch/PR gate.
+2. Read the latest dated entry in `AGENT-CONTINUITY-AND-HANDOFF.md` and the relevant `ACCEPTANCE.md` section; expand to full ledgers only when the task spans them. Treat `DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md` as historical context, not a current status source.
+3. Consult `PROJECT-MEMORY.md` for durable decisions relevant to the task. It is an index and decision record, not a second current-status ledger.
+4. Read the relevant architecture/constraint document, then inspect the target PR, branch, code, tests and latest exact-SHA Actions evidence before changing them.
 
-If one of these files is absent on a legacy branch, read it from the current main/coordination PR where accessible and record the missing synchronization; do not invent its contents.
+This sequence does not waive a policy-required full branch/PR scan or evidence check. It avoids reading unrelated architecture and historical ledger sections at task start. If a required file is absent on a legacy branch, read it from current main/coordination PR where accessible and record the missing synchronization; do not invent its contents.
 
 ## 2. Source of truth and conflict resolution
 
 - Current user instructions and explicit approvals govern scope and authority.
 - Repository security and acceptance gates remain binding. Restrictions stated for a historical task apply only to that task and expire with it unless the user explicitly renews them.
-- `ACCEPTANCE.md` is the canonical acceptance ledger; `PROJECT-MEMORY.md` stores durable project decisions; `AGENT-CONTINUITY-AND-HANDOFF.md` is the cross-agent handoff snapshot; the relevant PR body/commits/Actions runs are authoritative for that branch's implementation evidence.
+- `ACCEPTANCE.md` is the canonical acceptance ledger; `PROJECT-MEMORY.md` stores durable project decisions; `AGENT-CONTINUITY-AND-HANDOFF.md` is a dated handoff snapshot, not a live inventory; the relevant PR body/commits/Actions runs are authoritative for that branch's implementation evidence.
 - A design document is not proof of implementation. A PR being open, a workflow being queued, or a test being skipped is not a pass.
 - If documents disagree, do not silently choose one: identify the conflict, check the newest main commit and exact evidence, then reconcile the canonical docs in the same scoped change.
 
@@ -80,7 +78,7 @@ For every change:
 
 Before ending or handing off:
 1. Reconcile recovered deliverables, the final diff, current branch/PR state, and exact-SHA test/Actions results; do not leave unique work unassigned.
-2. Update the owning PR description and existing acceptance, memory, and handoff ledgers with the full head SHA, test/run evidence, blockers, cleanup state, and next action. Do not create a competing status source.
+2. Update the owning PR description and each authoritative ledger affected by the change with the full head SHA, test/run evidence, blockers, cleanup state, and next action. Update acceptance, memory, or handoff records only when their owned facts change. Do not create a competing status source.
 3. State separately what is implemented, verified, merged, only designed, or blocked. A new conversation is not a reason to repeat completed work.
 4. If the task is complete and all required gates pass, follow the user's merge instruction and existing merge policy; after merge, record merge SHA and post-merge evidence.
 5. Leave a single clear next action and named owner/role. Never say "done" when work is only planned, drafted or still running.
