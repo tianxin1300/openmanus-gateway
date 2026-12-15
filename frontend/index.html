@@ -739,6 +739,24 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 }
 </style>
 <link rel="stylesheet" href="/aggregator-workspace.css?v=20261209-4">
+<style id="om-task-live-style">
+#task-live{position:relative;z-index:25;margin:0 0 7px;border:1px solid var(--border,#d9e2ef);border-radius:11px;background:var(--panel,#fff);color:var(--text,#1f2937);font-size:12px}
+#task-live[hidden],#task-live-panel[hidden]{display:none!important}
+#task-live-trigger{display:flex;width:100%;min-height:34px;align-items:center;gap:8px;padding:6px 10px;border:0;background:transparent;color:inherit;text-align:left;cursor:pointer}
+#task-live-dot{width:8px;height:8px;flex:0 0 8px;border-radius:50%;background:#9ca3af}
+#task-live[data-state="running"] #task-live-dot{background:#16a34a;box-shadow:0 0 0 3px #16a34a20}
+#task-live[data-state="retry"] #task-live-dot{background:#eab308;box-shadow:0 0 0 3px #eab30820}
+#task-live[data-state="failed"] #task-live-dot{background:#dc2626;box-shadow:0 0 0 3px #dc262620}
+#task-live-text{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#task-live-arrow{font-size:15px;opacity:.7}
+#task-live-panel{position:absolute;left:0;right:0;bottom:calc(100% + 7px);max-height:min(42vh,340px);overflow:auto;border:1px solid var(--border,#d9e2ef);border-radius:12px;background:var(--panel,#fff);box-shadow:0 8px 30px #0002;padding:8px}
+.task-live-event{display:grid;grid-template-columns:58px minmax(0,1fr);gap:4px 8px;padding:7px 3px;border-bottom:1px solid var(--border,#e5e7eb)}
+.task-live-event:last-child{border-bottom:0}
+.task-live-time{color:var(--muted,#6b7280);font-variant-numeric:tabular-nums}
+.task-live-detail{min-width:0;overflow-wrap:anywhere}
+.task-live-detail small{display:block;color:var(--muted,#6b7280);margin-top:2px}
+@media(max-width:600px){#task-live{margin-bottom:6px}#task-live-trigger{min-height:38px;padding:7px 9px}#task-live-panel{max-height:38vh}}
+</style>
 </head>
 <body data-product="aggregator">
 <aside id="side">
@@ -795,6 +813,12 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
   <div id="comp">
     <button id="comp-fold" type="button" title="收起输入框" aria-label="收起输入框"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
     <div id="comp-pill" role="button" tabindex="0" aria-label="展开输入框"><span id="pill-text">写回复…</span><span class="pill-up" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></span></div>
+    <div id="task-live" hidden data-state="running" aria-live="polite">
+      <button id="task-live-trigger" type="button" aria-expanded="false" aria-controls="task-live-panel">
+        <span id="task-live-dot" aria-hidden="true"></span><span id="task-live-text">任务已提交，等待状态…</span><span id="task-live-arrow" aria-hidden="true">⌃</span>
+      </button>
+      <div id="task-live-panel" hidden aria-label="任务状态时间线"></div>
+    </div>
     <div id="composer-inner">
     <div id="att"></div>
     <div id="toolhub-popover" class="toolhub-popover" role="dialog" aria-label="Tool Hub 授权工具集" hidden>
@@ -2382,7 +2406,7 @@ function parseFull(t) {
   if (d && d.error) throw new Error(d.error.message || d.error);
   return d ? (d.choices?.[0]?.message?.content ?? d.text ?? t) : t;
 }
-async function readSSE(r, onDelta, extra = {}) {
+async function readSSE(r, onDelta, extra = {}, onTaskEvent = () => {}) {
   const reader = r.body.getReader(), dec = new TextDecoder();
   let buf = "", full = "";
   const accept = (j) => {
@@ -2394,21 +2418,28 @@ async function readSSE(r, onDelta, extra = {}) {
     const piece = choice?.delta?.content ?? choice?.message?.content ?? j.text ?? "";
     if (piece) { full += piece; onDelta(full); }
   };
+  const dispatch = (block) => {
+    if (!block.trim()) return;
+    let name = ""; const data = [];
+    for (const line of block.split(/\r?\n/)) {
+      if (line.startsWith("event:")) name = line.slice(6).trim();
+      else if (line.startsWith("data:")) data.push(line.slice(5).trim());
+    }
+    const raw = data.join("\n"); if (!raw || raw === "[DONE]") return;
+    try {
+      const j = JSON.parse(raw);
+      if (name || (j.type && /^(task_|model_|token_)/.test(j.type))) { onTaskEvent(name || j.type, j); return; }
+      accept(j);
+    } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
+  };
   for (;;) {
     const {value, done} = await reader.read();
     if (done) break;
     buf += dec.decode(value, {stream: true});
     let i;
-    while ((i = buf.indexOf("\n")) >= 0) {
-      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-      if (!line.startsWith("data:")) continue;
-      const data = line.slice(5).trim();
-      if (data === "[DONE]") return full;
-      try { accept(JSON.parse(data)); } catch (e) { if (e instanceof SyntaxError) continue; throw e; }
-    }
+    while ((i = buf.indexOf("\n\n")) >= 0) { const block = buf.slice(0, i); buf = buf.slice(i + 2); dispatch(block); }
   }
-  const tail = buf.trim();
-  if (tail.startsWith("data:") && tail.slice(5).trim() !== "[DONE]") { try { accept(JSON.parse(tail.slice(5))); } catch (e) { if (!(e instanceof SyntaxError)) throw e; } }
+  if (buf.trim()) dispatch(buf);
   return full;
 }
 async function requestReply(c, am) {
@@ -2422,6 +2453,54 @@ async function requestReply(c, am) {
   busy = true; $("send").textContent = "停止"; $("send").classList.add("is-stop");
   ctrl = new AbortController();
   const t0 = Date.now(); let got = false;
+  const taskTimeline = [];
+  let taskLastEventAt = Date.now(), taskState = "running";
+  const taskLive = $("task-live"), taskLiveText = $("task-live-text"), taskLivePanel = $("task-live-panel"), taskLiveTrigger = $("task-live-trigger");
+  const taskEventLabel = (type, e) => {
+    const provider = e.provider || "", model = e.model || "";
+    if (type === "task_created") return "任务已创建";
+    if (type === "task_queued") return "任务已进入执行队列";
+    if (type === "model_start") return "正在调用 " + provider + " " + model + "（第 " + (e.attempt || 1) + " 次尝试）";
+    if (type === "model_timeout") return provider + " " + model + " 超时，准备切换";
+    if (type === "model_retry") return provider + " " + model + " 正在重试（第 " + (e.attempt || 1) + " 次）";
+    if (type === "model_error") return provider + " " + model + " 失败：" + (e.error_code || "unknown");
+    if (type === "token_progress") return "已生成 " + (e.chars_written || 0) + " 字";
+    if (type === "task_continue") return "正在续写，已保留 " + (e.chars || 0) + " 字";
+    if (type === "task_done") return "任务完成，共 " + (e.total_chars || e.chars_written || 0) + " 字";
+    if (type === "task_failed") return "任务失败：" + (e.error || "执行未完成");
+    return type;
+  };
+  const renderTaskTimeline = () => {
+    if (!taskLivePanel) return;
+    taskLivePanel.innerHTML = "";
+    taskTimeline.slice().reverse().forEach(item => {
+      const row = document.createElement("div"); row.className = "task-live-event";
+      const tm = document.createElement("span"); tm.className = "task-live-time"; tm.textContent = item.time;
+      const detail = document.createElement("div"); detail.className = "task-live-detail"; detail.textContent = item.label;
+      const small = document.createElement("small");
+      small.textContent = [item.provider, item.model, item.status, item.chars ? (item.chars + " 字") : ""].filter(Boolean).join(" · ");
+      detail.appendChild(small); row.append(tm, detail); taskLivePanel.appendChild(row);
+    });
+  };
+  const onTaskEvent = (type, e) => {
+    taskLastEventAt = Date.now(); taskLive.hidden = false;
+    const label = taskEventLabel(type, e);
+    if (type === "model_retry" || type === "model_timeout" || type === "model_error") taskState = "retry";
+    else if (type === "task_failed") taskState = "failed";
+    else taskState = "running";
+    const stamp = e.server_time ? new Date(e.server_time) : new Date();
+    taskTimeline.push({time: stamp.toLocaleTimeString("zh-CN",{hour12:false}),label,provider:e.provider||"",model:e.model||"",status:type,chars:e.chars_written||e.chars||0});
+    if (taskTimeline.length > 200) taskTimeline.shift();
+    taskLive.dataset.state = taskState; taskLiveText.textContent = label; renderTaskTimeline();
+  };
+  if (taskLiveTrigger) taskLiveTrigger.onclick = () => {
+    const open = taskLivePanel.hidden; taskLivePanel.hidden = !open;
+    taskLiveTrigger.setAttribute("aria-expanded", String(open)); $("task-live-arrow").textContent = open ? "⌄" : "⌃";
+  };
+  const taskWatch = setInterval(() => {
+    if (!busy || taskLive.hidden || Date.now() - taskLastEventAt <= 30000) return;
+    taskLive.dataset.state = "retry"; taskLiveText.textContent = "超过 30 秒无进展，正在检查…";
+  }, 1000);
   const status = document.createElement("div"); status.className = "stream-status";
   const tick = setInterval(() => { if (!got) live.b.textContent = "…正在等待模型回复 " + Math.round((Date.now() - t0) / 1000) + " 秒"; }, 1000);
   live.b.textContent = "…正在等待模型回复 0 秒";
@@ -2466,7 +2545,7 @@ async function requestReply(c, am) {
     const ct = r.headers.get("content-type") || "";
     if (!fellBack && r.body && ct.includes("text/event-stream")) {
       streamSupported = true;
-      reply = await readSSE(r, onDelta, extra);
+      reply = await readSSE(r, onDelta, extra, onTaskEvent);
       if (!reply.trim()) throw new Error("模型没有返回内容");
     } else {
       const t = await r.text();
@@ -2491,7 +2570,7 @@ async function requestReply(c, am) {
       am.text = (partial ? partial + "\n\n" : "") + "❌ " + (e.name === "AbortError" ? "已停止或超过 5 分钟没有回复" : (e.message === "Failed to fetch" ? "网络连接失败" : e.message));
     }
   } finally {
-    clearInterval(tick); clearTimeout(killer); if (raf) cancelAnimationFrame(raf);
+    clearInterval(tick); clearTimeout(killer); clearInterval(taskWatch); if (raf) cancelAnimationFrame(raf);
     busy = false; ctrl = null; $("send").textContent = "发送"; $("send").classList.remove("is-stop");
     if (window.WorkspaceStores) window.WorkspaceStores.SessionStore.set({ busy: false });
   }
@@ -2503,6 +2582,7 @@ async function requestReply(c, am) {
       detail: am.failed ? String(am.text || "").slice(0, 120) : ("输出 " + String(am.text || "").length + " 字符")
     });
   }
+  if (taskLive && !am.failed) { taskLive.hidden = false; taskLive.dataset.state = "running"; if (!taskTimeline.some(x => x.status === "task_done")) taskLiveText.textContent = "任务完成，共 " + String(am.text || "").length + " 字"; }
   await autoContinuePartial(c, am);
   save(); render(); autoOpenArtifacts(am); notifyDone(am);
   hardAfterReply(c, am); syncMemory(c);
