@@ -1,0 +1,263 @@
+const API = "https://api.github.com";
+const API_VERSION = "2022-11-28";
+const RELAY_WORKFLOW = "controlled-workflow-dispatch-relay.yml";
+const TARGET_WORKFLOW = "verify-project.yml";
+const INSTALLATION_TTL = 31536000;
+const STATE_TTL = 600;
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), {
+  status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }
+});
+const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const randomHex = (length = 32) => hex(crypto.getRandomValues(new Uint8Array(length)));
+const b64url = (bytes) => {
+  let binary = "";
+  for (const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+};
+const utf8 = (value) => new TextEncoder().encode(String(value));
+const sha256 = async (value) => hex(await crypto.subtle.digest("SHA-256", utf8(value)));
+const derLength = (n) => {
+  if (n < 128) return new Uint8Array([n]);
+  const bytes = [];
+  while (n > 0) { bytes.unshift(n & 255); n >>>= 8; }
+  return new Uint8Array([0x80 | bytes.length, ...bytes]);
+};
+const der = (tag, content) => new Uint8Array([tag, ...derLength(content.length), ...content]);
+const concat = (...parts) => {
+  const size = parts.reduce((n, p) => n + p.length, 0), out = new Uint8Array(size);
+  let offset = 0;
+  for (const part of parts) { out.set(part, offset); offset += part.length; }
+  return out;
+};
+function privateKeyDer(pem) {
+  const text = String(pem || "").replace(/\\n/g, "\n").trim();
+  const match = /-----BEGIN (RSA PRIVATE KEY|PRIVATE KEY)-----([\s\S]+?)-----END \1-----/.exec(text);
+  if (!match) throw new Error("GITHUB_APP_PRIVATE_KEY must be a GitHub App PEM private key");
+  const raw = Uint8Array.from(atob(match[2].replace(/\s/g, "")), c => c.charCodeAt(0));
+  if (match[1] === "PRIVATE KEY") return raw;
+  const algorithm = der(0x30, new Uint8Array([0x06,0x09,0x2a,0x86,0x48,0x86,0xf7,0x0d,0x01,0x01,0x01,0x05,0x00]));
+  return der(0x30, concat(der(0x02, new Uint8Array([0])), algorithm, der(0x04, raw)));
+}
+function appConfig(env) {
+  const appId = String(env.GITHUB_APP_ID || "").trim();
+  const slug = String(env.GITHUB_APP_SLUG || "").trim();
+  const key = String(env.GITHUB_APP_PRIVATE_KEY || "");
+  if (!appId || !/^\d+$/.test(appId) || !slug || !/^[a-z0-9-]{1,100}$/.test(slug) || !key.trim()) {
+    return { ok: false, msg: "GitHub App 尚未配置：需要 GITHUB_APP_ID、GITHUB_APP_SLUG、GITHUB_APP_PRIVATE_KEY。" };
+  }
+  return { ok: true, appId, slug, key };
+}
+async function appJwt(env) {
+  const config = appConfig(env);
+  if (!config.ok) throw new Error(config.msg);
+  const now = Math.floor(Date.now() / 1000);
+  const header = b64url(utf8(JSON.stringify({ alg: "RS256", typ: "JWT" })));
+  const payload = b64url(utf8(JSON.stringify({ iat: now - 60, exp: now + 540, iss: config.appId })));
+  const input = header + "." + payload;
+  const key = await crypto.subtle.importKey("pkcs8", privateKeyDer(config.key), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, utf8(input));
+  return input + "." + b64url(signature);
+}
+async function githubRequest(path, token, options = {}) {
+  const response = await fetch(API + path, {
+    method: options.method || "GET",
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: "Bearer " + token,
+      "X-GitHub-Api-Version": API_VERSION,
+      "User-Agent": "openmanus-gateway-github-app",
+      ...(options.body ? { "Content-Type": "application/json" } : {})
+    },
+    ...(options.body ? { body: JSON.stringify(options.body) } : {})
+  });
+  const raw = await response.text();
+  let data = {};
+  try { data = raw ? JSON.parse(raw) : {}; } catch { data = { message: "GitHub returned a non-JSON response" }; }
+  if (!response.ok) {
+    const error = new Error("GitHub API request failed (HTTP " + response.status + "): " + String(data.message || "request rejected").slice(0, 240));
+    error.status = response.status;
+    throw error;
+  }
+  return { status: response.status, data };
+}
+async function installationToken(env, installationId) {
+  const jwt = await appJwt(env);
+  const created = await githubRequest("/app/installations/" + encodeURIComponent(installationId) + "/access_tokens", jwt, {
+    method: "POST", body: { permissions: { actions: "write" } }
+  });
+  const token = String(created.data.token || "");
+  if (!token) throw new Error("GitHub did not return an installation access token");
+  return token;
+}
+async function listInstallationRepositories(token) {
+  const all = [];
+  for (let page = 1; page <= 5; page++) {
+    const result = await githubRequest("/installation/repositories?per_page=100&page=" + page, token);
+    const rows = Array.isArray(result.data.repositories) ? result.data.repositories : [];
+    all.push(...rows);
+    if (rows.length < 100 || all.length >= Number(result.data.total_count || 0)) break;
+  }
+  return all.slice(0, 500).map(repo => ({
+    id: String(repo.id), full_name: String(repo.full_name || ""),
+    name: String(repo.name || ""), owner: String(repo.owner && repo.owner.login || ""),
+    private: !!repo.private, default_branch: String(repo.default_branch || "main")
+  })).filter(repo => /^\d+$/.test(repo.id) && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo.full_name));
+}
+const userKey = async (user) => "github:app:installation:v1:" + await sha256(String(user || ""));
+const stateKey = async (state) => "github:app:state:v1:" + await sha256(String(state || ""));
+async function loadInstallation(env, user) {
+  if (!env.KV) throw new Error("GitHub App state storage is unavailable");
+  const record = await env.KV.get(await userKey(user), "json");
+  if (!record || record.version !== 1 || String(record.user || "") !== String(user) ||
+      !/^\d+$/.test(String(record.installation_id || "")) || !Array.isArray(record.selected_repository_ids)) return null;
+  return record;
+}
+async function getLiveConnection(env, user) {
+  const record = await loadInstallation(env, user);
+  if (!record) return { record: null, repositories: [], token: "" };
+  const token = await installationToken(env, record.installation_id);
+  const repositories = await listInstallationRepositories(token);
+  const liveIds = new Set(repositories.map(repo => repo.id));
+  const selected = record.selected_repository_ids.filter(id => liveIds.has(String(id)));
+  if (selected.length !== record.selected_repository_ids.length) {
+    record.selected_repository_ids = selected;
+    await env.KV.put(await userKey(user), JSON.stringify(record), { expirationTtl: INSTALLATION_TTL });
+  }
+  return { record, repositories, token };
+}
+function validRef(value) {
+  const ref = String(value || "");
+  return ref.length > 0 && ref.length <= 120 && /^[A-Za-z0-9._/-]+$/.test(ref) &&
+    !ref.startsWith("/") && !ref.endsWith("/") && !ref.includes("//") &&
+    !ref.split("/").some(part => !part || part === "." || part === "..");
+}
+async function startConnect(env, user, url) {
+  const config = appConfig(env);
+  if (!config.ok) return json({ ok: false, msg: config.msg }, 503);
+  if (!env.KV) return json({ ok: false, msg: "GitHub App state storage is unavailable" }, 503);
+  const state = randomHex(32);
+  await env.KV.put(await stateKey(state), JSON.stringify({ version: 1, user: String(user), created_at: Date.now() }), { expirationTtl: STATE_TTL });
+  const installUrl = "https://github.com/apps/" + encodeURIComponent(config.slug) + "/installations/new?state=" + encodeURIComponent(state);
+  return json({ ok: true, install_url: installUrl, expires_in: STATE_TTL });
+}
+async function callback(request, env, url) {
+  const state = String(url.searchParams.get("state") || "");
+  const installationId = String(url.searchParams.get("installation_id") || "");
+  const setupAction = String(url.searchParams.get("setup_action") || "");
+  if (!/^[a-f0-9]{64}$/.test(state) || !/^\d+$/.test(installationId) || !["install", "update"].includes(setupAction)) {
+    return new Response("GitHub App callback rejected: invalid installation callback.", { status: 400 });
+  }
+  if (!env.KV) return new Response("GitHub App state storage unavailable.", { status: 503 });
+  const key = await stateKey(state);
+  let pending;
+  try { pending = await env.KV.get(key, "json"); } catch { return new Response("GitHub App state storage unavailable.", { status: 503 }); }
+  if (!pending || pending.version !== 1 || !pending.user || Date.now() - Number(pending.created_at || 0) > STATE_TTL * 1000) {
+    return new Response("GitHub App state expired or already used. Return to the app and connect again.", { status: 400 });
+  }
+  await env.KV.delete(key);
+  try {
+    const jwt = await appJwt(env);
+    const installation = await githubRequest("/app/installations/" + installationId, jwt);
+    const token = await installationToken(env, installationId);
+    const repositories = await listInstallationRepositories(token);
+    const account = installation.data.account || {};
+    if (!account.id || !account.login || !repositories.length) {
+      return new Response("GitHub App installation has no accessible repositories.", { status: 403 });
+    }
+    const record = {
+      version: 1, user: String(pending.user), installation_id: installationId,
+      account_id: String(account.id), account_login: String(account.login),
+      selected_repository_ids: [], connected_at: new Date().toISOString(),
+      repository_count_at_connect: repositories.length
+    };
+    await env.KV.put(await userKey(pending.user), JSON.stringify(record), { expirationTtl: INSTALLATION_TTL });
+    const destination = String(env.GITHUB_APP_FRONTEND_URL || "https://zhineng-et5.pages.dev").replace(/\/$/, "");
+    return Response.redirect(destination + "/?github_app=connected", 302);
+  } catch (error) {
+    return new Response("GitHub App installation could not be verified: " + String(error.message || "request failed").slice(0, 240), { status: error.status || 502 });
+  }
+}
+async function status(env, user) {
+  try {
+    const live = await getLiveConnection(env, user);
+    if (!live.record) return json({ ok: true, connected: false, repositories: [], selected_repository_ids: [] });
+    const selected = new Set(live.record.selected_repository_ids.map(String));
+    return json({
+      ok: true, connected: true,
+      account: { login: live.record.account_login, id: live.record.account_id },
+      repositories: live.repositories.map(repo => ({ ...repo, selected: selected.has(repo.id) })),
+      selected_repository_ids: [...selected]
+    });
+  } catch (error) {
+    return json({ ok: false, msg: "GitHub Installation 无法验证，已拒绝列出或执行仓库。 " + String(error.message || "").slice(0, 180) }, error.status || 503);
+  }
+}
+async function saveSelection(env, user, request) {
+  let body;
+  try { body = await request.json(); } catch { return json({ ok: false, msg: "请求内容不是有效 JSON" }, 400); }
+  if (!Array.isArray(body.selected_repository_ids) || body.selected_repository_ids.length > 500) return json({ ok: false, msg: "selected_repository_ids 必须是最多 500 个仓库 ID 的数组" }, 400);
+  const ids = body.selected_repository_ids.map(String);
+  if (ids.some(id => !/^\d+$/.test(id)) || new Set(ids).size !== ids.length) return json({ ok: false, msg: "仓库 ID 无效或重复" }, 400);
+  try {
+    const live = await getLiveConnection(env, user);
+    if (!live.record) return json({ ok: false, msg: "请先连接 GitHub App" }, 403);
+    const available = new Set(live.repositories.map(repo => repo.id));
+    if (ids.some(id => !available.has(id))) return json({ ok: false, msg: "所选仓库不在 GitHub 当前 Installation 授权范围内" }, 403);
+    live.record.selected_repository_ids = ids;
+    await env.KV.put(await userKey(user), JSON.stringify(live.record), { expirationTtl: INSTALLATION_TTL });
+    return json({ ok: true, selected_repository_ids: ids });
+  } catch (error) {
+    return json({ ok: false, msg: "GitHub 授权范围无法验证，未保存仓库选择。" }, error.status || 503);
+  }
+}
+async function dispatch(env, user, request) {
+  let body;
+  try { body = await request.json(); } catch { return json({ ok: false, msg: "请求内容不是有效 JSON" }, 400); }
+  const repositoryId = String(body.repository_id || "");
+  if (!/^\d+$/.test(repositoryId)) return json({ ok: false, msg: "缺少有效 repository_id" }, 400);
+  try {
+    const live = await getLiveConnection(env, user);
+    if (!live.record) return json({ ok: false, msg: "请先连接 GitHub App" }, 403);
+    if (!live.record.selected_repository_ids.includes(repositoryId)) return json({ ok: false, msg: "该仓库未被当前用户选中授权，Default Deny。" }, 403);
+    const repo = live.repositories.find(item => item.id === repositoryId);
+    if (!repo) return json({ ok: false, msg: "该仓库已不在 GitHub Installation 授权范围内" }, 403);
+    const relay = await githubRequest("/repos/" + repo.full_name + "/actions/workflows/" + RELAY_WORKFLOW, live.token);
+    if (relay.data.state !== "active" || relay.data.path !== ".github/workflows/" + RELAY_WORKFLOW) {
+      return json({ ok: false, msg: "目标仓库缺少启用状态的受控 Relay workflow" }, 409);
+    }
+    const target = await githubRequest("/repos/" + repo.full_name + "/actions/workflows/" + TARGET_WORKFLOW, live.token);
+    if (target.data.state !== "active" || target.data.path !== ".github/workflows/" + TARGET_WORKFLOW) {
+      return json({ ok: false, msg: "目标仓库缺少启用状态的 verify-project.yml，拒绝触发 Relay" }, 409);
+    }
+    const targetRef = validRef(body.target_ref) ? String(body.target_ref) : repo.default_branch;
+    const result = await githubRequest("/repos/" + repo.full_name + "/actions/workflows/" + RELAY_WORKFLOW + "/dispatches", live.token, {
+      method: "POST",
+      body: { ref: repo.default_branch, inputs: { target_workflow: TARGET_WORKFLOW, target_ref: targetRef, target_inputs: "{}" } }
+    });
+    if (result.status !== 204) return json({ ok: false, msg: "GitHub Relay dispatch did not return HTTP 204" }, 502);
+    return json({
+      ok: true, dispatched: true, repository: repo.full_name,
+      relay_workflow: RELAY_WORKFLOW, target_workflow: TARGET_WORKFLOW,
+      relay_ref: repo.default_branch, target_ref: targetRef,
+      message: "GitHub 已接受 Relay workflow_dispatch（HTTP 204）；目标 Actions Run 尚未回读确认。"
+    }, 202);
+  } catch (error) {
+    return json({ ok: false, msg: "GitHub dispatch 被拒绝或上游失败：" + String(error.message || "request failed").slice(0, 220) }, error.status || 502);
+  }
+}
+export async function githubAppRoute(request, env, user, url = new URL(request.url)) {
+  const path = url.pathname;
+  if (path === "/api/github/app/callback" && request.method === "GET") return callback(request, env, url);
+  if (!user) return json({ ok: false, msg: "需要有效的聚合体登录会话" }, 401);
+  if (path === "/api/github/app/connect" && request.method === "POST") return startConnect(env, user, url);
+  if (path === "/api/github/app/status" && request.method === "GET") return status(env, user);
+  if (path === "/api/github/app/repositories" && request.method === "PUT") return saveSelection(env, user, request);
+  if (path === "/api/github/app/dispatch" && request.method === "POST") return dispatch(env, user, request);
+  if (path === "/api/github/app/connection" && request.method === "DELETE") {
+    if (!env.KV) return json({ ok: false, msg: "GitHub App state storage is unavailable" }, 503);
+    await env.KV.delete(await userKey(user));
+    return json({ ok: true, disconnected: true });
+  }
+  return json({ ok: false, msg: "Not found" }, 404);
+}
