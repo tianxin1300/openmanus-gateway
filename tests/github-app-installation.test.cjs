@@ -4,9 +4,7 @@ const assert = require('node:assert/strict');
 const { webcrypto, generateKeyPairSync } = require('node:crypto');
 globalThis.crypto = webcrypto;
 
-let githubAppRoute;
-const githubAppModule = import('../github-app.js').then(module => { githubAppRoute = module.githubAppRoute; });
-test.before(async () => { await githubAppModule; });
+const githubAppModule = import('../github-app.js');
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' });
 
@@ -67,6 +65,7 @@ function env(kv) {
 }
 
 test('GitHub App connect uses a product-user-bound, one-time installation state', async () => {
+  const { githubAppRoute } = await githubAppModule;
   const kv = memoryKV(), e = env(kv);
   const started = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-1');
   assert.equal(started.status, 200);
@@ -78,6 +77,7 @@ test('GitHub App connect uses a product-user-bound, one-time installation state'
 });
 
 test('callback verifies the GitHub installation, binds it to the initiating product user, and consumes state once', async () => {
+  const { githubAppRoute } = await githubAppModule;
   const kv = memoryKV(), e = env(kv), mock = githubMock();
   const originalFetch = globalThis.fetch; globalThis.fetch = mock.fetchMock;
   try {
@@ -130,6 +130,7 @@ test('repository selection is a server-side subset of the live installation and 
 });
 
 test('removed installation repositories are removed from saved selection before dispatch', async () => {
+  const { githubAppRoute } = await githubAppModule;
   const kv = memoryKV(), e = env(kv), initial = githubMock();
   const originalFetch = globalThis.fetch; globalThis.fetch = initial.fetchMock;
   try {
@@ -149,6 +150,7 @@ test('removed installation repositories are removed from saved selection before 
 });
 
 test('missing App configuration fails closed and never falls back to GITHUB_TOKEN', async () => {
+  const { githubAppRoute } = await githubAppModule;
   const result = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), { KV: memoryKV(), GITHUB_TOKEN: 'must-not-be-used' }, 'product-user-5');
   assert.equal(result.status, 503);
   assert.match((await result.json()).msg, /GITHUB_APP_ID/);
