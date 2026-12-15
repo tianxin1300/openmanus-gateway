@@ -2456,6 +2456,8 @@ async function requestReply(c, am) {
   const taskTimeline = [];
   let taskLastEventAt = Date.now(), taskState = "running";
   const taskLive = $("task-live"), taskLiveText = $("task-live-text"), taskLivePanel = $("task-live-panel"), taskLiveTrigger = $("task-live-trigger");
+  if (taskLive) { taskLive.hidden = false; taskLive.dataset.state = "running"; }
+  if (taskLiveText) taskLiveText.textContent = "任务已提交，等待服务器状态…";
   const taskEventLabel = (type, e) => {
     const provider = e.provider || "", model = e.model || "";
     if (type === "task_created") return "任务已创建";
