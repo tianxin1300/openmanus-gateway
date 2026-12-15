@@ -21,6 +21,11 @@ test('LIVE-TASK-002: provider rotation emits provider/model start, timeout, erro
   assert.match(worker, /onModelEvent\("model_start", \{ provider: name, model/);
   assert.match(worker, /onModelEvent\(timedOut \? "model_timeout" : "model_error"/);
   assert.match(worker, /onModelEvent\("model_retry"/);
+  assert.match(worker, /error_code: errorCode, duration_ms: durationMs/);
+  assert.match(worker, /status = r\.status \|\| 0; detail = r\.detail \|\| r\.err \|\| ""/);
+  assert.match(worker, /duration_ms: Number\(failureMeta\.duration_ms\) \|\| 0/);
+  assert.match(worker, /status: r\.status \|\| 0, detail: r\.detail \|\| r\.err/);
+  assert.match(worker, /name === requested && opts\.model && opts\.model\)/);
   assert.match(worker, /onModelEvent\("task_continue"/);
   assert.match(worker, /onModelEvent: emitTaskEvent/);
 });
