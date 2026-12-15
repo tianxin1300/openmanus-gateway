@@ -230,10 +230,13 @@ async function dispatch(env, user, request) {
     if (target.data.state !== "active" || target.data.path !== ".github/workflows/" + TARGET_WORKFLOW) {
       return json({ ok: false, msg: "目标仓库缺少启用状态的 verify-project.yml，拒绝触发 Relay" }, 409);
     }
-    const targetRef = validRef(body.target_ref) ? String(body.target_ref) : repo.default_branch;
+    const targetRef = body.target_ref == null || body.target_ref === "" ? repo.default_branch : String(body.target_ref);
+    if (!validRef(targetRef)) return json({ ok: false, msg: "target_ref 格式无效" }, 400);
+    const requestId = "github-app-" + Date.now() + "-" + randomHex(8);
+    const targetInputs = JSON.stringify({ ref: targetRef, request_id: requestId });
     const result = await githubRequest("/repos/" + repo.full_name + "/actions/workflows/" + RELAY_WORKFLOW + "/dispatches", live.token, {
       method: "POST",
-      body: { ref: repo.default_branch, inputs: { target_workflow: TARGET_WORKFLOW, target_ref: targetRef, target_inputs: "{}" } }
+      body: { ref: repo.default_branch, inputs: { target_workflow: TARGET_WORKFLOW, target_ref: targetRef, target_inputs: targetInputs } }
     });
     if (result.status !== 204) return json({ ok: false, msg: "GitHub Relay dispatch did not return HTTP 204" }, 502);
     return json({
