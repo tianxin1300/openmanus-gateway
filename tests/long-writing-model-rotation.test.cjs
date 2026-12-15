@@ -68,7 +68,7 @@ test('the diagnostic probe tests all ten requested providers serially with 你�
   assert.match(probe, /for \(const name of PROBE_SRCS\)/);
   assert.doesNotMatch(probe, /Promise\.all/);
   assert.match(probe, /content: "你好"/);
-  assert.match(probe, /getKeys\(env\.POE_API_KEY\)/);
+  assert.match(probe, /getKeys\(env\.POE_API_KEY \|\| env\.POE_KEYS\)/);
   assert.match(probe, /error_raw/);
   assert.match(probe, /v\.split\(String\(key\)\)\.join\("\*\*\*"\)/);
 });
