@@ -168,7 +168,7 @@ try {
   assert.ok(diagnostics.post, "browser must have made a real chat request to the Worker");
   assert.ok(diagnostics.response, "proxy must capture the real Worker response");
   assert.equal(diagnostics.response.status, 200, "real Worker chat request must succeed");
-  assert.match(diagnostics.response.headers["content-type"] || "", /text\\/event-stream/i, "browser must receive the real Worker SSE response");
+  assert.match(diagnostics.response.headers["content-type"] || "", /text\/event-stream/i, "browser must receive the real Worker SSE response");
 
   const raw = proxiedResponseBody;
   let output = "";
