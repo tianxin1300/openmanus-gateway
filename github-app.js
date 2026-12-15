@@ -157,8 +157,11 @@ async function callback(request, env, url) {
   const state = String(url.searchParams.get("state") || "");
   const installationId = String(url.searchParams.get("installation_id") || "");
   const setupAction = String(url.searchParams.get("setup_action") || "");
-  if (!/^[a-f0-9]{64}$/.test(state) || !/^\d+$/.test(installationId) || !["install", "update"].includes(setupAction)) {
-    return new Response("GitHub App callback rejected: invalid installation callback.", { status: 400 });
+  const code = String(url.searchParams.get("code") || "");
+  if (url.searchParams.get("error")) return new Response("GitHub authorization was declined.", { status: 403 });
+  if (!/^[a-f0-9]{64}$/.test(state) || !/^[0-9]+$/.test(installationId) ||
+      !["install", "update"].includes(setupAction) || !/^[A-Za-z0-9._-]{8,200}$/.test(code)) {
+    return new Response("GitHub App callback rejected: invalid OAuth installation callback.", { status: 400 });
   }
   if (!env.KV) return new Response("GitHub App state storage unavailable.", { status: 503 });
   const key = await stateKey(state);
@@ -169,17 +172,38 @@ async function callback(request, env, url) {
   }
   await env.KV.delete(key);
   try {
+    const config = appConfig(env);
+    if (!config.ok) throw new Error(config.msg);
+    const tokenResponse = await fetch("https://github.com/login/oauth/access_token", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "openmanus-gateway-github-app" },
+      body: new URLSearchParams({ client_id: config.clientId, client_secret: config.clientSecret, code })
+    });
+    const oauth = await tokenResponse.json().catch(() => ({}));
+    if (!tokenResponse.ok || !oauth.access_token) throw new Error("GitHub OAuth code exchange failed");
+    const userToken = String(oauth.access_token);
+    const githubUser = await githubRequest("/user", userToken);
+    if (!githubUser.data.id || !githubUser.data.login) throw new Error("GitHub did not return an authenticated user identity");
+    let authorizedInstallation = null;
+    for (let page = 1; page <= 5; page++) {
+      const result = await githubRequest("/user/installations?per_page=100&page=" + page, userToken);
+      const rows = Array.isArray(result.data.installations) ? result.data.installations : [];
+      authorizedInstallation = rows.find(item => String(item.id) === installationId && String(item.app_id) === config.appId) || null;
+      if (authorizedInstallation || rows.length < 100) break;
+    }
+    if (!authorizedInstallation) throw new Error("The signed-in GitHub user does not have access to this GitHub App installation");
     const jwt = await appJwt(env);
     const installation = await githubRequest("/app/installations/" + installationId, jwt);
     const token = await installationToken(env, installationId);
     const repositories = await listInstallationRepositories(token);
     const account = installation.data.account || {};
-    if (!account.id || !account.login || !repositories.length) {
-      return new Response("GitHub App installation has no accessible repositories.", { status: 403 });
+    if (!account.id || !account.login || !repositories.length || String(installation.data.app_id || config.appId) !== config.appId) {
+      return new Response("GitHub App installation has no accessible repositories or does not match this App.", { status: 403 });
     }
     const record = {
       version: 1, user: String(pending.user), installation_id: installationId,
       account_id: String(account.id), account_login: String(account.login),
+      github_user_id: String(githubUser.data.id), github_user_login: String(githubUser.data.login),
       selected_repository_ids: [], connected_at: new Date().toISOString(),
       repository_count_at_connect: repositories.length
     };
