@@ -29,7 +29,7 @@ test('long-writing requests keep task lineage and never fall back to Kaggle', ()
   assert.match(frontend, /task_id: h\.task_id, parent_task_id: h\.parent_task_id/);
   assert.match(worker, /const writingRotation = b\.writing_rotation === true/);
   assert.match(worker, /providerOnly: writingRotation, modelOnly: writingRotation/);
-  assert.equal((worker.match(/kaggleStream\(/g) || []).length, 1, 'Kaggle streaming function remains unused');
+  assert.equal((worker.match(/kaggleStream\(/g) || []).length, 0, 'Kaggle streaming path is removed');
   const chatStart = worker.indexOf('const writingRotation = b.writing_rotation === true;');
   const chatEnd = worker.indexOf('if (!interrupted)', chatStart);
   assert.doesNotMatch(worker.slice(chatStart, chatEnd), /kaggleStream|AGG/);
@@ -49,4 +49,26 @@ test('unfinished thesis sections are preserved and appended to one high_school_t
   assert.match(frontend, /h\.content \+= \(h\.content \? "\\n\\n" : ""\) \+ e\.partial/);
   assert.match(frontend, /artFence\(h\.file, "markdown", h\.content\)/);
   assert.match(frontend, /p\.status = "done"; p\.partial = false/);
+});
+
+test('Poe is not configured and neither Poe nor Kaggle can enter provider routing', () => {
+  const rotation = worker.match(/const SRC_ORDER = \[([^\]]*)\]/);
+  assert.ok(rotation, 'shared provider rotation exists');
+  assert.doesNotMatch(rotation[1], /Poe|Kaggle/);
+  assert.doesNotMatch(worker, /env\.POE_API_KEY|api\.poe\.com|poeModels\(env\)/);
+  assert.doesNotMatch(worker, /kaggleStream\(|probe\("kaggle"/);
+  assert.doesNotMatch(frontend, /data-model="Poe"/);
+});
+
+test('the diagnostic probe tests all ten requested providers serially with 你好 and masks credentials', () => {
+  const start = worker.indexOf('async function llmProbeReport(env, url) {');
+  const end = worker.indexOf('// 热榜：只取缓存里的前 n 条', start);
+  const probe = worker.slice(start, end);
+  assert.match(probe, /const PROBE_SRCS = \["Groq", "Gemini", "OpenRouter", "Toter", "NVIDIA", "Zhipu", "GitHub Models", "Coze", "Volcano", "Dify"\]/);
+  assert.match(probe, /for \(const name of PROBE_SRCS\)/);
+  assert.doesNotMatch(probe, /Promise\.all/);
+  assert.match(probe, /content: "你好"/);
+  assert.match(probe, /POE_API_KEY/);
+  assert.match(probe, /error_raw/);
+  assert.match(probe, /v\.split\(String\(key\)\)\.join\("\*\*\*"\)/);
 });
