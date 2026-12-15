@@ -687,3 +687,13 @@ Docs-only commit `243bb1785165fed30e8e61647c940d8a7464ffab` appends the precedin
 
 
 ---
+
+
+## 2026-12-16 — GitHub App 安装回跳状态与仓库列表恢复
+
+- 用户在 iPad 实机确认 Connect GitHub 触摸响应和跳转正常；GitHub App `openmanus-gateway-app` 显示 Installed，Only select repositories，授权仓库为 `tianxin1300/openmanus-gateway`。按钮触摸实现明确冻结，本轮未改按钮事件或触摸 CSS。
+- 根因与修复：回调将服务端 `selected_repository_ids` 固定初始化为空，单仓库授权回跳后产品列表没有默认选择；前端初始化只做静默状态读取，没有消费 `github_app=connected` 回跳标记并显示同步过程。修复提交：`ef277686be01f6ad67d549358b75c7bf53bdbbfa`（单仓库自动预选）、`be31e35cde79297c52ecc695a7d3bc6bfd0c95ac`（回跳后主动读取状态、展开面板、显示同步状态、成功后清理 query marker）、`e12925640adce54253b1420633dc1ea477022853`（单仓库预选回归测试）、`240165cf95331e30c282e7b8931c8b87cf616fcc`（专题文档状态更新）。
+- 多仓库安全边界：Installation 返回一个仓库时自动预选唯一仓库；返回多个仓库时不自动挑选，用户必须勾选并保存。每次状态读取/保存/dispatch 仍由服务端重新校验 Installation 与授权范围，未选仓库 Default Deny。
+- 验证：main SHA `240165cf95331e30c282e7b8931c8b87cf616fcc` 的 verify-project push Run [49674207661](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49674207661) success（`npm test` 与 `npm run build` 均 success）；Pages Run [49674274763](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49674274763) success；Worker Run [49674292977](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49674292977) success。Worker Version `6c3d52f6-3825-43b4-95fd-00ac8adad16f`（Version 849），Cloudflare Deployment `0083aa58-3ec9-4d9d-893d-f17936c01f63`；Pages Deployment `64ce6c24-abd0-4cb4-acbc-c6438ae4a496`。
+- 本轮未修改 GitHub `GITHUB_TOKEN`、Cloudflare App secrets、Worker bindings、`API_BASE` 或 Connect 按钮触摸代码；未把任何密钥值写入仓库或聊天。
+- 待用户完成第二次 iPad 回跳后的状态/仓库列表确认；多仓库切换的真实 UI 验收和 GitHub Actions 跨仓库 dispatch 仍未通过真实设备/目标仓库 Run 验收。不得把部署成功等同于这些端到端验收通过。
