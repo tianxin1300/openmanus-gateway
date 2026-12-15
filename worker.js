@@ -5219,6 +5219,7 @@ function toGemini(messages) {
   return contents;
 }
 async function tryGemini(messages, key, preferred, options = {}) {
+  const startedAt = Date.now();
   const discovered = await getGeminiModel(key);
   const ver = discovered.ver || "v1beta", model = discovered.model || (WORK_MODELS.gemini || [])[0];
   const configured = (WORK_MODELS.gemini || []).map((candidate) => ({ ver, model: candidate }));
@@ -5228,19 +5229,33 @@ async function tryGemini(messages, key, preferred, options = {}) {
   const tries = candidates;
   const seen = new Set();
   const contents = toGemini(messages);
+  let lastStatus = 0, lastError = "", lastDuration = 0;
   for (const t of tries.filter((x) => { const k = x.ver + x.model; return seen.has(k) ? false : (seen.add(k), true); })) {
+    const attemptStartedAt = Date.now();
     try {
       const res = await modelProviderFetch(`https://generativelanguage.googleapis.com/${t.ver}/models/${t.model}:generateContent`, {
         method: "POST", headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, signal: T(60000),
         body: JSON.stringify({ contents, generationConfig: { maxOutputTokens: Number(options.maxTokens) > 0 ? Number(options.maxTokens) : 32768 } })
       }, "Gemini");
-      if (!res.ok) continue;
+      if (!res.ok) {
+        lastStatus = res.status;
+        lastError = String(await res.text().catch(() => "HTTP " + res.status)).slice(0, 180);
+        lastDuration = Date.now() - attemptStartedAt;
+        continue;
+      }
       const candidate = (await res.json()).candidates?.[0] || {}, parts = candidate.content?.parts || [];
       const out = parts.filter((p) => p.text && !p.thought).map((p) => p.text).join("").trim();
-      if (out) return options.details ? { text: out, finish_reason: candidate.finishReason === "MAX_TOKENS" ? "length" : String(candidate.finishReason || "").toLowerCase() } : out;
-    } catch { continue; }
+      if (out) return options.details ? { text: out, finish_reason: candidate.finishReason === "MAX_TOKENS" ? "length" : String(candidate.finishReason || "").toLowerCase(), duration_ms: Date.now() - startedAt } : out;
+      lastStatus = 200;
+      lastError = "Gemini 返回空内容";
+      lastDuration = Date.now() - attemptStartedAt;
+    } catch (error) {
+      lastStatus = 0;
+      lastError = error && error.name === "TimeoutError" ? "Gemini 请求超时" : String(error && error.message || error).slice(0, 180);
+      lastDuration = Date.now() - attemptStartedAt;
+    }
   }
-  return null;
+  return options.details ? { text: "", status: lastStatus, error: lastError || "Gemini 模型请求失败", duration_ms: lastDuration || Date.now() - startedAt } : null;
 }
 // v32：Claude 模型（Sonnet 5 = 目前最强的 Sonnet，用来做代码逻辑梳理）
 const CLAUDE_MODELS = ["claude-sonnet-5", "claude-haiku-5-5"];
@@ -5834,7 +5849,11 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
       continue;
     }
     if (name === "Gemini") {
-      const geminiModels = opts.canonicalRotation ? WORK_MODELS.gemini : [name === requested && opts.model ? opts.model : ""];
+      const geminiModels = opts.modelOnly && name === requested && opts.model
+        ? [opts.model]
+        : opts.canonicalRotation
+          ? (name === requested && opts.model ? [opts.model, ...WORK_MODELS.gemini.filter((x) => x !== opts.model)] : WORK_MODELS.gemini)
+          : [name === requested && opts.model ? opts.model : ""];
       for (const key of getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY)) {
         for (const geminiModel of geminiModels) {
           if (opts.abortAt && Date.now() > opts.abortAt) break;
@@ -5851,7 +5870,13 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
           }
           if (!r || !r.text) {
             const status = r && r.status || 0, detail = r && (r.error || r.why) || "Gemini 模型请求失败";
-            if (opts.onModelEvent) await opts.onModelEvent(/timeout|超时/i.test(detail) ? "model_timeout" : "model_error", { provider: "Gemini", model: geminiModel, error_code: status || (/timeout|超时/i.test(detail) ? "timeout" : "unknown"), error: String(detail).slice(0, 160) });
+            const durationMs = Number(r && r.duration_ms) || 0;
+            const timedOut = /timeout|超时/i.test(detail);
+            const errorCode = status || (timedOut ? "timeout" : "unknown");
+            if (opts.onModelEvent) {
+              await opts.onModelEvent(timedOut ? "model_timeout" : "model_error", { provider: "Gemini", model: geminiModel, attempt: attempts + 1, error_code: errorCode, duration_ms: durationMs, error: String(detail).slice(0, 160) });
+              await opts.onModelEvent("model_retry", { provider: "Gemini", model: geminiModel, attempt: attempts + 2, reason: "当前 Gemini 模型不可用，准备切换下一个模型或供应商", error_code: errorCode, duration_ms: durationMs });
+            }
           }
           attempts++;
         }
