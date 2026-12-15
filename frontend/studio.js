@@ -239,13 +239,13 @@
     ghAppConnectButton.disabled = true;
     ghAppConnectButton.setAttribute("aria-busy", "true");
     ghAppConnectButton.textContent = "正在连接 GitHub…";
-    ghAppMessage("正在创建 GitHub App 安装授权…");
+    ghAppMessage("正在请求 GitHub 用户授权并查找现有安装…");
     api("/api/github/app/connect", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
       .then(function (r) { return r.json().catch(function () { return { ok: false, msg: "连接响应无法解析" }; }); })
       .then(function (j) {
-        if (!j || !j.ok || !String(j.install_url || "").startsWith("https://github.com/apps/")) throw new Error(j && j.msg || "GitHub 安装链接无效");
-        ghAppMessage("正在跳转 GitHub 安装授权页面…");
-        window.location.assign(j.install_url);
+        if (!j || !j.ok || !String(j.authorization_url || "").startsWith("https://github.com/login/oauth/authorize?")) throw new Error(j && j.msg || "GitHub 授权链接无效");
+        ghAppMessage("正在跳转 GitHub 用户授权页面…");
+        window.location.assign(j.authorization_url);
       }).catch(function (error) {
         ghAppMessage("连接 GitHub 失败：" + (error && error.message || error));
       }).finally(function () {
