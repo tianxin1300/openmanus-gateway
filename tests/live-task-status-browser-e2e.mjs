@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import http from "node:http";
+import https from "node:https";
+import os from "node:os";
+import { execFileSync } from "node:child_process";
 import { chromium } from "@playwright/test";
 
 const baseUrl = String(process.env.PLAYWRIGHT_BASE_URL || "https://zhineng-et5.pages.dev").replace(/\/$/, "");
@@ -21,7 +23,11 @@ const prompt = "请用中文完成一篇不少于2200个汉字的长文，主题
 // transport after the first real task_created event so the 30-second idle indicator is observable;
 // no SSE event is fabricated or altered.
 let idlePauseMs = 0;
-const proxyServer = http.createServer(async (req, res) => {
+const tlsDir = fs.mkdtempSync(path.join(os.tmpdir(), "live-task-proxy-tls-"));
+const tlsKeyPath = path.join(tlsDir, "key.pem");
+const tlsCertPath = path.join(tlsDir, "cert.pem");
+execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", tlsKeyPath, "-out", tlsCertPath, "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1", "-days", "1"], { stdio: "ignore" });
+const proxyServer = https.createServer({ key: fs.readFileSync(tlsKeyPath), cert: fs.readFileSync(tlsCertPath) }, async (req, res) => {
   const origin = req.headers.origin || "https://zhineng-et5.pages.dev";
   const corsHeaders = {
     "Access-Control-Allow-Origin": origin,
@@ -68,13 +74,14 @@ const proxyServer = http.createServer(async (req, res) => {
   }
 });
 await new Promise(resolve => proxyServer.listen(0, "127.0.0.1", resolve));
-const proxyUrl = "http://127.0.0.1:" + proxyServer.address().port + "/v1/chat/completions";
+const proxyUrl = "https://127.0.0.1:" + proxyServer.address().port + "/v1/chat/completions";
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({
   viewport: { width: 390, height: 844 },
   deviceScaleFactor: 3,
   isMobile: true,
   hasTouch: true,
+  ignoreHTTPSErrors: true,
   userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 });
 const page = await context.newPage();
@@ -225,4 +232,5 @@ try {
   await context.close();
   await browser.close();
   await new Promise(resolve => proxyServer.close(resolve));
+  fs.rmSync(tlsDir, { recursive: true, force: true });
 }
