@@ -34,7 +34,7 @@ test('production deployment dispatch is restricted to the two existing main-only
   assert.match(relay, /if ref != "main" or set\(inputs\) != \{"ref", "request_id"\} or inputs\.get\("ref"\) != "main":/);
   assert.match(relay, /agentos-main-\[a-z0-9-\]\{8,120\}/);
   assert.match(relay, /blocked = \{"apply-v105\.yml"\}/);
-  assert.match(relay, /not explicit_cleanup and lower not in production_deploys and not any\(re\.fullmatch\(p, lower\) for p in category_patterns\)/);
+  assert.match(relay, /not explicit_cleanup and not explicit_installation and lower not in production_deploys and not any\(re\.fullmatch\(p, lower\) for p in category_patterns\)/);
 });
 
 test('merged-branch cleanup dispatch is exact-name, main-only, and requires deletion confirmation', () => {
@@ -69,9 +69,9 @@ test('relay permits only the exact authorized P0 test-project input schema and m
 
 test('installation preparation dispatch is main-only and requires exact one-run authorization', () => {
   const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
-  assert.match(relay, /explicit_installation = lower == "installation-environment-prepare\\.yml"/);
+  assert.match(relay, /explicit_installation = lower == "installation-environment-prepare\.yml"/);
   assert.match(relay, /not explicit_installation and lower not in production_deploys/);
-  assert.match(relay, /if ref != "main" or set\\(inputs\\) != \\{"request_id", "ref", "authorize_installation"\\} or inputs\\.get\\("ref"\\) != "main":/);
-  assert.match(relay, /inputs\\.get\\("authorize_installation"\\) != "yes"/);
-  assert.match(relay, /agentos-install-main-\\[a-z0-9-\\]\\{8,80\\}/);
+  assert.match(relay, /if ref != "main" or set\(inputs\) != \{"request_id", "ref", "authorize_installation"\} or inputs\.get\("ref"\) != "main":/);
+  assert.match(relay, /inputs\.get\("authorize_installation"\) != "yes"/);
+  assert.match(relay, /agentos-install-main-\[a-z0-9-\]\{8,80\}/);
 });
