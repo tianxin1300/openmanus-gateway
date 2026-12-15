@@ -2483,3 +2483,21 @@ The Connector → Relay → cleanup workflow path is proven for preview. Actual 
 - 待实机确认：从 GitHub App 安装页返回后，按钮显示已连接、`tianxin1300/openmanus-gateway` 出现在仓库列表并默认选中。
 - 尚未宣称通过：真实多仓库切换的设备验收、目标仓库跨仓库 workflow_dispatch 及目标 Run 结果回读。部署成功不等于用户端回跳 E2E 完成。
 - 本轮未修改 `GITHUB_TOKEN`、Cloudflare App secrets、Worker bindings 或 `API_BASE`；未修改 Connect 按钮触摸修复。
+
+
+## 2026-12-16 — GitHub App 手动返回状态刷新 / 双仓库同步
+
+**用户发现的真实缺陷**
+- iPad 首次安装跳转已通过；用户在 GitHub App 安装页授权两个仓库后手动返回 Pages，页面没有 query marker，仍显示 Connect GitHub，未展开仓库列表。
+- 原因：状态恢复仅依赖 `github_app=connected`；且已连接状态的面板没有在初始化时展开。旧版 KV 的首次安装记录只含单仓库产品选择。
+
+**本轮修复**
+- `frontend/studio.js`：每次页面初始化/刷新无条件调用认证后的 `/api/github/app/status`；不依赖回跳 query；自动展开状态面板，显示服务端“已安装/未安装/查询失败”、GitHub 账号、Installation 授权仓库清单/数量、产品内已选数量。
+- `github-app.js`：callback 同步 Installation 当前全部授权仓库；旧版单仓库 KV 记录首次读取时增量纳入后来新授权仓库。持久化 Installation 授权 ID 快照；产品端保存后仅自动加入未来新授权仓库，不会覆盖用户取消的既有仓库。撤销仓库从产品选择剔除。
+- 测试：覆盖 callback 双仓库同步、旧版单仓库记录扩展为双仓库、用户取消既有仓库后新增第三仓库只自动加入新授权仓库、非 Installation 仓库拒绝、产品未选仓库 Default Deny。
+
+**提交与部署**
+- 相关代码提交：`cc036b6d40f83635485f30105e67054d956e8894`、`890758b0b0083369edcc583c62373de03a11657d`、`475d3d22348774bca18ede204496e96bf7a39b07`、`798e8470014a1c4d8919e532b27874731a93bebe`、`a98ea5092f57fc164d8858272a9a4786b4e3f020`、`fabe63cee2be2ceacbbf9c9f937300a8e6cfd6e3`。
+- 最新完整 L1/L2+Build、Worker 部署、Pages 部署必须以本轮最终 main SHA 的 Actions Run 与 Cloudflare Version/Deployment 为准；在证据到齐前保持未完成状态。
+- 未修改 Connect 按钮触摸实现、`API_BASE`、`GITHUB_TOKEN`、Worker bindings 或 GitHub App secrets。
+- 待 iPad 只刷新页面后实测：按钮自动显示 GitHub 仓库；服务端状态显示已安装；两个授权仓库均列出并已同步；用户不需要再次点击 Connect GitHub。真实用户态 status JSON 尚未从用户浏览器取得。

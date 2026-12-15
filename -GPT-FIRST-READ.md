@@ -77,12 +77,13 @@
 将本轮真实结果同步到 `PROJECT-MEMORY.md`、`ACCEPTANCE.md` 或已有对应权威账本，并更新本节交接快照：准确 SHA、文件路径、测试结果、Actions Run/Job ID、部署状态、未完成项。不要新建重复状态文档；不要只更新本文件而不更新对应权威验收记录。
 
 
-### GitHub App 多仓库授权（2026-12-16；iPad 首次跳转已实测，回跳恢复修复已部署）
+### GitHub App 多仓库授权（2026-12-16；iPad 首次跳转实测通过；本轮状态刷新修复待生产部署）
 
-- 权威专题：[GITHUB-APP-INSTALLATION-AUTH.md](./GITHUB-APP-INSTALLATION-AUTH.md)。App `openmanus-gateway-app` 已由用户安装，授权方式为 Only select repositories，用户确认选中 `tianxin1300/openmanus-gateway`；iPad Connect GitHub 触摸与跳转实机通过。
-- 回跳恢复实现：`github-app.js` 在 Installation 仅包含一个授权仓库时将其自动保存为产品端初始选择；多仓库时不猜测，仍要求用户手动勾选并保存。前端 `frontend/studio.js` 在 `github_app=connected` 回跳标记下主动重读服务端 Installation 状态，显示并展开仓库面板，处理 KV 状态传播延迟；成功后清除一次性 URL 标记。按钮触摸处理未修改。
-- OAuth user access token 只用于 callback 的 GitHub 身份/Installation 归属验证，验证后丢弃、不持久化。后端用 App JWT 生成短时 Installation Token；每次读取/保存/dispatch 都重新核验 Installation、账户、仓库授权范围和服务端保存的用户选择。
-- App 不读取全局 Worker `GITHUB_TOKEN`。本轮没有修改 `GITHUB_TOKEN`、`API_BASE`、Cloudflare Worker bindings 或任何 App secret 值。
-- 固定目标 workflow 为 `verify-project.yml`；跨仓库 dispatch 仍要求受信 Relay 内容 SHA 精确匹配 `a5e874c776c5a66084166403b812dd1f11d868bc`，并仅允许用户已选仓库默认分支。
-- **本轮代码 SHA：** `240165cf95331e30c282e7b8931c8b87cf616fcc`。L1/L2 + Build Run [49674207661](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49674207661) success；Pages Run [49674274763](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49674274763) success；Worker Run [49674292977](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49674292977) success。Worker Version `6c3d52f6-3825-43b4-95fd-00ac8adad16f`，Cloudflare Deployment `0083aa58-3ec9-4d9d-893d-f17936c01f63`；Pages Deployment `64ce6c24-abd0-4cb4-acbc-c6438ae4a496`。
-- **尚待真实用户复验：** 用户需在 iPad 从 GitHub 安装页返回聚合体，确认按钮显示“GitHub 仓库”、状态显示已连接、`tianxin1300/openmanus-gateway` 默认已勾选，并可保存切换仓库。尚未声称用户端回跳状态 E2E 或跨仓库 dispatch 已实测通过。
+- 权威专题：[GITHUB-APP-INSTALLATION-AUTH.md](./GITHUB-APP-INSTALLATION-AUTH.md)。App `openmanus-gateway-app` 已安装；用户确认 GitHub Installation 的 Only select repositories 中授权 `tianxin1300/openmanus-gateway` 与另一个九一仓库。iPad Connect 按钮触摸与 GitHub 跳转实测通过，触摸代码冻结不再改。
+- 失败根因：前端原先只在 `github_app=connected` query marker 存在时执行回跳恢复；用户从 GitHub 安装页手动返回/重新打开 Pages 时不会带该 marker。此外页面初始化状态查询虽已发出，但成功后没有自动展开仓库面板，且旧 Installation KV 只保存了首次单仓库选择。
+- 当前修复代码：每次页面初始化/刷新无条件请求带登录态的 `GET /api/github/app/status`，以服务端结果设置按钮、自动展开仓库列表，并显示“服务端状态：已安装/未安装/查询失败”、GitHub 账号、Installation 仓库名称/数量及产品端已选数量；不依赖回跳 query。GitHub App 当前授权的仓库在新 callback 时全部同步为产品端初始选择。
+- 旧记录迁移：旧版单仓库记录可通过历史 `repository_count_at_connect` 与已选 ID 快照识别；后来在 GitHub Installation 新增授权的仓库会在首次状态查询时增量同步。保存过产品端选择后会持久化授权仓库快照，后续只增量加入 GitHub 新授权仓库，不会把用户主动取消的仓库重新勾选；撤销仓库会剔除。
+- 服务端仍按当前登录产品用户隔离 KV；每次状态/保存/dispatch 都实时校验 App Installation 和 GitHub 当前授权范围。产品端未选、Installation 未授权或已撤销的仓库均 Default Deny。
+- 本轮功能提交：`cc036b6d40f83635485f30105e67054d956e8894`、`890758b0b0083369edcc583c62373de03a11657d`、`475d3d22348774bca18ede204496e96bf7a39b07`、`798e8470014a1c4d8919e532b27874731a93bebe`、`a98ea5092f57fc164d8858272a9a4786b4e3f020`、`fabe63cee2be2ceacbbf9c9f937300a8e6cfd6e3`。自动化验证与生产部署状态须以当前 SHA 的最新 Actions Run 为准，不能沿用此前部署记录。
+- 本轮没有修改 Connect 按钮触摸代码、`GITHUB_TOKEN`、GitHub App secrets、Worker bindings 或 `API_BASE`。
+- **尚待完成：** 最新代码完整 L1/L2+Build 成功后，按用户授权部署 Worker 与 Pages；随后用户只需在 iPad 刷新聚合体，不需要再次点击 Connect GitHub。真实用户态 status JSON 需在其已登录浏览器请求后读取；外部未认证请求不能替代该用户状态。

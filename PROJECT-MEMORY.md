@@ -697,3 +697,14 @@ Docs-only commit `243bb1785165fed30e8e61647c940d8a7464ffab` appends the precedin
 - 验证：main SHA `240165cf95331e30c282e7b8931c8b87cf616fcc` 的 verify-project push Run [49674207661](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49674207661) success（`npm test` 与 `npm run build` 均 success）；Pages Run [49674274763](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49674274763) success；Worker Run [49674292977](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49674292977) success。Worker Version `6c3d52f6-3825-43b4-95fd-00ac8adad16f`（Version 849），Cloudflare Deployment `0083aa58-3ec9-4d9d-893d-f17936c01f63`；Pages Deployment `64ce6c24-abd0-4cb4-acbc-c6438ae4a496`。
 - 本轮未修改 GitHub `GITHUB_TOKEN`、Cloudflare App secrets、Worker bindings、`API_BASE` 或 Connect 按钮触摸代码；未把任何密钥值写入仓库或聊天。
 - 待用户完成第二次 iPad 回跳后的状态/仓库列表确认；多仓库切换的真实 UI 验收和 GitHub Actions 跨仓库 dispatch 仍未通过真实设备/目标仓库 Run 验收。不得把部署成功等同于这些端到端验收通过。
+
+
+## 2026-12-16 — GitHub App 手动返回后的状态查询与多仓库同步（第二次 iPad 失败后修复）
+
+- 用户实测 GitHub App Installation 页面已授权两个仓库，但手动返回 Pages 不携带 `github_app=connected`，页面仍显示“连接 GitHub”。原前端依赖 query marker 才执行恢复，且初次静默状态查询不会展开已连接仓库面板；旧 KV 记录还只含首次单仓库选择。
+- 修复：`frontend/studio.js` 每次页面初始化/刷新都调用带当前聚合体登录态的 `GET /api/github/app/status`，不再以回跳 query 决定是否查询；成功时自动展开列表、显示“GitHub 仓库”按钮和服务端状态诊断（账号、授权仓库名称/数量、产品已选数量）；未安装和查询失败分别显示明确状态。
+- `github-app.js`：callback 将 GitHub Installation 当前所有授权仓库同步为初始产品选择；记录 `authorized_repository_ids` 快照。旧版单仓库记录首次查询时识别新增授权仓库并增量加入；用户保存产品端选择后更新授权快照，后续新增仓库只增量加入，不恢复用户已取消项；已撤销仓库仍自动剔除。
+- 安全：GitHub Installation API 返回当前授权范围才列出仓库；产品端选择保存在用户隔离 KV；未选/未授权/撤销仓库仍 Default Deny。未修改按钮触摸修复、`API_BASE`、`GITHUB_TOKEN`、Worker 绑定和 App secret。
+- 代码提交：`cc036b6d40f83635485f30105e67054d956e8894`（callback 同步所有已授权仓库）、`890758b0b0083369edcc583c62373de03a11657d`（每次打开刷新状态并展开面板）、`475d3d22348774bca18ede204496e96bf7a39b07` 与 `798e8470014a1c4d8919e532b27874731a93bebe`（两仓库与 Default Deny 测试）、`a98ea5092f57fc164d8858272a9a4786b4e3f020`（旧记录增量迁移）、`fabe63cee2be2ceacbbf9c9f937300a8e6cfd6e3`（旧记录新增授权/产品端取消选择回归测试）。
+- 最新代码完整验证、部署 ID 和 Run ID 必须在 Actions/Cloudflare 实测后补记；本轮还未把最新代码宣布部署成功。
+- 真实用户态 status 响应受聚合体登录 Token 与用户隔离保护，不能由未认证外部请求冒充。前端将把真实响应摘要直接显示给用户；外部无登录请求不能判断该用户 Installation。
