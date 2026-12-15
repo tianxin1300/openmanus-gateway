@@ -1,5 +1,11 @@
 # OpenManus Gateway / 聚合体
 
+> **仓库最高执行门禁｜先核销历史成果，再开展任何工作。禁止重复开发、重复修复、重复测试和无休止堆积分支/PR。**
+>
+> **任何 GPT、Manus、Agent、自动化或贡献者，在创建分支、编写代码、修复缺陷、扩展测试、重构、整合或清理之前，必须先核对当前 main、全部远端分支、全部开放及已关闭 PR、提交历史、实际代码/测试差异和精确 SHA 的 Actions 证据。先回收已有成果，确认真实缺口；没有完成核销，不得开始重复工作。**
+>
+> 本页保留最高执行门禁；具体核销步骤和分类定义只在 [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md) 维护，避免重复维护规则。
+
 本 README 提供项目概览和权威文档导航。工程任务的强制入口是 [AGENTS.md](./AGENTS.md)；分支、PR 与成果核销规则见唯一政策文件 [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md)。
 
 ## 1. 项目架构总览
