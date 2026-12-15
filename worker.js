@@ -5799,8 +5799,8 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
           const ck = cbKey(name, model, key), forced = name === requested && model === opts.model;
           if (opts.abortAt && Date.now() > opts.abortAt) return null;      // v98e：调用方给的截止时间到了，不再试后面的模型
           if (!opts.noBreaker && !forced && cbDown(ck)) { skippedCB = true; continue; }
+          const failureMeta = {};
           try {
-            const failureMeta = {};
             const r = await callOAI(src, key, model, withCode(build()), wantStream, emit2, { maxTokens: opts.maxTokens, noAutoContinue: opts.providerOnly === true || opts.canonicalRotation === true, onModelEvent: opts.onModelEvent, provider: name, failureMeta });
             if (r) {
               lastFrom = name + ":" + model; lastFinish = r.finish_reason || ""; lastErr = r.err || ""; dbgStat(name, true);
