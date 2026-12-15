@@ -9344,7 +9344,7 @@ async function verifyLlmProbeGitHubOidc(request) {
 async function llmProbeReport(env, url, request) {
   if (!String(env.REG_TOKEN || "").trim()) return json({ ok: false, msg: "Worker REG_TOKEN 未配置" }, 503);
   if (!await verifyLlmProbeGitHubOidc(request)) return json({ ok: false, msg: "GitHub Actions OIDC identity rejected" }, 403);
-  const PROBE_REVISION = "llmprobe-2026-12-15-provider-fallback-stream-v2";
+  const PROBE_REVISION = "llmprobe-2026-12-15-provider-fallback-stream-zhipu-both-v3";
   if (url.searchParams.get("meta") === "1") return json({ ok: true, probe_revision: PROBE_REVISION, providers: ["Groq", "Gemini", "OpenRouter", "NVIDIA", "Zhipu", "GitHub Models (retired)", "Coze", "Volcano", "Dify"] });
   const PROBE_MS = 30000, probeMsgs = [{ role: "user", content: "你好" }];
   const PROBE_SRCS = ["Groq", "Gemini", "OpenRouter", "NVIDIA", "Zhipu", "Coze", "Volcano", "Dify"];
@@ -9385,6 +9385,15 @@ async function llmProbeReport(env, url, request) {
       last = result; attempts.push(model + " => HTTP " + result.status + ": " + String(result.error_raw || "empty reply"));
     }
     return { ...(last || { status: "error" }), models_tried: models.join(" -> "), error_raw: attempts.join(" | ").slice(0, 500) || "OpenRouter model list is empty" };
+  };
+  const probeZhipu = async () => {
+    const models = ["glm-5.4", "glm-4.7-flash"], results = [];
+    for (const model of models) results.push(await probeCompat("Zhipu", { url: "https://open.bigmodel.cn/api/paas/v4/chat/completions", keyEnv: "ZHIPU_KEYS", model }));
+    const successful = results.find((result) => result.reply), selected = successful || results[0] || { status: "error" };
+    const failures = results.filter((result) => !result.reply);
+    const modelsTried = results.map((result) => result.model + " => " + (result.reply ? "HTTP " + result.status + " OK" : "HTTP " + result.status + ": " + String(result.error_raw || "empty reply"))).join(" | ");
+    const errorRaw = failures.map((result) => result.model + ": " + String(result.error_raw || result.status)).join(" | ").slice(0, 500);
+    return { ...selected, model: successful ? successful.model : models[0], models_tried: modelsTried, ...(errorRaw ? { error_raw: errorRaw } : {}) };
   };
   const probeCoze = async () => {
     const key = String(env.COZE_API_TOKEN || "").trim(), bot = String(env.COZE_BOT_ID || "").trim(); if (!key || !bot) return { status: "not_configured", configured: false, error_raw: "没有配置 COZE_API_TOKEN / COZE_BOT_ID" };
@@ -9428,6 +9437,7 @@ async function llmProbeReport(env, url, request) {
   const probeSource = async (name) => {
     if (name === "Gemini") return await probeGemini();
     if (name === "OpenRouter") return await probeOpenRouter();
+    if (name === "Zhipu") return await probeZhipu();
     if (name === "Coze") return await probeCoze();
     if (name === "Dify") return await probeDify();
     const specs = {
