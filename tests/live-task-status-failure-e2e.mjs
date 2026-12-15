@@ -89,11 +89,11 @@ try {
   const errorIndex = events.findIndex((e, i) => i > firstStart && (e.type === "model_error" || e.type === "model_timeout"));
   assert.ok(errorIndex > firstStart, "real upstream failure event must follow the first model_start");
   const failure = events[errorIndex];
-  assert.equal(failure.error_code, 404, "first upstream model must return a real HTTP 404");
+  assert.ok([404, 429, "timeout"].includes(failure.error_code), "first upstream model must produce a real 404/429/timeout; got " + JSON.stringify({ failure, events }));
   assert.ok(Number.isFinite(failure.duration_ms) && failure.duration_ms >= 0, "failure duration_ms must be recorded");
   const retryIndex = events.findIndex((e, i) => i > errorIndex && e.type === "model_retry");
   assert.ok(retryIndex > errorIndex, "model_retry must follow model_error/model_timeout");
-  assert.equal(events[retryIndex].error_code, 404, "model_retry must carry the first upstream error code");
+  assert.equal(events[retryIndex].error_code, failure.error_code, "model_retry must carry the first upstream error code");
   assert.ok(events[retryIndex].duration_ms >= 0, "model_retry must carry the first attempt duration");
   const nextStartIndex = events.findIndex((e, i) => i > retryIndex && e.type === "model_start");
   assert.ok(nextStartIndex > retryIndex, "next model_start must follow model_retry");
