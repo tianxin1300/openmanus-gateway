@@ -54,7 +54,7 @@ try {
     signal: controller.signal,
     body: JSON.stringify({
       model: invalidModel,
-      provider: "OpenRouter",
+      provider: "Gemini",
       messages: [{ role: "user", content: prompt }],
       message: prompt,
       stream: true,
@@ -84,7 +84,7 @@ try {
   const firstStart = events.findIndex(e => e.type === "model_start");
   assert.ok(firstStart >= 0, "first model_start is required");
   const failedStart = events[firstStart];
-  assert.equal(failedStart.provider, "OpenRouter");
+  assert.equal(failedStart.provider, "Gemini");
   assert.equal(failedStart.model, invalidModel, "the intentionally invalid model must be attempted first; events=" + JSON.stringify(events));
   const errorIndex = events.findIndex((e, i) => i > firstStart && (e.type === "model_error" || e.type === "model_timeout"));
   assert.ok(errorIndex > firstStart, "real upstream failure event must follow the first model_start");
