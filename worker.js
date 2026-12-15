@@ -5817,6 +5817,7 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
             }
           } catch {}
           dbgStat(name, false, model + " 没返回内容（报错 / 限流 / 超时 / 空回复）");
+          if (opts.onModelEvent) await opts.onModelEvent("model_retry", { provider: name, model, attempt: attempts + 2, reason: "当前模型不可用，准备切换下一个模型" });
           cbMark(ck);
           attempts++;
         }
