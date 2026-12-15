@@ -60,15 +60,18 @@ test('Poe is not configured and neither Poe nor Kaggle can enter provider routin
   assert.doesNotMatch(frontend, /data-model="Poe"/);
 });
 
-test('the diagnostic probe tests all ten requested providers serially with 你好 and masks credentials', () => {
+test('the diagnostic probe tests eight active providers serially and marks GitHub Models retired without a request', () => {
   const start = worker.indexOf('async function llmProbeReport(env, url) {');
   const end = worker.indexOf('// 热榜：只取缓存里的前 n 条', start);
   const probe = worker.slice(start, end);
-  assert.match(probe, /const PROBE_SRCS = \["Groq", "Gemini", "OpenRouter", "NVIDIA", "Zhipu", "GitHub Models", "Coze", "Volcano", "Dify"\]/);
+  assert.match(probe, /const PROBE_SRCS = \["Groq", "Gemini", "OpenRouter", "NVIDIA", "Zhipu", "Coze", "Volcano", "Dify"\]/);
+  assert.match(probe, /source: "GitHub Models", ok: false, status: "retired"/);
+  assert.match(probe, /GitHub Models 已退役；未发起请求/);
+  assert.match(probe, /meta\) === "1"/);
+  assert.doesNotMatch(probe, /models\.github\.ai|GH_PAT|POE_API_KEY|POE_KEYS|Kaggle|TOTER/);
   assert.match(probe, /for \(const name of PROBE_SRCS\)/);
   assert.doesNotMatch(probe, /Promise\.all/);
   assert.match(probe, /content: "你好"/);
-  assert.match(probe, /getKeys\(env\.POE_API_KEY \|\| env\.POE_KEYS\)/);
   assert.match(probe, /error_raw/);
   assert.match(probe, /v\.split\(String\(key\)\)\.join\("\*\*\*"\)/);
 });
