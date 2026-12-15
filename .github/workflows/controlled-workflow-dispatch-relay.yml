@@ -113,6 +113,8 @@ jobs:
           # Branch cleanup is a dedicated destructive workflow, not a generic test/ops target.
           # Admit only this exact workflow name, then enforce its narrow input contract below.
           explicit_cleanup = lower == "cleanup-merged-branches.yml"
+          # Installation preparation is a one-run, main-only exception requiring explicit authorization.
+          explicit_installation = lower == "installation-environment-prepare.yml"
           category_patterns = (
               r"^test[-_].*\.ya?ml$",
               r".*[-_]tests?\.ya?ml$",
@@ -124,7 +126,7 @@ jobs:
               r"^preview[-_].*\.ya?ml$",
               r".*[-_]preview\.ya?ml$",
           )
-          if not explicit_preview and not explicit_cleanup and lower not in production_deploys and not any(re.fullmatch(p, lower) for p in category_patterns):
+          if not explicit_preview and not explicit_cleanup and not explicit_installation and lower not in production_deploys and not any(re.fullmatch(p, lower) for p in category_patterns):
               raise SystemExit("Workflow filename is outside the test/preview/E2E/verification allowlist")
           if lower == "deploy-worker-preview.yml":
               required = {"action", "repository", "ref", "request_id", "preview_name"}
@@ -164,6 +166,15 @@ jobs:
                   raise SystemExit("Branch deletion requires the exact confirmation DELETE")
               if mode == "preview" and confirmation:
                   raise SystemExit("Preview mode must not include a deletion confirmation")
+
+          if lower == "installation-environment-prepare.yml":
+              required = {"request_id", "ref", "authorize_installation"}
+              if ref != "main" or set(inputs) != required or inputs.get("ref") != "main":
+                  raise SystemExit("Installation preparation requires main ref and the exact request_id/ref/authorize_installation input schema")
+              if inputs.get("authorize_installation") != "yes":
+                  raise SystemExit("Installation preparation requires explicit one-run authorization")
+              if not re.fullmatch(r"agentos-install-main-[a-z0-9-]{8,80}", str(inputs["request_id"])):
+                  raise SystemExit("Installation preparation request_id must use the authorized AgentOS main installation prefix")
 
           if lower == "verify-project.yml":
               if set(inputs) - {"ref", "request_id"} or inputs.get("ref") != ref:
