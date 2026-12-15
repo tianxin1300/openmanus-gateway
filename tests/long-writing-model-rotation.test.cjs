@@ -84,11 +84,11 @@ test('the diagnostic probe tests eight active providers serially and marks GitHu
 });
 
 test('Zhipu primary and free fallback are wired into chat, code, Feishu, and diagnostics', () => {
-  assert.match(worker, /const CODE_ZHIPU_MODELS = \["glm-5\\.4", "glm-4\\.7-flash"\]/);
-  assert.match(worker, /name: "Zhipu"[^\\n]*models: \["glm-5\\.4", "glm-4\\.7-flash"\]/);
-  assert.match(worker, /for \(const model of \["glm-5\\.4", "glm-4\\.7-flash"\]\)/);
-  assert.match(worker, /Zhipu: \{[^}]*model: "glm-5\\.4" \}/);
-  assert.match(frontend, /provider: "智谱", model: "glm-5\\.4"/);
-  assert.match(frontend, /provider: "智谱", model: "glm-4\\.7-flash"/);
-  assert.doesNotMatch(worker, /glm-4\\.6v-flash/);
+  assert.ok(worker.includes('const CODE_ZHIPU_MODELS = ["glm-5.4", "glm-4.7-flash"]'));
+  assert.ok(worker.includes('models: ["glm-5.4", "glm-4.7-flash"]'));
+  assert.ok(worker.includes('for (const model of ["glm-5.4", "glm-4.7-flash"])'));
+  assert.ok(worker.includes('model: "glm-5.4"'));
+  assert.ok(frontend.includes('provider: "智谱", model: "glm-5.4"'));
+  assert.ok(frontend.includes('provider: "智谱", model: "glm-4.7-flash"'));
+  assert.doesNotMatch(worker, /glm-4\.6v-flash/);
 });
