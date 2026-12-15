@@ -1,6 +1,7 @@
 const API = "https://api.github.com";
 const API_VERSION = "2022-11-28";
 const RELAY_WORKFLOW = "controlled-workflow-dispatch-relay.yml";
+const RELAY_CONTENT_SHA = "a5e874c776c5a66084166403b812dd1f11d868bc";
 const TARGET_WORKFLOW = "verify-project.yml";
 const INSTALLATION_TTL = 31536000;
 const STATE_TTL = 600;
@@ -84,7 +85,7 @@ async function githubRequest(path, token, options = {}) {
 async function installationToken(env, installationId) {
   const jwt = await appJwt(env);
   const created = await githubRequest("/app/installations/" + encodeURIComponent(installationId) + "/access_tokens", jwt, {
-    method: "POST", body: { permissions: { actions: "write" } }
+    method: "POST", body: { permissions: { actions: "write", contents: "read" } }
   });
   const token = String(created.data.token || "");
   if (!token) throw new Error("GitHub did not return an installation access token");
@@ -229,7 +230,11 @@ async function dispatch(env, user, request) {
     if (!live.record) return json({ ok: false, msg: "请先连接 GitHub App" }, 403);
     if (!live.record.selected_repository_ids.includes(repositoryId)) return json({ ok: false, msg: "该仓库未被当前用户选中授权，Default Deny。" }, 403);
     const repo = live.repositories.find(item => item.id === repositoryId);
-    if (!repo) return json({ ok: false, msg: "该仓库已不在 GitHub Installation 授权范围内" }, 403);
+    if (!repo || repo.owner.toLowerCase() !== String(live.record.account_login || "").toLowerCase()) return json({ ok: false, msg: "该仓库不属于当前 GitHub App Installation 账户或已不在授权范围内" }, 403);
+    const requestedRef = body.target_ref == null || body.target_ref === "" ? repo.default_branch : String(body.target_ref);
+    if (requestedRef !== repo.default_branch) return json({ ok: false, msg: "当前入口只允许触发该仓库默认分支；拒绝其他 ref。" }, 403);
+    const relayContent = await githubRequest("/repos/" + repo.full_name + "/contents/.github/workflows/" + RELAY_WORKFLOW + "?ref=" + encodeURIComponent(repo.default_branch), live.token);
+    if (String(relayContent.data.sha || "") !== RELAY_CONTENT_SHA) return json({ ok: false, msg: "目标仓库 Relay 文件未通过受信内容 SHA 校验；拒绝执行。" }, 409);
     const relay = await githubRequest("/repos/" + repo.full_name + "/actions/workflows/" + RELAY_WORKFLOW, live.token);
     if (relay.data.state !== "active" || relay.data.path !== ".github/workflows/" + RELAY_WORKFLOW) {
       return json({ ok: false, msg: "目标仓库缺少启用状态的受控 Relay workflow" }, 409);
@@ -238,8 +243,8 @@ async function dispatch(env, user, request) {
     if (target.data.state !== "active" || target.data.path !== ".github/workflows/" + TARGET_WORKFLOW) {
       return json({ ok: false, msg: "目标仓库缺少启用状态的 verify-project.yml，拒绝触发 Relay" }, 409);
     }
-    const targetRef = body.target_ref == null || body.target_ref === "" ? repo.default_branch : String(body.target_ref);
-    if (!validRef(targetRef)) return json({ ok: false, msg: "target_ref 格式无效" }, 400);
+    const targetRef = repo.default_branch;
+    if (!validRef(targetRef)) return json({ ok: false, msg: "仓库默认分支 ref 格式无效" }, 409);
     const requestId = "github-app-" + Date.now() + "-" + randomHex(8);
     const targetInputs = JSON.stringify({ ref: targetRef, request_id: requestId });
     const result = await githubRequest("/repos/" + repo.full_name + "/actions/workflows/" + RELAY_WORKFLOW + "/dispatches", live.token, {
