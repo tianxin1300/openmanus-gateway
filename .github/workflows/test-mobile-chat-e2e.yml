@@ -1,0 +1,39 @@
+name: test-live-chat-browser
+run-name: test-live-chat-browser · ${{ github.event.inputs.request_id || 'manual' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: "Live mobile browser chat E2E request id"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  mobile-browser-live-chat:
+    name: iPhone-sized real Pages to Worker chat
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.56.1-noble@sha256:f1e7e01021efd65dd1a2c56064be399f3e4de00fd021ac561325f2bfbb2b837a
+      options: --ipc=host
+    timeout-minutes: 12
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Restore prepared Playwright tooling without installation
+        uses: ./.github/actions/installation-cache
+        with:
+          wrangler: false
+          playwright: true
+          container_runtime: true
+      - name: Run real mobile browser chat against production Pages and Worker
+        env:
+          PLAYWRIGHT_BASE_URL: https://zhineng-et5.pages.dev
+          LIVE_TASK_STATUS_TEST_TOKEN: ${{ secrets.LIVE_TASK_STATUS_TEST_TOKEN }}
+          LIVE_TASK_REQUEST_ID: ${{ github.event.inputs.request_id || github.run_id }}
+        run: node tests/live-task-status-browser-e2e.mjs
