@@ -155,13 +155,12 @@ async function startConnect(env, user, url) {
 }
 async function callback(request, env, url) {
   const state = String(url.searchParams.get("state") || "");
-  const installationId = String(url.searchParams.get("installation_id") || "");
-  const setupAction = String(url.searchParams.get("setup_action") || "");
+  const requestedInstallationId = String(url.searchParams.get("installation_id") || "");
   const code = String(url.searchParams.get("code") || "");
   if (url.searchParams.get("error")) return new Response("GitHub authorization was declined.", { status: 403 });
-  if (!/^[a-f0-9]{64}$/.test(state) || !/^[0-9]+$/.test(installationId) ||
-      !["install", "update"].includes(setupAction) || !/^[A-Za-z0-9._-]{8,200}$/.test(code)) {
-    return new Response("GitHub App callback rejected: invalid OAuth installation callback.", { status: 400 });
+  if (!/^[a-f0-9]{64}$/.test(state) || (requestedInstallationId && !/^[0-9]+$/.test(requestedInstallationId)) ||
+      !/^[A-Za-z0-9._-]{8,200}$/.test(code)) {
+    return new Response("GitHub App callback rejected: invalid OAuth callback.", { status: 400 });
   }
   if (!env.KV) return new Response("GitHub App state storage unavailable.", { status: 503 });
   const key = await stateKey(state);
@@ -184,14 +183,25 @@ async function callback(request, env, url) {
     const userToken = String(oauth.access_token);
     const githubUser = await githubRequest("/user", userToken);
     if (!githubUser.data.id || !githubUser.data.login) throw new Error("GitHub did not return an authenticated user identity");
-    let authorizedInstallation = null;
+    const accessibleInstallations = [];
     for (let page = 1; page <= 5; page++) {
       const result = await githubRequest("/user/installations?per_page=100&page=" + page, userToken);
       const rows = Array.isArray(result.data.installations) ? result.data.installations : [];
-      authorizedInstallation = rows.find(item => String(item.id) === installationId && String(item.app_id) === config.appId) || null;
-      if (authorizedInstallation || rows.length < 100) break;
+      accessibleInstallations.push(...rows.filter(item => String(item.app_id) === config.appId));
+      if (rows.length < 100) break;
     }
-    if (!authorizedInstallation) { const error = new Error("The signed-in GitHub user does not have access to this GitHub App installation"); error.status = 403; throw error; }
+    let authorizedInstallation = null;
+    if (requestedInstallationId) {
+      authorizedInstallation = accessibleInstallations.find(item => String(item.id) === requestedInstallationId) || null;
+    } else if (accessibleInstallations.length === 1) {
+      authorizedInstallation = accessibleInstallations[0];
+    } else if (accessibleInstallations.length > 1) {
+      const error = new Error("This GitHub user has multiple installations of this App; keep one installation per product account before connecting.");
+      error.status = 409;
+      throw error;
+    }
+    if (!authorizedInstallation) { const error = new Error("The signed-in GitHub user does not have access to the requested GitHub App installation"); error.status = 403; throw error; }
+    const installationId = String(authorizedInstallation.id);
     const jwt = await appJwt(env);
     const installation = await githubRequest("/app/installations/" + installationId, jwt);
     const token = await installationToken(env, installationId);
