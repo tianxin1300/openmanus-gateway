@@ -2084,7 +2084,7 @@ function renderAtt() {
   });
 }
 /* ---------- 发送 ---------- */
-function newTaskId() { return (typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : "task-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12); }
+function newTaskId() { return (typeof crypto !== "undefined" && crypto.randomUUID) ? "task-" + crypto.randomUUID() : "task-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12); }
 async function send() {
   if (busy) { ctrl && ctrl.abort(); return; }
   const text = $("inp").value.trim();
