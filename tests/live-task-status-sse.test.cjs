@@ -30,6 +30,11 @@ test('LIVE-TASK-002: provider rotation emits provider/model start, timeout, erro
   assert.match(worker, /requested && canonicalOrder\.includes\(requested\) \? \[requested, \.\.\.canonicalOrder\.filter/);
   assert.match(worker, /return name === requested && opts\.model \? \[opts\.model, \.\.\.canonical\.filter/);
   assert.match(worker, /return \(name === requested && opts\.model\)/);
+  assert.match(worker, /const geminiModels = opts\.modelOnly && name === requested && opts\.model/);
+  assert.match(worker, /lastStatus = res\.status/);
+  assert.match(worker, /duration_ms: lastDuration/);
+  assert.match(worker, /error_code: errorCode, duration_ms: durationMs/);
+  assert.match(worker, /onModelEvent\("model_retry", \{ provider: "Gemini"/);
   assert.match(worker, /onModelEvent\("task_continue"/);
   assert.match(worker, /onModelEvent: emitTaskEvent/);
 });
