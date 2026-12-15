@@ -212,8 +212,8 @@ try {
     progress_events: progress.map(x => x.total_chars),
     screenshots: ["01-task-created.png", "02-no-progress-warning.png", "03-task-done.png"]
   };
-  fs.writeFileSync(path.join(evidenceDir, "evidence.json"), JSON.stringify(evidence, null, 2) + "\\n");
-  process.stdout.write(JSON.stringify(evidence, null, 2) + "\\n");
+  fs.writeFileSync(path.join(evidenceDir, "evidence.json"), JSON.stringify(evidence, null, 2) + "\n");
+  process.stdout.write(JSON.stringify(evidence, null, 2) + "\n");
 } catch (error) {
   process.stderr.write("LIVE_TASK_BROWSER_E2E_FAILED: " + String(error?.message || error).slice(0, 600) + "\n");
   process.exitCode = 1;

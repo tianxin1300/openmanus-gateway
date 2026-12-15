@@ -31,6 +31,8 @@ jobs:
           wrangler: false
           playwright: true
           container_runtime: true
+      - name: Validate mobile browser E2E script syntax
+        run: node --check tests/live-task-status-browser-e2e.mjs
       - name: Run real mobile browser chat against production Pages and Worker
         env:
           PLAYWRIGHT_BASE_URL: https://zhineng-et5.pages.dev
