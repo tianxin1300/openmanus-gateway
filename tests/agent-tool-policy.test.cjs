@@ -211,25 +211,31 @@ test('MODEL-PROVIDER-001: provider requests require HTTPS and an approved provid
   assert.throws(() => sandbox.providerUrl('https://user:secret@api.groq.com/v1/chat/completions'), /未获允许/);
 });
 
-test('MODEL-PROVIDER-002: configured Coze origins are allowed only as public HTTPS hosts', () => {
+test('MODEL-PROVIDER-002: Coze and Dify are pinned to their verified official API origins and paths', () => {
   const networkPolicy = worker.slice(worker.indexOf('function rpIpv6Groups('), worker.indexOf('\nasync function readPage(', worker.indexOf('function rpIpv6Groups(')));
   const providerPolicy = worker.slice(worker.indexOf('const MODEL_PROVIDER_HOSTS ='), worker.indexOf('\nasync function getGroqModel('));
   const source = networkPolicy + '\n' + providerPolicy;
-  const sandbox = { URL, Set };
+  const sandbox = { URL, Set, Object };
   vm.runInNewContext(source + '\nglobalThis.providerUrl = modelProviderUrl;', sandbox);
-  assert.match(sandbox.providerUrl('https://custom-llm.example.net/v1/chat/completions', 'Coze'), /^https:/);
-  assert.throws(() => sandbox.providerUrl('https://custom-llm.example.net/v1/chat/completions', 'Groq'), /未获允许/);
-  assert.throws(() => sandbox.providerUrl('https://localhost/v1/chat/completions', 'Coze'), /未获允许/);
-  assert.throws(() => sandbox.providerUrl('http://custom-llm.example.net/v1/chat/completions', 'Coze'), /未获允许/);
+  assert.equal(sandbox.providerUrl('https://api.coze.cn/v3/chat', 'Coze'), 'https://api.coze.cn/v3/chat');
+  assert.equal(sandbox.providerUrl('https://api.dify.ai/v1/chat-messages', 'Dify'), 'https://api.dify.ai/v1/chat-messages');
+  assert.equal(sandbox.providerUrl('https://api.dify.ai/v1/info', 'Dify'), 'https://api.dify.ai/v1/info');
+  assert.throws(() => sandbox.providerUrl('https://custom-llm.example.net/v1/chat/completions', 'Coze'), /未获允许/);
+  assert.throws(() => sandbox.providerUrl('https://custom-llm.example.net/v1/chat-messages', 'Dify'), /未获允许/);
+  assert.throws(() => sandbox.providerUrl('https://api.coze.com/v3/chat', 'Coze'), /未获允许/);
+  assert.throws(() => sandbox.providerUrl('https://api.dify.ai/v2/chat-messages', 'Dify'), /未获允许/);
+  assert.throws(() => sandbox.providerUrl('https://localhost/v3/chat', 'Coze'), /未获允许/);
+  assert.throws(() => sandbox.providerUrl('http://api.coze.cn/v3/chat', 'Coze'), /未获允许/);
 });
 
-test('DIFY-001: custom Dify base URLs use the public HTTPS guard and reject redirects', () => {
+test('DIFY-001: Dify app calls retain the fixed official API base and reject redirects', () => {
   const chat = worker.slice(worker.indexOf('async function difyChat0('), worker.indexOf('\nasync function ', worker.indexOf('async function difyChat0(') + 10));
   const probe = worker.slice(worker.indexOf('const dify = probe("dify"'), worker.indexOf('const feishu = probe("feishu"'));
   assert.match(chat, /modelProviderUrl\(base \+ "\/chat-messages", "Dify"\)/);
   assert.match(chat, /redirect: "error"/);
   assert.match(probe, /modelProviderUrl\(base \+ "\/info", "Dify"\)/);
   assert.match(probe, /redirect: "error"/);
+  assert.match(worker, /DIFY_API_BASE \|\| "https:\/\/api\.dify\.ai\/v1"/);
 });
 
 test('MODEL-PROVIDER-003: all provider fetches disable redirects before sending credentials', async () => {
