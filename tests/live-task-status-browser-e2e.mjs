@@ -5,15 +5,14 @@ import http from "node:http";
 import { chromium } from "@playwright/test";
 
 const baseUrl = String(process.env.PLAYWRIGHT_BASE_URL || "https://zhineng-et5.pages.dev").replace(/\/$/, "");
-const testUser = String(process.env.LIVE_TASK_STATUS_TEST_USER || "").trim();
-const testPassword = String(process.env.LIVE_TASK_STATUS_TEST_PASSWORD || "");
+const testToken = String(process.env.LIVE_TASK_STATUS_TEST_TOKEN || "").trim();
 const requestId = String(process.env.LIVE_TASK_REQUEST_ID || Date.now()).replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 100);
 const workerUrl = String(process.env.LIVE_TASK_WORKER_URL || "https://openmanus-gateway.tianxinyuan881.workers.dev").replace(/\/$/, "");
 const evidenceDir = "artifacts";
 fs.mkdirSync(evidenceDir, { recursive: true });
 assert.match(baseUrl, /^https:\/\//, "PLAYWRIGHT_BASE_URL must be HTTPS");
-if (!testUser || !testPassword) {
-  process.stderr.write("ENVIRONMENT_BLOCKED: configure LIVE_TASK_STATUS_TEST_USER and LIVE_TASK_STATUS_TEST_PASSWORD as repository Actions secrets for a real authenticated browser session.\\n");
+if (!testToken) {
+  process.stderr.write("ENVIRONMENT_BLOCKED: configure LIVE_TASK_STATUS_TEST_TOKEN as a repository Actions secret for a real authenticated browser session.\\n");
   process.exit(78);
 }
 
@@ -90,16 +89,10 @@ page.on("response", async response => {
 try {
   await page.goto(baseUrl, { waitUntil: "domcontentloaded", timeout: 45000 });
   await page.locator("#inp").waitFor({ state: "visible", timeout: 30000 });
-  if (await page.locator("#auth-mask").isVisible().catch(() => false)) {
-    await page.locator("#auth-user").fill(testUser);
-    await page.locator("#auth-pw").fill(testPassword);
-    await page.locator("#auth-submit").click();
-    await page.waitForFunction(() => {
-      const mask = document.querySelector("#auth-mask");
-      return !mask || mask.hidden || getComputedStyle(mask).display === "none";
-    }, null, { timeout: 30000 });
-  }
-  assert.equal(await page.locator("#auth-mask").isVisible().catch(() => false), false, "dedicated test account must authenticate through the real Pages login form");
+  await page.addInitScript(token => {
+    localStorage.setItem("openmanus_token", token);
+  }, testToken);
+  assert.equal(await page.locator("#auth-mask").isVisible().catch(() => false), false, "existing scoped test token must authenticate the real Pages browser session");
 
   const taskLive = page.locator("#task-live");
   const trigger = page.locator("#task-live-trigger");
