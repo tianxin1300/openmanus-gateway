@@ -1,0 +1,50 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.resolve(__dirname, '..');
+const frontend = fs.readFileSync(path.join(root, 'frontend/index.html'), 'utf8');
+const worker = fs.readFileSync(path.join(root, 'worker.js'), 'utf8');
+
+test('long-writing llmCall reads finish_reason and rotates in the requested provider order', () => {
+  assert.match(frontend, /extra\.finish_reason = j\.meta\.finish_reason/);
+  assert.match(frontend, /result\.finish_reason !== "length"/);
+  const slots = frontend.match(/const slots = \[([\s\S]*?)\n  \];/);
+  assert.ok(slots, 'long-writing provider slots exist');
+  assert.deepEqual([...slots[1].matchAll(/provider: "([^"]+)", model: "([^"]+)"/g)].map(m => [m[1], m[2]]), [
+    ['Groq', 'openai/gpt-oss-120b'],
+    ['Groq', 'openai/gpt-oss-20b'],
+    ['Gemini', 'gemini-3.5-flash-lite'],
+    ['OpenRouter', 'inclusionai/ling-3.2-flash:free']
+  ]);
+  assert.match(frontend, /writing_rotation: true, max_tokens: 4096/);
+  assert.match(frontend, /CHAPTER_COMPLETE/);
+});
+
+test('long-writing requests keep task lineage and never fall back to Kaggle', () => {
+  assert.match(frontend, /task_id: taskId, parent_task_id: parentTaskId, disable_kaggle_fallback: true/);
+  assert.match(frontend, /task_id: h\.task_id, parent_task_id: h\.parent_task_id/);
+  assert.match(worker, /const writingRotation = b\.writing_rotation === true/);
+  assert.match(worker, /providerOnly: writingRotation, modelOnly: writingRotation/);
+  assert.match(worker, /if \(b\.disable_kaggle_fallback === true\)/);
+  assert.match(worker, /本次长文请求已按设置跳过 Kaggle/);
+});
+
+test('long-writing model rotation gets one attempt per provider/model and exposes truncation metadata', () => {
+  assert.match(worker, /noAutoContinue: options\.noAutoContinue === true/);
+  assert.match(worker, /while \(!options\.noAutoContinue && text\.trim\(\).*r\.finish === "length"/);
+  assert.match(worker, /finish_reason: r\.finish \|\| ""/);
+  assert.match(worker, /finish_reason: freeFirst\.finish_reason \|\| ""/);
+  assert.match(frontend, /finish_reason: extra\.finish_reason \|\| "", err: extra\.meta\?\.err \|\| ""/);
+});
+
+test('unfinished thesis sections are preserved and appended to one high_school_thesis.md artifact', () => {
+  assert.match(frontend, /"high_school_thesis\.md"/);
+  assert.match(frontend, /error\.partial = full\.trim\(\)/);
+  assert.match(frontend, /h\.content \+= \(h\.content \? "\\n\\n" : ""\) \+ e\.partial/);
+  assert.match(frontend, /artFence\(h\.file, "markdown", h\.content\)/);
+  assert.match(frontend, /p\.status = "done"; p\.partial = false/);
+});
