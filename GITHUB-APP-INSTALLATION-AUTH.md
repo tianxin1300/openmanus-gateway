@@ -4,7 +4,7 @@
 
 ## 1. GitHub App 注册表单
 
-建议 App 名称：**OpenManus Gateway Integration**。
+App 准确名称：**openmanus-gateway-app**。对应 GitHub App URL slug：`openmanus-gateway-app`。Worker 配置中的 `GITHUB_APP_SLUG` 必须填这个 slug。
 
 | 字段 | 填写值 |
 |---|---|
@@ -33,7 +33,7 @@
 
 **Variables**
 - `GITHUB_APP_ID` — GitHub App settings 页面中的 App ID（不是 Client ID）。
-- `GITHUB_APP_SLUG` — GitHub App 的 URL slug。
+- `GITHUB_APP_SLUG` — `openmanus-gateway-app`。
 - `GITHUB_APP_CLIENT_ID` — GitHub App Client ID。
 - `GITHUB_APP_FRONTEND_URL` — 可选；默认 `https://zhineng-et5.pages.dev`。
 
@@ -81,3 +81,13 @@ Relay 自身使用该仓库 Actions Job 自动生成的短时 `github.token`（�
 - 在 App 和凭据配置前，不得报告真实多仓库授权、切换、线上调度或 E2E 已通过。
 - 当前 Relay dispatch 兼容 GitHub REST API 的 HTTP 200（返回 workflow_run_id）和历史 HTTP 204；目标 workflow 的运行结果必须另行回读确认。
 
+
+
+## 6. 平板连接按钮触摸验收
+
+- GitHub 连接入口使用原生 HTML `<button type="button">`，固定 DOM id 为 `om-github-connect`。
+- 触摸样式必须包含 `-webkit-user-select: none`、`user-select: none`、`touch-action: manipulation`，iPad 触摸目标最小高度 44px。
+- 同一激活处理器绑定 `click` 与非 passive 的 `touchend`；`touchend` 阻止文本长按选择，并抑制随后可能出现的合成 click，避免一次触摸发出两次连接请求。
+- 触摸后立即显示“正在连接 GitHub…”并设置 `aria-busy`，失败时显示错误并恢复按钮。
+- 自动化源码契约测试：`tests/github-app-touch-target.test.cjs`。
+- **物理 iPad 录屏仍须在真实设备上完成**；自动化测试或桌面触摸模拟不能替代真实平板录屏。录屏需显示点击前、触摸按下反馈、点击后状态提示或 GitHub 跳转，并能看清没有蓝色选字控点。
