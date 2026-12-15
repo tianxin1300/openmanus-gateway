@@ -132,7 +132,8 @@ test('worker and frontend expose the requested Groq, OpenRouter, Gemini, NVIDIA 
   };
   assert.deepEqual(list(workerSource, 'groq'), expectedGroq);
   assert.deepEqual(list(workerSource, 'openrouter'), expectedOpenRouter);
-  assert.deepEqual(list(workerSource, 'ZHIPU'), expectedZhipu);
+  assert.ok(workerSource.includes('const CODE_ZHIPU_MODELS = ["glm-5.4", "glm-4.7-flash"]'));
+  assert.ok(workerSource.includes('keys: "ZHIPU_KEYS", models: ["glm-5.4", "glm-4.7-flash"]'));
   const nvidiaStart = workerSource.indexOf('name: "NVIDIA", url: "https://integrate.api.nvidia.com/v1/chat/completions", keys: "NVIDIA_KEYS", models: [');
   const nvidiaTail = workerSource.slice(nvidiaStart);
   const nvidiaBlock = nvidiaTail.match(/models: \[([\s\S]*?)\n\s*\], max:/);
