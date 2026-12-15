@@ -43,11 +43,14 @@ function privateKeyDer(pem) {
 function appConfig(env) {
   const appId = String(env.GITHUB_APP_ID || "").trim();
   const slug = String(env.GITHUB_APP_SLUG || "").trim();
+  const clientId = String(env.GITHUB_APP_CLIENT_ID || "").trim();
+  const clientSecret = String(env.GITHUB_APP_CLIENT_SECRET || "");
   const key = String(env.GITHUB_APP_PRIVATE_KEY || "");
-  if (!appId || !/^\d+$/.test(appId) || !slug || !/^[a-z0-9-]{1,100}$/.test(slug) || !key.trim()) {
-    return { ok: false, msg: "GitHub App 尚未配置：需要 GITHUB_APP_ID、GITHUB_APP_SLUG、GITHUB_APP_PRIVATE_KEY。" };
+  if (!appId || !/^[0-9]+$/.test(appId) || !slug || !/^[a-z0-9-]{1,100}$/.test(slug) ||
+      !clientId || !clientSecret.trim() || !key.trim()) {
+    return { ok: false, msg: "GitHub App 尚未配置：需要 GITHUB_APP_ID、GITHUB_APP_SLUG、GITHUB_APP_CLIENT_ID、GITHUB_APP_CLIENT_SECRET、GITHUB_APP_PRIVATE_KEY。" };
   }
-  return { ok: true, appId, slug, key };
+  return { ok: true, appId, slug, clientId, clientSecret, key };
 }
 async function appJwt(env) {
   const config = appConfig(env);
