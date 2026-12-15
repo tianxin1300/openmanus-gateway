@@ -40,11 +40,11 @@
 
 ### 当前正在验收：线上聊天 SSE 实时任务状态
 
-- **当前主线：** `main`；本次交接更新提交：`13adfee971c7cdb4511b3e99860cdb48fb03b6cb`（其父链包含浏览器诊断修复提交 `b6c4cfb3fef977f05165bb398eb1a1db58070521`、`a2209b6970a19821ff93d8482bc3d72fabd2dfef`）。
+- **当前主线：** `main`；本次交接文档提交：`b8af92a2de9cf35e1d1337ea04bea460448b54d6`；浏览器诊断脚本最新提交：`13adfee971c7cdb4511b3e99860cdb48fb03b6cb`（此前修复 `chatResponses` 未定义引用的提交为 `a2209b6970a19821ff93d8482bc3d72fabd2dfef`）。
 - **已实现并已部署的业务代码：** SSE 任务事件与长任务流式输出，相关业务提交 `fc6daccbd71c05b76f8e3af4edce313096315dd7`。Worker 部署 Run `49580302955`；Pages 部署 Run `49580427283`。本轮仅修改浏览器测试脚本，**不得因测试脚本修改而重新部署 Worker/Pages**。
 - **已通过的真实 Worker 验证：** Run `49582463315`。长任务真实输出 4,191 字符；真实上游 404 触发 `model_error → model_retry → model_start` 并由备用模型完成。此证据不等于 `model_timeout` 专项已通过，也不等于手机浏览器端到端已通过。
 - **浏览器验收尚未通过：** Run `49628647104`（目标 Job `152843329791`）在等待首个可见 `.task-live-event` 时失败；未进入可确认的真实任务发送与完整 SSE UI 验收，且没有生成 Artifacts。不得报告浏览器验收通过。
-- **失败证据补强已提交：** `df2f08c296188314fd3925bc046bd098648aa947`，修改 `tests/live-task-status-browser-e2e.mjs`，目标是记录 POST 请求、响应、SSE 原始事件、前端回调计数、失败 DOM/截图及控制台错误。该诊断版本尚未获得新的独立浏览器 Run 结果；在重跑前先检查脚本无未定义变量，并确认 workflow 对失败场景也执行 Artifacts 上传。
+- **失败证据补强已提交：** 初始诊断提交 `df2f08c296188314fd3925bc046bd098648aa947`，后续修复提交 `a2209b6970a19821ff93d8482bc3d72fabd2dfef`（删除未定义 `chatResponses` 依赖，使用代理捕获的真实 SSE 响应体）、`13adfee971c7cdb4511b3e99860cdb48fb03b6cb`（分别保留浏览器原始 POST 与代理收到的 POST）。脚本现包含请求、响应状态/前500字符、首批原始 SSE、前端回调计数、失败 DOM/截图、控制台与页面错误诊断字段；尚未获得新的独立浏览器 Run 结果，且尚未由目标 workflow 的 `node --check` 实际验证。
 - **下一步唯一工作：** 先修复并静态检查上述测试脚本，确保失败时仍上传完整诊断 Artifacts；然后通过 GitHub MCP Connector 的 workflow-dispatch 写操作，直接触发 `.github/workflows/controlled-workflow-dispatch-relay.yml`（Relay ref=`main`），再由 Relay 派发真实目标 workflow 文件 `test-mobile-chat-e2e.yml` 到 `main`（该文件的 `name`/显示名称是 `test-live-chat-browser`，不能把显示名称误当成文件名）。目标 workflow 的唯一输入为可选 `request_id`，Relay 的 `target_inputs` 应为 JSON 字符串，例如 `{"request_id":"live-sse-diagnostics-<唯一标识>"}`。读取 Relay 与目标 Run/Job 日志和 Artifacts，按证据区分请求未发出、认证失败、SSE 未到达或前端未解析。不得用 PR #77 旧评论入口替代直接 dispatch。
 - **验收边界：** 诊断脚本变更只需重跑浏览器测试，不触发 Worker/Pages 部署；只有业务代码发生变化且用户授权时才重新部署。不得把 404 重试链写成 timeout 通过；不得把 Worker 真实测试通过写成手机浏览器端到端通过。
 
