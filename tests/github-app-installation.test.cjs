@@ -97,6 +97,7 @@ test('callback verifies the GitHub installation, binds it to the initiating prod
 });
 
 test('repository selection is a server-side subset of the live installation and dispatch defaults to deny', async () => {
+  const { githubAppRoute } = await githubAppModule;
   const kv = memoryKV(), e = env(kv), mock = githubMock();
   const originalFetch = globalThis.fetch; globalThis.fetch = mock.fetchMock;
   try {
