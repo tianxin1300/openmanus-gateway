@@ -44,13 +44,13 @@ inputs:
 - `target_ref`：目标 workflow 的分支或 commit ref。
 - `target_inputs`：目标 workflow 输入的 JSON 字符串，必须符合该 workflow 的专属 schema；不需要输入时为 `{}`。
 
-Relay 会校验仓库固定为 `tianxin1300/openmanus-gateway`、目标 workflow 文件名、类别 allowlist、ref、输入类型和 workflow 专属参数，然后从 Actions Secret 读取 `DISPATCH_TOKEN`，调用目标 workflow 的 GitHub API dispatch endpoint。Relay Job 日志中必须出现校验成功和 HTTP 204，之后还要单独核对目标 Run。
+GitHub App 多仓库路径由 [GITHUB-APP-INSTALLATION-AUTH.md](./GITHUB-APP-INSTALLATION-AUTH.md) 约束：后端只对当前用户已安装、已选择的仓库触发；先验证 Relay 文件的受信 Git blob SHA `a5e874c776c5a66084166403b812dd1f11d868bc`，再检查 Relay 与固定目标 `verify-project.yml` 均 active。当前 App UI 只允许目标仓库默认分支。Relay workflow_dispatch 可在包含同一受信 Relay 文件的仓库运行；Relay Job 用本次运行短时 GitHub Actions token（仅 Actions write）触发同仓库目标 workflow，不读取全局 Worker `GITHUB_TOKEN`，也不要求每仓库配置 `DISPATCH_TOKEN`。必须核对 HTTP 200（含 workflow_run_id）或历史 HTTP 204，并单独回读目标 Run。
 
 仓库内调用方证据：`.github/workflows/apply-v105.yml` 使用 GitHub API 调用 `controlled-workflow-dispatch-relay.yml/dispatches`，Relay workflow ref 为 `main`，输入为 `target_workflow`、`target_ref`、`target_inputs`。这证明仓库内 workflow 可以直接调用 Relay；不证明 ChatGPT 平台 Connector 或自建 MCP endpoint 暴露相同动作。
 
 ## 4. PR #77 评论入口：Legacy / fallback
 
-Relay 仍保留 `issue_comment` 触发器，但仅接受 PR #77 的 pull-request 顶层评论，作者关联必须为 OWNER、MEMBER 或 COLLABORATOR，评论正文以 `/dispatch ` 开头。该入口用于兼容历史调用，不是唯一入口，也不是当前默认调度方式。
+Relay 仍保留 `issue_comment` 触发器作为 legacy fallback，但只在原仓库 `tianxin1300/openmanus-gateway` 接受 PR #77 的 pull-request 顶层评论，作者关联必须为 OWNER、MEMBER 或 COLLABORATOR，评论正文以 `/dispatch ` 开头。其他仓库的 issue_comment 事件被拒绝。该入口不是默认调度方式。
 
 只有直接 `workflow_dispatch` 入口确实不可用且当前会话具备评论权限时，才考虑 fallback：
 1. 读取目标 workflow 当前 allowlist/schema、目标 ref 与完整 SHA。
@@ -71,7 +71,7 @@ Relay 仍保留 `issue_comment` 触发器，但仅接受 PR #77 的 pull-request
 
 - 目标仓库、目标 workflow、目标 ref/branch、调度前完整目标 SHA；
 - PR #77 comment ID 与评论正文；
-- Relay Run ID、Job 结论、关键日志证据及 dispatch HTTP 204 是否实际出现；
+- Relay Run ID、Job 结论、关键日志证据及 dispatch HTTP 200（含 workflow_run_id）或历史 HTTP 204 是否实际出现；
 - 目标 workflow Run ID、event、head branch、head SHA、各 Job 结果；若 Relay 去重跳过，记录其复用的既有 Run ID；
 - 结果状态：PASS、FAIL、SKIPPED、BLOCKED、QUEUED、IN_PROGRESS、NOT_RUN 或 NOT_REQUIRED。不得将 skipped、旧 SHA 的成功记录或只创建了评论当作本次 PASS。
 
@@ -79,7 +79,8 @@ Relay 仍保留 `issue_comment` 触发器，但仅接受 PR #77 的 pull-request
 
 ## 6. 关联权威文档
 
-- GPT 对话统一入口：GPT-START-HERE.md。
+- GPT 对话统一入口：GPT-FIRST-READ.md、GPT-START-HERE.md。
+- GitHub App 安装授权与多仓库调度：[GITHUB-APP-INSTALLATION-AUTH.md](./GITHUB-APP-INSTALLATION-AUTH.md)。
 - 跨对话协作记忆：PROJECT-MEMORY.md。
 - 分支/PR/测试/交接执行链：DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md。
 - Cron Issue Agent：.github/CRON-ISSUE-AGENT.md。
