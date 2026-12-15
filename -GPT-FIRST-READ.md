@@ -80,7 +80,7 @@
 ### GitHub App 多仓库授权（2026-12-16 代码已入 main；凭据未配置）
 
 - 权威专题：[GITHUB-APP-INSTALLATION-AUTH.md](./GITHUB-APP-INSTALLATION-AUTH.md)。App 建议名称、权限、Callback URL、Worker Variables/Secrets 和其他仓库 Relay 前置条件都以该文件为准。
-- 前端新增“连接 GitHub / GitHub 仓库”面板；产品登录态发起安装，后端 state 绑定产品用户。OAuth callback 会交换一次性 code，调用 `GET /user` 与 `GET /user/installations`，确认该 GitHub 用户有权访问回调中的 installation ID；不会仅信任 URL 中的 installation_id。
+- 前端新增“连接 GitHub / GitHub 仓库”面板；产品登录态发起安装，后端 state 绑定产品用户。OAuth callback 会交换一次性 code，调用 `GET /user` 与 `GET /user/installations`，确认该 GitHub 用户有权访问本 App 的 Installation；若回调未携带 installation_id，只在用户恰好只有一个 App Installation 时自动选择，多安装返回 409，不猜测。
 - OAuth user access token 仅在 callback 用于身份/Installation 归属验证，验证后丢弃、不持久化。后端用 App JWT 生成短时 Installation Token；每次读取/保存/dispatch 都重新核验 Installation、账户、仓库授权范围和服务端保存的用户选择。
 - App 不读取全局 Worker `GITHUB_TOKEN`。现有 `GITHUB_TOKEN` plain_text 与独立 `MCP_DISPATCH_TOKEN` Secret 保持原样。
 - 触发只允许用户选择的仓库默认分支，固定目标 `verify-project.yml`；必须有 active 的 `controlled-workflow-dispatch-relay.yml`，且 Relay Git blob SHA 精确匹配 `a5e874c776c5a66084166403b812dd1f11d868bc`。其他仓库需要先复制完全相同的受信 Relay 文件并提供 active 的 `verify-project.yml`。
