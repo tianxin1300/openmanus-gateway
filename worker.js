@@ -5225,21 +5225,21 @@ function toGemini(messages) {
   } else if (!contents.length || contents[0].role === "model") contents.unshift({ role: "user", parts: [{ text: "你好" }] });
   return contents;
 }
-async function tryGemini(messages, key, preferred) {
+async function tryGemini(messages, key, preferred, options = {}) {
   const { ver, model } = await getGeminiModel(key);
-  const tries = [...(preferred && preferred !== model ? [{ ver, model: preferred }] : []), { ver, model }];
+  const tries = options.modelOnly && preferred ? [{ ver, model: preferred }] : [...(preferred && preferred !== model ? [{ ver, model: preferred }] : []), { ver, model }];
   const seen = new Set();
   const contents = toGemini(messages);
   for (const t of tries.filter((x) => { const k = x.ver + x.model; return seen.has(k) ? false : (seen.add(k), true); })) {
     try {
       const res = await modelProviderFetch(`https://generativelanguage.googleapis.com/${t.ver}/models/${t.model}:generateContent`, {
         method: "POST", headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, signal: T(60000),
-        body: JSON.stringify({ contents, generationConfig: { maxOutputTokens: 32768 } })
+        body: JSON.stringify({ contents, generationConfig: { maxOutputTokens: Number(options.maxTokens) > 0 ? Number(options.maxTokens) : 32768 } })
       }, "Gemini");
       if (!res.ok) continue;
-      const parts = (await res.json()).candidates?.[0]?.content?.parts || [];
+      const candidate = (await res.json()).candidates?.[0] || {}, parts = candidate.content?.parts || [];
       const out = parts.filter((p) => p.text && !p.thought).map((p) => p.text).join("").trim();
-      if (out) return out;
+      if (out) return options.details ? { text: out, finish_reason: candidate.finishReason === "MAX_TOKENS" ? "length" : String(candidate.finishReason || "").toLowerCase() } : out;
     } catch { continue; }
   }
   return null;
@@ -5365,19 +5365,21 @@ const DOWN = new Map(), DOWN_MS = 5 * 60 * 1000;
 const cbKey = (name, model, key) => name + "|" + model + "|" + String(key).slice(-6);
 const cbDown = (k) => { const t = DOWN.get(k); if (!t) return false; if (Date.now() > t) { DOWN.delete(k); return false; } return true; };
 const cbMark = (k) => { DOWN.set(k, Date.now() + DOWN_MS); if (DOWN.size > 200) for (const [x, t] of DOWN) if (Date.now() > t) DOWN.delete(x); };
-async function callOAI(src, key, model, messages, wantStream, emit) {
+async function callOAI(src, key, model, messages, wantStream, emit, options = {}) {
   let body = src.body(model, src.trim ? trimMsgs(messages) : messages);
+  if (Number.isFinite(options.maxTokens) && options.maxTokens > 0) body = { ...body, max_tokens: options.maxTokens };
   for (let attempt = 0; attempt < 4; attempt++) {
     let status = 200, detail = "";
     if (wantStream) {
       const r = await streamWithContinue(src, key, body, emit);
-      if (r.text.trim()) return { text: r.text, err: r.err, streamed: true, rounds: r.rounds };   // 一个字都没出(或只有空白)才算失败、才换下一个
+      if (r.text.trim()) return { text: r.text, err: r.err, streamed: true, rounds: r.rounds, finish_reason: r.finish || "" };   // 保留最终 finish_reason，供长文跨模型续写判断
       status = r.status || 200; detail = r.detail || "";
     } else {
       const res = await chatOpenAI(src.url, key, body, {}, src.nsMs || src.ms || 60000, src.provider || "");
       if (res.ok) {
-        const t = (((await res.json().catch(() => ({}))).choices?.[0]?.message?.content) || "").trim();
-        return t ? { text: t, err: "", streamed: false } : null;
+        const payload = await res.json().catch(() => ({})), choice = payload.choices?.[0];
+        const t = String(choice?.message?.content || "").trim();
+        return t ? { text: t, err: "", streamed: false, finish_reason: choice?.finish_reason || "" } : null;
       }
       status = res.status; detail = String(await res.text().catch(() => "")).slice(0, 400);
     }
@@ -5790,8 +5792,11 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
   oai.Zhipu = { ...oai.Zhipu, nsMs: 20000 };   // v98e-tools：非流式（飞书群问答）智谱最多等 20 秒，不再默认等 60 秒；网页流式不受影响   // v93：火山模型可用 VOLCANO_MODEL 改
   // 用户在前端选了供应商 + 具体模型：先试这个模型，通了就用；不通再按原来的顺序兜底
   const skipSet = new Set(opts.skip || []);   // v93：只给“测试备用”口令用，跳过指定来源
-  const order = (requested && SRC_ORDER.includes(requested) ? [requested, ...SRC_ORDER.filter((x) => x !== requested && !AUTO_SKIP.has(x))] : SRC_ORDER.filter((x) => !AUTO_SKIP.has(x))).filter((x) => !skipSet.has(x));
-  const pick = (name, list) => (name === requested && opts.model && list.includes(opts.model)) ? [opts.model, ...list.filter((x) => x !== opts.model)] : list;
+  const order = (opts.providerOnly ? (requested && SRC_ORDER.includes(requested) ? [requested] : []) : (requested && SRC_ORDER.includes(requested) ? [requested, ...SRC_ORDER.filter((x) => x !== requested && !AUTO_SKIP.has(x))] : SRC_ORDER.filter((x) => !AUTO_SKIP.has(x)))).filter((x) => !skipSet.has(x));
+  const pick = (name, list) => {
+    if (name === requested && opts.modelOnly && opts.model && list.includes(opts.model)) return [opts.model];
+    return (name === requested && opts.model && list.includes(opts.model)) ? [opts.model, ...list.filter((x) => x !== opts.model)] : list;
+  };
   // 前一个模型失败/中断后，后面的模型带着记忆“接着做”，不是重新开始
   let attempts = 0, hops = 0, partial = "", all = "", lastFrom = "", skippedCB = false;
   const emit2 = (t) => { all += t; return emit(t); };
@@ -5813,11 +5818,11 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
           if (opts.abortAt && Date.now() > opts.abortAt) return null;      // v98e：调用方给的截止时间到了，不再试后面的模型
           if (!opts.noBreaker && !forced && cbDown(ck)) { skippedCB = true; continue; }
           try {
-            const r = await callOAI(src, key, model, withCode(build()), wantStream, emit2);
+            const r = await callOAI(src, key, model, withCode(build()), wantStream, emit2, { maxTokens: opts.maxTokens });
             if (r) {
               lastFrom = name + ":" + model; dbgStat(name, true);
               if (r.err && r.streamed && hops < 2 && all.trim()) { hops++; partial = all; attempts++; continue; }   // 写到一半断了：换下一个模型接着写
-              return { text: r.text, from: lastFrom, streamed: r.streamed, err: r.err, resumed: hops > 0, contRounds: r.rounds || 0 };
+              return { text: r.text, from: lastFrom, streamed: r.streamed, err: r.err, resumed: hops > 0, contRounds: r.rounds || 0, finish_reason: r.finish_reason || "" };
             }
           } catch {}
           dbgStat(name, false, model + " 没返回内容（报错 / 限流 / 超时 / 空回复）");
@@ -5828,7 +5833,7 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
       continue;
     }
     if (name === "Gemini") {
-      for (const key of getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY)) { if (opts.abortAt && Date.now() > opts.abortAt) break; const r = await tryGemini(withCode(build()), key, name === requested ? opts.model : ""); dbgStat("Gemini", !!r, "没返回内容（过载 / 限流 / 超时）"); if (r) { if (wantStream && partial) await emit2(r); return { text: r, from: "Gemini", streamed: !!(wantStream && partial), err: "", resumed: hops > 0 }; } attempts++; }
+      for (const key of getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY)) { if (opts.abortAt && Date.now() > opts.abortAt) break; const r = await tryGemini(withCode(build()), key, name === requested ? opts.model : "", { details: true, modelOnly: opts.modelOnly, maxTokens: opts.maxTokens }); dbgStat("Gemini", !!r, "没返回内容（过载 / 限流 / 超时）"); if (r && r.text) { if (wantStream && partial) await emit2(r.text); return { text: r.text, from: "Gemini", streamed: !!(wantStream && partial), err: "", resumed: hops > 0, finish_reason: r.finish_reason || "" }; } attempts++; }
     } else if (name === "Coze") {
       if (!env.COZE_API_TOKEN || !env.COZE_BOT_ID) continue;
       const ck = cbKey("Coze", "bot", env.COZE_API_TOKEN);
@@ -14334,17 +14339,22 @@ async function handle(request, env, ctx) {
           const tm = lastText.match(/^\s*测试备用\s*(poe|coze|火山豆包|火山|豆包|volcano|toter2|toter|肖恩ai备用|肖恩ai|肖恩)?\s*[:：]?\s*/i);
           if (tm) msgs2 = stripLastUser(msgs2, tm[0], lastText.slice(tm[0].length).trim() ? "" : "你好");
           const which = tm && tm[1] ? (normProvider(tm[1]) || "") : "";
-          const freeFirst = tm ? { text: await runBackupTest(env, msgs2, which), from: "测试备用", streamed: false, err: "" } : (hotCtx ? await hotGuard(env, msgs2, hotCtxM, requested, requestedModel, mem) : await tryAllFree(msgs2, env, emit, wantStream, requested, { model: requestedModel, memory: mem }));
+          const writingRotation = b.writing_rotation === true;
+           const freeFirst = tm ? { text: await runBackupTest(env, msgs2, which), from: "测试备用", streamed: false, err: "" } : (hotCtx && !writingRotation ? await hotGuard(env, msgs2, hotCtxM, requested, requestedModel, mem) : await tryAllFree(msgs2, env, emit, wantStream, requested, { model: requestedModel, memory: mem, providerOnly: writingRotation, modelOnly: writingRotation, maxTokens: writingRotation ? Math.min(4096, Math.max(512, Number(b.max_tokens) || 4096)) : undefined }));
           let interrupted = "";
           if (freeFirst) {
             if (!freeFirst.streamed) await emit(freeFirst.text);
             interrupted = freeFirst.err || "";   // 所有模型都接不上才会走到这：只提示，已写的内容保留
             if (mem && memUser) { try { mem.last_from = freeFirst.from; mem.updated_at = Date.now(); await env.KV.put(memKey(memUser, b.project_id), JSON.stringify(mem)); } catch {} }
-            if (wantStream) await write("data: " + JSON.stringify({ choices: [{ delta: { content: "" } }], meta: { from: freeFirst.from, requested: requested || undefined, model: requestedModel || undefined, resumed: freeFirst.resumed || undefined } }) + "\n\n");
+            if (wantStream) await write("data: " + JSON.stringify({ choices: [{ delta: { content: "" } }], meta: { from: freeFirst.from, requested: requested || undefined, model: requestedModel || undefined, resumed: freeFirst.resumed || undefined, finish_reason: freeFirst.finish_reason || "" } }) + "\n\n");
           } else {
-            const r = AGG ? await kaggleStream(AGG, msgs, emit) : { got: false, err: "还没有 Kaggle 链接" };
-            if (!r.got) await emit("❌ 云端模型都失败了" + (r.err ? "，Kaggle 也不可用（" + r.err + "），请稍后再试" : "，请稍后再试"));
-            else interrupted = r.err || "";
+            if (b.disable_kaggle_fallback === true) {
+              await emit("❌ Groq、Gemini、OpenRouter 等云端模型均不可用，本次长文请求已按设置跳过 Kaggle。");
+            } else {
+              const r = AGG ? await kaggleStream(AGG, msgs, emit) : { got: false, err: "还没有 Kaggle 链接" };
+              if (!r.got) await emit("❌ 云端模型都失败了" + (r.err ? "，Kaggle 也不可用（" + r.err + "），请稍后再试" : "，请稍后再试"));
+              else interrupted = r.err || "";
+            }
           }
           if (!interrupted) { let f = connRes ? connFooter(connRes, lastText) : ""; const kf = wantsKb ? kbFooter(kbHits) : ""; if (kf) f = f ? f + "\n" + kf : "\n\n" + kf; if (f) await emit(f); }
           if (interrupted) await notify("回复中断：" + interrupted);
