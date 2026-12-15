@@ -115,7 +115,7 @@ function loadCodeRunnerDO(fetchImpl) {
 }
 
 
-test('worker and frontend expose only the requested Groq, OpenRouter, Gemini and NVIDIA model lists', () => {
+test('worker and frontend expose the requested Groq, OpenRouter, Gemini, NVIDIA and Zhipu model lists', () => {
   const expectedGroq = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
   const expectedOpenRouter = [
     'z-ai/glm-5.3:free', 'meta/muse-ember-1.1:free', 'google/gemma-4-31b:free'
@@ -124,6 +124,7 @@ test('worker and frontend expose only the requested Groq, OpenRouter, Gemini and
     'nvidia/nemotron-3-ultra-550b-a55b',
     'NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4'
   ];
+  const expectedZhipu = ['glm-5.4', 'glm-4.7-flash'];
   const list = (source, key) => {
     const match = source.match(new RegExp(`${key}: \\[([\\s\\S]*?)\\]`));
     assert.ok(match, `${key} list exists`);
@@ -131,6 +132,7 @@ test('worker and frontend expose only the requested Groq, OpenRouter, Gemini and
   };
   assert.deepEqual(list(workerSource, 'groq'), expectedGroq);
   assert.deepEqual(list(workerSource, 'openrouter'), expectedOpenRouter);
+  assert.deepEqual(list(workerSource, 'ZHIPU'), expectedZhipu);
   const nvidiaStart = workerSource.indexOf('name: "NVIDIA", url: "https://integrate.api.nvidia.com/v1/chat/completions", keys: "NVIDIA_KEYS", models: [');
   const nvidiaTail = workerSource.slice(nvidiaStart);
   const nvidiaBlock = nvidiaTail.match(/models: \[([\s\S]*?)\n\s*\], max:/);
@@ -142,6 +144,8 @@ test('worker and frontend expose only the requested Groq, OpenRouter, Gemini and
   assert.ok(frontendSource.includes('"英伟达": ["nvidia/nemotron-3-ultra-550b-a55b", "NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4"]'));
   assert.ok(frontendSource.includes('"Gemini": ["gemini-4-neon", "gemini-4-hydrogen"]'));
   assert.ok(frontendSource.includes('"英伟达": ["moonshotai/kimi-k3.1-pro"]'));
+  assert.ok(frontendSource.includes('provider: "智谱", model: "glm-5.4"'));
+  assert.ok(frontendSource.includes('provider: "智谱", model: "glm-4.7-flash"'));
   for (const old of ['nvidia/nemotron-3-ultra-550b-a55b:free', 'google/gemma-4-26b-a4b-it:free', 'liquid/lfm-3-1.7b:free', 'nvidia/nemotron-3.5-parse']) {
     assert.doesNotMatch(workerSource.match(/const WORK_MODELS = \{[\s\S]*?\n\};/)[0], new RegExp(old.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   }
@@ -848,7 +852,7 @@ function loadCodeLLM(respond = () => success()) {
     return context.geminiRespond(model);
   };
   vm.runInContext(chatDefinitions + '\n' + modelProviderDefinitions + '\n' + codeDefinitions + '\n' +
-    'globalThis.subject = { codeLLM, CODE_OR_MODELS, CODE_GROQ_MODELS, CODE_GEMINI_MODELS, CODE_NVIDIA_MODELS, EXTRA };',
+    'globalThis.subject = { codeLLM, CODE_OR_MODELS, CODE_GROQ_MODELS, CODE_GEMINI_MODELS, CODE_NVIDIA_MODELS, CODE_ZHIPU_MODELS, EXTRA };',
     context, { filename: 'worker-code-mode.vm.js', timeout: 1000 });
   return { context, subject: context.subject, calls, timeouts, geminiCalls };
 }
@@ -898,6 +902,7 @@ test('codeLLM: OpenRouter code models remain first and Groq models are available
   assert.deepEqual(Array.from(subject.CODE_GROQ_MODELS), ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
   assert.deepEqual(Array.from(subject.CODE_GEMINI_MODELS), ['gemini-4-neon', 'gemini-4-hydrogen']);
   assert.deepEqual(Array.from(subject.CODE_NVIDIA_MODELS), ['moonshotai/kimi-k3.1-pro']);
+  assert.deepEqual(Array.from(subject.CODE_ZHIPU_MODELS), ['glm-5.4', 'glm-4.7-flash']);
   const result = await subject.codeLLM({
     ...retiredProviderEnv, OPENROUTER_KEYS: 'or-key'
   }, messages);
@@ -2189,6 +2194,7 @@ test('codeLLM: a model timeout is cut at 60 seconds and advances to the next exi
     CODE_GROQ_MODELS: ['groq-model-a'],
     CODE_GEMINI_MODELS: [],
     CODE_NVIDIA_MODELS: ['nvidia-model-a'],
+    CODE_ZHIPU_MODELS: [],
     getKeys: value => String(value || '').split(',').map(x => x.trim()).filter(Boolean),
     T: ms => { timeouts.push(ms); return { timeoutMs: ms }; },
     Date: class FixedDate extends Date { static now() { return 1700000000000; } },
@@ -2226,6 +2232,7 @@ test('codeLLM: exhausted model pool ends after one pass without retrying candida
     CODE_GROQ_MODELS: ['groq-model-a'],
     CODE_GEMINI_MODELS: [],
     CODE_NVIDIA_MODELS: ['nvidia-model-a'],
+    CODE_ZHIPU_MODELS: [],
     getKeys: value => String(value || '').split(',').map(x => x.trim()).filter(Boolean),
     T: ms => ({timeoutMs: ms}),
     Date: class FixedDate extends Date { static now() { return 1700000000000; } },
@@ -2245,4 +2252,13 @@ test('codeLLM: exhausted model pool ends after one pass without retrying candida
   assert.deepEqual(calls.map(x => x.model), ['or-model-a', 'or-model-b', 'groq-model-a', 'nvidia-model-a']);
   assert.ok(calls.every(x => x.redirect === 'error'));
   assert.equal(result.tried.length, 4);
+});
+
+test('codeLLM: Zhipu uses glm-5.4 first and the free glm-4.7-flash fallback', async () => {
+  const { subject, calls } = loadCodeLLM((_call, index) => index === 0 ? failure(429) : success('zhipu code reply'));
+  const result = await subject.codeLLM({ ZHIPU_KEYS: 'zhipu-key' }, messages);
+  assert.deepEqual(calls.map(call => call.body.model), ['glm-5.4', 'glm-4.7-flash']);
+  assert.ok(calls.every(call => call.url === 'https://open.bigmodel.cn/api/paas/v4/chat/completions'));
+  assert.equal(result.from, 'Zhipu · glm-4.7-flash');
+  assert.equal(result.text, 'zhipu code reply');
 });
