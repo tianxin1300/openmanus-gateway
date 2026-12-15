@@ -41,7 +41,7 @@ function githubMock({ repositories = repoRows, failInstall = false } = {}) {
     if (url.pathname === '/installation/repositories') return ok({ total_count: repositories.length, repositories });
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml')) return ok({ id: 1, path: '.github/workflows/controlled-workflow-dispatch-relay.yml', state: 'active' });
     if (url.pathname.endsWith('/actions/workflows/verify-project.yml')) return ok({ id: 2, path: '.github/workflows/verify-project.yml', state: 'active' });
-    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') return new Response(null, { status: 204 });
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') return new Response(JSON.stringify({ workflow_run_id: 555, html_url: 'https://github.com/alice/alpha/actions/runs/555' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     return new Response(JSON.stringify({ message: 'not mocked: ' + method + ' ' + url.pathname }), { status: 404 });
   };
   return { calls, fetchMock };
@@ -120,6 +120,8 @@ test('repository selection is a server-side subset of the live installation and 
     assert.equal(result.repository, 'alice/alpha');
     assert.equal(result.relay_workflow, 'controlled-workflow-dispatch-relay.yml');
     assert.equal(result.target_workflow, 'verify-project.yml');
+    assert.equal(result.relay_run_id, '555');
+    assert.equal(result.relay_run_url, 'https://github.com/alice/alpha/actions/runs/555');
     const post = mock.calls.find(call => call.method === 'POST' && call.path.endsWith('/dispatches'));
     assert.ok(post);
     assert.equal(post.authorization, 'Bearer installation-token-test');
