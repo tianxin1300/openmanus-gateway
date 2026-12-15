@@ -1,3 +1,4 @@
+import { githubAppRoute } from "./github-app.js";
 // openmanus-gateway v99y：一个脑子。飞书消息不再自己猜意图，直接调前端同一个 runWorkChat（同一份 WORK_SYSTEM_PROMPT / 同一个模型轮换 / 同一张 FS_TOOLS）。选哪个工具完全由模型自己定：代码里没有关键词分流、没有白名单、没有预调工具，只给任务结构（工具表 + 会话态 + 多轮循环 + 最终自由文本）。删掉飞书先猜意图那层 / 关键词 if-else / 写文档先搜一遍 / 待办提醒与待办表混用。
 // v100：新增「代码助手」（CODE_SYSTEM_PROMPT / codeLLM / codeAssist，OpenRouter 免费代码模型 → Groq llama-3.3-70b 兜底；可经 GitHub REST 读写文件）。其余代码一行没改。
 // v105：代码模式改成“前端开关 + 对话记忆”：请求带 code_mode:true 就一定进代码模式（不再猜措辞），追问只问一个问题并留在代码模式里；新增 /api/code/pending、/api/code/confirm 给前端 studio.js 的预览面板（推 / 不推按钮）用。
@@ -4626,7 +4627,7 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), { status, head
 const xmlEsc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]));
 // KV 的 metadata 总共不能超过 1024 字节：prompt/name 太长会让 put 直接抛错(生成图片/语音、上传都会 500)。统一在这里截断。
 const KV_BLOCK = { until: 0 };      // KV 写入额度爆了（“put() limit exceeded”）以后，这个时间点之前非关键写入直接跳过，不再每次都撞错
-const KV_HARD = /^(todos|tasks|user|history|projects|file|share|kb|fb|token|loc|rl|memory|code:repo-acl):|^code:(?:task|workbench-branch|history):|^mem:(todo|note):|^agg$|^execution:channel:|^evidence:ledger:/;       // 用户数据 / 登录 / Workbench 任务、恢复和历史审计：写失败必须报错，不能假装保存了；其余（日志、缓存、去重、token 缓存、热榜缓存、聊天记忆…）都算非关键
+const KV_HARD = /^(todos|tasks|user|history|projects|file|share|kb|fb|token|loc|rl|memory|code:repo-acl|github:app):|^code:(?:task|workbench-branch|history):|^mem:(todo|note):|^agg$|^execution:channel:|^evidence:ledger:/;       // 用户数据 / 登录 / Workbench 任务、恢复和历史审计：写失败必须报错，不能假装保存了；其余（日志、缓存、去重、token 缓存、热榜缓存、聊天记忆…）都算非关键
 function safeKV(kv) {
   if (!kv) return kv;
   const quota = (e) => /limit exceeded/i.test(String(e && e.message || e));
@@ -12598,6 +12599,12 @@ async function handle(request, env, ctx) {
     }
     const agentRegistryResponse = await agentRegistryRoute(request, env, url);
     if (agentRegistryResponse) return agentRegistryResponse;
+    if (path.startsWith("/api/github/app/")) {
+      if (path === "/api/github/app/callback" && request.method === "GET") return await githubAppRoute(request, env, null, url);
+      const githubAppUser = await userFromReq(request, env, url, "");
+      if (!githubAppUser) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      return await githubAppRoute(request, env, githubAppUser, url);
+    }
     if (path === "/api/feishu/bind/start" && request.method === "POST") return await feishuBindStart(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "GET") return await feishuBindStatus(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "DELETE") return await feishuBindRemove(request, env, url);
