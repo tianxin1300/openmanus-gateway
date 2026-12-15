@@ -19,7 +19,7 @@ test('LIVE-TASK-001: streamed task events are server-stamped and correlated to t
 
 test('LIVE-TASK-002: provider rotation emits provider/model start, timeout, error and retry events', () => {
   assert.match(worker, /onModelEvent\("model_start", \{ provider: name, model/);
-  assert.match(worker, /onModelEvent\("model_timeout" : "model_error"/);
+  assert.match(worker, /onModelEvent\(timedOut \? "model_timeout" : "model_error"/);
   assert.match(worker, /onModelEvent\("model_retry"/);
   assert.match(worker, /onModelEvent\("task_continue"/);
   assert.match(worker, /onModelEvent: emitTaskEvent/);
