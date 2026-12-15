@@ -822,7 +822,7 @@ const modelProviderDefinitions = (() => {
   assert.ok(networkStart >= 0 && networkEnd > networkStart && providerStart >= 0 && providerEnd > providerStart, 'Network and provider policy sources exist');
   return workerSource.slice(networkStart, networkEnd) + '\n' + workerSource.slice(providerStart, providerEnd);
 })();
-const codeDefinitions = extract(workerSource, 'const CODE_MODEL_ID =', 'const codeGhHeaders =');
+const codeDefinitions = extract(workerSource, 'const CODE_OR_MODELS =', 'const codeGhHeaders =');
 
 function loadCodeLLM(respond = () => success()) {
   const calls = [];
@@ -886,9 +886,9 @@ test('codeLLM: only retired provider keys produce no fetch calls and no usable r
 test('codeLLM: OpenRouter code models remain first and Groq models are available as fallback', async () => {
   const { subject, calls } = loadCodeLLM(() => failure());
   const expected = [
-    'particle-ai/particle-1:free',
-    'baidu/ernie-5.5-flash-preview:free',
-    'nvidia/nemotron-3.5-super-vl:free'
+    'z-ai/glm-5.3:free',
+    'meta/muse-ember-1.1:free',
+    'nvidia/nemotron-3.5-lightning:free'
   ];
   assert.deepEqual(Array.from(subject.CODE_OR_MODELS), expected);
   assert.deepEqual(Array.from(subject.CODE_GROQ_MODELS), ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
@@ -1100,8 +1100,7 @@ test('frontend: code mode preserves supported providers without retired aliases'
   assert.deepEqual(menu.list.querySelectorAll('.om-model-sub')[0].children.map(option => option.title), [
     '按默认顺序自动选',
     'openai/gpt-oss-120b',
-    'openai/gpt-oss-20b',
-    'qwen/qwen3.8-27b'
+    'openai/gpt-oss-20b'
   ]);
   for (const provider of ['Groq', 'OpenRouter', 'Gemini']) assertButtonAvailable(menu.buttons.get(provider));
 });

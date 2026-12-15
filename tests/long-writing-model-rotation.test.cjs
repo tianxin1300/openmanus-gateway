@@ -72,7 +72,7 @@ test('the diagnostic probe tests eight active providers serially and marks GitHu
   assert.match(probe, /const PROBE_SRCS = \["Groq", "Gemini", "OpenRouter", "NVIDIA", "Zhipu", "Coze", "Volcano", "Dify"\]/);
   assert.match(probe, /source: "GitHub Models", ok: false, status: "retired"/);
   assert.match(probe, /GitHub Models 已退役；未发起请求/);
-  assert.match(probe, /meta\) === "1"/);
+  assert.match(probe, /url\.searchParams\.get\("meta"\) === "1"/);
   assert.doesNotMatch(probe, /models\.github\.ai|GH_PAT|POE_API_KEY|POE_KEYS|Kaggle|TOTER/);
   assert.match(probe, /for \(const name of PROBE_SRCS\)/);
   assert.doesNotMatch(probe, /Promise\.all/);
