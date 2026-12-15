@@ -108,12 +108,12 @@ test('callback verifies the GitHub installation, binds it to the initiating prod
 
 test('callback rejects a spoofed installation ID that the OAuth user cannot access', async () => {
   const { githubAppRoute } = await githubAppModule;
-  const kv = memoryKV(), e = env(kv), mock = githubMock({ authorizedInstallations: [] });
+  const kv = memoryKV(), e = env(kv), mock = githubMock();
   const originalFetch = globalThis.fetch; globalThis.fetch = mock.fetchMock;
   try {
     const start = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-spoof');
     const installUrl = new URL((await start.json()).install_url);
-    const callbackUrl = 'https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + installUrl.searchParams.get('state');
+    const callbackUrl = 'https://gateway.test/api/github/app/callback?installation_id=9002&code=oauth-code-12345678&state=' + installUrl.searchParams.get('state');
     const response = await githubAppRoute(new Request(callbackUrl), e, null);
     assert.equal(response.status, 403);
     assert.equal([...kv.values.keys()].some(key => key.startsWith('github:app:installation:v1:')), false);
