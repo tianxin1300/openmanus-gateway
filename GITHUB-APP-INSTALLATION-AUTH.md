@@ -23,7 +23,7 @@
 - **Contents: Read-only** — 核对受信 Relay workflow 的精确 Git blob SHA；不允许 App 写入仓库内容。
 - **Metadata: Read-only** — GitHub 默认必需权限。
 
-其他 Repository / Organization / Account permissions 全部保持 No access。不要增加 Contents write、Administration、Workflows以外的权限。
+其他 Repository / Organization / Account permissions 全部保持 No access。不要增加 Contents write、Administration 或任何与本流程无关的权限。
 
 启用 “Request user authorization (OAuth) during installation” 后，用户安装 App 时会走 GitHub App OAuth 授权并回到上面的 Callback URL。该流程不是传统 GitHub OAuth App；Client ID/Client Secret 是 GitHub App 自己的凭据。GitHub 官方说明：启用该选项后 Setup URL 不可用，回调地址用于用户授权完成后的跳转。<https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration>
 
@@ -52,10 +52,10 @@
 
 1. 用户必须先登录聚合体；后端生成 256-bit 随机 `state`，存入 KV，10 分钟过期且只能使用一次，并绑定当前产品用户。
 2. 前端跳转 GitHub App installation 页面。GitHub 完成安装和用户 OAuth 授权后回调本 Worker。
-3. 后端交换 OAuth code，读取 GitHub 当前用户身份，并调用 `GET /user/installations`，确认该用户确实有权访问回调携带的 installation ID，且 installation 属于本 App。**只信任 URL 中的 installation_id 不够。**
+3. 后端交换 OAuth code，读取 GitHub 当前用户身份，并调用 `GET /user/installations`，确认该用户确实有权访问属于本 App 的 Installation。若回调包含 `installation_id`，必须在用户可访问列表中精确匹配；若未包含，则仅在该 GitHub 用户对本 App 恰好只有一个 Installation 时自动选择，多个 Installation 返回 409，不猜测、不自动挑选。**绝不只信任 URL 中的 installation_id。**
 4. 后端用 App JWT 获取 Installation Token；Installation Token 不持久化。OAuth user access token 只用于回调身份/Installation 归属验证，验证后即丢弃，不保存。
 5. 仓库列表由 GitHub 当前 Installation API 返回。用户在产品界面勾选的仓库 ID 另存于服务端 KV；不能仅靠 localStorage 或前端传参授权。
-6. 每次读取列表、保存选择和触发 workflow，服务端重新验证 installation、账户、仓库当前访问范围和用户已保存选择。撤销、失效、未选中或超出安装范围全部 Default Deny。
+6. 每个产品用户当前只绑定一个 GitHub App Installation；每次读取列表、保存选择和触发 workflow，服务端重新验证 installation、账户、仓库当前访问范围和用户已保存选择。撤销、失效、未选中或超出安装范围全部 Default Deny。
 7. 当前“运行验证”入口只触发仓库默认分支上的 `verify-project.yml`，固定先调用 `controlled-workflow-dispatch-relay.yml`；前端不能指定任意 workflow 或任意 ref。
 
 ## 4. 受控 Relay 的跨仓库前置条件
