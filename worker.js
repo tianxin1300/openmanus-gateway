@@ -9391,7 +9391,8 @@ async function llmProbeReport(env, url) {
   };
   const rows = [];
   for (const name of PROBE_SRCS) { const started = Date.now(), r = await probeSource(name); rows.push({ source: name, ok: !!r.reply, status: r.status == null ? "error" : r.status, configured: r.configured !== false && r.status !== "not_configured", ms: r.ms == null ? Date.now() - started : r.ms, model: r.model || "", reply: r.reply || "", ...(r.error_raw ? { error_raw: r.error_raw } : {}) }); }
-  return json({ ok: true, at: new Date().toISOString(), prompt: "你好", execution: "serial", order: PROBE_SRCS, poe: { configured: false, status: "not_configured", error_raw: "未配置 POE_API_KEY；未发起任何 Poe 请求" }, summary: rows.filter((x) => x.ok).length + "/" + rows.length + " 个源成功回复", rows });
+  const poeConfigured = getKeys(env.POE_API_KEY).length > 0;
+  return json({ ok: true, at: new Date().toISOString(), prompt: "你好", execution: "serial", order: PROBE_SRCS, poe: { configured: poeConfigured, status: poeConfigured ? "configured_but_disabled" : "not_configured", error_raw: poeConfigured ? "检测到 POE_API_KEY，但 Poe 已从轮换摘除；未发起请求" : "未配置 POE_API_KEY；未发起任何 Poe 请求" }, summary: rows.filter((x) => x.ok).length + "/" + rows.length + " 个源成功回复", rows });
 }
 // 热榜：只取缓存里的前 n 条（各平台按名次轮流取，保证每个平台都有），给模型总结 / 写进文档的都是这一份
 async function hotTop(env, n) {
