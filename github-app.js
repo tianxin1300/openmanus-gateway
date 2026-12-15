@@ -110,6 +110,7 @@ async function listInstallationRepositories(token) {
 }
 const userKey = async (user) => "github:app:installation:v1:" + await sha256(String(user || ""));
 const stateKey = async (state) => "github:app:state:v1:" + await sha256(String(state || ""));
+const launchKey = async (ticket) => "github:app:launch:v1:" + await sha256(String(ticket || ""));
 async function loadInstallation(env, user) {
   if (!env.KV) throw new Error("GitHub App state storage is unavailable");
   const record = await env.KV.get(await userKey(user), "json");
@@ -170,13 +171,45 @@ async function startConnect(env, user, url) {
   const config = appConfig(env);
   if (!config.ok) return json({ ok: false, msg: config.msg }, 503);
   if (!env.KV) return json({ ok: false, msg: "GitHub App state storage is unavailable" }, 503);
-  // Authorize the GitHub user first. This also supports an App Installation
-  // that already exists: GitHub's "installations/new" page may only update its
-  // repository selection and does not reliably restart the OAuth callback.
+  // Bind the OAuth state to the authenticated product user before leaving this Worker.
   const state = randomHex(32);
-  await env.KV.put(await stateKey(state), JSON.stringify({ version: 1, user: String(user), created_at: Date.now(), phase: "user_authorization" }), { expirationTtl: STATE_TTL });
-  const authorizationUrl = "https://github.com/login/oauth/authorize?client_id=" + encodeURIComponent(config.clientId) + "&state=" + encodeURIComponent(state);
-  return json({ ok: true, authorization_url: authorizationUrl, expires_in: STATE_TTL });
+  const callbackUrl = new URL("/api/github/app/callback", url.origin).toString();
+  await env.KV.put(await stateKey(state), JSON.stringify({
+    version: 1, user: String(user), callback_url: callbackUrl,
+    created_at: Date.now(), phase: "user_authorization"
+  }), { expirationTtl: STATE_TTL });
+  // Browser navigation cannot attach the product Bearer token. A separate
+  // single-use launch ticket lets the authenticated POST create state, then
+  // sends the browser to this Worker endpoint for the GitHub redirect.
+  const ticket = randomHex(32);
+  await env.KV.put(await launchKey(ticket), JSON.stringify({ version: 1, state }), { expirationTtl: STATE_TTL });
+  const launchUrl = new URL("/api/github/app/install", url.origin);
+  launchUrl.searchParams.set("ticket", ticket);
+  return json({ ok: true, install_url: launchUrl.toString(), expires_in: STATE_TTL });
+}
+async function launchInstall(env, url) {
+  const ticket = String(url.searchParams.get("ticket") || "");
+  if (!/^[a-f0-9]{64}$/.test(ticket) || !env.KV) return new Response("GitHub App install launch rejected.", { status: 400 });
+  const key = await launchKey(ticket);
+  let launch;
+  try { launch = await env.KV.get(key, "json"); }
+  catch { return new Response("GitHub App state storage unavailable.", { status: 503 }); }
+  if (!launch || launch.version !== 1 || !/^[a-f0-9]{64}$/.test(String(launch.state || ""))) {
+    return new Response("GitHub App install launch expired or already used. Return to the app and connect again.", { status: 400 });
+  }
+  await env.KV.delete(key);
+  const pending = await env.KV.get(await stateKey(launch.state), "json");
+  if (!pending || pending.version !== 1 || !pending.user || Date.now() - Number(pending.created_at || 0) > STATE_TTL * 1000) {
+    return new Response("GitHub App authorization state expired. Return to the app and connect again.", { status: 400 });
+  }
+  const config = appConfig(env);
+  if (!config.ok) return new Response(config.msg, { status: 503 });
+  const authorize = new URL("https://github.com/login/oauth/authorize");
+  authorize.searchParams.set("client_id", config.clientId);
+  authorize.searchParams.set("redirect_uri", String(pending.callback_url || ""));
+  authorize.searchParams.set("state", launch.state);
+  authorize.searchParams.set("allow_signup", "false");
+  return Response.redirect(authorize.toString(), 302);
 }
 async function callback(request, env, url) {
   const state = String(url.searchParams.get("state") || "");
@@ -201,7 +234,7 @@ async function callback(request, env, url) {
     const tokenResponse = await fetch("https://github.com/login/oauth/access_token", {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "openmanus-gateway-github-app" },
-      body: new URLSearchParams({ client_id: config.clientId, client_secret: config.clientSecret, code })
+      body: new URLSearchParams({ client_id: config.clientId, client_secret: config.clientSecret, code, redirect_uri: String(pending.callback_url || "") })
     });
     const oauth = await tokenResponse.json().catch(() => ({}));
     if (!tokenResponse.ok || !oauth.access_token) throw new Error("GitHub OAuth code exchange failed");
@@ -347,8 +380,9 @@ async function dispatch(env, user, request) {
 export async function githubAppRoute(request, env, user, url = new URL(request.url)) {
   const path = url.pathname;
   if (path === "/api/github/app/callback" && request.method === "GET") return callback(request, env, url);
+  if (path === "/api/github/app/install" && request.method === "GET") return launchInstall(env, url);
   if (!user) return json({ ok: false, msg: "需要有效的聚合体登录会话" }, 401);
-  if (path === "/api/github/app/connect" && request.method === "POST") return startConnect(env, user, url);
+  if ((path === "/api/github/app/install" || path === "/api/github/app/connect") && request.method === "POST") return startConnect(env, user, url);
   if (path === "/api/github/app/status" && request.method === "GET") return status(env, user);
   if (path === "/api/github/app/repositories" && request.method === "PUT") return saveSelection(env, user, request);
   if (path === "/api/github/app/dispatch" && request.method === "POST") return dispatch(env, user, request);
