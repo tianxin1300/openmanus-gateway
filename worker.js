@@ -9314,9 +9314,45 @@ async function fsLLMMsgs(env, msgs, info, total, accept) {      // 多轮 messag
   });
 }
 // ===== llmprobe：8 个活动模型源串行探测；GitHub Models 仅保留退役标记，不发请求 =====
-async function llmProbeReport(env, url) {
-  const tok = String(url.searchParams.get("token") || "").trim(), want = String(env.REG_TOKEN || "").trim();
-  if (!want || tok !== want) return json({ ok: false, msg: "token 不对：要 ?token=REG_TOKEN（Worker 没配 REG_TOKEN 就用不了）" }, 403);
+const GITHUB_OIDC_ISSUER = "https://token.actions.githubusercontent.com";
+const GITHUB_OIDC_AUDIENCE = "openmanus-llmprobe";
+const GITHUB_OIDC_JWKS_URL = GITHUB_OIDC_ISSUER + "/.well-known/jwks";
+async function verifyLlmProbeGitHubOidc(request) {
+  try {
+    const match = String(request.headers.get("Authorization") || "").match(/^Bearer ([A-Za-z0-9._-]+)$/);
+    if (!match) return false;
+    const token = match[1], parts = token.split(".");
+    if (parts.length !== 3) return false;
+    const decode = (part) => {
+      const normalized = part.replace(/-/g, "+").replace(/_/g, "/");
+      const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+      return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(padded), (c) => c.charCodeAt(0))));
+    };
+    const header = decode(parts[0]), claims = decode(parts[1]);
+    if (header.alg !== "RS256" || typeof header.kid !== "string") return false;
+    const now = Math.floor(Date.now() / 1000);
+    if (claims.iss !== GITHUB_OIDC_ISSUER ||
+        !(Array.isArray(claims.aud) ? claims.aud.includes(GITHUB_OIDC_AUDIENCE) : claims.aud === GITHUB_OIDC_AUDIENCE) ||
+        claims.repository !== "tianxin1300/openmanus-gateway" ||
+        claims.ref !== "refs/heads/main" ||
+        claims.workflow_ref !== "tianxin1300/openmanus-gateway/.github/workflows/verify-llmprobe.yml@refs/heads/main" ||
+        claims.event_name !== "workflow_dispatch" ||
+        !Number.isFinite(claims.exp) || claims.exp <= now ||
+        (Number.isFinite(claims.nbf) && claims.nbf > now + 30)) return false;
+    const jwksResponse = await fetch(GITHUB_OIDC_JWKS_URL, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000) });
+    if (!jwksResponse.ok) return false;
+    const jwks = await jwksResponse.json();
+    const jwk = (jwks.keys || []).find((key) => key.kid === header.kid && key.kty === "RSA" && key.use === "sig" && (!key.alg || key.alg === "RS256"));
+    if (!jwk) return false;
+    const publicKey = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+    const normalizedSignature = parts[2].replace(/-/g, "+").replace(/_/g, "/");
+    const signature = Uint8Array.from(atob(normalizedSignature + "=".repeat((4 - normalizedSignature.length % 4) % 4)), (c) => c.charCodeAt(0));
+    return await crypto.subtle.verify("RSASSA-PKCS1-v1_5", publicKey, signature, new TextEncoder().encode(parts[0] + "." + parts[1]));
+  } catch { return false; }
+}
+async function llmProbeReport(env, url, request) {
+  if (!String(env.REG_TOKEN || "").trim()) return json({ ok: false, msg: "Worker REG_TOKEN 未配置" }, 503);
+  if (!await verifyLlmProbeGitHubOidc(request)) return json({ ok: false, msg: "GitHub Actions OIDC identity rejected" }, 403);
   const PROBE_REVISION = "llmprobe-2026-12-15-retired-github-models-v1";
   if (url.searchParams.get("meta") === "1") return json({ ok: true, probe_revision: PROBE_REVISION, providers: ["Groq", "Gemini", "OpenRouter", "NVIDIA", "Zhipu", "GitHub Models (retired)", "Coze", "Volcano", "Dify"] });
   const PROBE_MS = 30000, probeMsgs = [{ role: "user", content: "你好" }];
@@ -12464,7 +12500,7 @@ async function handle(request, env, ctx) {
     if (path === "/api/feishu/oauth/start" && request.method === "GET") return await feishuOAuthStart(request, env);      // v99i：用户授权入口（链接由机器人发给用户，10 分钟有效）
     if (path === "/api/feishu/oauth/callback" && request.method === "GET") return await feishuOAuthCallback(request, env, ctx);      // v99i：授权回调（开放平台“重定向 URL”要登记这个地址）
     if (path === "/api/feishu/selftest" && request.method === "GET") return await feishuSelfTest(request, env);      // v96：不用去群里试，直接自检解密 + @ 清洗
-    if (path === "/api/debug/llmprobe" && request.method === "GET") return await llmProbeReport(env, url);      // v99z 模型探针：逐源试“在线?”，要 ?token=REG_TOKEN
+    if (path === "/api/debug/llmprobe" && request.method === "GET") return await llmProbeReport(env, url, request);      // GitHub Actions OIDC protected live model probe
     if ((path === "/openmanus_tools.yaml" || path === "/openmanus_tools.yml") && (request.method === "GET" || request.method === "HEAD")) return new Response(request.method === "HEAD" ? null : OPENMANUS_TOOLS_YAML, { headers: { "Content-Type": "text/yaml; charset=utf-8", "Content-Disposition": "inline; filename=\"openmanus_tools.yaml\"", "Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*" } });
     const stored = env.KV ? await env.KV.get("agg") : null;
     const AGG = (stored || env.AGG_URL || "").replace(/\/$/, "");
