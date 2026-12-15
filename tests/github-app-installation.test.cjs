@@ -4,7 +4,9 @@ const assert = require('node:assert/strict');
 const { webcrypto, generateKeyPairSync } = require('node:crypto');
 globalThis.crypto = webcrypto;
 
-const { githubAppRoute } = await import('../github-app.js');
+let githubAppRoute;
+const githubAppModule = import('../github-app.js').then(module => { githubAppRoute = module.githubAppRoute; });
+test.before(async () => { await githubAppModule; });
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' });
 
