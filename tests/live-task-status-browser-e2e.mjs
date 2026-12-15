@@ -24,7 +24,7 @@ const prompt = "请用中文完成一篇不少于2200个汉字的长文，主题
 // no SSE event is fabricated or altered.
 let idlePauseMs = 0;
 let proxiedResponseBody = "";
-const diagnostics = { post: null, response: null, sse_first_events_raw: "", frontend_event_callback_count: 0, console_errors: [], page_errors: [], failure: null, panel_dom: "" };
+const diagnostics = { browser_post: null, proxy_post: null, response: null, sse_first_events_raw: "", frontend_event_callback_count: 0, console_errors: [], page_errors: [], failure: null, panel_dom: "" };
 const safeHeaders = headers => Object.fromEntries(Object.entries(headers || {}).map(([key, value]) => [key, /authorization|cookie|token|secret/i.test(key) ? (value ? "[REDACTED; present]" : "") : String(value).slice(0, 2000)]));
 const tlsDir = fs.mkdtempSync(path.join(os.tmpdir(), "live-task-proxy-tls-"));
 const tlsKeyPath = path.join(tlsDir, "key.pem");
@@ -44,7 +44,7 @@ const proxyServer = https.createServer({ key: fs.readFileSync(tlsKeyPath), cert:
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const requestBody = Buffer.concat(chunks).toString("utf8");
-    diagnostics.post = { emitted: true, proxy_url: req.url, method: req.method, headers: safeHeaders(req.headers), body: requestBody.slice(0, 12000) };
+    diagnostics.proxy_post = { emitted: true, proxy_url: req.url, method: req.method, headers: safeHeaders(req.headers), body: requestBody.slice(0, 12000) };
     const headers = { "Content-Type": req.headers["content-type"] || "application/json", "Accept": req.headers.accept || "text/event-stream", "Origin": origin };
     for (const key of ["authorization", "cookie", "x-request-id"]) if (req.headers[key]) headers[key] = req.headers[key];
     const upstream = await fetch(workerUrl + "/v1/chat/completions", { method: "POST", headers, body: Buffer.concat(chunks) });
@@ -101,7 +101,7 @@ const page = await context.newPage();
 page.on("console", message => { if (message.type() === "error") diagnostics.console_errors.push(message.text().slice(0, 2000)); });
 page.on("pageerror", error => diagnostics.page_errors.push(String(error?.stack || error).slice(0, 4000)));
 page.on("request", request => {
-  if (request.url().includes("/v1/chat/completions") && request.method() === "POST") diagnostics.post = {
+  if (request.url().includes("/v1/chat/completions") && request.method() === "POST") diagnostics.browser_post = {
     emitted: true, url: request.url(), method: request.method(), headers: safeHeaders(request.headers()), body: String(request.postData() || "").slice(0, 12000)
   };
 });
@@ -165,7 +165,8 @@ try {
   }, null, { timeout: 300000 });
   await page.screenshot({ path: path.join(evidenceDir, "03-task-done.png"), fullPage: false });
 
-  assert.ok(diagnostics.post, "browser must have made a real chat request to the Worker");
+  assert.ok(diagnostics.browser_post, "browser must have made a real chat request to the Worker");
+  assert.ok(diagnostics.proxy_post, "proxy must have received the browser chat request");
   assert.ok(diagnostics.response, "proxy must capture the real Worker response");
   assert.equal(diagnostics.response.status, 200, "real Worker chat request must succeed");
   assert.match(diagnostics.response.headers["content-type"] || "", /text\/event-stream/i, "browser must receive the real Worker SSE response");
@@ -271,7 +272,7 @@ try {
   if (!diagnostics.failure) {
     try { diagnostics.frontend_event_callback_count = await page.evaluate(() => window.__omTaskStatusEventCallCount || 0); } catch {}
   }
-  if (diagnostics.post || diagnostics.response) fs.writeFileSync(path.join(evidenceDir, "network-sse-diagnostics.json"), JSON.stringify(diagnostics, null, 2) + "\n");
+  if (diagnostics.browser_post || diagnostics.proxy_post || diagnostics.response) fs.writeFileSync(path.join(evidenceDir, "network-sse-diagnostics.json"), JSON.stringify(diagnostics, null, 2) + "\n");
   await context.close();
   await browser.close();
   await new Promise(resolve => proxyServer.close(resolve));
