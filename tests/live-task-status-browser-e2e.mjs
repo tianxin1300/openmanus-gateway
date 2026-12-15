@@ -71,13 +71,13 @@ try {
     let value;
     try { value = JSON.parse(joined); } catch { continue; }
     const type = eventName || value.type || "";
-    if (/^(task_|model_|token_)/.test(type)) events.push({ type, provider: value.provider || "", model: value.model || "", error_code: value.error_code ?? null, total_chars: value.total_chars ?? value.chars_written ?? null });
+    if (/^(task_|model_|token_)/.test(type)) events.push({ type, task_id: value.task_id || "", provider: value.provider || "", model: value.model || "", error_code: value.error_code ?? null, total_chars: value.total_chars ?? value.chars_written ?? null });
     const delta = value.choices?.[0]?.delta?.content;
     if (typeof delta === "string") output += delta;
   }
   const done = events.findLast(x => x.type === "task_done");
   assert.ok(done, "real browser request must receive task_done");
-  const outputChars = Array.from(output).length;
+  const outputChars = output.length;
   assert.ok(outputChars >= 2000, "real browser task must return at least 2000 characters; got " + outputChars);
   assert.equal(Number(done.total_chars), outputChars, "task_done count must equal the actual streamed result character count");
 
