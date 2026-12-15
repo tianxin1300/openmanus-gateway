@@ -1,6 +1,5 @@
 // openmanus-gateway v99y：一个脑子。飞书消息不再自己猜意图，直接调前端同一个 runWorkChat（同一份 WORK_SYSTEM_PROMPT / 同一个模型轮换 / 同一张 FS_TOOLS）。选哪个工具完全由模型自己定：代码里没有关键词分流、没有白名单、没有预调工具，只给任务结构（工具表 + 会话态 + 多轮循环 + 最终自由文本）。删掉飞书先猜意图那层 / 关键词 if-else / 写文档先搜一遍 / 待办提醒与待办表混用。
 // v100：新增「代码助手」（CODE_SYSTEM_PROMPT / codeLLM / codeAssist，OpenRouter 免费代码模型 → Groq llama-3.3-70b 兜底；可经 GitHub REST 读写文件）。其余代码一行没改。
-// v102/v103：新增备用模型「肖恩AI」(go.toter.me，OpenAI 兼容)：环境变量 TOTER_API_KEY（必填）/ TOTER_BASE（主接口）/ TOTER_BASE_BACKUP（备用接口）/ TOTER_MODELS。排在火山豆包之后，前面的都不通才用。口令“测试备用 toter”可单独测试。
 // v105：代码模式改成“前端开关 + 对话记忆”：请求带 code_mode:true 就一定进代码模式（不再猜措辞），追问只问一个问题并留在代码模式里；新增 /api/code/pending、/api/code/confirm 给前端 studio.js 的预览面板（推 / 不推按钮）用。
 // v99w：1101 已定位修好，恢复模块顶层直接执行；表全从 FEISHU_BITABLE_TABLES 变量读；读信类代码整体移除。
 // v99u：写操作一轮超过 FS_MAX_WRITES(10) 次不直接停，改成问用户“还要继续写吗”，确认后接着写。
@@ -449,7 +448,6 @@ const CODE_NVIDIA_MODELS = [
 const CODE_PUSH_LIMIT = 40000;   // 被改的原文件超过这个字数，不让模型整份重写，也不推送
 async function codeLLM(env, msgs, budgetMs) {
   const tried = [], t0 = Date.now(), budget = Math.max(15000, Number(budgetMs) || 110000), targets = [];
-  // 代码模式不使用肖恩AI（Toter）；普通聊天的供应商配置保持不变。
   for (const m of [...new Set([...getKeys(env.CODE_MODELS), ...CODE_OR_MODELS])]) targets.push({ name: "OpenRouter", url: "https://openrouter.ai/api/v1/chat/completions", keys: getKeys(env.OPENROUTER_KEYS), model: m });
   for (const m of CODE_GROQ_MODELS) targets.push({ name: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", keys: getKeys(env.GROQ_KEYS || env.GROQ_API_KEY), model: m });
   for (const m of CODE_NVIDIA_MODELS) targets.push({ name: "NVIDIA", url: "https://integrate.api.nvidia.com/v1/chat/completions", keys: getKeys(env.NVIDIA_KEYS), model: m });
@@ -4599,7 +4597,7 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
 // 前端带 stream:true → SSE 流式(每 5 秒心跳)；老前端不带 → 一整段 JSON(等待时发空格保活)
 // 需要：KV 绑定(变量名 KV)、REG_TOKEN；可选：GROQ_KEYS / OPENROUTER_KEYS / GEMINI_KEYS(逗号分隔)、AGG_URL、
 //       REQUIRE_LOGIN=1(开启后对话也必须带登录 token)
-// v93 备用模型（Key 只放环境变量，代码里没有）：Poe = POE_API_KEY + 可选 POE_MODELS(逗号分隔，默认 GPT-4o-mini,Gemini-2.5-Flash)；Coze = COZE_API_TOKEN + COZE_BOT_ID + COZE_API_BASE(默认 https://api.coze.cn)；火山豆包 = VOLCANO_API_KEY + 可选 VOLCANO_MODEL(默认 doubao-seed-1.6-flash)；v102 肖恩AI = TOTER_API_KEY + 可选 TOTER_BASE(主接口，默认 https://speed25.toter.me) + 可选 TOTER_BASE_BACKUP(备用接口，默认 https://api-119.supxh.in) + 可选 TOTER_MODELS(默认 gemini-3.8-flash,gemini-3.5-flash)。
+// 备用模型：Coze 与火山豆包使用各自环境变量配置。
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS",
@@ -5067,7 +5065,7 @@ async function feishuRead(env, f) {
 const MODEL_PROVIDER_HOSTS = new Set([
   "api.groq.com", "openrouter.ai", "api.cerebras.ai", "api.deepseek.com", "open.bigmodel.cn",
   "integrate.api.nvidia.com", "generativelanguage.googleapis.com", 
-  "ark.cn-beijing.volces.com", "speed25.toter.me", "api-119.supxh.xin", "api.anthropic.com",
+  "ark.cn-beijing.volces.com", "api.anthropic.com",
   "api.coze.cn", "api.coze.com", "fanyi-api.baidu.com", "openapi.youdao.com",
   "api-inference.huggingface.co", "image.pollinations.ai"
 ]);
@@ -5075,7 +5073,7 @@ function modelProviderUrl(raw, provider = "") {
   let target;
   try { target = new URL(String(raw)); } catch { throw new Error("模型供应商 URL 无效"); }
   const host = target.hostname.toLowerCase();
-  const configuredProvider = ["Toter", "Toter2", "Coze", "Dify", "Tgmeng", "ShanghaiBus", "GitHubModels"].includes(String(provider));
+  const configuredProvider = ["Coze", "Dify", "Tgmeng", "ShanghaiBus", "GitHubModels"].includes(String(provider));
   const privateOrLocal = rpPrivate(host) || host.includes(":") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
   if (target.protocol !== "https:" || target.username || target.password || target.port || target.hash || privateOrLocal ||
       (!MODEL_PROVIDER_HOSTS.has(host) && !configuredProvider)) {
@@ -5282,19 +5280,6 @@ async function claudeStream(key, model, system, messages, emit) {
 const RIVA_MODEL = "nvidia/riva-translate-4b-instruct-v2";   // v29：翻译专用，不进聊天模型排队，见 rivaTranslate()
 const VOLCANO_DEFAULT_MODELS = ["doubao-seed-1.6-flash"];   // v93：火山方舟（豆包）。想换模型/接入点在环境变量 VOLCANO_MODEL 里填，逗号分隔
 const volcanoModels = (env) => { const l = getKeys(env && env.VOLCANO_MODEL); return l.length ? l : VOLCANO_DEFAULT_MODELS; };
-// v102：肖恩AI（go.toter.me，OpenAI 兼容中转站）。Key 只放环境变量 TOTER_API_KEY（多个用逗号分隔）；可选 TOTER_BASE（主接口，默认 https://speed25.toter.me）、TOTER_BASE_BACKUP（备用接口，默认 https://api-119.supxh.xin）、TOTER_MODELS（逗号分隔，默认使用下方列表）。
-// TOTER_BASE 可以填到 host（自动补 /v1/chat/completions）、填到 /v1（自动补 /chat/completions），或直接填完整的 …/chat/completions 地址。
-const TOTER_DEFAULT_BASE = "https://speed25.toter.me";   // 主接口
-const TOTER_BACKUP_BASE = "https://api-119.supxh.xin";   // 备用接口（主接口不通时自动换它，用同一个 TOTER_API_KEY；地址可用 TOTER_BASE_BACKUP 改）
-const TOTER_DEFAULT_MODELS = [
-  "gemini-3.8-flash", "gemini-3.5-flash",
-  "deepseek-v4.1-flash", "入梦 Flash", "gemini-3-flash", "gemini-2.5-pro", "gemini-3.1-pro",
-  "claude-sonnet-4-5", "claude-opus-4-5"
-];
-const toterModels = (env) => { const l = getKeys(env && env.TOTER_MODELS); return l.length ? l : TOTER_DEFAULT_MODELS; };
-const toterBuild = (base) => { let b = String(base).trim().replace(/\/+$/, ""); if (/\/chat\/completions$/.test(b)) return b; if (!/\/v1$/.test(b)) b += "/v1"; return b + "/chat/completions"; };
-const toterUrl = (env) => toterBuild((env && env.TOTER_BASE) || TOTER_DEFAULT_BASE);
-const toterUrl2 = (env) => toterBuild((env && env.TOTER_BASE_BACKUP) || TOTER_BACKUP_BASE);
 const EXTRA = [
     { name: "Cerebras", url: "https://api.cerebras.ai/v1/chat/completions", keys: "CEREBRAS_KEYS", models: ["llama-3.3-70b"], max: 8192 },
     { name: "DeepSeek", url: "https://api.deepseek.com/chat/completions", keys: "DEEPSEEK_KEYS", models: ["deepseek-chat"], max: 8192 },
@@ -5315,15 +5300,13 @@ const EXTRA = [
     // GitHubModels 已移除：models.github.ai 对所有请求（含 /catalog/models、无鉴权、假 token）一律回 200 + text/plain "OK"，
     // models.inference.ai.azure.com 无 DNS 记录（Cloudflare 530 / error 1016）——两个入口都不可用，等官方修好再加回
     { name: "Volcano", url: "https://ark.cn-beijing.volces.com/api/v3/chat/completions", keys: "VOLCANO_API_KEY", models: VOLCANO_DEFAULT_MODELS, max: 8192, ms: 10000 },   // v93 备用：火山豆包，只放环境变量 VOLCANO_API_KEY
-    { name: "Toter", url: TOTER_DEFAULT_BASE + "/v1/chat/completions", keys: "TOTER_API_KEY", models: TOTER_DEFAULT_MODELS, max: 8192, ms: 10000 },
-    { name: "Toter2", url: TOTER_BACKUP_BASE + "/v1/chat/completions", keys: "TOTER_API_KEY", models: TOTER_DEFAULT_MODELS, max: 8192, ms: 10000 },   // v103：肖恩AI 备用接口   // v102 备用：肖恩AI，只放环境变量 TOTER_API_KEY（真正调用时地址/模型取 toterUrl / toterModels）
   ];
 
 // 前端“模型”面板发来的 provider 名 → 内部来源名
-const PROVIDER_ALIAS = { groq: "Groq", gemini: "Gemini", openrouter: "OpenRouter", nvidia: "NVIDIA", "英伟达": "NVIDIA", zhipu: "Zhipu", "智谱": "Zhipu", cerebras: "Cerebras", deepseek: "DeepSeek", claude: "Claude", coze: "Coze", "扣子": "Coze", volcano: "Volcano", "火山": "Volcano", "火山豆包": "Volcano", "豆包": "Volcano", doubao: "Volcano", toter: "Toter", "肖恩": "Toter", "肖恩ai": "Toter", toter2: "Toter2", "肖恩ai备用": "Toter2" };
+const PROVIDER_ALIAS = { groq: "Groq", gemini: "Gemini", openrouter: "OpenRouter", nvidia: "NVIDIA", "英伟达": "NVIDIA", zhipu: "Zhipu", "智谱": "Zhipu", cerebras: "Cerebras", deepseek: "DeepSeek", claude: "Claude", coze: "Coze", "扣子": "Coze", volcano: "Volcano", "火山": "Volcano", "火山豆包": "Volcano", "豆包": "Volcano", doubao: "Volcano" };
 const normProvider = (p) => PROVIDER_ALIAS[String(p || "").toLowerCase().replace(/\s+/g, "")] || "";
 // 供应商轮换列表：Poe 未配置并已摘除，Kaggle 不参与任何模型轮换。
-const SRC_ORDER = ["Groq", "OpenRouter", "Cerebras", "DeepSeek", "Zhipu", "NVIDIA", "Gemini", "Coze", "Volcano", "Toter", "Toter2", "CFAI", "Claude"];
+const SRC_ORDER = ["Groq", "OpenRouter", "Cerebras", "DeepSeek", "Zhipu", "NVIDIA", "Gemini", "Coze", "Volcano", "CFAI", "Claude"];
 // v101：GitHub Models 摘掉——两个入口都不可用（详见 EXTRA 里的说明），探针退回 7 源
 const AUTO_SKIP = new Set([]);
 
@@ -5586,7 +5569,7 @@ async function mtRun(one, env, text, to, gap) {
   return outs.join("\n");
 }
 // v95：翻译主力 = 聚合体模型（Groq gpt-oss-120b → OpenRouter → Gemini，跟聊天同一套）；百度 → 有道 → Riva 只在聚合体都没返回时才用
-const AGG_TR_SKIP = ["Cerebras", "DeepSeek", "Zhipu", "NVIDIA", "Coze", "Volcano", "Toter", "Toter2", "CFAI", "Claude"];   // 只留 Groq / OpenRouter / Gemini
+const AGG_TR_SKIP = ["Cerebras", "DeepSeek", "Zhipu", "NVIDIA", "Coze", "Volcano", "CFAI", "Claude"];   // 只留 Groq / OpenRouter / Gemini
 function trDir(text) { return cjkRatio(String(text || "")) > 0.5 ? "en" : "zh"; }   // 中文 > 50% 当中文翻英文；否则当英文翻中文
 async function aggTranslate(env, text, to) {
   const srcLang = to === "en" ? "中文" : "英文", dstLang = to === "en" ? "英文" : "简体中文";
@@ -5756,14 +5739,12 @@ async function runBackupTest(env, msgs, which) {
   const defs = [
     { id: "Coze", label: "Coze", ok: () => !!(env.COZE_API_TOKEN && env.COZE_BOT_ID), miss: "COZE_API_TOKEN / COZE_BOT_ID" },
     { id: "Volcano", label: "火山豆包", ok: () => getKeys(env.VOLCANO_API_KEY).length > 0, miss: "VOLCANO_API_KEY" },
-    { id: "Toter", label: "肖恩AI", ok: () => getKeys(env.TOTER_API_KEY).length > 0, miss: "TOTER_API_KEY" },
-    { id: "Toter2", label: "肖恩AI（备用接口）", ok: () => getKeys(env.TOTER_API_KEY).length > 0, miss: "TOTER_API_KEY" }
   ].filter((d) => !which || d.id === which);
   const lines = [];
   for (const d of defs) {
     if (!d.ok()) { lines.push("- " + d.label + "：❌ 没配置 " + d.miss); continue; }
     let r = null; try { r = await tryAllFree(msgs, env, async () => {}, false, d.id, { raw: true, noBreaker: true, skip: SRC_ORDER.filter((x) => x !== d.id) }); } catch {}
-    lines.push(r && r.text ? "- " + d.label + "：✅ " + String(r.text).replace(/\s+/g, " ").slice(0, 120) + "（这次是 " + String(r.from).replace(/^Volcano/, "火山豆包").replace(/^Toter2/, "肖恩AI备用接口").replace(/^Toter/, "肖恩AI") + " 回答的）" : "- " + d.label + "：❌ 没有回答（Key 不对 / 机器人没发布成 API / 模型名不对 / 超时）");
+    lines.push(r && r.text ? "- " + d.label + "：✅ " + String(r.text).replace(/\s+/g, " ").slice(0, 120) + "（这次是 " + String(r.from).replace(/^Volcano/, "火山豆包") + " 回答的）" : "- " + d.label + "：❌ 没有回答（Key 不对 / 机器人没发布成 API / 模型名不对 / 超时）");
   }
   return "【测试备用】\n" + lines.join("\n");
 }
@@ -5781,8 +5762,6 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
     ...Object.fromEntries(EXTRA.map((p) => [p.name, { url: p.url, keys: p.keys, models: p.models, trim: true, ms: p.ms, body: (m, ms) => ({ model: m, messages: ms, temperature: 0.3, max_tokens: p.max }) }]))
   };
   oai.Volcano = { ...oai.Volcano, models: volcanoModels(env) };
-  oai.Toter = { ...oai.Toter, models: toterModels(env), url: toterUrl(env) };   // v102
-  oai.Toter2 = { ...oai.Toter2, models: toterModels(env), url: toterUrl2(env) };   // v103：备用接口，同 Key、同模型清单
   oai.Zhipu = { ...oai.Zhipu, nsMs: 20000 };   // v98e-tools：非流式（飞书群问答）智谱最多等 20 秒，不再默认等 60 秒；网页流式不受影响   // v93：火山模型可用 VOLCANO_MODEL 改
   // 用户在前端选了供应商 + 具体模型：先试这个模型，通了就用；不通再按原来的顺序兜底
   const skipSet = new Set(opts.skip || []);   // v93：只给“测试备用”口令用，跳过指定来源
@@ -9339,7 +9318,7 @@ async function llmProbeReport(env, url) {
   const tok = String(url.searchParams.get("token") || "").trim(), want = String(env.REG_TOKEN || "").trim();
   if (!want || tok !== want) return json({ ok: false, msg: "token 不对：要 ?token=REG_TOKEN（Worker 没配 REG_TOKEN 就用不了）" }, 403);
   const PROBE_MS = 30000, probeMsgs = [{ role: "user", content: "你好" }];
-  const PROBE_SRCS = ["Groq", "Gemini", "OpenRouter", "Toter", "NVIDIA", "Zhipu", "GitHub Models", "Coze", "Volcano", "Dify"];
+  const PROBE_SRCS = ["Groq", "Gemini", "OpenRouter", "NVIDIA", "Zhipu", "GitHub Models", "Coze", "Volcano", "Dify"];
   const mask = (raw, key) => { let v = String(raw == null ? "" : raw); if (key) v = v.split(String(key)).join("***"); return v.replace(/Bearer\s+[A-Za-z0-9._\-]{8,}/gi, "Bearer ***").replace(/\bsk-[A-Za-z0-9._\-]{8,}/g, "sk-***").replace(/[A-Za-z0-9_\-]{40,}/g, "***").replace(/\s+/g, " ").trim().slice(0, 500); };
   const timeoutOf = (e) => !!e && (e.name === "TimeoutError" || e.name === "AbortError" || /timeout|aborted/i.test(String(e.message || "")));
   const fail = (status, raw, key) => ({ status: status == null ? "error" : status, error_raw: mask(raw, key) || ("HTTP " + status) });
@@ -9378,7 +9357,6 @@ async function llmProbeReport(env, url) {
     if (name === "Gemini") return await probeGemini();
     if (name === "Coze") return await probeCoze();
     if (name === "Dify") return await probeDify();
-    if (name === "Toter") return await probeCompat(name, { url: toterUrl(env), provider: "Toter", keyEnv: "TOTER_API_KEY", model: toterModels(env)[0] });
     if (name === "GitHub Models") return await probeCompat(name, { url: "https://models.github.ai/inference/chat/completions", provider: "GitHubModels", keyEnv: "GH_PAT", model: "openai/gpt-4o-mini" });
     const specs = {
       Groq: { url: "https://api.groq.com/openai/v1/chat/completions", keyEnv: "GROQ_KEYS", model: (WORK_MODELS.groq || [])[0] },
@@ -13321,7 +13299,6 @@ async function handle(request, env, ctx) {
         { id: "智谱", name: "智谱", models: ex("Zhipu") },
         { id: "Coze", name: "Coze", models: [] },
         { id: "火山豆包", name: "火山豆包", models: volcanoModels(env) },
-        { id: "肖恩AI", name: "肖恩AI", models: toterModels(env) }
       ] });
     }
     // ---- v30 导出：/api/export/{docx|pptx|xlsx|csv|html}，纯 JS 生成，每次传完整 Markdown + part ----
@@ -14201,7 +14178,7 @@ async function handle(request, env, ctx) {
           } catch {}
           { const cognitive = await agentContextBuild(env, { user: lmUser, channel: "openai_api", includeProjectMemory: false, includePreferences: false }); if (cognitive.systemPrompt) msgs2 = mergeSys(msgs2, cognitive.systemPrompt); }   // 统一上下文构建器：OpenAI 协议保留原始消息/工具结构，记忆读取与其他入口同源
           // 口令“测试备用[Coze|火山]：你好”——只测指定的备用来源。
-          const tm = lastText.match(/^\s*测试备用\s*(coze|火山豆包|火山|豆包|volcano|toter2|toter|肖恩ai备用|肖恩ai)?\s*[:：]?\s*/i);
+          const tm = lastText.match(/^\s*测试备用\s*(coze|火山豆包|火山|豆包|volcano)?\s*[:：]?\s*/i);
           if (tm) msgs2 = stripLastUser(msgs2, tm[0], lastText.slice(tm[0].length).trim() ? "" : "你好");
           const which = tm && tm[1] ? (normProvider(tm[1]) || "") : "";
           const writingRotation = b.writing_rotation === true;
