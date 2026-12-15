@@ -5769,13 +5769,14 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
   const skipSet = new Set(opts.skip || []);   // v93：只给“测试备用”口令用，跳过指定来源
   const order = (opts.canonicalRotation ? ["OpenRouter", "Groq", "Gemini", "NVIDIA"] : (opts.providerOnly ? (requested && SRC_ORDER.includes(requested) ? [requested] : []) : (requested && SRC_ORDER.includes(requested) ? [requested, ...SRC_ORDER.filter((x) => x !== requested && !AUTO_SKIP.has(x))] : SRC_ORDER.filter((x) => !AUTO_SKIP.has(x))))).filter((x) => !skipSet.has(x));
   const pick = (name, list) => {
-    if (opts.canonicalRotation) {
-      if (name === "Groq") return WORK_MODELS.groq.filter((x) => list.includes(x));
-      if (name === "OpenRouter") return WORK_MODELS.openrouter.filter((x) => list.includes(x));
-      if (name === "NVIDIA") return ["nvidia/nemotron-3-ultra-550b-a55b", "NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4"].filter((x) => list.includes(x));
-      return [];
-    }
     if (name === requested && opts.modelOnly && opts.model) return [opts.model];
+    if (opts.canonicalRotation) {
+      const canonical = name === "Groq" ? WORK_MODELS.groq.filter((x) => list.includes(x))
+        : name === "OpenRouter" ? WORK_MODELS.openrouter.filter((x) => list.includes(x))
+        : name === "NVIDIA" ? ["nvidia/nemotron-3-ultra-550b-a55b", "NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4"].filter((x) => list.includes(x))
+        : [];
+      return name === requested && opts.model ? [opts.model, ...canonical.filter((x) => x !== opts.model)] : canonical;
+    }
     return (name === requested && opts.model) ? [opts.model, ...list.filter((x) => x !== opts.model)] : list;
   };
   // 前一个模型失败/中断后，后面的模型带着记忆“接着做”，不是重新开始
