@@ -1,0 +1,47 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
+const handlerStart = worker.indexOf('const writingRotation = b.writing_rotation === true;');
+const handlerEnd = worker.indexOf('if (!interrupted)', handlerStart);
+const handler = worker.slice(handlerStart, handlerEnd);
+const routeStart = worker.indexOf('async function tryAllFree(');
+const routeEnd = worker.indexOf('// ================= v34 连接器', routeStart);
+const route = worker.slice(routeStart, routeEnd);
+
+test('all chat requests use only Groq primary, Groq backup, Gemini, then OpenRouter', () => {
+  assert.match(handler, /canonicalRotation: !writingRotation/);
+  assert.match(worker, /canonicalRotation: true/); // hot-news validation retries use the same provider chain
+  assert.match(route, /opts\.canonicalRotation \? \["Groq", "Gemini", "OpenRouter"\]/);
+  assert.match(route, /openai\/gpt-oss-120b", "openai\/gpt-oss-20b/);
+  assert.match(route, /gemini-3\.5-flash-lite/);
+  assert.match(route, /inclusionai\/ling-3\.2-flash:free/);
+  assert.match(route, /modelOnly: opts\.canonicalRotation \|\| opts\.modelOnly/);
+});
+
+test('finish_reason=length resumes with the next provider and preserves already emitted text', () => {
+  assert.match(route, /noAutoContinue: options\.noAutoContinue === true \|\| opts\.canonicalRotation === true/);
+  assert.match(route, /opts\.canonicalRotation && r\.finish_reason === "length"/);
+  assert.match(route, /partial = all \|\| r\.text; hops\+\+; attempts\+\+; continue;/);
+  assert.match(route, /content: partial/);
+  assert.match(route, /从断开的地方直接往下写，不要重复上面已写的内容/);
+  assert.match(route, /finish_reason: r\.finish \|\| ""/);
+  assert.match(route, /candidate\.finishReason === "MAX_TOKENS" \? "length"/);
+});
+
+test('Kaggle is not invoked by any chat or model-rotation path', () => {
+  assert.equal((worker.match(/kaggleStream\(/g) || []).length, 1, 'only the unused function declaration remains');
+  assert.doesNotMatch(handler, /kaggleStream|AGG/);
+  assert.match(handler, /Kaggle 不参与任何聊天或模型轮换/);
+  assert.match(worker, /const SRC_ORDER = \["Groq", "OpenRouter", "Cerebras", "DeepSeek", "Zhipu", "NVIDIA", "Gemini"/);
+});
+
+test('the public chat path does not alter credentials, task ID generation, or deployment configuration', () => {
+  assert.match(handler, /canonicalRotation: !writingRotation/);
+  assert.match(worker, /const apiTaskId =/);
+  assert.doesNotMatch(handler, /GROQ_API_KEY\s*=|GEMINI_API_KEY\s*=|OPENROUTER_API_KEY\s*=/);
+});
