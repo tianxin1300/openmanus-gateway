@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {
   hasRunOwnershipEvidence,
+  isIntegratedBranch,
   parseE2ERef,
   referencesOpenPullRequest
 } = require('../scripts/branch-cleanup-policy.cjs');
@@ -119,4 +120,11 @@ test('manual cleanup checks out the policy helper and keeps preview/delete confi
   assert.match(cleanupWorkflow, /mode === "delete" && confirmation !== "DELETE"/);
   assert.match(cleanupWorkflow, /state: "open", per_page: 100/);
   assert.match(cleanupWorkflow, /referencesOpenPullRequest\(stillOpen, repository, item\.name\)/);
+});
+test('integrated branches are safe cleanup candidates only when their history is in main or their tree is identical', () => {
+  assert.equal(isIntegratedBranch({ comparisonStatus: 'ahead', aheadBy: 12, behindBy: 0 }), true);
+  assert.equal(isIntegratedBranch({ comparisonStatus: 'identical', aheadBy: 0, behindBy: 0 }), true);
+  assert.equal(isIntegratedBranch({ comparisonStatus: 'diverged', aheadBy: 3, behindBy: 2, branchTreeSha: 'same-tree', mainTreeSha: 'same-tree' }), true);
+  assert.equal(isIntegratedBranch({ comparisonStatus: 'behind', aheadBy: 0, behindBy: 5, branchTreeSha: 'old-tree', mainTreeSha: 'main-tree' }), false);
+  assert.equal(isIntegratedBranch({ comparisonStatus: 'diverged', aheadBy: 3, behindBy: 2, branchTreeSha: 'other-tree', mainTreeSha: 'main-tree' }), false);
 });

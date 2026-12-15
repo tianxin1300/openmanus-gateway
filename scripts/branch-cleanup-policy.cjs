@@ -98,6 +98,15 @@ function hasRunOwnershipEvidence({
     ownerCommit.parents[0].sha === run.head_sha;
 }
 
+function isIntegratedBranch({ comparisonStatus, aheadBy, behindBy, branchTreeSha, mainTreeSha }) {
+  const status = String(comparisonStatus || '').toLowerCase();
+  const ahead = Number(aheadBy);
+  const behind = Number(behindBy);
+  if (status === 'identical') return true;
+  if (status === 'ahead' && Number.isFinite(ahead) && ahead >= 0 && behind === 0) return true;
+  return !!branchTreeSha && !!mainTreeSha && branchTreeSha === mainTreeSha;
+}
+
 function referencesOpenPullRequest(pullRequests, repository, branchName) {
   return pullRequests.some(pr =>
     (pr.head?.repo?.full_name === repository && pr.head.ref === branchName) ||
@@ -107,6 +116,7 @@ function referencesOpenPullRequest(pullRequests, repository, branchName) {
 
 module.exports = {
   hasRunOwnershipEvidence,
+  isIntegratedBranch,
   parseE2ERef,
   referencesOpenPullRequest
 };
