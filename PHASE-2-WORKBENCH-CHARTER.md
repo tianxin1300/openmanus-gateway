@@ -219,9 +219,9 @@
 
 **[AGENT-ACCEPTANCE-TEST-PLAN.md](./AGENT-ACCEPTANCE-TEST-PLAN.md)**
 
-该文件包含 15 类标准、每类 20 个独立用例，共 300 个用例；每条均列明真实输入、操作步骤和明确预期结果，并要求执行时记录前置条件、清理方式、原始日志/提交/Run 等证据。范围包括原 9 类权限、幂等、多文件审核、失败清理、分支隔离、冲突、历史回滚、预览、文件审核与推送，以及新增的任务恢复、Agent 命令权限、并发编辑、自动修复、项目/个人记忆和手机编辑器。
+该文件恢复 15 类标准及 300 个用例的历史分母，并记录当前可追溯的测试锚点和缺失项；它**不包含**全部 300 条的原始 ID、输入、操作、预期结果或失败条件。每条原始用例的恢复状态必须按文件中的证据记录，未找回的继续标为 `NEEDS_RECOVERY`，不得从现有测试数量推断已恢复。
 
-**执行规则：**用例必须在隔离临时分支、专用测试仓库或非生产预览环境真实执行；不得使用 mock/stub/静态断言/模拟成功代替真实链路。每条独立记录通过、失败、阻塞或待执行。红叉必须查看原始 job 日志、定位具体失败测试并修复；不得重复提交已知失败内容。300 条全部真实通过并具备可复核证据前，不得宣称整套验收通过。
+**执行规则：**恢复历史用例须保留原始 ID、类别、真实输入、操作步骤、预期结果、失败条件、证据层级和清理后置条件；未知信息不得编造。新增加的测试须标记为新增覆盖，不得填入历史用例空缺。执行结果按准确 SHA、范围、环境和 Run 记录；`SKIPPED`、阻塞、未执行或 Mock-only 证据不得记为真实链路 PASS。300 条全部恢复并达到各自证据门槛前，不得宣称整套验收通过。
 
 本测试计划沿用第 10 节定义的授权与环境隔离规则；阶段验收通过后，按成果情况继续推进整合。
 
@@ -441,7 +441,3 @@ main 已由 PR #367 合并不可变任务 Manifest：创建任务时服务端要
 
 
 ---
-
-## Mandatory branch and deliverable reconciliation gate (2026-12-14)
-
-Before creating any branch, repair, refactor, replacement PR, or duplicate test work, reconcile the current main implementation with **all** remote branches, all open and closed PRs, commit ancestry, actual file/call-path/test differences, and exact-SHA Actions evidence. A documented gap is not proof of missing code: `IMPLEMENTED_NOT_INTEGRATED` requires preserving the existing implementation and adding only the missing integration/verification; `VERIFIED_REUSABLE` must be reused; `GAP_NOT_VERIFIED` must be investigated before development. Recover unique branch/PR value before retiring duplicates. Do not repeat passing tests without a concrete code/test/environment/acceptance change. Maintain one canonical implementation/evidence record and disclose incomplete pagination or permissions. Follow [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md) as the mandatory repository-wide gate; this section does not replace this document's subject-specific authority.

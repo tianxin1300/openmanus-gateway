@@ -240,6 +240,8 @@ jobs:
             const baseBranch = `e2e/workbench-${runKey}-base`;
             const headBranch = `e2e/workbench-${runKey}-head`;
             const filePath = `e2e-workbench-${runKey}.txt`;
+            const markerPath = `e2e-workbench-${runKey}.owner`;
+            const markerContent = `workbench-e2e-owner:${owner}/${repo}:${runKey}\n`;
             const baseSha = context.payload.pull_request?.head?.sha || context.sha;
             let baseCreated = false;
             let headCreated = false;
@@ -248,22 +250,24 @@ jobs:
             let failure = null;
             const mainBefore = (await github.rest.git.getRef({ owner, repo, ref: 'heads/main' })).data.object.sha;
 
-            // Recover disposable refs left by the immediately preceding harness-cleanup bug.
-            for (const branch of [
-              'e2e/workbench-45987441179-1-head',
-              'e2e/workbench-45987441179-1-base'
-            ]) {
-              try { await github.rest.git.deleteRef({ owner, repo, ref: `heads/${branch}` }); }
-              catch (error) { if (!(error.status === 404 || (error.status === 422 && /Reference does not exist/i.test(error.message)))) throw error; }
-            }
-
             try {
-              await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${baseBranch}`, sha: baseSha });
+              const sourceCommit = await github.rest.git.getCommit({ owner, repo, commit_sha: baseSha });
+              const markerBlob = await github.rest.git.createBlob({
+                owner, repo, content: markerContent, encoding: 'utf-8'
+              });
+              const markerTree = await github.rest.git.createTree({
+                owner, repo, base_tree: sourceCommit.data.tree.sha,
+                tree: [{ path: markerPath, mode: '100644', type: 'blob', sha: markerBlob.data.sha }]
+              });
+              const ownerCommit = await github.rest.git.createCommit({
+                owner, repo, message: `test: E2E branch owner ${runKey}`,
+                tree: markerTree.data.sha, parents: [baseSha]
+              });
+              await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${baseBranch}`, sha: ownerCommit.data.sha });
               baseCreated = true;
-              await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${headBranch}`, sha: baseSha });
+              await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${headBranch}`, sha: ownerCommit.data.sha });
               headCreated = true;
 
-              const sourceCommit = await github.rest.git.getCommit({ owner, repo, commit_sha: baseSha });
               const blob = await github.rest.git.createBlob({
                 owner, repo,
                 content: `GitHub API lifecycle probe for Actions run ${runKey}\n`,
@@ -271,14 +275,14 @@ jobs:
               });
               const tree = await github.rest.git.createTree({
                 owner, repo,
-                base_tree: sourceCommit.data.tree.sha,
+                base_tree: ownerCommit.data.tree.sha,
                 tree: [{ path: filePath, mode: '100644', type: 'blob', sha: blob.data.sha }]
               });
               const commit = await github.rest.git.createCommit({
                 owner, repo,
                 message: `test: disposable workbench E2E ${runKey}`,
                 tree: tree.data.sha,
-                parents: [baseSha]
+                parents: [ownerCommit.data.sha]
               });
               await github.rest.git.updateRef({
                 owner, repo, ref: `heads/${headBranch}`,
@@ -385,7 +389,10 @@ jobs:
             const filePath = `e2e-workbench-merge-${runKey}.txt`;
             const casFilePath = `e2e-workbench-cas-${runKey}.txt`;
             const raceFilePath = `e2e-workbench-race-${runKey}.txt`;
+            const markerPath = `e2e-workbench-${runKey}.owner`;
+            const markerContent = `workbench-e2e-owner:${owner}/${repo}:${runKey}\n`;
             const baseSha = context.payload.pull_request?.head?.sha || context.sha;
+            let ownedBaseSha = "";
             const mainBefore = (await github.rest.git.getRef({ owner, repo, ref: 'heads/main' })).data.object.sha;
             let baseCreated = false;
             let headCreated = false;
@@ -418,7 +425,7 @@ jobs:
               try {
                 if (injectRace && options.method === 'PATCH' && url.endsWith(`/git/refs/heads/${casBaseBranch}`)) {
                   injectRace = false;
-                  const source = await github.rest.git.getCommit({ owner, repo, commit_sha: baseSha });
+                  const source = await github.rest.git.getCommit({ owner, repo, commit_sha: ownedBaseSha });
                   const blob = await github.rest.git.createBlob({ owner, repo, content: `concurrent base advance ${runKey}\\n`, encoding: 'utf-8' });
                   const tree = await github.rest.git.createTree({
                     owner, repo, base_tree: source.data.tree.sha,
@@ -426,7 +433,7 @@ jobs:
                   });
                   const raceCommit = await github.rest.git.createCommit({
                     owner, repo, message: `test: simulate concurrent base advance ${runKey}`,
-                    tree: tree.data.sha, parents: [baseSha]
+                    tree: tree.data.sha, parents: [ownedBaseSha]
                   });
                   raceCommitSha = raceCommit.data.sha;
                   await github.rest.git.updateRef({ owner, repo, ref: `heads/${casBaseBranch}`, sha: raceCommitSha, force: false });
@@ -485,11 +492,24 @@ jobs:
               sandbox
             );
             try {
-              await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${baseBranch}`, sha: baseSha });
+              const sourceCommit = await github.rest.git.getCommit({ owner, repo, commit_sha: baseSha });
+              const markerBlob = await github.rest.git.createBlob({
+                owner, repo, content: markerContent, encoding: 'utf-8'
+              });
+              const markerTree = await github.rest.git.createTree({
+                owner, repo, base_tree: sourceCommit.data.tree.sha,
+                tree: [{ path: markerPath, mode: '100644', type: 'blob', sha: markerBlob.data.sha }]
+              });
+              const ownerCommit = await github.rest.git.createCommit({
+                owner, repo, message: `test: E2E branch owner ${runKey}`,
+                tree: markerTree.data.sha, parents: [baseSha]
+              });
+              ownedBaseSha = ownerCommit.data.sha;
+              await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${baseBranch}`, sha: ownedBaseSha });
               baseCreated = true;
-              await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${headBranch}`, sha: baseSha });
+              await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${headBranch}`, sha: ownedBaseSha });
               headCreated = true;
-              const source = await github.rest.git.getCommit({ owner, repo, commit_sha: baseSha });
+              const source = ownerCommit;
               const blob = await github.rest.git.createBlob({ owner, repo, content: `real merge E2E ${runKey}\n`, encoding: 'utf-8' });
               const tree = await github.rest.git.createTree({
                 owner, repo, base_tree: source.data.tree.sha,
@@ -497,7 +517,7 @@ jobs:
               });
               const headCommit = await github.rest.git.createCommit({
                 owner, repo, message: `test: real Worker merge E2E ${runKey}`,
-                tree: tree.data.sha, parents: [baseSha]
+                tree: tree.data.sha, parents: [ownedBaseSha]
               });
               await github.rest.git.updateRef({ owner, repo, ref: `heads/${headBranch}`, sha: headCommit.data.sha, force: false });
               const workbenchTaskId = `task-e2e-${runKey}`;
@@ -510,11 +530,11 @@ jobs:
                   exit_checks: ['The merge commit contains the accepted staged file']
                 },
                 checkpoint: {
-                  version: 1, branch: taskBranch, base_ref: taskBase, base_sha: baseSha,
-                  files: Object.fromEntries(paths.map(path => [path, { base_sha: baseSha }]))
+                  version: 1, branch: taskBranch, base_ref: taskBase, base_sha: ownedBaseSha,
+                  files: Object.fromEntries(paths.map(path => [path, { base_sha: ownedBaseSha }]))
                 }
               });
-              let workbenchRecord = { project: 'e2e', repo: `${owner}/${repo}`, branch: headBranch, baseBranch, baseCommit: baseSha, task_id: workbenchTaskId, status: 'active' };
+              let workbenchRecord = { project: 'e2e', repo: `${owner}/${repo}`, branch: headBranch, baseBranch, baseCommit: ownedBaseSha, task_id: workbenchTaskId, status: 'active' };
               let workbenchTask = makeTaskRecord(workbenchTaskId, headBranch, baseBranch, [filePath]);
               const workbenchEnv = { KV: {
                 get: async key => key === 'e2e-workbench-record' ? workbenchRecord : String(key).startsWith('code:task:') ? workbenchTask : null,
@@ -534,16 +554,16 @@ jobs:
               if (target.data.object.sha !== result.commit_sha) throw new Error('Target ref does not point to the Worker workbench merge commit');
               const mergedCommit = await github.rest.git.getCommit({ owner, repo, commit_sha: result.commit_sha });
               const parents = mergedCommit.data.parents.map(parent => parent.sha);
-              if (parents.length !== 2 || parents[0] !== baseSha || parents[1] !== headCommit.data.sha) {
+              if (parents.length !== 2 || parents[0] !== ownedBaseSha || parents[1] !== headCommit.data.sha) {
                 throw new Error(`Unexpected merge commit parents: ${parents.join(',')}`);
               }
               const mergedTree = await github.rest.git.getTree({ owner, repo, tree_sha: mergedCommit.data.tree.sha, recursive: '1' });
               if (!(mergedTree.data.tree || []).some(entry => entry.path === filePath)) throw new Error('Merged tree is missing the staged test file');
               core.info(`PASS: full Worker workbench merge created ${result.commit_sha} on disposable target ${baseBranch}; history, two parents, merged file, and cleanup verified.`);
 
-              await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${casBaseBranch}`, sha: baseSha });
+              await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${casBaseBranch}`, sha: ownedBaseSha });
               casBaseCreated = true;
-              await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${casHeadBranch}`, sha: baseSha });
+              await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${casHeadBranch}`, sha: ownedBaseSha });
               casHeadCreated = true;
               const casBlob = await github.rest.git.createBlob({ owner, repo, content: `CAS head change ${runKey}\\n`, encoding: 'utf-8' });
               const casTree = await github.rest.git.createTree({
@@ -552,11 +572,11 @@ jobs:
               });
               const casHeadCommit = await github.rest.git.createCommit({
                 owner, repo, message: `test: Worker CAS head ${runKey}`,
-                tree: casTree.data.sha, parents: [baseSha]
+                tree: casTree.data.sha, parents: [ownedBaseSha]
               });
               await github.rest.git.updateRef({ owner, repo, ref: `heads/${casHeadBranch}`, sha: casHeadCommit.data.sha, force: false });
               const casTaskId = `task-e2e-cas-${runKey}`;
-              let casRecord = { project: 'e2e-cas', repo: `${owner}/${repo}`, branch: casHeadBranch, baseBranch: casBaseBranch, baseCommit: baseSha, task_id: casTaskId, status: 'active' };
+              let casRecord = { project: 'e2e-cas', repo: `${owner}/${repo}`, branch: casHeadBranch, baseBranch: casBaseBranch, baseCommit: ownedBaseSha, task_id: casTaskId, status: 'active' };
               let casTask = makeTaskRecord(casTaskId, casHeadBranch, casBaseBranch, [casFilePath]);
               const casEnv = { KV: {
                 get: async key => key === 'e2e-workbench-record' ? casRecord : String(key).startsWith('code:task:') ? casTask : null,
@@ -601,6 +621,143 @@ jobs:
               throw failure;
             }
             core.info('PASS: main SHA unchanged; disposable Worker merge refs cleaned.');
+
+  cleanup-l3-artifacts:
+    name: Reclaim this run's owned L3 refs after success, failure, or cancellation
+    needs: l3-e2e
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Close owned probe PR and delete exact run-owned refs
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const repository = `${owner}/${repo}`;
+            const runKey = `${context.runId}-${process.env.GITHUB_RUN_ATTEMPT || '1'}`;
+            const markerPath = `e2e-workbench-${runKey}.owner`;
+            const markerContent = `workbench-e2e-owner:${repository}:${runKey}\n`;
+            const baseBranch = `e2e/workbench-${runKey}-base`;
+            const headBranch = `e2e/workbench-${runKey}-head`;
+            const branches = [
+              headBranch,
+              baseBranch,
+              `code/e2e-workbench-merge-${runKey}-head`,
+              `e2e-workbench-merge-${runKey}-base`,
+              `code/e2e-workbench-cas-${runKey}-head`,
+              `e2e-workbench-cas-${runKey}-base`
+            ];
+            const initialRefs = new Map();
+            const failures = [];
+
+            async function hasRunMarker(branch) {
+              try {
+                const marker = await github.rest.repos.getContent({
+                  owner, repo, path: markerPath, ref: branch
+                });
+                return marker.data.encoding === 'base64' &&
+                  Buffer.from(marker.data.content, 'base64').toString('utf8') === markerContent;
+              } catch (error) {
+                if (error.status === 404) return false;
+                throw error;
+              }
+            }
+
+            for (const branch of branches) {
+              try {
+                const response = await github.rest.repos.getBranch({ owner, repo, branch });
+                if (await hasRunMarker(branch)) {
+                  initialRefs.set(branch, response.data.commit.sha);
+                  core.info(`Verified run ${runKey} ownership marker on ${branch} at ${response.data.commit.sha}.`);
+                } else {
+                  core.warning(`Leaving ${branch}: exact run ownership marker is absent.`);
+                }
+              } catch (error) {
+                if (error.status === 404) {
+                  core.info(`${branch} is already absent.`);
+                } else {
+                  failures.push(`${branch}: ${error.message}`);
+                  core.error(`Could not verify ${branch}: ${error.message}`);
+                }
+              }
+            }
+
+            let openPRs = await github.paginate(github.rest.pulls.list, {
+              owner, repo, state: 'open', per_page: 100
+            });
+            for (const pr of openPRs) {
+              const isThisRunProbe =
+                pr.head.repo?.full_name === repository &&
+                pr.head.ref === headBranch &&
+                pr.base.repo?.full_name === repository &&
+                pr.base.ref === baseBranch &&
+                pr.title === `[E2E cleanup] workbench GitHub API ${runKey}` &&
+                await hasRunMarker(headBranch) &&
+                await hasRunMarker(baseBranch);
+              if (!isThisRunProbe) continue;
+
+              try {
+                await github.rest.pulls.update({
+                  owner, repo, pull_number: pr.number, state: 'closed'
+                });
+                const closed = await github.rest.pulls.get({
+                  owner, repo, pull_number: pr.number
+                });
+                if (closed.data.state !== 'closed' || closed.data.merged) {
+                  throw new Error(`PR #${pr.number} was not closed without merging.`);
+                }
+                core.info(`Closed run-owned, unmerged E2E PR #${pr.number}.`);
+              } catch (error) {
+                failures.push(`PR #${pr.number}: ${error.message}`);
+                core.error(`Could not close run-owned E2E PR #${pr.number}: ${error.message}`);
+              }
+            }
+
+            openPRs = await github.paginate(github.rest.pulls.list, {
+              owner, repo, state: 'open', per_page: 100
+            });
+            for (const branch of branches) {
+              const expectedSha = initialRefs.get(branch);
+              if (!expectedSha) continue;
+              if (openPRs.some(pr =>
+                (pr.head.repo?.full_name === repository && pr.head.ref === branch) ||
+                (pr.base.repo?.full_name === repository && pr.base.ref === branch)
+              )) {
+                core.warning(`Leaving ${branch}: it is still referenced by an open PR.`);
+                continue;
+              }
+
+              try {
+                const latest = await github.rest.repos.getBranch({ owner, repo, branch });
+                if (
+                  latest.data.commit.sha !== expectedSha ||
+                  latest.data.protected ||
+                  !(await hasRunMarker(branch))
+                ) {
+                  core.warning(`Leaving ${branch}: its SHA, protection state, or ownership marker changed.`);
+                  continue;
+                }
+                await github.rest.git.deleteRef({ owner, repo, ref: `heads/${branch}` });
+                core.info(`Deleted run-owned E2E ref ${branch} at exact SHA ${expectedSha}.`);
+              } catch (error) {
+                if (error.status === 404) {
+                  core.info(`${branch} disappeared before cleanup.`);
+                } else {
+                  failures.push(`${branch}: ${error.message}`);
+                  core.error(`Could not delete run-owned E2E ref ${branch}: ${error.message}`);
+                }
+              }
+            }
+
+            const mainSha = (await github.rest.git.getRef({
+              owner, repo, ref: 'heads/main'
+            })).data.object.sha;
+            core.info(`Run ${runKey} cleanup finished; main currently points to ${mainSha}.`);
+            if (failures.length) {
+              core.setFailed(`${failures.length} run-owned E2E cleanup operation(s) failed.`);
+            }
 
   l4-device-matrix:
     name: L4 browser, device and isolated preview matrix

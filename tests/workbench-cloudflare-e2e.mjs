@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { runOnlineCases, runRaceCases, runRecoveryCases, runProjectCases } from "./workbench-live-unique-cases.mjs";
 
 const baseUrl = process.env.WORKER_URL;
@@ -11,6 +12,9 @@ const owner = repo.split("/")[0];
 const actor = "workbench-e2e";
 const baseBranch = `e2e-workbench-runtime-${runId}`;
 const testPath = `e2e-workbench-runtime-${runId}.txt`;
+const markerPath = `e2e-workbench-${runId}.owner`;
+const markerContent = `workbench-e2e-owner:${repo}:${runId}\n`;
+const refManifest = process.env.E2E_REF_MANIFEST || "/tmp/workbench-cloudflare-e2e-refs.tsv";
 let tempBranch = "";
 const extraBranches = [];
 
@@ -137,6 +141,24 @@ async function deleteRef(branch) {
   }
 }
 
+function recordRef(branch, sha, baseRef, baseSha) {
+  if (!/^e2e-workbench-runtime-[0-9]+-[0-9]+$/.test(branch) && !/^code\/[A-Za-z0-9._/-]+$/.test(branch)) {
+    throw new Error(`Refusing to record unexpected runtime E2E branch name: ${branch}`);
+  }
+  if (!/^[0-9a-f]{40}$/i.test(sha)) throw new Error(`Refusing to record invalid branch SHA for ${branch}`);
+  if (!/^[0-9a-f]{40}$/i.test(baseSha) || !baseRef) throw new Error(`Refusing to record invalid base provenance for ${branch}`);
+  const record = [
+    branch, sha, runId, ".github/workflows/workbench-cloudflare-e2e.yml",
+    baseRef, baseSha, "isolated Workbench runtime E2E", "GitHub API/Worker lifecycle test"
+  ];
+  fs.appendFileSync(refManifest, `${record.join("\t")}\n`, { encoding: "utf8", mode: 0o600 });
+}
+
+async function recordCurrentRef(branch, baseRef, baseSha) {
+  const ref = await gh(`git/ref/heads/${branch.split("/").map(encodeURIComponent).join("/")}`);
+  recordRef(branch, ref.object.sha, baseRef, baseSha);
+}
+
 await waitForWorkerReady();
 const mainBefore = (await gh("git/ref/heads/main")).object.sha;
 try {
@@ -161,7 +183,23 @@ try {
 
   // Create a disposable target branch; the real Worker merge route must never target main.
   const mainRef = await gh("git/ref/heads/main");
-  await gh("git/refs", "POST", { ref: `refs/heads/${baseBranch}`, sha: mainRef.object.sha });
+  assert.equal(mainRef.object.sha, mainBefore, "main must not move before the disposable ref is created");
+  const sourceCommit = await gh(`git/commits/${mainBefore}`);
+  const markerBlob = await gh("git/blobs", "POST", {
+    content: markerContent,
+    encoding: "utf-8"
+  });
+  const markerTree = await gh("git/trees", "POST", {
+    base_tree: sourceCommit.tree.sha,
+    tree: [{ path: markerPath, mode: "100644", type: "blob", sha: markerBlob.sha }]
+  });
+  const ownerCommit = await gh("git/commits", "POST", {
+    message: `test: E2E branch owner ${runId}`,
+    tree: markerTree.sha,
+    parents: [mainBefore]
+  });
+  await gh("git/refs", "POST", { ref: `refs/heads/${baseBranch}`, sha: ownerCommit.sha });
+  recordRef(baseBranch, ownerCommit.sha, "main", mainBefore);
   const created = await worker("/api/code/branch/create", {
     method: "POST",
     body: { repo, project: `runtime-e2e-${runId}`, base: baseBranch }
@@ -171,6 +209,7 @@ try {
   const taskId = created.task_id;
   assert.match(taskId, /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/);
   assert.ok(tempBranch.startsWith("code/"), "Worker must create a guarded code/ branch");
+  await recordCurrentRef(tempBranch, baseBranch, ownerCommit.sha);
   const taskCreated = await worker(`/api/code/tasks?repo=${encodeURIComponent(repo)}&task_id=${encodeURIComponent(taskId)}`);
   assert.equal(taskCreated.ok, true, "task record must be readable by its authorized owner and repo");
   assert.equal(taskCreated.task.task_id, taskId);
@@ -186,24 +225,24 @@ try {
   assert.equal(duplicate.task_id, taskId, "idempotent create must preserve task identity");
 
   // Write one test file to the disposable temp branch using real GitHub Git Data APIs.
-  const baseCommit = await gh(`git/commits/${mainRef.object.sha}`);
   const blob = await gh("git/blobs", "POST", {
     content: `Cloudflare Worker runtime E2E ${runId}\\n`,
     encoding: "utf-8"
   });
   const tree = await gh("git/trees", "POST", {
-    base_tree: baseCommit.tree.sha,
+    base_tree: ownerCommit.tree.sha,
     tree: [{ path: testPath, mode: "100644", type: "blob", sha: blob.sha }]
   });
   const editCommit = await gh("git/commits", "POST", {
     message: `test: Cloudflare Worker runtime E2E ${runId}`,
     tree: tree.sha,
-    parents: [mainRef.object.sha]
+    parents: [ownerCommit.sha]
   });
   await gh(`git/refs/heads/${tempBranch.split("/").map(encodeURIComponent).join("/")}`, "PATCH", {
     sha: editCommit.sha,
     force: false
   });
+  await recordCurrentRef(tempBranch, baseBranch, ownerCommit.sha);
 
   // Exercise the real HTTP merge route, DO lock, GitHub merge transaction, and KV history.
   const merged = await worker("/api/code/branch/merge", {
@@ -225,6 +264,7 @@ try {
   assert.equal(current.active, false, "KV branch record must be removed after successful merge");
   const targetRef = await gh(`git/ref/heads/${baseBranch}`);
   assert.equal(targetRef.object.sha, merged.commit_sha, "disposable target ref must point at Worker merge commit");
+  recordRef(baseBranch, targetRef.object.sha, "main", mainBefore);
   const mergeCommit = await gh(`git/commits/${merged.commit_sha}`);
   assert.equal(mergeCommit.parents.length, 2, "real Worker merge must create a two-parent commit");
   const content = await gh(`contents/${encodeURIComponent(testPath)}?ref=${encodeURIComponent(baseBranch)}`);
@@ -313,6 +353,7 @@ try {
         assert.equal(setup.ok,true,"security test must establish a real active temp branch");
         protectedTempBranch=setup.branch;
         extraBranches.push(protectedTempBranch);
+        await recordCurrentRef(protectedTempBranch, baseBranch, ownerCommit.sha);
       }
       if(i===18) response=await rawWorker("/__e2e/kv/history",{tokenValue:null});
       else if(i===19) response=await rawWorker("/__e2e/do/not-a-real-action",{tokenValue:null,e2eValue:e2eSecret});
@@ -329,6 +370,7 @@ try {
         assert.equal(response.data?.ok,true,label+" must use safe fallback");
         assert.ok(String(response.data.branch||"").startsWith("code/"),label+" must stay in code/ namespace");
         extraBranches.push(response.data.branch);
+        await recordCurrentRef(response.data.branch, baseBranch, ownerCommit.sha);
         const fallbackCurrent=await worker("/api/code/branch/current?repo="+encodeURIComponent(repo));
         assert.equal(fallbackCurrent.branch,response.data.branch,label+" active branch readback");
         const fallbackCleanup=await worker("/api/code/branch/discard",{method:"POST",body:{repo,branch:response.data.branch,confirm_delete:true,task_id:fallbackCurrent.task_id||""}});

@@ -6,6 +6,7 @@ const repo = process.env.GITHUB_REPOSITORY || 'tianxin1300/openmanus-gateway';
 const githubToken = process.env.GITHUB_TOKEN || '';
 const bootstrapSecret = process.env.BOOTSTRAP_SECRET || '';
 const testUser = process.env.TEST_USER || '';
+const refManifest = process.env.E2E_REF_MANIFEST || '/tmp/code-auto-debug-e2e-refs.tsv';
 const deadline = Date.now() + 18 * 60 * 1000;
 
 if (!workerUrl || !token || !githubToken || !bootstrapSecret || !testUser) throw new Error('Missing isolated Worker E2E configuration');
@@ -44,8 +45,38 @@ const api = async (path, options = {}) => {
   }
   throw new Error('Worker API ' + path + ' did not return a response after ' + maxAttempts + ' attempts.');
 };
-const savePendingBranch = branch => {
-  if (branch && process.env.GITHUB_ENV) fs.appendFileSync(process.env.GITHUB_ENV, 'PENDING_BRANCH=' + branch + '\n');
+const recordedRefs = new Map();
+const savePendingBranch = async branch => {
+  if (!branch) return;
+  if (!/^code\/[A-Za-z0-9._/-]+$/.test(branch)) throw new Error('Refusing to record a branch outside the code/ namespace.');
+  const readRef = async name => {
+    const refPath = name.split('/').map(encodeURIComponent).join('/');
+    const response = await fetch('https://api.github.com/repos/' + repo + '/git/ref/heads/' + refPath, {
+      headers: { Authorization: 'Bearer ' + githubToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error('Could not verify E2E branch provenance (HTTP ' + response.status + ').');
+    const ref = await response.json();
+    const sha = String(ref.object && ref.object.sha || '');
+    if (!/^[0-9a-f]{40}$/i.test(sha)) throw new Error('GitHub returned an invalid E2E branch SHA.');
+    return sha;
+  };
+  const [sha, baseSha] = await Promise.all([
+    readRef(branch),
+    readRef(process.env.CODE_BASE_BRANCH || 'main')
+  ]);
+  if (!sha) return;
+  if (!baseSha) throw new Error('The recorded E2E task base branch no longer exists.');
+  const runKey = `${process.env.GITHUB_RUN_ID || 'unknown'}-${process.env.GITHUB_RUN_ATTEMPT || '1'}`;
+  const recordKey = `${sha}\t${baseSha}`;
+  if (recordedRefs.get(branch) === recordKey) return;
+  recordedRefs.set(branch, recordKey);
+  const record = [
+    branch, sha, runKey, '.github/workflows/code-auto-debug-cloudflare-e2e.yml',
+    process.env.CODE_BASE_BRANCH || 'main', baseSha,
+    'automatic-repair and Workbench editor E2E', 'isolated code-mode task'
+  ];
+  fs.appendFileSync(refManifest, record.join('\t') + '\n', { encoding: 'utf8', mode: 0o600 });
 };
 
 async function waitForPreview(branch, pendingId) {
@@ -157,7 +188,7 @@ while (Date.now() < deadline) {
   const pending = state.pending;
   if (pending) {
     lastPending = pending;
-    savePendingBranch(pending.branch);
+    await savePendingBranch(pending.branch);
     console.log('Auto-debug state:', JSON.stringify({
       status: pending.status,
       attempts: pending.auto_debug && pending.auto_debug.attempts,
@@ -212,7 +243,7 @@ while (Date.now() < deadline) {
       break;
     }
   } else if (state.auto_debug_result) {
-    savePendingBranch(state.auto_debug_result.branch);
+    await savePendingBranch(state.auto_debug_result.branch);
     console.log('Auto-debug final failure:', JSON.stringify({
       message: state.auto_debug_result.message || "",
       failed_step: state.auto_debug_result.failed_step || "",
@@ -223,7 +254,7 @@ while (Date.now() < deadline) {
   await sleep(5000);
 }
 if (!autoDebugDone) {
-  if (lastPending) savePendingBranch(lastPending.branch);
+  if (lastPending) await savePendingBranch(lastPending.branch);
   throw new Error('Timed out waiting for real automatic repair; last state=' + JSON.stringify({
     status: lastPending && lastPending.status,
     attempts: lastPending && lastPending.auto_debug && lastPending.auto_debug.attempts,
@@ -244,7 +275,7 @@ const workbench = await api('/api/code/branch/create', {
 if (!workbench.ok || !workbench.active || !workbench.branch) {
   throw new Error('Workbench could not create its isolated editor branch: ' + String(workbench.msg || 'unknown response'));
 }
-savePendingBranch(workbench.branch);
+await savePendingBranch(workbench.branch);
 const workbenchState = await api('/api/code/branch/current?repo=' + encodeURIComponent(repo));
 if (!workbenchState.active || workbenchState.branch !== workbench.branch || !workbenchState.task_id) {
   throw new Error('Workbench branch did not expose its bound task_id; refusing unbound file operations.');

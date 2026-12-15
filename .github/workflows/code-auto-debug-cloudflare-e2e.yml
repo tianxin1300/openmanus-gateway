@@ -10,6 +10,7 @@ permissions:
   actions: write
   checks: write
   contents: write
+  pull-requests: read
 
 concurrency:
   group: code-auto-debug-cloudflare-e2e-${{ github.ref }}
@@ -173,6 +174,7 @@ jobs:
           CODE_BASE_BRANCH: ${{ env.CODE_BASE_BRANCH }}
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          E2E_REF_MANIFEST: ${{ runner.temp }}/code-auto-debug-refs-${{ github.run_id }}-${{ github.run_attempt }}.tsv
         shell: bash
         run: |
           set -euo pipefail
@@ -197,11 +199,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ -n "${PENDING_BRANCH:-}" ]; then
-            curl -sS -X DELETE "https://api.github.com/repos/$GITHUB_REPOSITORY/git/refs/heads/$PENDING_BRANCH" \
-              -H "Authorization: Bearer $GITHUB_TOKEN" \
-              -H "Accept: application/vnd.github+json" > /dev/null || true
-          fi
           if [ -n "${WORKER_NAME:-}" ] && [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
             CLEANUP_FAILED=0
             CLEANUP_OUTPUT_UNSAFE=0
@@ -252,10 +249,131 @@ jobs:
             echo "PASS: isolated Worker and all three Durable Objects cleanup completed."
           fi
 
-      - name: Delete disposable E2E trigger branch
-        if: always() && startsWith(github.ref, 'refs/heads/e2e/code-auto-debug/')
+      - name: Reclaim exact run-owned task refs
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          E2E_REF_MANIFEST: ${{ runner.temp }}/code-auto-debug-refs-${{ github.run_id }}-${{ github.run_attempt }}.tsv
+        with:
+          script: |
+            const fs = require('node:fs');
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const repository = `${owner}/${repo}`;
+            const runKey = `${context.runId}-${process.env.GITHUB_RUN_ATTEMPT || '1'}`;
+            const failures = [];
+            const manifest = process.env.E2E_REF_MANIFEST;
+            const refs = new Map();
+            if (fs.existsSync(manifest)) {
+              for (const line of fs.readFileSync(manifest, 'utf8').split(/\r?\n/)) {
+                if (!line) continue;
+                const [branch, sha, recordedRun, workflowPath, baseRef, baseSha, purpose, consumer, ...extra] = line.split('\t');
+                if (
+                  extra.length ||
+                  !/^[0-9a-f]{40}$/i.test(sha || '') ||
+                  !/^[0-9a-f]{40}$/i.test(baseSha || '') ||
+                  recordedRun !== runKey ||
+                  workflowPath !== '.github/workflows/code-auto-debug-cloudflare-e2e.yml' ||
+                  !baseRef ||
+                  purpose !== 'automatic-repair and Workbench editor E2E' ||
+                  consumer !== 'isolated code-mode task'
+                ) {
+                  throw new Error('Malformed code-auto-debug E2E branch ownership record.');
+                }
+                refs.set(branch, { sha, baseRef, baseSha });
+              }
+            }
+
+            const openPRs = await github.paginate(github.rest.pulls.list, {
+              owner, repo, state: 'open', per_page: 100
+            });
+            for (const [branch, record] of refs) {
+              if (!/^code\/[A-Za-z0-9._/-]+$/.test(branch)) {
+                failures.push(`${branch}: ref is outside the task branch namespace`);
+                continue;
+              }
+              if (openPRs.some(pr =>
+                (pr.head.repo?.full_name === repository && pr.head.ref === branch) ||
+                (pr.base.repo?.full_name === repository && pr.base.ref === branch)
+              )) {
+                failures.push(`${branch}: referenced by an open PR; retained`);
+                continue;
+              }
+              try {
+                const latest = await github.rest.repos.getBranch({ owner, repo, branch });
+                if (latest.data.commit.sha !== record.sha || latest.data.protected) {
+                  failures.push(`${branch}: tip changed or branch is protected; retained`);
+                  continue;
+                }
+                const ancestry = await github.rest.repos.compareCommits({
+                  owner, repo, base: record.baseSha, head: latest.data.commit.sha
+                });
+                if (!['ahead', 'identical'].includes(ancestry.data.status)) {
+                  failures.push(`${branch}: no longer descends from recorded base ${record.baseRef}@${record.baseSha}; retained`);
+                  continue;
+                }
+                await github.rest.git.deleteRef({ owner, repo, ref: `heads/${branch}` });
+                core.info(`Deleted run-recorded task branch ${branch} at exact SHA ${record.sha}; owner run ${runKey}, base ${record.baseRef}@${record.baseSha}.`);
+              } catch (error) {
+                if (error.status === 404) core.info(`${branch} was already removed by the Worker discard flow.`);
+                else failures.push(`${branch}: ${error.message}`);
+              }
+            }
+
+            if (failures.length) {
+              for (const failure of failures) core.error(failure);
+              core.setFailed(`${failures.length} E2E ref cleanup operation(s) failed or were safely retained.`);
+            }
+
+  cleanup-e2e-trigger-ref:
+    name: Reclaim a newly-created disposable trigger branch
+    needs: real-worker-auto-debug
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Delete only this run's unchanged, unreferenced trigger ref
         uses: actions/github-script@v7
         with:
           script: |
-            const ref = context.ref.replace(/^refs\/heads\//, '');
-            await github.rest.git.deleteRef({ owner: context.repo.owner, repo: context.repo.repo, ref: 'heads/' + ref });
+            if (
+              context.eventName !== 'push' ||
+              context.payload.created !== true ||
+              !context.ref.startsWith('refs/heads/e2e/code-auto-debug/')
+            ) {
+              core.info('No newly-created disposable E2E trigger branch belongs to this run.');
+              return;
+            }
+
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const repository = `${owner}/${repo}`;
+            const branch = context.ref.replace(/^refs\/heads\//, '');
+            const openPRs = await github.paginate(github.rest.pulls.list, {
+              owner, repo, state: 'open', per_page: 100
+            });
+            if (openPRs.some(pr =>
+              (pr.head.repo?.full_name === repository && pr.head.ref === branch) ||
+              (pr.base.repo?.full_name === repository && pr.base.ref === branch)
+            )) {
+              core.setFailed(`${branch} is referenced by an open PR; retained.`);
+              return;
+            }
+
+            try {
+              const latest = await github.rest.repos.getBranch({ owner, repo, branch });
+              if (
+                latest.data.commit.sha !== context.sha ||
+                latest.data.protected ||
+                branch === 'main' ||
+                branch === context.payload.repository?.default_branch
+              ) {
+                core.setFailed(`${branch} changed or is protected; retained.`);
+                return;
+              }
+              await github.rest.git.deleteRef({ owner, repo, ref: `heads/${branch}` });
+              core.info(`Deleted newly-created E2E trigger branch ${branch} at exact run SHA ${context.sha}.`);
+            } catch (error) {
+              if (error.status === 404) core.info(`${branch} was already removed.`);
+              else throw error;
+            }

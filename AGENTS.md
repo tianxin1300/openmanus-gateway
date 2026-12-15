@@ -6,12 +6,13 @@ This file is the mandatory entry point for every coding, review, test, documenta
 
 The product goal is to build OpenManus Gateway as a reliable multi-agent work system: understand a user's goal, plan, assign work, execute through models/tools, verify, repair, obtain required approval, deliver, and retain traceable evidence.
 
-All agents share one project context and one delivery discipline. Do not behave as isolated chat sessions. Before work, read:
-1. `AGENT-CONTINUITY-AND-HANDOFF.md` — current project state, active PR inventory and handoff protocol;
-2. `ACCEPTANCE.md` — authoritative acceptance status and evidence;
-3. `PROJECT-MEMORY.md` — durable constraints and decisions;
-4. the relevant architecture/constraint document for the touched module;
-5. the target PR, branch, tests and latest exact-SHA Actions evidence.
+All agents share one project context and one delivery discipline. Do not behave as isolated chat sessions. Before inspecting or changing project work, read:
+1. `BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md` — the single authoritative repository-wide duplicate-work and branch/PR gate;
+2. `AGENT-CONTINUITY-AND-HANDOFF.md` — current project state, active PR inventory and handoff protocol;
+3. `ACCEPTANCE.md` — authoritative acceptance status and evidence;
+4. `PROJECT-MEMORY.md` — durable constraints and decisions;
+5. the relevant architecture/constraint document for the touched module;
+6. the target PR, branch, tests and latest exact-SHA Actions evidence.
 
 If one of these files is absent on a legacy branch, read it from the current main/coordination PR where accessible and record the missing synchronization; do not invent its contents.
 
@@ -26,9 +27,9 @@ If one of these files is absent on a legacy branch, read it from the current mai
 ## 3. Mandatory task-start protocol
 
 Before editing:
-1. Read the current main SHA and the target branch HEAD SHA.
-2. Search open PRs, existing branches, recent commits, acceptance records and tests for the same requirement. Reuse existing work; do not create duplicate branches, PRs, modules, schemas or test suites.
-3. Identify the owning PR/branch and its exact scope. Prefer continuing the existing work item over creating another.
+1. Refresh and record the full current `main` SHA and target branch HEAD SHA.
+2. Complete the governance policy's branch/PR/history/Actions reconciliation, including actual diffs and pagination totals; investigate the matching active or historical deliverable before deciding code is missing.
+3. Identify and record the existing owning PR/branch and exact scope. Reuse it; do not create duplicate branches, PRs, implementations, or test suites because a session changed.
 4. Record the task objective, acceptance criteria, affected paths, constraints, dependencies and next action in the PR/handoff.
 5. Establish the task identity. Where the runtime supports it, propagate `task_id`, `parent_task_id`, `correlation_id`, `agent_run_id` and evidence references across agents and child tasks. Never fabricate IDs or claim propagation that the code does not implement.
 
@@ -78,9 +79,9 @@ For every change:
 ## 8. Handoff and completion
 
 Before ending or handing off:
-1. Update the owning PR description with current scope, exact head SHA, test evidence, blockers and next action.
-2. Update the relevant acceptance and handoff documents; do not create a second source of truth.
-3. State what is implemented, what is verified, what is only designed, and what remains blocked.
+1. Reconcile recovered deliverables, the final diff, current branch/PR state, and exact-SHA test/Actions results; do not leave unique work unassigned.
+2. Update the owning PR description and existing acceptance, memory, and handoff ledgers with the full head SHA, test/run evidence, blockers, cleanup state, and next action. Do not create a competing status source.
+3. State separately what is implemented, verified, merged, only designed, or blocked. A new conversation is not a reason to repeat completed work.
 4. If the task is complete and all required gates pass, follow the user's merge instruction and existing merge policy; after merge, record merge SHA and post-merge evidence.
 5. Leave a single clear next action and named owner/role. Never say "done" when work is only planned, drafted or still running.
 
@@ -114,10 +115,4 @@ Before declaring any dependency, permission, connector, build, KV, Durable Objec
 - Separate implementation progress from verification levels: L0/L1 local and mock evidence, L2 provider integration, L3 isolated remote runtime, L4 production. A blocked higher level does not stop lower independent levels. Never relabel missing/skipped remote evidence as PASS.
 - Before every user-facing blocker report, re-check whether the same blocker and workaround are already recorded. Reopen it only with new evidence that changes its status.
 - Do not repeat already-passed tests without a code/test/environment change or a documented reason. Do not create new documentation as a substitute for implementing the owning audit item.
-
-
 ---
-
-## Mandatory branch and deliverable reconciliation gate (2026-12-14)
-
-Before creating any branch, repair, refactor, replacement PR, or duplicate test work, reconcile the current main implementation with **all** remote branches, all open and closed PRs, commit ancestry, actual file/call-path/test differences, and exact-SHA Actions evidence. A documented gap is not proof of missing code: `IMPLEMENTED_NOT_INTEGRATED` requires preserving the existing implementation and adding only the missing integration/verification; `VERIFIED_REUSABLE` must be reused; `GAP_NOT_VERIFIED` must be investigated before development. Recover unique branch/PR value before retiring duplicates. Do not repeat passing tests without a concrete code/test/environment/acceptance change. Maintain one canonical implementation/evidence record and disclose incomplete pagination or permissions. Follow [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md) as the mandatory repository-wide gate; this section does not replace this document's subject-specific authority.
