@@ -12600,7 +12600,7 @@ async function handle(request, env, ctx) {
     const agentRegistryResponse = await agentRegistryRoute(request, env, url);
     if (agentRegistryResponse) return agentRegistryResponse;
     if (path.startsWith("/api/github/app/")) {
-      if (path === "/api/github/app/callback" && request.method === "GET") return await githubAppRoute(request, env, null, url);
+      if ((path === "/api/github/app/callback" || path === "/api/github/app/install") && request.method === "GET") return await githubAppRoute(request, env, null, url);
       const githubAppUser = await userFromReq(request, env, url, "");
       if (!githubAppUser) return json({ ok: false, msg: "未登录，token失效" }, 401);
       return await githubAppRoute(request, env, githubAppUser, url);
