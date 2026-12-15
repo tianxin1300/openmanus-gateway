@@ -13,6 +13,14 @@ on:
         required: false
         default: main
         type: string
+      authorize_deploy:
+        description: "Explicitly authorize this one production deployment without changing the global installation freeze"
+        required: true
+        default: "no"
+        type: choice
+        options:
+          - "no"
+          - "yes"
 permissions:
   contents: read
 
@@ -23,7 +31,7 @@ env:
 
 jobs:
   installation-freeze-status:
-    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE != 'false' }}
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE != 'false' && inputs.authorize_deploy != 'yes' }}
     runs-on: ubuntu-latest
     steps:
       - name: Report frozen installation state
@@ -34,7 +42,7 @@ jobs:
           echo "No package, browser, or system dependency installation was attempted."
           echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE" >> "$GITHUB_STEP_SUMMARY"
   deploy:
-    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' || inputs.authorize_deploy == 'yes' }}
     name: verify, build and deploy Pages
     runs-on: ubuntu-latest
     timeout-minutes: 18
