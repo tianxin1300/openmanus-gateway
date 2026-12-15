@@ -38,7 +38,7 @@ jobs:
             throw new Error('Configured API_BASE is not a valid HTTPS origin; no probe requests were sent.');
           }
 
-          const expectedRevision = 'llmprobe-2026-12-15-retired-github-models-v1';
+          const expectedRevision = 'llmprobe-2026-12-15-provider-fallback-stream-v2';
           const expectedProviders = [
             'Groq', 'Gemini', 'OpenRouter', 'NVIDIA', 'Zhipu',
             'GitHub Models (retired)', 'Coze', 'Volcano', 'Dify'
@@ -117,6 +117,7 @@ jobs:
               }
               const status = typeof row.status === 'number' ? String(row.status) : String(row.status || 'error');
               console.log(row.source + ' | ' + status + ' | ' + (row.error_raw ? redact(row.error_raw) : (row.ok ? '—' : '未返回错误原文')));
+              if (row.models_tried) console.log('  尝试模型：' + redact(row.models_tried));
             }
             console.log('Probe completed: ' + rows.length + ' entries (8 live providers + 1 retired marker).');
           })().catch(error => {
