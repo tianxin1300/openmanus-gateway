@@ -631,9 +631,13 @@ Detailed lifecycle and acceptance criteria are maintained only in ARCHITECTURE-V
 - Verified preview: PR #77 comment ID `7695481342`; Relay Run `49265034526` success with HTTP 204; cleanup preview Run `49265052418` success on main SHA `d481ef06ad332405806f63645193ab60b01a5380`; 276 branches and 141 closed PRs scanned, 0 eligible, 0 deleted.
 - No scheduled or unattended deletion is enabled. A preview request does not authorize deletion. The first run changed no refs.
 
+## 2026-12-14 — Repository-wide reconciliation policy and E2E ref ownership
+
+- The single duplicate-work/branch/PR authority is `BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md`; GPT and engineering-agent entry points route through it. `ENGINEERING-DEPENDENCY-ISOLATION.md` retains only external dependency and test-tier responsibilities; its PR/evidence deduplication rule points back to the single policy.
+- Recovered the historical 15 × 20 acceptance taxonomy into `AGENT-ACCEPTANCE-TEST-PLAN.md`. It is a partial evidence inventory; original case definitions remain `NEEDS_RECOVERY` unless sourced. Do not combine its 300 denominator with Workbench 14 or the separate unmerged 541 proposal.
+- Current governance work remains in PR #1464 on `docs/repository-wide-no-repeat-work-20261214`; latest main is `7753ea9017245a7a667f2c5b9b16068191a4327a` (a README-only navigation commit beyond the scanned `3164cf9a0e499383934e936c4ae2a536c2b09bff`). Do not describe this unmerged work as mainline behavior.
+- The workflow changes constrain deletion to exact, run-owned temporary refs or separately confirmed manual candidates; legacy E2E refs without owner markers/parent-chain proof remain protected. This task has not deleted historical remote branches or merged main.
+- Exact historical PR, Actions, and branch scan evidence is kept in `ACCEPTANCE.md` and the P0/architecture ownership note in `ARCHITECTURE-VERIFIED-GAP-REGISTER.md`. The separate P0 task-correlation/Event Envelope status is unchanged.
+
 
 ---
-
-## Mandatory branch and deliverable reconciliation gate (2026-12-14)
-
-Before creating any branch, repair, refactor, replacement PR, or duplicate test work, reconcile the current main implementation with **all** remote branches, all open and closed PRs, commit ancestry, actual file/call-path/test differences, and exact-SHA Actions evidence. A documented gap is not proof of missing code: `IMPLEMENTED_NOT_INTEGRATED` requires preserving the existing implementation and adding only the missing integration/verification; `VERIFIED_REUSABLE` must be reused; `GAP_NOT_VERIFIED` must be investigated before development. Recover unique branch/PR value before retiring duplicates. Do not repeat passing tests without a concrete code/test/environment/acceptance change. Maintain one canonical implementation/evidence record and disclose incomplete pagination or permissions. Follow [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md) as the mandatory repository-wide gate; this section does not replace this document's subject-specific authority.

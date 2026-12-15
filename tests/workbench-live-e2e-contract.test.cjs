@@ -8,8 +8,11 @@ const live = fs.readFileSync(path.join(__dirname, 'workbench-live-unique-cases.m
 const e2e = fs.readFileSync(path.join(__dirname, 'workbench-cloudflare-e2e.mjs'), 'utf8');
 const wrapper = fs.readFileSync(path.join(__dirname, 'workbench-cloudflare-e2e-worker.mjs'), 'utf8');
 const workflow = fs.readFileSync(path.join(root, '.github/workflows/workbench-cloudflare-e2e.yml'), 'utf8');
-const mobile = fs.readFileSync(path.join(__dirname, 'workbench-mobile-preview.spec.cjs'), 'utf8');
+const projectWorkflow = fs.readFileSync(path.join(root, '.github/workflows/test-project.yml'), 'utf8');
+const autoDebugWorkflow = fs.readFileSync(path.join(root, '.github/workflows/code-auto-debug-cloudflare-e2e.yml'), 'utf8');
+const runtimeE2E = fs.readFileSync(path.join(__dirname, 'workbench-cloudflare-e2e.mjs'), 'utf8');
 const autoDebugE2E = fs.readFileSync(path.join(__dirname, 'code-auto-debug-cloudflare-e2e.mjs'), 'utf8');
+const mobile = fs.readFileSync(path.join(__dirname, 'workbench-mobile-preview.spec.cjs'), 'utf8');
 
 test('WB3-CONTRACT-001: live matrix declares 110 cases and all four isolated suites', () => {
   for (const name of ['runOnlineCases', 'runRaceCases', 'runRecoveryCases', 'runProjectCases']) assert.ok(e2e.includes('await ' + name + '(liveCtx)'));
@@ -112,4 +115,22 @@ test('WB3-CONTRACT-010: branch API retries only the transient Durable Object Wor
   assert.ok(e2e.includes('/Worker not found/i.test'));
   assert.ok(e2e.includes('edgeScriptNotFound || edgePageNotFound || transientDurableObjectWorkerNotFound'));
   assert.ok(e2e.includes('attempt < 6'));
+});
+
+test('WB3-CONTRACT-014: GitHub lifecycle E2E marks exact refs and reclaims them after cancellation', () => {
+  assert.match(projectWorkflow, /workbench-e2e-owner:\$\{owner\}\/\$\{repo\}:\$\{runKey\}/);
+  assert.match(projectWorkflow, /cleanup-l3-artifacts:[\s\S]*?if:\s*\$\{\{\s*always\(\)\s*\}\}/);
+  assert.match(projectWorkflow, /await github\.rest\.git\.deleteRef\(\{\s*owner,\s*repo,\s*ref: `heads\/\$\{branch\}`\s*\}\)/);
+  assert.match(projectWorkflow, /openPRs\.some\(pr =>[\s\S]*?pr\.head\.ref === branch[\s\S]*?pr\.base\.ref === branch/);
+  assert.doesNotMatch(projectWorkflow, /45987441179-1-(?:head|base)/);
+  assert.match(runtimeE2E, /test: E2E branch owner \$\{runId\}/);
+  assert.match(runtimeE2E, /recordRef\(branch, sha, baseRef, baseSha\)/);
+  assert.match(workflow, /Reclaim exact run-owned GitHub test refs after interruption[\s\S]*?if: always\(\)/);
+  assert.match(workflow, /E2E_REF_MANIFEST:/);
+  assert.match(autoDebugE2E, /record\.join\('\\t'\) \+ '\\n'/);
+  assert.match(autoDebugWorkflow, /Reclaim exact run-owned task refs[\s\S]*?if: always\(\)/);
+  assert.match(autoDebugWorkflow, /cleanup-e2e-trigger-ref:[\s\S]*?if:\s*\$\{\{\s*always\(\)\s*\}\}/);
+  assert.match(autoDebugWorkflow, /context\.payload\.created !== true/);
+  assert.match(autoDebugWorkflow, /latest\.data\.commit\.sha !== context\.sha/);
+  assert.match(autoDebugWorkflow, /latest\.data\.commit\.sha !== record\.sha/);
 });
