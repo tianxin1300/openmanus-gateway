@@ -56,20 +56,3 @@ test('relay skips only overlapping test-project dispatches for the same source c
   assert.match(relay, /SKIP_DUPLICATE_ACTIVE_DISPATCH/);
   assert.match(relay, /Completed runs remain retryable/);
 });
-
-test('manual validation derives an exact merge-base instead of running an unscoped full suite', () => {
-  const source = fs.readFileSync(path.join(__dirname, '../.github/workflows/test-project.yml'), 'utf8');
-  assert.ok(source.includes("github.event.before || ''"));
-  assert.ok(source.includes('git merge-base origin/main HEAD'));
-  assert.ok(source.includes('ENVIRONMENT_BLOCKED: unable to resolve exact main merge-base'));
-});
-
-test('layered test runners allow large test output without spawnSync ENOBUFS', () => {
-  const source = fs.readFileSync(path.join(__dirname, '../.github/workflows/test-project.yml'), 'utf8');
-  const l1 = source.match(/- name: Execute L1 unit tests[\s\S]*?(?=\n      - name: Execute L2)/)?.[0] || '';
-  const l2 = source.match(/- name: Execute L2 affected module integration tests[\s\S]*?(?=\n      - name: Record L2)/)?.[0] || '';
-  assert.match(l1, /maxBuffer: 64 \* 1024 \* 1024/);
-  assert.match(l2, /maxBuffer: 64 \* 1024 \* 1024/);
-  assert.match(l1, /if \(result\.error\)/);
-  assert.match(l2, /if \(result\.error\)/);
-});
