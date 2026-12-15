@@ -120,6 +120,24 @@ test('callback rejects a spoofed installation ID that the OAuth user cannot acce
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test('callback refuses to guess when the GitHub user has multiple App installations', async () => {
+  const { githubAppRoute } = await githubAppModule;
+  const installations = [
+    { id: 9001, app_id: 12345, account: { id: 77, login: 'alice' } },
+    { id: 9002, app_id: 12345, account: { id: 88, login: 'alice-org' } }
+  ];
+  const kv = memoryKV(), e = env(kv), mock = githubMock({ authorizedInstallations: installations });
+  const originalFetch = globalThis.fetch; globalThis.fetch = mock.fetchMock;
+  try {
+    const start = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-multi-install');
+    const installUrl = new URL((await start.json()).install_url);
+    const callbackUrl = 'https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + installUrl.searchParams.get('state');
+    const response = await githubAppRoute(new Request(callbackUrl), e, null);
+    assert.equal(response.status, 409);
+    assert.equal([...kv.values.keys()].some(key => key.startsWith('github:app:installation:v1:')), false);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test('repository selection is a server-side subset of the live installation and dispatch defaults to deny', async () => {
   const { githubAppRoute } = await githubAppModule;
   const kv = memoryKV(), e = env(kv), mock = githubMock();
