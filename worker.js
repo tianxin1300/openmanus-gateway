@@ -434,6 +434,7 @@ async function codeLLM(env, msgs, budgetMs) {
   for (const m of CODE_GROQ_MODELS) targets.push({ name: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", keys: getKeys(env.GROQ_KEYS || env.GROQ_API_KEY), model: m });
   for (const m of CODE_GEMINI_MODELS) targets.push({ name: "Gemini", url: "", keys: getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY), model: m });
   for (const m of CODE_NVIDIA_MODELS) targets.push({ name: "NVIDIA", url: "https://integrate.api.nvidia.com/v1/chat/completions", keys: getKeys(env.NVIDIA_KEYS), model: m });
+  for (const m of ["glm-5.4", "glm-4.7-flash"]) targets.push({ name: "Zhipu", url: "https://open.bigmodel.cn/api/paas/v4/chat/completions", keys: getKeys(env.ZHIPU_KEYS), model: m });
   for (const t of targets) {
     for (const key of t.keys) {
       const left = budget - (Date.now() - t0); if (left < 8000) return { text: "", tried };
@@ -5264,7 +5265,7 @@ const volcanoModels = (env) => { const l = getKeys(env && env.VOLCANO_MODEL); re
 const EXTRA = [
     { name: "Cerebras", url: "https://api.cerebras.ai/v1/chat/completions", keys: "CEREBRAS_KEYS", models: ["llama-3.3-70b"], max: 8192 },
     { name: "DeepSeek", url: "https://api.deepseek.com/chat/completions", keys: "DEEPSEEK_KEYS", models: ["deepseek-chat"], max: 8192 },
-    { name: "Zhipu", url: "https://open.bigmodel.cn/api/paas/v4/chat/completions", keys: "ZHIPU_KEYS", models: ["glm-4.7-flash", "glm-4.6v-flash"], max: 16384 }, // v17: 你拍的图里 AskZ 说免费就这 2 个，4.5-flash 已是旧的
+    { name: "Zhipu", url: "https://open.bigmodel.cn/api/paas/v4/chat/completions", keys: "ZHIPU_KEYS", models: ["glm-5.4", "glm-4.7-flash"], max: 16384 }, // v17: 你拍的图里 AskZ 说免费就这 2 个，4.5-flash 已是旧的
     { name: "NVIDIA", url: "https://integrate.api.nvidia.com/v1/chat/completions", keys: "NVIDIA_KEYS", models: [
       "nvidia/nemotron-3-ultra-550b-a55b",
       "NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4"
@@ -9249,7 +9250,7 @@ function fsHasKey(env, name) {
 async function fsZhipu(env, msgs, ms) {      // 智谱直连（关掉“深度思考”，写总结 / 起草正文更快）；不认 thinking 参数（400）就去掉再试
   const url = "https://open.bigmodel.cn/api/paas/v4/chat/completions", t0 = Date.now(); let why = "没有返回内容";
   for (const key of getKeys(env.ZHIPU_KEYS)) {
-    for (const model of ["glm-4.7-flash", "glm-4.6v-flash"]) {
+    for (const model of ["glm-5.4", "glm-4.7-flash"]) {
       for (const off of [true, false]) {
         const left = ms - (Date.now() - t0); if (left < 1500) return { text: "", why: "超过 " + Math.round(ms / 1000) + " 秒没回" };
         let res; try { res = await chatOpenAI(url, key, { model, messages: msgs, temperature: 0.3, max_tokens: 4096, ...(off ? { thinking: { type: "disabled" } } : {}) }, {}, left); } catch (e) { why = e && e.name === "TimeoutError" ? "超过 " + Math.round(ms / 1000) + " 秒没回" : "请求失败：" + String(e && e.message || e).slice(0, 60); break; }
@@ -9382,7 +9383,7 @@ async function llmProbeReport(env, url, request) {
       Groq: { url: "https://api.groq.com/openai/v1/chat/completions", keyEnv: "GROQ_KEYS", model: (WORK_MODELS.groq || [])[0] },
       OpenRouter: { url: "https://openrouter.ai/api/v1/chat/completions", keyEnv: "OPENROUTER_KEYS", model: (WORK_MODELS.openrouter || [])[0] },
       NVIDIA: { url: "https://integrate.api.nvidia.com/v1/chat/completions", keyEnv: "NVIDIA_KEYS", model: "nvidia/nemotron-3-ultra-550b-a55b" },
-      Zhipu: { url: "https://open.bigmodel.cn/api/paas/v4/chat/completions", keyEnv: "ZHIPU_KEYS", model: "glm-4.7-flash" },
+      Zhipu: { url: "https://open.bigmodel.cn/api/paas/v4/chat/completions", keyEnv: "ZHIPU_KEYS", model: "glm-5.4" },
       Volcano: { url: "https://ark.cn-beijing.volces.com/api/v3/chat/completions", keyEnv: "VOLCANO_API_KEY", model: volcanoModels(env)[0] }
     };
     return await probeCompat(name, specs[name]);
@@ -12539,7 +12540,7 @@ async function handle(request, env, ctx) {
       // v22：/debug 补上今天新加的 2 个：ZHIPU、NVIDIA，不然 /debug 里看不到
       const zhipu = probe("zhipu", async () => {
         const keys = getKeys(env.ZHIPU_KEYS); if (!keys.length) return { hasKey: false };
-        return await chatProbe("https://open.bigmodel.cn/api/paas/v4/chat/completions", keys[0], "glm-4.7-flash");
+        return await chatProbe("https://open.bigmodel.cn/api/paas/v4/chat/completions", keys[0], "glm-5.4");
       });
       const nvidia = probe("nvidia", async () => {
         const keys = getKeys(env.NVIDIA_KEYS); if (!keys.length) return { hasKey: false };
