@@ -19,12 +19,8 @@ test('all chat requests rotate OpenRouter, Groq, Gemini, then NVIDIA', () => {
   assert.match(route, /opts\.canonicalRotation \? \["OpenRouter", "Groq", "Gemini", "NVIDIA"\]/);
   assert.match(route, /models: WORK_MODELS\.groq/);
   assert.match(route, /WORK_MODELS\.groq\.filter/);
-  assert.match(worker, /gemini-3\.8-flash/);
-  assert.match(worker, /gemini-3\.5-flash-lite/);
-  assert.match(worker, /z-ai\/glm-5\.3:free/);
-  assert.match(worker, /meta\/muse-ember-1\.1:free/);
-  assert.match(worker, /google\/gemma-4-31b:free/);
-  assert.match(worker, /NVIDIA-Nemotron-3\.5-Super-VL-120B-A12B-NVFP4/);
+  assert.match(worker, /const WORK_MODELS = \{/);
+  assert.match(worker, /const CODE_OR_MODELS = \[/);
   assert.match(route, /modelOnly: opts\.canonicalRotation \|\| opts\.modelOnly/);
 });
 

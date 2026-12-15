@@ -905,7 +905,7 @@ test('codeLLM: OpenRouter code models remain first and Groq models are available
 test('codeLLM: Gemini code models rotate in the configured order after OpenRouter and Groq', async () => {
   const { subject, context, calls, geminiCalls } = loadCodeLLM(() => failure());
   context.geminiRespond = model => model === 'gemini-4-hydrogen' ? { text: 'gemini code reply', finish_reason: 'stop' } : null;
-  const result = await subject.codeLLM({ ...retiredProviderEnv, GEMINI_API_KEY: 'gem-key' }, messages);
+  const result = await subject.codeLLM({ ...retiredProviderEnv, GEMINI_KEYS: 'gem-key' }, messages);
   assert.equal(calls.length, 0, 'OpenRouter and Groq have no configured keys');
   assert.deepEqual(Array.from(geminiCalls), ['gemini-4-neon', 'gemini-4-hydrogen']);
   assert.equal(result.from, 'Gemini · gemini-4-hydrogen');
@@ -2183,6 +2183,8 @@ test('codeLLM: a model timeout is cut at 60 seconds and advances to the next exi
     rpPrivate: () => false, // provider-rotation tests isolate transport policy from the separately tested private-IP guard
     CODE_OR_MODELS: ['or-model-a', 'or-model-b'],
     CODE_GROQ_MODELS: ['groq-model-a'],
+    CODE_GEMINI_MODELS: [],
+    CODE_GEMINI_MODELS: [],
     CODE_NVIDIA_MODELS: ['nvidia-model-a'],
     getKeys: value => String(value || '').split(',').map(x => x.trim()).filter(Boolean),
     T: ms => { timeouts.push(ms); return { timeoutMs: ms }; },
