@@ -5208,8 +5208,13 @@ function toGemini(messages) {
   return contents;
 }
 async function tryGemini(messages, key, preferred, options = {}) {
-  const { ver, model } = await getGeminiModel(key);
-  const tries = options.modelOnly && preferred ? [{ ver, model: preferred }] : [...(preferred && preferred !== model ? [{ ver, model: preferred }] : []), { ver, model }];
+  const discovered = await getGeminiModel(key);
+  const ver = discovered.ver || "v1beta", model = discovered.model || (WORK_MODELS.gemini || [])[0];
+  const configured = (WORK_MODELS.gemini || []).map((candidate) => ({ ver, model: candidate }));
+  const candidates = options.modelOnly && preferred
+    ? [{ ver, model: preferred }]
+    : [...(preferred ? [{ ver, model: preferred }] : []), ...configured, ...(model ? [{ ver, model }] : [])];
+  const tries = candidates;
   const seen = new Set();
   const contents = toGemini(messages);
   for (const t of tries.filter((x) => { const k = x.ver + x.model; return seen.has(k) ? false : (seen.add(k), true); })) {
@@ -9339,7 +9344,7 @@ async function verifyLlmProbeGitHubOidc(request) {
 async function llmProbeReport(env, url, request) {
   if (!String(env.REG_TOKEN || "").trim()) return json({ ok: false, msg: "Worker REG_TOKEN 未配置" }, 503);
   if (!await verifyLlmProbeGitHubOidc(request)) return json({ ok: false, msg: "GitHub Actions OIDC identity rejected" }, 403);
-  const PROBE_REVISION = "llmprobe-2026-12-15-retired-github-models-v1";
+  const PROBE_REVISION = "llmprobe-2026-12-15-provider-fallback-stream-v2";
   if (url.searchParams.get("meta") === "1") return json({ ok: true, probe_revision: PROBE_REVISION, providers: ["Groq", "Gemini", "OpenRouter", "NVIDIA", "Zhipu", "GitHub Models (retired)", "Coze", "Volcano", "Dify"] });
   const PROBE_MS = 30000, probeMsgs = [{ role: "user", content: "你好" }];
   const PROBE_SRCS = ["Groq", "Gemini", "OpenRouter", "NVIDIA", "Zhipu", "Coze", "Volcano", "Dify"];
@@ -9356,18 +9361,61 @@ async function llmProbeReport(env, url, request) {
   };
   const probeGemini = async () => {
     const keys = getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY); if (!keys.length) return { status: "not_configured", configured: false, error_raw: "没有配置 GEMINI_KEYS / GEMINI_API_KEY" };
-    const key = keys[0], model = (WORK_MODELS.gemini || [])[0] || "gemini-3.5-flash-lite", started = Date.now();
-    try { const res = await modelProviderFetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", redirect: "error", signal: T(PROBE_MS), headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "你好" }] }], generationConfig: { maxOutputTokens: 256, temperature: 0 } }) }, "Gemini");
-      return { ...(await readResult(res, key, (j) => (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((p) => p.text || "").join(""))), ms: Date.now() - started, model };
-    } catch (e) { return { ...fail(timeoutOf(e) ? "timeout" : "error", e && e.message, key), ms: Date.now() - started, model }; }
+    const key = keys[0], models = WORK_MODELS.gemini || ["gemini-3.5-flash-lite"], started = Date.now(), attempts = [];
+    let last = null;
+    for (const model of models) {
+      try {
+        const res = await modelProviderFetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", redirect: "error", signal: T(PROBE_MS), headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "你好" }] }], generationConfig: { maxOutputTokens: 256, temperature: 0 } }) }, "Gemini");
+        const result = await readResult(res, key, (j) => (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map((p) => p.text || "").join(""));
+        if (result.reply) return { ...result, ms: Date.now() - started, model, models_tried: [...attempts, model].join(" -> ") };
+        last = result; attempts.push(model + " => HTTP " + result.status + ": " + String(result.error_raw || "empty reply"));
+      } catch (e) {
+        last = fail(timeoutOf(e) ? "timeout" : "error", e && e.message, key);
+        attempts.push(model + " => " + String(last.error_raw || last.status));
+      }
+    }
+    return { ...(last || fail("error", "Gemini model list is empty", key)), ms: Date.now() - started, model: models[models.length - 1] || "", models_tried: models.join(" -> "), error_raw: attempts.join(" | ").slice(0, 500) || "Gemini model list is empty" };
+  };
+  const probeOpenRouter = async () => {
+    const models = WORK_MODELS.openrouter || [], attempts = [];
+    let last = null;
+    for (const model of models) {
+      const result = await probeCompat("OpenRouter", { url: "https://openrouter.ai/api/v1/chat/completions", keyEnv: "OPENROUTER_KEYS", model });
+      if (result.reply) return { ...result, models_tried: [...attempts, model].join(" -> ") };
+      last = result; attempts.push(model + " => HTTP " + result.status + ": " + String(result.error_raw || "empty reply"));
+    }
+    return { ...(last || { status: "error" }), models_tried: models.join(" -> "), error_raw: attempts.join(" | ").slice(0, 500) || "OpenRouter model list is empty" };
   };
   const probeCoze = async () => {
     const key = String(env.COZE_API_TOKEN || "").trim(), bot = String(env.COZE_BOT_ID || "").trim(); if (!key || !bot) return { status: "not_configured", configured: false, error_raw: "没有配置 COZE_API_TOKEN / COZE_BOT_ID" };
     const started = Date.now();
-    try { const base = String(env.COZE_API_BASE || "https://api.coze.cn").replace(/\/+$/, ""), endpoint = modelProviderUrl(base + "/v3/chat", "Coze");
-      const res = await modelProviderFetch(endpoint, { method: "POST", redirect: "error", signal: T(PROBE_MS), headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ bot_id: bot, user_id: "openmanus-llm-probe", stream: false, auto_save_history: false, additional_messages: [{ role: "user", content: "你好", content_type: "text" }] }) }, "Coze");
-      return { ...(await readResult(res, key, (j) => j.data && (j.data.answer || j.data.content || (j.data.messages || []).filter((m) => m.type === "answer").map((m) => m.content).join("")) || j.answer || "")), ms: Date.now() - started };
-    } catch (e) { return { ...fail(timeoutOf(e) ? "timeout" : "error", e && e.message, key), ms: Date.now() - started }; }
+    try {
+      const base = String(env.COZE_API_BASE || "https://api.coze.cn").replace(/\/+$/, ""), endpoint = modelProviderUrl(base + "/v3/chat", "Coze");
+      const res = await modelProviderFetch(endpoint, { method: "POST", redirect: "error", signal: T(PROBE_MS), headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ bot_id: bot, user_id: "openmanus-llm-probe", stream: true, auto_save_history: false, additional_messages: [{ role: "user", content: "你好", content_type: "text" }] }) }, "Coze");
+      if (!res.ok) return { ...fail(res.status, await res.text().catch(() => ""), key), ms: Date.now() - started };
+      if (!res.body) return { ...fail(res.status, "Coze streaming response body is missing", key), ms: Date.now() - started };
+      const reader = res.body.getReader(), decoder = new TextDecoder();
+      let buffer = "", event = "", answer = "", error = "";
+      const consume = (line) => {
+        if (line.startsWith("event:")) { event = line.slice(6).trim(); return; }
+        if (!line.startsWith("data:")) return;
+        const raw = line.slice(5).trim();
+        if (!raw || raw === "[DONE]" || raw === '"[DONE]"') return;
+        let data; try { data = JSON.parse(raw); } catch { return; }
+        if (event === "conversation.message.delta" && data && data.type === "answer" && data.content) answer += data.content;
+        else if (event === "conversation.message.completed" && data && data.type === "answer" && data.content && !answer) answer = data.content;
+        else if (event === "conversation.chat.failed" || event === "error") error = String(data && (data.last_error && data.last_error.msg || data.msg) || "Coze streaming request failed").slice(0, 300);
+      };
+      for (;;) {
+        const chunk = await reader.read(); if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+        let newline;
+        while ((newline = buffer.indexOf("\n")) >= 0) { consume(buffer.slice(0, newline).replace(/\r$/, "")); buffer = buffer.slice(newline + 1); }
+      }
+      if (buffer.trim()) consume(buffer.trim());
+      if (answer.trim()) return { status: res.status, reply: answer.replace(/\s+/g, " ").slice(0, 80), ms: Date.now() - started, model: "Coze streaming" };
+      return { ...fail(res.status, error || "Coze returned no answer event", key), ms: Date.now() - started, model: "Coze streaming" };
+    } catch (e) { return { ...fail(timeoutOf(e) ? "timeout" : "error", e && e.message, key), ms: Date.now() - started, model: "Coze streaming" }; }
   };
   const probeDify = async () => {
     const key = String(env.DIFY_APP_KEY || "").trim(); if (!key) return { status: "not_configured", configured: false, error_raw: "没有配置 DIFY_APP_KEY" };
@@ -9379,6 +9427,7 @@ async function llmProbeReport(env, url, request) {
   };
   const probeSource = async (name) => {
     if (name === "Gemini") return await probeGemini();
+    if (name === "OpenRouter") return await probeOpenRouter();
     if (name === "Coze") return await probeCoze();
     if (name === "Dify") return await probeDify();
     const specs = {
@@ -9391,7 +9440,7 @@ async function llmProbeReport(env, url, request) {
     return await probeCompat(name, specs[name]);
   };
   const rows = [];
-  for (const name of PROBE_SRCS) { const started = Date.now(), r = await probeSource(name); rows.push({ source: name, ok: !!r.reply, status: r.status == null ? "error" : r.status, configured: r.configured !== false && r.status !== "not_configured", ms: r.ms == null ? Date.now() - started : r.ms, model: r.model || "", reply: r.reply || "", ...(r.error_raw ? { error_raw: r.error_raw } : {}) }); }
+  for (const name of PROBE_SRCS) { const started = Date.now(), r = await probeSource(name); rows.push({ source: name, ok: !!r.reply, status: r.status == null ? "error" : r.status, configured: r.configured !== false && r.status !== "not_configured", ms: r.ms == null ? Date.now() - started : r.ms, model: r.model || "", ...(r.models_tried ? { models_tried: r.models_tried } : {}), reply: r.reply || "", ...(r.error_raw ? { error_raw: r.error_raw } : {}) }); }
   rows.splice(5, 0, { source: "GitHub Models", ok: false, status: "retired", configured: false, ms: 0, model: "", reply: "", error_raw: "GitHub Models 已退役；未发起请求" });
   const order = [...PROBE_SRCS.slice(0, 5), "GitHub Models (retired)", ...PROBE_SRCS.slice(5)];
   return json({ ok: true, at: new Date().toISOString(), probe_revision: PROBE_REVISION, prompt: "你好", execution: "serial", order, summary: rows.filter((x) => x.ok).length + "/" + rows.length + " 个源成功回复", rows });
