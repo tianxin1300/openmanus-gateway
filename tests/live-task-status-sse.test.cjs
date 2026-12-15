@@ -58,15 +58,15 @@ test('LIVE-TASK-006: named task SSE events and OpenAI deltas are parsed from the
   const end = frontend.indexOf('async function requestReply(', start);
   assert.ok(start >= 0 && end > start, 'readSSE source boundary exists');
   const sandbox = { TextDecoder, SyntaxError, JSON, String };
-  vm.runInNewContext(frontend.slice(start, end) + '\\nglobalThis.__readSSE = readSSE;', sandbox);
+  vm.runInNewContext(frontend.slice(start, end) + '\nglobalThis.__readSSE = readSSE;', sandbox);
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     start(controller) {
-      controller.enqueue(encoder.encode('event: task_created\\ndata: {"type":"task_created","task_id":"task-live-123","server_time":"2026-12-15T14:00:00.000Z"}\\n\\n'));
-      controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"hello "}}]}\\n\\n'));
-      controller.enqueue(encoder.encode('event: token_progress\\ndata: {"type":"token_progress","task_id":"task-live-123","server_time":"2026-12-15T14:00:01.000Z","chars_written":200}\\n\\n'));
-      controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"world"}}]}\\n\\n'));
-      controller.enqueue(encoder.encode('data: [DONE]\\n\\n'));
+      controller.enqueue(encoder.encode('event: task_created\ndata: {"type":"task_created","task_id":"task-live-123","server_time":"2026-12-15T14:00:00.000Z"}\n\n'));
+      controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"hello "}}]}\n\n'));
+      controller.enqueue(encoder.encode('event: token_progress\ndata: {"type":"token_progress","task_id":"task-live-123","server_time":"2026-12-15T14:00:01.000Z","chars_written":200}\n\n'));
+      controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"world"}}]}\n\n'));
+      controller.enqueue(encoder.encode('data: [DONE]\n\n'));
       controller.close();
     }
   });
