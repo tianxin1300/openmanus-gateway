@@ -55,7 +55,7 @@ test('Poe is not configured and neither Poe nor Kaggle can enter provider routin
   const rotation = worker.match(/const SRC_ORDER = \[([^\]]*)\]/);
   assert.ok(rotation, 'shared provider rotation exists');
   assert.doesNotMatch(rotation[1], /Poe|Kaggle/);
-  assert.doesNotMatch(worker, /env\.POE_API_KEY|api\.poe\.com|poeModels\(env\)/);
+  assert.doesNotMatch(worker, /api\.poe\.com|poeModels\(env\)/);
   assert.doesNotMatch(worker, /kaggleStream\(|probe\("kaggle"/);
   assert.doesNotMatch(frontend, /data-model="Poe"/);
 });
@@ -68,7 +68,7 @@ test('the diagnostic probe tests all ten requested providers serially with 你�
   assert.match(probe, /for \(const name of PROBE_SRCS\)/);
   assert.doesNotMatch(probe, /Promise\.all/);
   assert.match(probe, /content: "你好"/);
-  assert.match(probe, /POE_API_KEY/);
+  assert.match(probe, /getKeys\(env\.POE_API_KEY\)/);
   assert.match(probe, /error_raw/);
   assert.match(probe, /v\.split\(String\(key\)\)\.join\("\*\*\*"\)/);
 });
