@@ -240,12 +240,15 @@
     ghAppConnectButton.setAttribute("aria-busy", "true");
     ghAppConnectButton.textContent = "正在连接 GitHub…";
     ghAppMessage("正在请求 GitHub 用户授权并查找现有安装…");
-    api("/api/github/app/connect", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+    api("/api/github/app/install", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
       .then(function (r) { return r.json().catch(function () { return { ok: false, msg: "连接响应无法解析" }; }); })
       .then(function (j) {
-        if (!j || !j.ok || !String(j.authorization_url || "").startsWith("https://github.com/login/oauth/authorize?")) throw new Error(j && j.msg || "GitHub 授权链接无效");
-        ghAppMessage("正在跳转 GitHub 用户授权页面…");
-        window.location.assign(j.authorization_url);
+        if (!j || !j.ok || !String(j.install_url || "").startsWith("https://")) throw new Error(j && j.msg || "GitHub 后端安装入口无效");
+        var launch = new URL(j.install_url);
+        var gatewayOrigin = new URL(gw() || window.location.origin).origin;
+        if (launch.origin !== gatewayOrigin || launch.pathname !== "/api/github/app/install" || !launch.searchParams.get("ticket")) throw new Error("GitHub 后端安装入口校验失败");
+        ghAppMessage("正在进入聚合体后端授权入口…");
+        window.location.assign(launch.toString());
       }).catch(function (error) {
         ghAppMessage("连接 GitHub 失败：" + (error && error.message || error));
       }).finally(function () {
