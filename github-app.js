@@ -6,7 +6,7 @@ const INSTALLATION_TTL = 31536000;
 const STATE_TTL = 600;
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
-  status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }
+  status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" }
 });
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const randomHex = (length = 32) => hex(crypto.getRandomValues(new Uint8Array(length)));
