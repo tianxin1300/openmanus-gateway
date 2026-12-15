@@ -77,7 +77,7 @@ Relay 自身使用该仓库 Actions Job 自动生成的短时 `github.token`（�
 ## 5. 验收边界
 
 - 已实现：GitHub App OAuth 安装回调、产品用户 state 绑定、用户 Installation 归属验证、Installation Token、动态仓库读取、服务端仓库选择、实时撤销检查、固定 Relay + 内容 SHA 校验、默认分支验证调度 UI。
-- 本轮修复：不依赖 `github_app=connected` 回跳参数；聚合体每次页面初始化/刷新都主动调用 `/api/github/app/status`，以服务端结果决定按钮状态并自动展开仓库列表。界面显示服务端明确诊断（已安装/未安装/查询失败、GitHub 账号、Installation 授权仓库数与名称、产品内已选数）。GitHub 安装页用户明确授权的所有仓库均同步为产品端初始选择；产品内取消/保存仍走服务端验证。
+- 本轮修复：不依赖 `github_app=connected` 回跳参数；聚合体每次页面初始化/刷新都主动调用 `/api/github/app/status`，以服务端结果决定按钮状态并自动展开仓库列表。界面显示服务端明确诊断（已安装/未安装/查询失败、GitHub 账号、Installation 授权仓库数与名称、产品内已选数）。GitHub 安装页用户明确授权的所有仓库均同步为产品端初始选择；旧版单仓库 Installation 记录会在首次状态读取时增量同步后来新授权的仓库，产品内保存过的取消选择不会被后续状态刷新覆盖。产品内取消/保存仍走服务端验证。
 - 当前未完成：本轮修改的自动化测试、生产 Worker/Pages 部署、真实回跳状态与仓库列表实机复验、多仓库切换实机验收，以及跨仓库真实 workflow_dispatch 与目标 Run ID/结果回读。
 - 在 App 和凭据配置前，不得报告真实多仓库授权、切换、线上调度或 E2E 已通过。
 - 当前 Relay dispatch 兼容 GitHub REST API 的 HTTP 200（返回 workflow_run_id）和历史 HTTP 204；目标 workflow 的运行结果必须另行回读确认。
