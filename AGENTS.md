@@ -1,5 +1,7 @@
 # AGENTS.md — Repository-wide Agent Operating Contract
 
+> **Highest-priority repository preflight: every agent must first read the root-first file [`!GPT-FIRST-READ.md`](./!GPT-FIRST-READ.md), then continue with this contract. Do not start work before reading it.**
+
 This file is the mandatory entry point for every coding, review, test, documentation, and automation agent working in this repository. Read it before acting. If a platform-specific instruction file exists, it must point back to this contract rather than fork its rules.
 
 
