@@ -246,12 +246,14 @@ async function dispatch(env, user, request) {
       method: "POST",
       body: { ref: repo.default_branch, inputs: { target_workflow: TARGET_WORKFLOW, target_ref: targetRef, target_inputs: targetInputs } }
     });
-    if (result.status !== 204) return json({ ok: false, msg: "GitHub Relay dispatch did not return HTTP 204" }, 502);
+    if (result.status !== 200 && result.status !== 204) return json({ ok: false, msg: "GitHub Relay dispatch returned an unexpected HTTP status" }, 502);
     return json({
       ok: true, dispatched: true, repository: repo.full_name,
       relay_workflow: RELAY_WORKFLOW, target_workflow: TARGET_WORKFLOW,
       relay_ref: repo.default_branch, target_ref: targetRef,
-      message: "GitHub 已接受 Relay workflow_dispatch（HTTP 204）；目标 Actions Run 尚未回读确认。"
+      relay_run_id: result.data.workflow_run_id ? String(result.data.workflow_run_id) : "",
+      relay_run_url: String(result.data.html_url || result.data.run_url || ""),
+      message: "GitHub 已接受 Relay workflow_dispatch（HTTP " + result.status + "）；目标验证 Run 的最终结果仍需回读确认。"
     }, 202);
   } catch (error) {
     return json({ ok: false, msg: "GitHub dispatch 被拒绝或上游失败：" + String(error.message || "request failed").slice(0, 220) }, error.status || 502);
