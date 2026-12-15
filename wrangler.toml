@@ -1,6 +1,7 @@
 name = "openmanus-gateway"
 main = "worker.js"
 compatibility_date = "2025-01-01"
+compatibility_flags = ["fetch_redirect_error"]
 keep_vars = true
 [[kv_namespaces]]
 binding = "KV"
