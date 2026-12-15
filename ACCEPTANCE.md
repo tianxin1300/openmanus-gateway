@@ -2461,3 +2461,25 @@ The Connector → Relay → cleanup workflow path is proven for preview. Actual 
 | 真实 OAuth 安装、两仓库切换、线上 workflow_dispatch | NOT RUN | App 和凭据配置前不可能完成真实验收；没有真实 Relay/目标 Run ID |
 
 **验收边界：** 代码实现不等于 App 已连接；GitHub API 模拟测试不等于真实 GitHub 安装；HTTP 200/204 接受 dispatch 不等于目标 workflow 已完成。必须在用户注册 App、配置 Worker 凭据并明确授权部署后，再进行真实多仓库 E2E 和目标 Run 回读。
+
+
+## 2026-12-16 — GitHub App Installation 回跳恢复与仓库列表
+
+**实现与整合**
+- main 实现 SHA：`240165cf95331e30c282e7b8931c8b87cf616fcc`。
+- `github-app.js`：Installation 仅授权一个仓库时，回调自动将该唯一仓库保存为产品端初始选择；多仓库不猜选，继续要求用户显式勾选保存。
+- `frontend/studio.js`：识别 `github_app=connected` 回跳标记，主动请求 `/api/github/app/status`，显示状态同步提示；成功后展开仓库列表、更新按钮状态并清除一次性 query marker。未登录/状态读取错误不会清除产品登录 Token。
+- `tests/github-app-installation.test.cjs`：新增单仓库回调自动预选测试。
+- iPad Connect 按钮触摸代码未改；用户已实机确认按钮快点跳转 GitHub App 页。
+
+**真实 Actions 与部署证据**
+- Verify / npm test / Build：Run [49674207661](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49674207661)，SHA `240165cf95331e30c282e7b8931c8b87cf616fcc`，success；npm test 与 npm run build 均 success。
+- Pages 生产部署：Run [49674274763](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49674274763)，success；Cloudflare Pages Deployment `64ce6c24-abd0-4cb4-acbc-c6438ae4a496`，production，deploy stage success。
+- Worker 生产部署：Run [49674292977](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49674292977)，success；Worker Version `6c3d52f6-3825-43b4-95fd-00ac8adad16f`（849），Cloudflare Deployment `0083aa58-3ec9-4d9d-893d-f17936c01f63`，100% traffic。
+- Relay Runs：Pages dispatch Relay [49674260350](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49674260350)，Worker dispatch Relay [49674271310](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49674271310)，均 success。
+
+**验收边界**
+- 已完成：代码提交 main、L1/L2 全套 npm tests、Build、Pages/Worker 生产部署。
+- 待实机确认：从 GitHub App 安装页返回后，按钮显示已连接、`tianxin1300/openmanus-gateway` 出现在仓库列表并默认选中。
+- 尚未宣称通过：真实多仓库切换的设备验收、目标仓库跨仓库 workflow_dispatch 及目标 Run 结果回读。部署成功不等于用户端回跳 E2E 完成。
+- 本轮未修改 `GITHUB_TOKEN`、Cloudflare App secrets、Worker bindings 或 `API_BASE`；未修改 Connect 按钮触摸修复。
