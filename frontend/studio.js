@@ -198,27 +198,52 @@
     });
     ghAppPanel.appendChild(save);
   }
+  var ghAppLastTouchAt = 0;
+  function activateGitHubConnect(event) {
+    if (event && event.type === "touchend") {
+      if (event.cancelable) event.preventDefault();
+      ghAppLastTouchAt = Date.now();
+    } else if (event && event.type === "click" && Date.now() - ghAppLastTouchAt < 800) {
+      return; // suppress the synthetic click following the touchend activation
+    }
+    if (!ghAppConnectButton || ghAppConnectButton.disabled) return;
+    if (ghAppConnected) {
+      ghAppPanel.hidden = !ghAppPanel.hidden;
+      ghAppConnectButton.setAttribute("aria-expanded", ghAppPanel.hidden ? "false" : "true");
+      ghAppMessage(ghAppPanel.hidden ? "GitHub 仓库面板已收起" : "正在刷新 GitHub 授权仓库…");
+      if (!ghAppPanel.hidden) ghAppRefresh(false);
+      return;
+    }
+    ghAppConnectButton.disabled = true;
+    ghAppConnectButton.setAttribute("aria-busy", "true");
+    ghAppConnectButton.textContent = "正在连接 GitHub…";
+    ghAppMessage("正在创建 GitHub App 安装授权…");
+    api("/api/github/app/connect", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, msg: "连接响应无法解析" }; }); })
+      .then(function (j) {
+        if (!j || !j.ok || !String(j.install_url || "").startsWith("https://github.com/apps/")) throw new Error(j && j.msg || "GitHub 安装链接无效");
+        ghAppMessage("正在跳转 GitHub 安装授权页面…");
+        window.location.assign(j.install_url);
+      }).catch(function (error) {
+        ghAppMessage("连接 GitHub 失败：" + (error && error.message || error));
+      }).finally(function () {
+        ghAppConnectButton.disabled = false;
+        ghAppConnectButton.removeAttribute("aria-busy");
+        if (!ghAppConnected) ghAppConnectButton.textContent = "连接 GitHub";
+      });
+  }
+
   function mountGitHubApp(toolbarBar) {
-    ghAppConnectButton = el("button", "om-refresh", "连接 GitHub"); ghAppConnectButton.type = "button";
+    ghAppConnectButton = el("button", "om-refresh om-github-connect-button", "连接 GitHub");
+    ghAppConnectButton.id = "om-github-connect";
+    ghAppConnectButton.type = "button";
+    ghAppConnectButton.setAttribute("aria-label", "连接 GitHub App 并管理授权仓库");
+    ghAppConnectButton.setAttribute("aria-expanded", "false");
     ghAppPanel = el("div", "om-github-app-panel"); ghAppPanel.hidden = true; ghAppPanel.style.cssText = "width:100%;max-height:42vh;overflow:auto;padding:10px;border:1px solid var(--line,#ddd);border-radius:10px;background:var(--panel,#fff)";
     ghAppStatus = el("div", "om-meta"); ghAppStatus.setAttribute("role", "status"); ghAppStatus.setAttribute("aria-live", "polite");
     ghAppPanel.appendChild(ghAppStatus);
-    ghAppConnectButton.setAttribute("aria-label", "连接 GitHub App 并管理授权仓库");
-    ghAppConnectButton.addEventListener("click", function () {
-      if (ghAppConnected) {
-        ghAppPanel.hidden = !ghAppPanel.hidden;
-        if (!ghAppPanel.hidden) ghAppRefresh(false);
-        return;
-      }
-      ghAppConnectButton.disabled = true; ghAppMessage("正在创建 GitHub App 安装授权…");
-      api("/api/github/app/connect", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
-        .then(function (r) { return r.json().catch(function () { return { ok: false, msg: "连接响应无法解析" }; }); })
-        .then(function (j) {
-          if (!j || !j.ok || !String(j.install_url || "").startsWith("https://github.com/apps/")) throw new Error(j && j.msg || "GitHub 安装链接无效");
-          window.location.assign(j.install_url);
-        }).catch(function (error) { ghAppMessage("连接 GitHub 失败：" + (error && error.message || error)); })
-        .finally(function () { ghAppConnectButton.disabled = false; });
-    });
+    ghAppConnectButton.addEventListener("click", activateGitHubConnect);
+    ghAppConnectButton.addEventListener("touchend", activateGitHubConnect, { passive: false });
     toolbarBar.appendChild(ghAppConnectButton); toolbarBar.appendChild(ghAppPanel);
     ghAppRefresh(true);
   }
