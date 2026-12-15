@@ -57,6 +57,8 @@ jobs:
           import base64, json, os, re
           if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", os.environ.get("CURRENT_REPOSITORY", "")):
               raise SystemExit("Relay requires a valid GitHub repository context")
+          if os.environ["EVENT_NAME"] == "issue_comment" and os.environ.get("CURRENT_REPOSITORY") != "tianxin1300/openmanus-gateway":
+              raise SystemExit("Legacy issue_comment dispatch is disabled outside the original repository")
           if os.environ["EVENT_NAME"] == "issue_comment":
               if os.environ.get("COMMENT_NUMBER") != "77" or os.environ.get("COMMENT_IS_PULL_REQUEST") != "true":
                   raise SystemExit("Dispatch comments are accepted only on the relay PR thread")
