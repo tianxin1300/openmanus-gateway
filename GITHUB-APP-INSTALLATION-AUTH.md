@@ -1,6 +1,6 @@
 # GitHub App 安装授权与多仓库调度
 
-> 当前状态：代码已进入 `main`；GitHub App 尚未注册、Cloudflare Worker App 凭据尚未配置、真实安装授权与多仓库切换尚未验收。未配置前，连接接口会 Default Deny，不会回退到全局 `GITHUB_TOKEN`。
+> 当前状态（2026-12-16）：GitHub App `openmanus-gateway-app` 已安装并由用户完成 iPad 实机跳转验证；回跳后状态恢复、仓库列表展示和多仓库切换仍在本轮修复与线上验收中。
 
 ## 1. GitHub App 注册表单
 
@@ -54,7 +54,7 @@ App 准确名称：**openmanus-gateway-app**。对应 GitHub App URL slug：`ope
 2. 前端跳转 GitHub App installation 页面。GitHub 完成安装和用户 OAuth 授权后回调本 Worker。
 3. 后端交换 OAuth code，读取 GitHub 当前用户身份，并调用 `GET /user/installations`，确认该用户确实有权访问属于本 App 的 Installation。若回调包含 `installation_id`，必须在用户可访问列表中精确匹配；若未包含，则仅在该 GitHub 用户对本 App 恰好只有一个 Installation 时自动选择，多个 Installation 返回 409，不猜测、不自动挑选。**绝不只信任 URL 中的 installation_id。**
 4. 后端用 App JWT 获取 Installation Token；Installation Token 不持久化。OAuth user access token 只用于回调身份/Installation 归属验证，验证后即丢弃，不保存。
-5. 仓库列表由 GitHub 当前 Installation API 返回。用户在产品界面勾选的仓库 ID 另存于服务端 KV；不能仅靠 localStorage 或前端传参授权。
+5. 仓库列表由 GitHub 当前 Installation API 返回。若 Installation 明确只授权一个仓库，回调自动将该唯一仓库作为初始产品选择；若授权多个仓库，则保持产品选择为空，必须由用户在产品界面明确勾选并保存。用户选择另存于服务端 KV；不能仅靠 localStorage 或前端传参授权。
 6. 每个产品用户当前只绑定一个 GitHub App Installation；每次读取列表、保存选择和触发 workflow，服务端重新验证 installation、账户、仓库当前访问范围和用户已保存选择。撤销、失效、未选中或超出安装范围全部 Default Deny。
 7. 当前“运行验证”入口只触发仓库默认分支上的 `verify-project.yml`，固定先调用 `controlled-workflow-dispatch-relay.yml`；前端不能指定任意 workflow 或任意 ref。
 
@@ -76,8 +76,9 @@ Relay 自身使用该仓库 Actions Job 自动生成的短时 `github.token`（�
 
 ## 5. 验收边界
 
-- 当前已实现：GitHub App OAuth 安装回调、产品用户 state 绑定、用户 Installation 归属验证、Installation Token、动态仓库读取、服务端仓库选择、实时撤销检查、固定 Relay + 内容 SHA 校验、默认分支验证调度 UI。
-- 当前未完成：App 注册、Worker 凭据配置、生产 Worker/Pages 部署、真实 GitHub 安装授权、真实跨仓库 workflow_dispatch、Relay 与目标 Run ID/结果回读。
+- 已实现：GitHub App OAuth 安装回调、产品用户 state 绑定、用户 Installation 归属验证、Installation Token、动态仓库读取、服务端仓库选择、实时撤销检查、固定 Relay + 内容 SHA 校验、默认分支验证调度 UI。
+- 本轮修复：回跳时识别 `github_app=connected`，主动重读状态并处理 KV 跨区域传播延迟；成功后展开仓库面板并清除一次性 URL 标记；状态查询失败会显示原因且不清除产品登录 Token。只有一个 Installation 仓库时自动预选该仓库；多个仓库仍要求用户明确选择。
+- 当前未完成：本轮修改的自动化测试、生产 Worker/Pages 部署、真实回跳状态与仓库列表实机复验、多仓库切换实机验收，以及跨仓库真实 workflow_dispatch 与目标 Run ID/结果回读。
 - 在 App 和凭据配置前，不得报告真实多仓库授权、切换、线上调度或 E2E 已通过。
 - 当前 Relay dispatch 兼容 GitHub REST API 的 HTTP 200（返回 workflow_run_id）和历史 HTTP 204；目标 workflow 的运行结果必须另行回读确认。
 
