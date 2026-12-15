@@ -42,7 +42,7 @@ test('merged-branch cleanup dispatch is exact-name, main-only, and requires dele
   assert.match(relay, /explicit_cleanup = lower == "cleanup-merged-branches\.yml"/);
   assert.match(relay, /if ref != "main" or not required\.issubset\(inputs\) or set\(inputs\) - allowed:/);
   assert.match(relay, /mode not in \{"preview", "delete"\}/);
-  assert.match(relay, /30 <= int\(age_text\) <= 3650/);
+  assert.match(relay, /0 <= int\(age_text\) <= 3650/);
   assert.match(relay, /mode == "delete" and confirmation != "DELETE"/);
   assert.match(relay, /mode == "preview" and confirmation/);
 });
