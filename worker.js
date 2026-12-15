@@ -427,6 +427,7 @@ const CODE_OR_MODELS = [
 const CODE_GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
 const CODE_GEMINI_MODELS = ["gemini-4-neon", "gemini-4-hydrogen"];
 const CODE_NVIDIA_MODELS = ["moonshotai/kimi-k3.1-pro"];
+const CODE_ZHIPU_MODELS = ["glm-5.4", "glm-4.7-flash"];
 const CODE_PUSH_LIMIT = 40000;   // 被改的原文件超过这个字数，不让模型整份重写，也不推送
 async function codeLLM(env, msgs, budgetMs) {
   const tried = [], t0 = Date.now(), budget = Math.max(15000, Number(budgetMs) || 110000), targets = [];
@@ -434,6 +435,7 @@ async function codeLLM(env, msgs, budgetMs) {
   for (const m of CODE_GROQ_MODELS) targets.push({ name: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", keys: getKeys(env.GROQ_KEYS || env.GROQ_API_KEY), model: m });
   for (const m of CODE_GEMINI_MODELS) targets.push({ name: "Gemini", url: "", keys: getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY), model: m });
   for (const m of CODE_NVIDIA_MODELS) targets.push({ name: "NVIDIA", url: "https://integrate.api.nvidia.com/v1/chat/completions", keys: getKeys(env.NVIDIA_KEYS), model: m });
+  for (const m of CODE_ZHIPU_MODELS) targets.push({ name: "Zhipu", url: "https://open.bigmodel.cn/api/paas/v4/chat/completions", keys: getKeys(env.ZHIPU_KEYS), model: m });
   for (const m of ["glm-5.4", "glm-4.7-flash"]) targets.push({ name: "Zhipu", url: "https://open.bigmodel.cn/api/paas/v4/chat/completions", keys: getKeys(env.ZHIPU_KEYS), model: m });
   for (const t of targets) {
     for (const key of t.keys) {

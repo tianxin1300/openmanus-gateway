@@ -23,7 +23,9 @@ test('long-writing llmCall reads finish_reason and rotates in the requested prov
     ['Gemini', 'gemini-3.8-flash'],
     ['Gemini', 'gemini-3.5-flash-lite'],
     ['英伟达', 'nvidia/nemotron-3-ultra-550b-a55b'],
-    ['英伟达', 'NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4']
+    ['英伟达', 'NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4'],
+    ['智谱', 'glm-5.4'],
+    ['智谱', 'glm-4.7-flash']
   ]);
   assert.match(frontend, /writing_rotation: true, max_tokens: 4096/);
   assert.match(frontend, /CHAPTER_COMPLETE/);
@@ -79,4 +81,14 @@ test('the diagnostic probe tests eight active providers serially and marks GitHu
   assert.match(probe, /content: "你好"/);
   assert.match(probe, /error_raw/);
   assert.match(probe, /v\.split\(String\(key\)\)\.join\("\*\*\*"\)/);
+});
+
+test('Zhipu primary and free fallback are wired into chat, code, Feishu, and diagnostics', () => {
+  assert.match(worker, /const CODE_ZHIPU_MODELS = \["glm-5\\.4", "glm-4\\.7-flash"\]/);
+  assert.match(worker, /name: "Zhipu"[^\\n]*models: \["glm-5\\.4", "glm-4\\.7-flash"\]/);
+  assert.match(worker, /for \(const model of \["glm-5\\.4", "glm-4\\.7-flash"\]\)/);
+  assert.match(worker, /Zhipu: \{[^}]*model: "glm-5\\.4" \}/);
+  assert.match(frontend, /provider: "智谱", model: "glm-5\\.4"/);
+  assert.match(frontend, /provider: "智谱", model: "glm-4\\.7-flash"/);
+  assert.doesNotMatch(worker, /glm-4\\.6v-flash/);
 });

@@ -4207,7 +4207,9 @@ async function llmCall(c, messages, signal, options = {}) {
     { provider: "Gemini", model: "gemini-3.8-flash" },
     { provider: "Gemini", model: "gemini-3.5-flash-lite" },
     { provider: "英伟达", model: "nvidia/nemotron-3-ultra-550b-a55b" },
-    { provider: "英伟达", model: "NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4" }
+    { provider: "英伟达", model: "NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4" },
+    { provider: "智谱", model: "glm-5.4" },
+    { provider: "智谱", model: "glm-4.7-flash" }
   ];
   let full = "", lastError = "";
   for (const slot of slots) {
