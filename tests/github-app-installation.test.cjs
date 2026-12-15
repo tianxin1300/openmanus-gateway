@@ -24,14 +24,19 @@ const repoRows = [
   { id: 101, full_name: 'alice/alpha', name: 'alpha', owner: { login: 'alice' }, private: true, default_branch: 'main' },
   { id: 202, full_name: 'alice/beta', name: 'beta', owner: { login: 'alice' }, private: false, default_branch: 'trunk' }
 ];
-function githubMock({ repositories = repoRows, failInstall = false } = {}) {
+function githubMock({ repositories = repoRows, failInstall = false, authorizedInstallations = [{ id: 9001, app_id: 12345, account: { id: 77, login: 'alice' } }] } = {}) {
   const calls = [];
   const fetchMock = async (input, init = {}) => {
     const url = new URL(String(input));
     const method = init.method || 'GET';
     const authorization = new Headers(init.headers || {}).get('Authorization') || '';
-    calls.push({ path: url.pathname + url.search, method, authorization, body: init.body ? JSON.parse(init.body) : null });
+    const contentType = new Headers(init.headers || {}).get('Content-Type') || '';
+    const requestBody = !init.body ? null : (contentType.includes('json') ? JSON.parse(init.body) : Object.fromEntries(new URLSearchParams(init.body)));
+    calls.push({ host: url.hostname, path: url.pathname + url.search, method, authorization, body: requestBody });
     const ok = data => new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (url.hostname === 'github.com' && url.pathname === '/login/oauth/access_token' && method === 'POST') return ok({ access_token: 'user-access-token-test' });
+    if (url.pathname === '/user' && method === 'GET') return ok({ id: 77, login: 'alice' });
+    if (url.pathname === '/user/installations') return ok({ total_count: authorizedInstallations.length, installations: authorizedInstallations });
     if (url.pathname === '/app/installations/9001' && method === 'GET') {
       if (failInstall) return new Response(JSON.stringify({ message: 'installation revoked' }), { status: 404 });
       return ok({ id: 9001, account: { id: 77, login: 'alice' } });
@@ -57,6 +62,8 @@ function env(kv) {
   return {
     KV: kv,
     GITHUB_APP_ID: '12345',
+    GITHUB_APP_CLIENT_ID: 'Iv1.test-client-id',
+    GITHUB_APP_CLIENT_SECRET: 'test-client-secret',
     GITHUB_APP_SLUG: 'openmanus-gateway-app',
     GITHUB_APP_PRIVATE_KEY: privatePem,
     GITHUB_APP_FRONTEND_URL: 'https://zhineng-et5.pages.dev',
@@ -83,7 +90,7 @@ test('callback verifies the GitHub installation, binds it to the initiating prod
   try {
     const started = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-2');
     const installUrl = new URL((await started.json()).install_url);
-    const callbackUrl = 'https://gateway.test/api/github/app/callback?installation_id=9001&setup_action=install&state=' + installUrl.searchParams.get('state');
+    const callbackUrl = 'https://gateway.test/api/github/app/callback?installation_id=9001&setup_action=install&code=oauth-code-12345678&state=' + installUrl.searchParams.get('state');
     const response = await githubAppRoute(new Request(callbackUrl), e, null);
     assert.equal(response.status, 302);
     assert.equal(response.headers.get('Location'), 'https://zhineng-et5.pages.dev/?github_app=connected');
@@ -91,6 +98,9 @@ test('callback verifies the GitHub installation, binds it to the initiating prod
     assert.ok(stored);
     assert.equal(JSON.parse(stored[1]).user, 'product-user-2');
     assert.equal(JSON.parse(stored[1]).installation_id, '9001');
+    assert.equal(JSON.parse(stored[1]).github_user_id, '77');
+    assert.equal(JSON.parse(stored[1]).github_user_login, 'alice');
+    assert.ok(!stored[1].includes('user-access-token-test'), 'temporary OAuth user token must not be persisted');
     const replay = await githubAppRoute(new Request(callbackUrl), e, null);
     assert.equal(replay.status, 400);
   } finally { globalThis.fetch = originalFetch; }
@@ -103,7 +113,7 @@ test('repository selection is a server-side subset of the live installation and 
   try {
     const start = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-3');
     const installUrl = new URL((await start.json()).install_url);
-    await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?installation_id=9001&setup_action=install&state=' + installUrl.searchParams.get('state')), e, null);
+    await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?installation_id=9001&setup_action=install&code=oauth-code-12345678&state=' + installUrl.searchParams.get('state')), e, null);
     const before = await githubAppRoute(request('/api/github/app/status'), e, 'product-user-3');
     const status = await before.json();
     assert.equal(status.connected, true);
@@ -131,6 +141,7 @@ test('repository selection is a server-side subset of the live installation and 
     assert.equal(post.body.inputs.target_workflow, 'verify-project.yml');
     assert.deepEqual(JSON.parse(post.body.inputs.target_inputs).ref, 'main');
     assert.ok(mock.calls.every(call => call.authorization !== 'Bearer legacy-global-token-must-not-be-used'));
+    assert.ok(mock.calls.some(call => call.authorization === 'Bearer user-access-token-test' && call.path.startsWith('/user/installations')));
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -141,7 +152,7 @@ test('removed installation repositories are removed from saved selection before 
   try {
     const start = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-4');
     const installUrl = new URL((await start.json()).install_url);
-    await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?installation_id=9001&setup_action=install&state=' + installUrl.searchParams.get('state')), e, null);
+    await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?installation_id=9001&setup_action=install&code=oauth-code-12345678&state=' + installUrl.searchParams.get('state')), e, null);
     await githubAppRoute(request('/api/github/app/repositories', 'PUT', { selected_repository_ids: ['101'] }), e, 'product-user-4');
   } finally { globalThis.fetch = originalFetch; }
   const revoked = githubMock({ repositories: [repoRows[1]] });
