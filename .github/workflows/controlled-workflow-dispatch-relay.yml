@@ -103,8 +103,10 @@ jobs:
           production_deploys = {"deploy-project.yml", "deploy-worker.yml"}
           blocked = {"apply-v105.yml"}
           if lower in production_deploys:
-              if ref != "main" or set(inputs) != {"ref", "request_id"} or inputs.get("ref") != "main":
-                  raise SystemExit("Production deployment dispatch is restricted to main with exact ref/request_id inputs")
+              if ref != "main" or set(inputs) != {"ref", "request_id", "authorize_deploy"} or inputs.get("ref") != "main":
+                  raise SystemExit("Production deployment dispatch is restricted to main with exact ref/request_id/authorize_deploy inputs")
+              if inputs.get("authorize_deploy") != "yes":
+                  raise SystemExit("Production deployment requires explicit authorize_deploy=yes")
               if not re.fullmatch(r"agentos-main-[a-z0-9-]{8,120}", str(inputs["request_id"])):
                   raise SystemExit("Production deployment request_id must use the authorized AgentOS main deployment prefix")
           elif lower in blocked or re.search(r"(?:^|[-_])(prod|production|release|publish|live)(?:[-_.]|$)", lower):
