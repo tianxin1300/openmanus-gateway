@@ -34,6 +34,7 @@ jobs:
       - name: Run real mobile browser chat against production Pages and Worker
         env:
           PLAYWRIGHT_BASE_URL: https://zhineng-et5.pages.dev
+          PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
           LIVE_TASK_STATUS_TEST_USER: ${{ secrets.LIVE_TASK_STATUS_TEST_USER }}
           LIVE_TASK_STATUS_TEST_PASSWORD: ${{ secrets.LIVE_TASK_STATUS_TEST_PASSWORD }}
           LIVE_TASK_REQUEST_ID: ${{ github.event.inputs.request_id || github.run_id }}
