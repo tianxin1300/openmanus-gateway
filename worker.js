@@ -5767,7 +5767,11 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
   oai.Zhipu = { ...oai.Zhipu, nsMs: 20000 };   // v98e-tools：非流式（飞书群问答）智谱最多等 20 秒，不再默认等 60 秒；网页流式不受影响   // v93：火山模型可用 VOLCANO_MODEL 改
   // 用户在前端选了供应商 + 具体模型：先试这个模型，通了就用；不通再按原来的顺序兜底
   const skipSet = new Set(opts.skip || []);   // v93：只给“测试备用”口令用，跳过指定来源
-  const order = (opts.canonicalRotation ? ["OpenRouter", "Groq", "Gemini", "NVIDIA"] : (opts.providerOnly ? (requested && SRC_ORDER.includes(requested) ? [requested] : []) : (requested && SRC_ORDER.includes(requested) ? [requested, ...SRC_ORDER.filter((x) => x !== requested && !AUTO_SKIP.has(x))] : SRC_ORDER.filter((x) => !AUTO_SKIP.has(x))))).filter((x) => !skipSet.has(x));
+  const canonicalOrder = ["OpenRouter", "Groq", "Gemini", "NVIDIA"];
+  const order = (opts.canonicalRotation
+    ? (requested && canonicalOrder.includes(requested) ? [requested, ...canonicalOrder.filter((x) => x !== requested)] : canonicalOrder)
+    : (opts.providerOnly ? (requested && SRC_ORDER.includes(requested) ? [requested] : []) : (requested && SRC_ORDER.includes(requested) ? [requested, ...SRC_ORDER.filter((x) => x !== requested && !AUTO_SKIP.has(x))] : SRC_ORDER.filter((x) => !AUTO_SKIP.has(x)))))
+    .filter((x) => !skipSet.has(x));
   const pick = (name, list) => {
     if (name === requested && opts.modelOnly && opts.model) return [opts.model];
     if (opts.canonicalRotation) {
