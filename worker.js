@@ -4754,7 +4754,7 @@ function fsFeishuFetch(base, path, init) {
 const FS_EXTERNAL_API_RULES = [
   ["https://api.tavily.com", /^\/search$/],
   ["https://api.search.brave.com", /^\/res\/v1\/web\/search$/],
-  ["https://api.exa.ai", /^\/search$/],
+  ["https://api.exa.ai", /^\/search$/], // Exa official API is pinned to https://api.exa.ai/search; docs portal is https://docs.exa.ai
   ["https://google.serper.dev", /^\/search$/],
   ["https://fanyi-api.baidu.com", /^\/api\/trans\/vip\/translate$/],
   ["https://openapi.youdao.com", /^\/api$/]
@@ -5053,25 +5053,35 @@ async function feishuRead(env, f) {
   return { ok: true, title, content: String((d.j.data && d.j.data.content) || "") };
 }
 
+// 固定官方 API 主机。控制台/文档入口（包括 TRAE Lite https://lite.trae.cn）仅供用户访问，不作为 Worker API 出口。
 const MODEL_PROVIDER_HOSTS = new Set([
   "api.groq.com", "openrouter.ai", "api.cerebras.ai", "api.deepseek.com", "open.bigmodel.cn",
-  "integrate.api.nvidia.com", "generativelanguage.googleapis.com", 
+  "integrate.api.nvidia.com", "generativelanguage.googleapis.com",
   "ark.cn-beijing.volces.com", "api.anthropic.com",
-  "api.coze.cn", "api.coze.com", "fanyi-api.baidu.com", "openapi.youdao.com",
+  "api.coze.cn", "api.dify.ai", "fanyi-api.baidu.com", "openapi.youdao.com",
   "api-inference.huggingface.co", "image.pollinations.ai"
 ]);
+// Coze / Dify are pinned to the exact official origin and API path. Environment base overrides
+// remain backward-compatible only when they resolve to these exact targets.
+const LOCKED_PROVIDER_ENDPOINTS = Object.freeze({
+  Coze: Object.freeze({ origin: "https://api.coze.cn", paths: new Set(["/v3/chat"]) }),
+  Dify: Object.freeze({ origin: "https://api.dify.ai", paths: new Set(["/v1/chat-messages", "/v1/info"]) })
+});
 function modelProviderUrl(raw, provider = "") {
   let target;
   try { target = new URL(String(raw)); } catch { throw new Error("模型供应商 URL 无效"); }
   const host = target.hostname.toLowerCase();
-  const configuredProvider = ["Coze", "Dify", "Tgmeng", "ShanghaiBus", "GitHubModels"].includes(String(provider));
+  const locked = LOCKED_PROVIDER_ENDPOINTS[String(provider)];
+  const configuredProvider = ["Tgmeng", "ShanghaiBus", "GitHubModels"].includes(String(provider));
+  const lockedTargetAllowed = !!locked && target.origin === locked.origin && locked.paths.has(target.pathname) && !target.search;
+  const providerAllowed = locked ? lockedTargetAllowed : MODEL_PROVIDER_HOSTS.has(host) || configuredProvider;
   const privateOrLocal = rpPrivate(host) || host.includes(":") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
-  if (target.protocol !== "https:" || target.username || target.password || target.port || target.hash || privateOrLocal ||
-      (!MODEL_PROVIDER_HOSTS.has(host) && !configuredProvider)) {
+  if (target.protocol !== "https:" || target.username || target.password || target.port || target.hash || privateOrLocal || !providerAllowed) {
     throw new Error("模型供应商请求目标未获允许");
   }
   return target.toString();
 }
+
 async function modelProviderFetch(raw, init = {}, provider = "") {
   const target = modelProviderUrl(raw, provider);
   return fetch(target, { ...(init || {}), redirect: "error" });
@@ -5672,7 +5682,7 @@ const mergeSys = (msgs, extra) => {
   if (i < 0) return [{ role: "system", content: extra }, ...msgs];
   const next = msgs.slice(); next[i] = { ...next[i], content: extra + "\n\n" + textOf(next[i].content) }; return next;
 };
-// ---- v93：Coze 备用（扣子 v3/chat，流式）。需要环境变量 COZE_API_TOKEN + COZE_BOT_ID（机器人要先发布成 API）；国内版再加 COZE_API_BASE=https://api.coze.cn ----
+// ---- v93：Coze 备用（扣子 v3/chat，流式）。需要 COZE_API_TOKEN + COZE_BOT_ID；API 固定 api.coze.cn，TRAE Lite 入口为 https://lite.trae.cn ----
 async function cozeChat(env, messages, emit) {
   const base = String(env.COZE_API_BASE || "https://api.coze.cn").replace(/\/+$/, "");
   const ms = (messages || []).filter((m) => textOf(m.content).trim());
@@ -8777,7 +8787,7 @@ const WORKER_DEFAULT = {
 };
 // ================= v90：Dify 主 Agent 工具层 + Worker Cron 到点提醒（推飞书）=================
 // 变量：FEISHU_APP_ID / FEISHU_APP_SECRET（飞书应用 openmanus，到点提醒用它换 token 再发群消息）、FEISHU_CHAT_ID（可选，指定群；不填则自动用机器人所在的唯一一个群）、AGENT_TOOL_KEY（手动触发 /api/agent/cron/run 用的密钥）、AGENT_USER（你的登录用户名，工具读写的就是这个人的数据）、
-//       DIFY_APP_KEY（Dify 应用的 API Key，app-xxx）、DIFY_API_BASE（默认 https://api.dify.ai/v1，自建就填你自己的 /v1 地址）
+//       DIFY_APP_KEY（Dify 应用的 API Key，app-xxx）；API 固定 https://api.dify.ai/v1，不允许自定义第三方主机或路径
 // 服务密钥只能访问：/api/agent/tool/* /api/agent/cron/* /api/translate /api/places/{nearby,route,suggest,where}，访问不了登录、历史、文件等其他接口
 const AG_RE = /^\/api\/(agent\/(tool|cron)\/|translate$|places\/(nearby|route|suggest|where)$)/;
 const agPad = (n) => String(n).padStart(2, "0");

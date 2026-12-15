@@ -43,8 +43,11 @@ test('CEGRESS-001: credential-bearing provider, maps, connectors and task-monito
   assert.match(worker, /TrustedClientToken=.*redirect:\s*"error"/s, 'Bing speech token requests must reject redirects');
 });
 
-test('CEGRESS-002: custom configured bases are validated as public HTTPS targets before credentials are sent', () => {
-  assert.match(worker, /configuredProvider = \["Coze", "Dify", "Tgmeng", "ShanghaiBus", "GitHubModels"\]/);
+test('CEGRESS-002: configured provider bases are validated against fixed official Coze/Dify origins and paths', () => {
+  assert.match(worker, /configuredProvider = \["Tgmeng", "ShanghaiBus", "GitHubModels"\]/);
+  assert.match(worker, /LOCKED_PROVIDER_ENDPOINTS = Object\.freeze/);
+  assert.match(worker, /Coze: Object\.freeze\(\{ origin: "https:\/\/api\.coze\.cn", paths: new Set\(\["\/v3\/chat"\]\) \}\)/);
+  assert.match(worker, /Dify: Object\.freeze\(\{ origin: "https:\/\/api\.dify\.ai", paths: new Set\(\["\/v1\/chat-messages", "\/v1\/info"\]\) \}\)/);
   assert.match(worker, /modelProviderUrl\(tangBase\(env\) \+ "\/v1\/hot\/search", "Tgmeng"\)/);
   assert.match(worker, /modelProviderUrl\(String\(env\.SH_BUS_URL \|\| SH_BUS_DEFAULT_URL\), "ShanghaiBus"\)/);
   assert.doesNotMatch(worker, /modelProviderUrl\(AGG \+ "\/api\/tags", "Kaggle"\)/);
