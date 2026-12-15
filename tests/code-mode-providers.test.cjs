@@ -805,11 +805,14 @@ function getKeys(value) {
 // Include the ordinary-chat definitions too: a regression that reintroduces
 // retired provider targets must fail behavioral assertions, not a missing-global error.
 const chatDefinitions = (() => {
-  const start = workerSource.indexOf('const POE_DEFAULT_MODELS =');
-  const extra = workerSource.indexOf('const EXTRA =', start);
-  const end = workerSource.indexOf('\n  ];', extra);
-  assert.ok(start >= 0 && extra >= 0 && end >= 0, 'Ordinary-chat provider definitions exist');
-  return workerSource.slice(start, end + '\n  ];'.length);
+  const workStart = workerSource.indexOf('const WORK_MODELS = {');
+  const workEnd = workerSource.indexOf('\n};', workStart) + '\n};'.length;
+  const volcanoStart = workerSource.indexOf('const VOLCANO_DEFAULT_MODELS =', workEnd);
+  const volcanoEnd = workerSource.indexOf('\nconst volcanoModels', volcanoStart);
+  const extraStart = workerSource.indexOf('const EXTRA =', volcanoEnd);
+  const extraEnd = workerSource.indexOf('\n  ];', extraStart);
+  assert.ok(workStart >= 0 && workEnd > workStart && volcanoStart >= 0 && volcanoEnd > volcanoStart && extraStart >= 0 && extraEnd > extraStart, 'Ordinary-chat provider definitions exist');
+  return workerSource.slice(workStart, workEnd) + '\n' + workerSource.slice(volcanoStart, volcanoEnd) + '\n' + workerSource.slice(extraStart, extraEnd + '\n  ];'.length);
 })();
 const modelProviderDefinitions = (() => {
   const networkStart = workerSource.indexOf('function rpIpv6Groups(');

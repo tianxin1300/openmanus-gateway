@@ -211,15 +211,15 @@ test('MODEL-PROVIDER-001: provider requests require HTTPS and an approved provid
   assert.throws(() => sandbox.providerUrl('https://user:secret@api.groq.com/v1/chat/completions'), /未获允许/);
 });
 
-test('MODEL-PROVIDER-002: configured Toter and Coze origins are allowed only as public HTTPS hosts', () => {
+test('MODEL-PROVIDER-002: configured Coze origins are allowed only as public HTTPS hosts', () => {
   const networkPolicy = worker.slice(worker.indexOf('function rpIpv6Groups('), worker.indexOf('\nasync function readPage(', worker.indexOf('function rpIpv6Groups(')));
   const providerPolicy = worker.slice(worker.indexOf('const MODEL_PROVIDER_HOSTS ='), worker.indexOf('\nasync function getGroqModel('));
   const source = networkPolicy + '\n' + providerPolicy;
   const sandbox = { URL, Set };
   vm.runInNewContext(source + '\nglobalThis.providerUrl = modelProviderUrl;', sandbox);
-  assert.match(sandbox.providerUrl('https://custom-llm.example.net/v1/chat/completions', 'Toter'), /^https:/);
+  assert.match(sandbox.providerUrl('https://custom-llm.example.net/v1/chat/completions', 'Coze'), /^https:/);
   assert.throws(() => sandbox.providerUrl('https://custom-llm.example.net/v1/chat/completions', 'Groq'), /未获允许/);
-  assert.throws(() => sandbox.providerUrl('https://localhost/v1/chat/completions', 'Toter'), /未获允许/);
+  assert.throws(() => sandbox.providerUrl('https://localhost/v1/chat/completions', 'Coze'), /未获允许/);
   assert.throws(() => sandbox.providerUrl('http://custom-llm.example.net/v1/chat/completions', 'Coze'), /未获允许/);
 });
 

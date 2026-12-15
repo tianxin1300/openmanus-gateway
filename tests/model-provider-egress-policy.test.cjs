@@ -21,15 +21,15 @@ test('MPE-001: configured model-provider URLs share the reserved-host deny polic
   };
   vm.runInNewContext(ipPolicy + '\n' + providerPolicy + '\nglobalThis.validate = modelProviderUrl;', sandbox);
   assert.equal(sandbox.validate('https://api.groq.com/v1/chat/completions', 'Groq'), 'https://api.groq.com/v1/chat/completions');
-  assert.equal(sandbox.validate('https://api.toter.me/v1/chat/completions', 'Toter'), 'https://api.toter.me/v1/chat/completions');
+  assert.equal(sandbox.validate('https://coze.example.net/v1/chat/completions', 'Coze'), 'https://coze.example.net/v1/chat/completions');
   assert.equal(sandbox.validate('https://dify.example.net/v1/chat-messages', 'Dify'), 'https://dify.example.net/v1/chat-messages');
   assert.equal(sandbox.validate('https://gateway.tgmeng.example.net/v1/hot/search', 'Tgmeng'), 'https://gateway.tgmeng.example.net/v1/hot/search');
   assert.equal(sandbox.validate('https://bus-gateway.example.net/api', 'ShanghaiBus'), 'https://bus-gateway.example.net/api');
-  assert.equal(sandbox.validate('https://tunnel.trycloudflare.com/api/tags', 'Kaggle'), 'https://tunnel.trycloudflare.com/api/tags');
+  assert.throws(() => sandbox.validate('https://tunnel.trycloudflare.com/api/tags', 'Kaggle'), /未获允许/);
   for (const host of [
     'metadata', 'metadata.svc', 'cache.default.svc', 'cache.cluster',
     'printer.home.arpa', 'hidden.onion', 'host.example', '127.0.0.1', '[::1]'
   ]) {
-    assert.throws(() => sandbox.validate('https://' + host + '/v1/chat/completions', 'Toter'), /未获允许/, host);
+    assert.throws(() => sandbox.validate('https://' + host + '/v1/chat/completions', 'Coze'), /未获允许/, host);
   }
 });

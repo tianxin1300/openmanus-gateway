@@ -66,7 +66,7 @@ test('Poe is not configured and neither Poe nor Kaggle can enter provider routin
 });
 
 test('the diagnostic probe tests eight active providers serially and marks GitHub Models retired without a request', () => {
-  const start = worker.indexOf('async function llmProbeReport(env, url) {');
+  const start = worker.indexOf('async function llmProbeReport(env, url, request) {');
   const end = worker.indexOf('// 热榜：只取缓存里的前 n 条', start);
   const probe = worker.slice(start, end);
   assert.match(probe, /const PROBE_SRCS = \["Groq", "Gemini", "OpenRouter", "NVIDIA", "Zhipu", "Coze", "Volcano", "Dify"\]/);

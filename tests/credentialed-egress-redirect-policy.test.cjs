@@ -27,7 +27,7 @@ test('CEGRESS-001: credential-bearing provider, maps, connectors and task-monito
     ['TGMENG hot-list key', between('async function refreshHotList(', '\n// ===== v87')],
     ['TGMENG API key', between('async function tangPost(', '\n// ---- 糖果指数')],
     ['Dify application key', between('async function difyChat0(', '\nasync function')],
-    ['Coze bot token', between('  const probeCoze = async', '\n  const rows = await Promise.all(PROBE_SRCS')],
+    ['Coze bot token', between('const probeCoze = async', '\n  const probeSource = async')],
     ['Figma token', between('if (path === "/api/connectors/figma/execute"', '\n    // Screenshot proxy')],
     ['GitHub connector PAT', between('if (path === "/api/connectors/github/execute" && request.method === "POST")', '\n    // ---- v24 Figma')],
     ['Worker Actions monitor PAT', between('const listed = await fetch(base + "/actions/workflows/"', '\n      } catch (error)')]
@@ -44,9 +44,9 @@ test('CEGRESS-001: credential-bearing provider, maps, connectors and task-monito
 });
 
 test('CEGRESS-002: custom configured bases are validated as public HTTPS targets before credentials are sent', () => {
-  assert.match(worker, /configuredProvider = \["Toter", "Toter2", "Coze", "Dify", "Tgmeng", "ShanghaiBus", "Kaggle"\]/);
+  assert.match(worker, /configuredProvider = \["Coze", "Dify", "Tgmeng", "ShanghaiBus", "GitHubModels"\]/);
   assert.match(worker, /modelProviderUrl\(tangBase\(env\) \+ "\/v1\/hot\/search", "Tgmeng"\)/);
   assert.match(worker, /modelProviderUrl\(String\(env\.SH_BUS_URL \|\| SH_BUS_DEFAULT_URL\), "ShanghaiBus"\)/);
-  assert.match(worker, /modelProviderUrl\(AGG \+ "\/api\/tags", "Kaggle"\)/);
+  assert.doesNotMatch(worker, /modelProviderUrl\(AGG \+ "\/api\/tags", "Kaggle"\)/);
   assert.match(worker, /modelProviderUrl\(base \+ "\/chat-messages", "Dify"\)/);
 });

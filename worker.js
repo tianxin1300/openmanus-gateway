@@ -9381,7 +9381,7 @@ async function llmProbeReport(env, url, request) {
     const specs = {
       Groq: { url: "https://api.groq.com/openai/v1/chat/completions", keyEnv: "GROQ_KEYS", model: (WORK_MODELS.groq || [])[0] },
       OpenRouter: { url: "https://openrouter.ai/api/v1/chat/completions", keyEnv: "OPENROUTER_KEYS", model: (WORK_MODELS.openrouter || [])[0] },
-      NVIDIA: { url: "https://integrate.api.nvidia.com/v1/chat/completions", keyEnv: "NVIDIA_KEYS", model: "nemotron-3-super-550b-a55b" },
+      NVIDIA: { url: "https://integrate.api.nvidia.com/v1/chat/completions", keyEnv: "NVIDIA_KEYS", model: "nvidia/nemotron-3-ultra-550b-a55b" },
       Zhipu: { url: "https://open.bigmodel.cn/api/paas/v4/chat/completions", keyEnv: "ZHIPU_KEYS", model: "glm-4.7-flash" },
       Volcano: { url: "https://ark.cn-beijing.volces.com/api/v3/chat/completions", keyEnv: "VOLCANO_API_KEY", model: volcanoModels(env)[0] }
     };

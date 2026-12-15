@@ -17,7 +17,8 @@ test('all chat requests rotate OpenRouter, Groq, Gemini, then NVIDIA', () => {
   assert.match(handler, /canonicalRotation: !writingRotation/);
   assert.match(worker, /canonicalRotation: true/); // hot-news validation retries use the same provider chain
   assert.match(route, /opts\.canonicalRotation \? \["OpenRouter", "Groq", "Gemini", "NVIDIA"\]/);
-  assert.match(route, /openai\/gpt-oss-120b", "openai\/gpt-oss-20b/);
+  assert.match(route, /models: WORK_MODELS\.groq/);
+  assert.match(route, /WORK_MODELS\.groq\.filter/);
   assert.match(route, /gemini-3\.8-flash/);
   assert.match(route, /gemini-3\.5-flash-lite/);
   assert.match(route, /z-ai\/glm-5\.3:free/);
@@ -41,7 +42,7 @@ test('finish_reason=length resumes with the next provider and preserves already 
 });
 
 test('Kaggle is not invoked by any chat or model-rotation path', () => {
-  assert.equal((worker.match(/kaggleStream\(/g) || []).length, 1, 'only the unused function declaration remains');
+  assert.equal((worker.match(/kaggleStream\(/g) || []).length, 0, 'Kaggle streaming function is fully removed');
   assert.doesNotMatch(handler, /kaggleStream|AGG/);
   assert.match(handler, /Kaggle 不参与任何聊天或模型轮换/);
   assert.match(worker, /const SRC_ORDER = \["Groq", "OpenRouter", "Cerebras", "DeepSeek", "Zhipu", "NVIDIA", "Gemini"/);
