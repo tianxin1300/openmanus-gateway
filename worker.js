@@ -5815,7 +5815,7 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
   // v32：消息里带「【代码逻辑梳理】」→ 所有免费模型都按代码梳理的步骤交付
   const lastUserText = textOf(([...base].reverse().find((m) => m.role === "user") || {}).content || "");
   const withCode = (ms) => lastUserText.includes(CODE_ANALYZE_TAG) ? mergeSys(ms, CODE_ANALYZE_PROMPT) : ms;
-  for (const name of order) {
+  providerLoop: for (const name of order) {
     if (oai[name]) {
       const src = { ...oai[name], provider: name };
         for (const key of getKeys(src.keys === "GROQ_KEYS" ? (env.GROQ_KEYS || env.GROQ_API_KEY) : env[src.keys])) {
@@ -5829,7 +5829,9 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
               lastFrom = name + ":" + model; lastFinish = r.finish_reason || ""; lastErr = r.err || ""; dbgStat(name, true);
               if (opts.canonicalRotation && r.finish_reason === "length") {
                 if (!r.streamed) { all += r.text; await emit(r.text); }
-                partial = all || r.text; hops++; attempts++; continue;
+                partial = all || r.text; hops++; attempts++;
+                if (name === "Groq" && model === "openai/gpt-oss-20b") continue providerLoop;
+                continue;
               }
               if (r.err && r.streamed && hops < (opts.canonicalRotation ? 3 : 2) && all.trim()) { hops++; partial = all; attempts++; continue; }   // 写到一半断了：换下一个模型接着写
               return { text: (opts.canonicalRotation && (all || r.text)) || r.text, from: lastFrom, streamed: r.streamed || !!(opts.canonicalRotation && wantStream && all), err: r.err, resumed: hops > 0, contRounds: r.rounds || 0, finish_reason: r.finish_reason || "" };
@@ -5846,7 +5848,7 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
       for (const key of getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY)) { if (opts.abortAt && Date.now() > opts.abortAt) break; const r = await tryGemini(withCode(build()), key, opts.canonicalRotation ? "gemini-3.5-flash-lite" : (name === requested ? opts.model : ""), { details: true, modelOnly: opts.canonicalRotation || opts.modelOnly, maxTokens: opts.maxTokens }); dbgStat("Gemini", !!r, "没返回内容（过载 / 限流 / 超时）"); if (r && r.text) {
           if (opts.canonicalRotation && r.finish_reason === "length") {
             if (wantStream) await emit2(r.text); else all += r.text;
-            partial = all || r.text; hops++; attempts++; continue;
+            partial = all || r.text; hops++; attempts++; continue providerLoop;
           }
           if (wantStream && partial) await emit2(r.text);
           return { text: (opts.canonicalRotation && (all || r.text)) || r.text, from: "Gemini", streamed: !!(wantStream && partial), err: "", resumed: hops > 0, finish_reason: r.finish_reason || "" };
