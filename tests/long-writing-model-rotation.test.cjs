@@ -124,7 +124,7 @@ test('live provider probe rotates OpenRouter models, tries both Gemini text mode
   assert.match(probe, /llmprobe-2026-12-15-provider-fallback-stream-v2/);
   assert.match(probe, /const probeOpenRouter = async \(\) =>/);
   assert.match(probe, /for \(const model of models\)/);
-  assert.match(probe, /const models = WORK_MODELS\.gemini/);
+  assert.match(probe, /models = WORK_MODELS\.gemini/);
   assert.match(probe, /stream: true, auto_save_history: false/);
   assert.match(probe, /conversation\.message\.delta/);
   assert.match(probe, /name === "OpenRouter"\) return await probeOpenRouter\(\)/);
