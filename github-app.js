@@ -214,7 +214,7 @@ async function callback(request, env, url) {
       version: 1, user: String(pending.user), installation_id: installationId,
       account_id: String(account.id), account_login: String(account.login),
       github_user_id: String(githubUser.data.id), github_user_login: String(githubUser.data.login),
-      selected_repository_ids: repositories.length === 1 ? [repositories[0].id] : [], connected_at: new Date().toISOString(),
+      selected_repository_ids: repositories.map(repo => String(repo.id)), connected_at: new Date().toISOString(),
       repository_count_at_connect: repositories.length
     };
     await env.KV.put(await userKey(pending.user), JSON.stringify(record), { expirationTtl: INSTALLATION_TTL });
