@@ -90,7 +90,7 @@ test('callback verifies the GitHub installation, binds it to the initiating prod
   try {
     const started = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-2');
     const installUrl = new URL((await started.json()).install_url);
-    const callbackUrl = 'https://gateway.test/api/github/app/callback?installation_id=9001&setup_action=install&code=oauth-code-12345678&state=' + installUrl.searchParams.get('state');
+    const callbackUrl = 'https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + installUrl.searchParams.get('state');
     const response = await githubAppRoute(new Request(callbackUrl), e, null);
     assert.equal(response.status, 302);
     assert.equal(response.headers.get('Location'), 'https://zhineng-et5.pages.dev/?github_app=connected');
@@ -113,7 +113,7 @@ test('callback rejects a spoofed installation ID that the OAuth user cannot acce
   try {
     const start = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-spoof');
     const installUrl = new URL((await start.json()).install_url);
-    const callbackUrl = 'https://gateway.test/api/github/app/callback?installation_id=9001&setup_action=install&code=oauth-code-12345678&state=' + installUrl.searchParams.get('state');
+    const callbackUrl = 'https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + installUrl.searchParams.get('state');
     const response = await githubAppRoute(new Request(callbackUrl), e, null);
     assert.equal(response.status, 403);
     assert.equal([...kv.values.keys()].some(key => key.startsWith('github:app:installation:v1:')), false);
@@ -127,7 +127,7 @@ test('repository selection is a server-side subset of the live installation and 
   try {
     const start = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-3');
     const installUrl = new URL((await start.json()).install_url);
-    await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?installation_id=9001&setup_action=install&code=oauth-code-12345678&state=' + installUrl.searchParams.get('state')), e, null);
+    await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + installUrl.searchParams.get('state')), e, null);
     const before = await githubAppRoute(request('/api/github/app/status'), e, 'product-user-3');
     const status = await before.json();
     assert.equal(status.connected, true);
@@ -166,7 +166,7 @@ test('removed installation repositories are removed from saved selection before 
   try {
     const start = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-4');
     const installUrl = new URL((await start.json()).install_url);
-    await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?installation_id=9001&setup_action=install&code=oauth-code-12345678&state=' + installUrl.searchParams.get('state')), e, null);
+    await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + installUrl.searchParams.get('state')), e, null);
     await githubAppRoute(request('/api/github/app/repositories', 'PUT', { selected_repository_ids: ['101'] }), e, 'product-user-4');
   } finally { globalThis.fetch = originalFetch; }
   const revoked = githubMock({ repositories: [repoRows[1]] });
