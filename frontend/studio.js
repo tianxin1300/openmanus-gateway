@@ -125,7 +125,15 @@
     if (inp) { if (hint0 === null) hint0 = inp.getAttribute("placeholder") || ""; inp.setAttribute("placeholder", state.on ? "代码模式：说想改什么…" : hint0); }
   }
   var ghAppPanel = null, ghAppStatus = null, ghAppRepos = [], ghAppSelected = [], ghAppConnected = false, ghAppConnectButton = null;
-  function ghAppMessage(message) { if (ghAppStatus) ghAppStatus.textContent = String(message || ""); }
+  function ghAppMessage(message, href) {
+    if (!ghAppStatus) return;
+    ghAppStatus.replaceChildren(document.createTextNode(String(message || "")));
+    if (href && String(href).startsWith("https://github.com/")) {
+      ghAppStatus.appendChild(document.createTextNode(" · "));
+      var link = el("a", "", "查看 Relay Run"); link.href = href; link.target = "_blank"; link.rel = "noopener noreferrer";
+      ghAppStatus.appendChild(link);
+    }
+  }
   function ghAppRefresh(quiet) {
     return api("/api/github/app/status", { cache: "no-store" }).then(function (r) {
       return r.json().catch(function () { return { ok: false, msg: "GitHub 状态响应无法解析" }; });
@@ -170,7 +178,7 @@
         run.disabled = true; ghAppMessage("正在触发 " + repo.full_name + " 的受控 Relay…");
         api("/api/github/app/dispatch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repository_id: String(repo.id), target_ref: repo.default_branch || "main" }) })
           .then(function (r) { return r.json().catch(function () { return { ok: false, msg: "调度响应无法解析（HTTP " + r.status + "）" }; }); })
-          .then(function (result) { ghAppMessage(result && result.ok ? result.message : (result && result.msg || "Relay 触发失败")); run.disabled = false; })
+          .then(function (result) { ghAppMessage(result && result.ok ? result.message : (result && result.msg || "Relay 触发失败"), result && result.relay_run_url); run.disabled = false; })
           .catch(function (error) { ghAppMessage("Relay 触发失败：" + (error && error.message || error)); run.disabled = false; });
       });
       row.appendChild(run); list.appendChild(row);
