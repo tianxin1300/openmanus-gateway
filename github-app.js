@@ -265,7 +265,7 @@ async function callback(request, env, url) {
       if (!requestedInstallationId && accessibleInstallations.length === 0) {
         const installState = randomHex(32);
         await env.KV.put(await stateKey(installState), JSON.stringify({
-          version: 1, user: String(pending.user), created_at: Date.now(), phase: "installation"
+          version: 1, user: String(pending.user), callback_url: String(pending.callback_url || new URL("/api/github/app/callback", url.origin).toString()), created_at: Date.now(), phase: "installation"
         }), { expirationTtl: STATE_TTL });
         const installUrl = "https://github.com/apps/" + encodeURIComponent(config.slug) +
           "/installations/new?state=" + encodeURIComponent(installState);
