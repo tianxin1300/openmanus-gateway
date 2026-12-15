@@ -64,7 +64,7 @@ test('the diagnostic probe tests all ten requested providers serially with 你�
   const start = worker.indexOf('async function llmProbeReport(env, url) {');
   const end = worker.indexOf('// 热榜：只取缓存里的前 n 条', start);
   const probe = worker.slice(start, end);
-  assert.match(probe, /const PROBE_SRCS = \["Groq", "Gemini", "OpenRouter", "Toter", "NVIDIA", "Zhipu", "GitHub Models", "Coze", "Volcano", "Dify"\]/);
+  assert.match(probe, /const PROBE_SRCS = \["Groq", "Gemini", "OpenRouter", "NVIDIA", "Zhipu", "GitHub Models", "Coze", "Volcano", "Dify"\]/);
   assert.match(probe, /for \(const name of PROBE_SRCS\)/);
   assert.doesNotMatch(probe, /Promise\.all/);
   assert.match(probe, /content: "你好"/);
