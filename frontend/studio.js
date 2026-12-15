@@ -135,8 +135,12 @@
     }
   }
   function ghAppRefresh(quiet) {
-    return api("/api/github/app/status", { cache: "no-store" }).then(function (r) {
-      return r.json().catch(function () { return { ok: false, msg: "GitHub 状态响应无法解析" }; });
+    if (!loggedIn()) {
+      if (!quiet) ghAppMessage("请先登录聚合体，再读取 GitHub App 安装状态。");
+      return Promise.resolve(null);
+    }
+    return api("/api/github/app/status", { cache: "no-store", rawUnauthorized: true }).then(function (r) {
+      return r.json().catch(function () { return { ok: false, msg: "GitHub 状态响应无法解析（HTTP " + r.status + "）" }; });
     }).then(function (j) {
       if (!j || !j.ok) throw new Error(j && j.msg || "GitHub 授权状态读取失败");
       ghAppConnected = !!j.connected;
@@ -149,6 +153,41 @@
       if (!quiet) ghAppMessage("GitHub 状态读取失败：" + (e && e.message || e));
       return null;
     });
+  }
+  function ghAppResumeAfterInstall() {
+    var params;
+    try { params = new URLSearchParams(window.location.search || ""); } catch (e) { params = null; }
+    if (!params || params.get("github_app") !== "connected") return ghAppRefresh(true);
+    if (ghAppPanel) ghAppPanel.hidden = false;
+    if (ghAppConnectButton) ghAppConnectButton.setAttribute("aria-expanded", "true");
+    ghAppMessage("GitHub 已完成授权，正在读取 Installation 和仓库权限…");
+    var attempt = 0;
+    function verifyReturn() {
+      attempt += 1;
+      ghAppRefresh(false).then(function (data) {
+        if (data && data.connected) {
+          if (ghAppPanel) ghAppPanel.hidden = false;
+          if (ghAppConnectButton) {
+            ghAppConnectButton.textContent = "GitHub 仓库";
+            ghAppConnectButton.setAttribute("aria-expanded", "true");
+          }
+          ghAppMessage("已连接 @" + (data.account && data.account.login || "GitHub") + "，已同步 " + ghAppRepos.length + " 个授权仓库。");
+          try {
+            params.delete("github_app");
+            var suffix = params.toString();
+            history.replaceState(null, "", window.location.pathname + (suffix ? "?" + suffix : "") + window.location.hash);
+          } catch (e) {}
+          return;
+        }
+        if (data && data.ok && attempt < 16) {
+          ghAppMessage("GitHub 回跳已收到，正在等待 Installation 状态同步…（" + attempt + "/16）");
+          setTimeout(verifyReturn, 750);
+        } else if (data && data.ok) {
+          ghAppMessage("GitHub 已回跳，但当前聚合体账号尚未读到 Installation。请确认使用发起连接时的同一聚合体账号，然后点“刷新 GitHub 仓库”。");
+        }
+      });
+    }
+    verifyReturn();
   }
   function ghAppRender(data) {
     if (!ghAppPanel) return;
@@ -245,7 +284,7 @@
     ghAppConnectButton.addEventListener("click", activateGitHubConnect);
     ghAppConnectButton.addEventListener("touchend", activateGitHubConnect, { passive: false });
     toolbarBar.appendChild(ghAppConnectButton); toolbarBar.appendChild(ghAppPanel);
-    ghAppRefresh(true);
+    ghAppResumeAfterInstall();
   }
 
   function mountToggle() {
