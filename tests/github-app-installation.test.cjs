@@ -1,8 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { webcrypto, generateKeyPairSync } = require('node:crypto');
-globalThis.crypto = webcrypto;
+const { generateKeyPairSync } = require('node:crypto');
 
 const githubAppModule = import('../github-app.js');
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
