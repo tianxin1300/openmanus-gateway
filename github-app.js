@@ -170,10 +170,13 @@ async function startConnect(env, user, url) {
   const config = appConfig(env);
   if (!config.ok) return json({ ok: false, msg: config.msg }, 503);
   if (!env.KV) return json({ ok: false, msg: "GitHub App state storage is unavailable" }, 503);
+  // Authorize the GitHub user first. This also supports an App Installation
+  // that already exists: GitHub's "installations/new" page may only update its
+  // repository selection and does not reliably restart the OAuth callback.
   const state = randomHex(32);
-  await env.KV.put(await stateKey(state), JSON.stringify({ version: 1, user: String(user), created_at: Date.now() }), { expirationTtl: STATE_TTL });
-  const installUrl = "https://github.com/apps/" + encodeURIComponent(config.slug) + "/installations/new?state=" + encodeURIComponent(state);
-  return json({ ok: true, install_url: installUrl, expires_in: STATE_TTL });
+  await env.KV.put(await stateKey(state), JSON.stringify({ version: 1, user: String(user), created_at: Date.now(), phase: "user_authorization" }), { expirationTtl: STATE_TTL });
+  const authorizationUrl = "https://github.com/login/oauth/authorize?client_id=" + encodeURIComponent(config.clientId) + "&state=" + encodeURIComponent(state);
+  return json({ ok: true, authorization_url: authorizationUrl, expires_in: STATE_TTL });
 }
 async function callback(request, env, url) {
   const state = String(url.searchParams.get("state") || "");
@@ -222,7 +225,23 @@ async function callback(request, env, url) {
       error.status = 409;
       throw error;
     }
-    if (!authorizedInstallation) { const error = new Error("The signed-in GitHub user does not have access to the requested GitHub App installation"); error.status = 403; throw error; }
+    if (!authorizedInstallation) {
+      // No existing Installation is visible to this authenticated GitHub user.
+      // Continue the same one-click flow by sending them to install/configure
+      // the App with a fresh, one-time state bound to the same product user.
+      if (!requestedInstallationId && accessibleInstallations.length === 0) {
+        const installState = randomHex(32);
+        await env.KV.put(await stateKey(installState), JSON.stringify({
+          version: 1, user: String(pending.user), created_at: Date.now(), phase: "installation"
+        }), { expirationTtl: STATE_TTL });
+        const installUrl = "https://github.com/apps/" + encodeURIComponent(config.slug) +
+          "/installations/new?state=" + encodeURIComponent(installState);
+        return Response.redirect(installUrl, 302);
+      }
+      const error = new Error("The signed-in GitHub user does not have access to the requested GitHub App installation");
+      error.status = 403;
+      throw error;
+    }
     const installationId = String(authorizedInstallation.id);
     const jwt = await appJwt(env);
     const installation = await githubRequest("/app/installations/" + installationId, jwt);
