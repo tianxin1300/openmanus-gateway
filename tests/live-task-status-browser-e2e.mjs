@@ -23,6 +23,8 @@ const prompt = "请用中文完成一篇不少于2200个汉字的长文，主题
 // transport after the first real task_created event so the 30-second idle indicator is observable;
 // no SSE event is fabricated or altered.
 let idlePauseMs = 0;
+const diagnostics = { post: null, response: null, sse_first_events_raw: "", frontend_event_callback_count: 0, console_errors: [], page_errors: [], failure: null, panel_dom: "" };
+const safeHeaders = headers => Object.fromEntries(Object.entries(headers || {}).map(([key, value]) => [key, /authorization|cookie|token|secret/i.test(key) ? (value ? "[REDACTED; present]" : "") : String(value).slice(0, 2000)]));
 const tlsDir = fs.mkdtempSync(path.join(os.tmpdir(), "live-task-proxy-tls-"));
 const tlsKeyPath = path.join(tlsDir, "key.pem");
 const tlsCertPath = path.join(tlsDir, "cert.pem");
@@ -40,17 +42,26 @@ const proxyServer = https.createServer({ key: fs.readFileSync(tlsKeyPath), cert:
   try {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
+    const requestBody = Buffer.concat(chunks).toString("utf8");
+    diagnostics.post = { emitted: true, proxy_url: req.url, method: req.method, headers: safeHeaders(req.headers), body: requestBody.slice(0, 12000) };
     const headers = { "Content-Type": req.headers["content-type"] || "application/json", "Accept": req.headers.accept || "text/event-stream", "Origin": origin };
     for (const key of ["authorization", "cookie", "x-request-id"]) if (req.headers[key]) headers[key] = req.headers[key];
     const upstream = await fetch(workerUrl + "/v1/chat/completions", { method: "POST", headers, body: Buffer.concat(chunks) });
+    diagnostics.response = { status: upstream.status, headers: safeHeaders(Object.fromEntries(upstream.headers.entries())), body_first_500: "" };
     res.writeHead(upstream.status, { ...corsHeaders, "Content-Type": upstream.headers.get("content-type") || "application/json", "Cache-Control": "no-cache, no-transform" });
     if (!upstream.body) { res.end(); return; }
     const reader = upstream.body.getReader(), decoder = new TextDecoder();
-    let pending = "", paused = false;
+    let pending = "", paused = false, sseCapture = "";
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
       const text = decoder.decode(value, { stream: true });
+      if (diagnostics.response.body_first_500.length < 500) diagnostics.response.body_first_500 += text.slice(0, 500 - diagnostics.response.body_first_500.length);
+      if (sseCapture.length < 12000) {
+        sseCapture += text.slice(0, 12000 - sseCapture.length);
+        const firstTwo = sseCapture.split(/\r?\n\r?\n/).filter(Boolean);
+        if (firstTwo.length >= 2 || /event: task_queued/.test(sseCapture)) diagnostics.sse_first_events_raw = firstTwo.slice(0, 2).join("\n\n").slice(0, 8000);
+      }
       if (paused) { res.write(text); continue; }
       pending += text;
       const marker = pending.indexOf("event: task_created");
@@ -85,18 +96,36 @@ const context = await browser.newContext({
   userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 });
 const page = await context.newPage();
-await page.route("**/v1/chat/completions", route => route.continue({ url: proxyUrl }));
-const chatResponses = [];
-page.on("response", async response => {
-  if (!response.url().includes("/v1/chat/completions") || response.request().method() !== "POST") return;
-  try { chatResponses.push({ status: response.status(), contentType: response.headers()["content-type"] || "", body: await response.body() }); }
-  catch (error) { chatResponses.push({ status: response.status(), error: String(error?.message || error) }); }
+page.on("console", message => { if (message.type() === "error") diagnostics.console_errors.push(message.text().slice(0, 2000)); });
+page.on("pageerror", error => diagnostics.page_errors.push(String(error?.stack || error).slice(0, 4000)));
+page.on("request", request => {
+  if (request.url().includes("/v1/chat/completions") && request.method() === "POST") diagnostics.post = {
+    emitted: true, url: request.url(), method: request.method(), headers: safeHeaders(request.headers()), body: String(request.postData() || "").slice(0, 12000)
+  };
 });
+page.on("response", response => {
+  if (response.url().includes("/v1/chat/completions") && response.request().method() === "POST") diagnostics.browser_response = {
+    status: response.status(), url: response.url(), headers: safeHeaders(response.headers())
+  };
+});
+await page.route("**/v1/chat/completions", route => route.continue({ url: proxyUrl }));
 
 try {
   // Seed the same-origin session before the first document script reads localStorage.
   await page.addInitScript(token => {
     localStorage.setItem("openmanus_token", token);
+    let callback = null;
+    Object.defineProperty(window, "__omTaskStatusEvent", {
+      configurable: true,
+      get() { return callback; },
+      set(fn) {
+        callback = typeof fn === "function" ? function (...args) {
+          window.__omTaskStatusEventCallCount = (window.__omTaskStatusEventCallCount || 0) + 1;
+          return fn.apply(this, args);
+        } : fn;
+      }
+    });
+    window.__omTaskStatusEventCallCount = 0;
   }, testToken);
   await page.goto(baseUrl, { waitUntil: "domcontentloaded", timeout: 45000 });
   await page.locator("#inp").waitFor({ state: "visible", timeout: 30000 });
@@ -226,9 +255,21 @@ try {
   fs.writeFileSync(path.join(evidenceDir, "evidence.json"), JSON.stringify(evidence, null, 2) + "\n");
   process.stdout.write(JSON.stringify(evidence, null, 2) + "\n");
 } catch (error) {
+  diagnostics.failure = String(error?.stack || error).slice(0, 6000);
+  try {
+    diagnostics.frontend_event_callback_count = await page.evaluate(() => window.__omTaskStatusEventCallCount || 0);
+    diagnostics.panel_dom = await page.locator("#task-live").evaluate(el => el.outerHTML).catch(() => "task-live element unavailable");
+    await page.screenshot({ path: path.join(evidenceDir, "failure-page.png"), fullPage: true, timeout: 15000 });
+  } catch (captureError) { diagnostics.failure_capture_error = String(captureError?.message || captureError).slice(0, 1000); }
+  fs.writeFileSync(path.join(evidenceDir, "failure-diagnostics.json"), JSON.stringify(diagnostics, null, 2) + "\n");
   process.stderr.write("LIVE_TASK_BROWSER_E2E_FAILED: " + String(error?.message || error).slice(0, 600) + "\n");
+  process.stderr.write("FAILURE_EVIDENCE: artifacts/failure-diagnostics.json\n");
   process.exitCode = 1;
 } finally {
+  if (!diagnostics.failure) {
+    try { diagnostics.frontend_event_callback_count = await page.evaluate(() => window.__omTaskStatusEventCallCount || 0); } catch {}
+  }
+  if (diagnostics.post || diagnostics.response) fs.writeFileSync(path.join(evidenceDir, "network-sse-diagnostics.json"), JSON.stringify(diagnostics, null, 2) + "\n");
   await context.close();
   await browser.close();
   await new Promise(resolve => proxyServer.close(resolve));
