@@ -5,7 +5,7 @@
 ## 每次任务的第一优先入口
 
 1. **GitHub Connector**：使用当前会话真实可用的 GitHub Connector 工具，先读取当前 `main`、本文件指向的权威文档和实时仓库证据。不得猜工具能力，不得要求用户重复提供已有仓库配置。
-2. **Actions Relay**：优先使用 `.github/workflows/controlled-workflow-dispatch-relay.yml` 的直接 `workflow_dispatch`。Relay workflow ref 为 `main`，输入为 `target_workflow`、`target_ref`、`target_inputs`。执行后核对 Relay Run/Job 的 HTTP 204，以及目标 Run 的 event、ref、完整 SHA 和结果。
+2. **Actions Relay**：优先使用 `.github/workflows/controlled-workflow-dispatch-relay.yml` 的直接 `workflow_dispatch`。Relay workflow ref 为 `main`，输入为 `target_workflow`、`target_ref`、`target_inputs`。执行后核对 Relay Run/Job 的 HTTP 200（含 workflow_run_id）或历史 HTTP 204，以及目标 Run 的 event、ref、完整 SHA 和结果。
 3. **PR #77**：仅为 Legacy / fallback 的 `issue_comment` 路径，不是默认入口，也不是唯一入口。不得再把 PR #77 当作首选调度方案。
 4. **Cloudflare 配置核对入口**：GitHub 仓库 **Settings → Secrets and variables → Actions → Variables**。先核对现有 Cloudflare 相关变量名称、用途及 workflow 引用；同时读取 `CLOUDFLARE-ACTIONS-AUTHORIZATION.md` 核对 Secrets 中敏感凭据的名称与注入方式。
 5. **凭据安全**：Cloudflare API Token 明文只能放在 GitHub Actions **Secrets**，不得放入 Variables、源码、Markdown、Issue、PR 评论或日志。不得尝试读取、回显或索取 Token 明文。API 无法读取 Secret 值不等于 Secret 未配置。
@@ -68,11 +68,21 @@
 }
 ```
 
-- 目标 workflow 文件是 `.github/workflows/test-mobile-chat-e2e.yml`；其 YAML `name` 为 `test-live-chat-browser`，声明 `workflow_dispatch`，仅有可选输入 `request_id`。Relay 的 `target_workflow` 必须填写文件名 `test-mobile-chat-e2e.yml`，不能填写显示名称。Relay 会校验目标文件名、ref 和 inputs，然后用 Actions Secret `DISPATCH_TOKEN` 调用目标 workflow。
-- 触发成功的第一层证据是 GitHub 对 Relay dispatch 请求返回 HTTP 204；第二层必须读取新建 Relay Run，确认 `event=workflow_dispatch`、`head_branch=main`，并从 Job 日志确认验证通过及向目标 workflow dispatch HTTP 204；第三层读取新建目标 Run，确认 `event=workflow_dispatch`、`head_branch=main`、head SHA 与调度前记录一致。
+- 目标 workflow 文件是 `.github/workflows/test-mobile-chat-e2e.yml`；其 YAML `name` 为 `test-live-chat-browser`，声明 `workflow_dispatch`，仅有可选输入 `request_id`。Relay 的 `target_workflow` 必须填写文件名 `test-mobile-chat-e2e.yml`，不能填写显示名称。Relay 会校验目标文件名、ref 和 inputs，然后使用本次 Relay Job 的短时 GitHub Actions token（Actions write）调用目标 workflow；不读取全局 Worker `GITHUB_TOKEN`，也不要求 `DISPATCH_TOKEN` Secret。
+- 触发成功的第一层证据是 GitHub 对 Relay dispatch 请求返回 HTTP 200（含 workflow_run_id）或历史 HTTP 204；第二层必须读取新建 Relay Run，确认 `event=workflow_dispatch`、`head_branch=main`，并从 Job 日志确认验证通过及向目标 workflow dispatch HTTP 200（含 target Run ID）或 HTTP 204；第三层读取新建目标 Run，确认 `event=workflow_dispatch`、`head_branch=main`、head SHA 与调度前记录一致。
 - **MCP 工具能力边界必须如实核验：** 当前会话可见的 `mcp__GitHub__...` 工具清单中没有 workflow-dispatch/create-dispatch 动作；其中 `mcp__GitHub__fetch` 明确是 GET-only，不能拿它发送上述 POST。不得臆造工具名或把 fetch/rerun/comment 冒充 dispatch。执行本链需要当前会话真实暴露的 GitHub MCP workflow-dispatch 动作；若工具未暴露，状态必须记为 BLOCKED，不能声称已触发。仓库自建 MCP endpoint 是另一资产，只有其当前 `tools/list` 证明确实暴露对应动作后才能调用。
 
 ### 每次交付必须回写
 
 将本轮真实结果同步到 `PROJECT-MEMORY.md`、`ACCEPTANCE.md` 或已有对应权威账本，并更新本节交接快照：准确 SHA、文件路径、测试结果、Actions Run/Job ID、部署状态、未完成项。不要新建重复状态文档；不要只更新本文件而不更新对应权威验收记录。
+
+
+### GitHub App 多仓库授权（2026-12-16 代码已入 main；凭据未配置）
+
+- 权威专题：[GITHUB-APP-INSTALLATION-AUTH.md](./GITHUB-APP-INSTALLATION-AUTH.md)。App 建议名称、权限、Callback URL、Worker Variables/Secrets 和其他仓库 Relay 前置条件都以该文件为准。
+- 前端新增“连接 GitHub / GitHub 仓库”面板；产品登录态发起安装，后端 state 绑定产品用户。OAuth callback 会交换一次性 code，调用 `GET /user` 与 `GET /user/installations`，确认该 GitHub 用户有权访问回调中的 installation ID；不会仅信任 URL 中的 installation_id。
+- OAuth user access token 仅在 callback 用于身份/Installation 归属验证，验证后丢弃、不持久化。后端用 App JWT 生成短时 Installation Token；每次读取/保存/dispatch 都重新核验 Installation、账户、仓库授权范围和服务端保存的用户选择。
+- App 不读取全局 Worker `GITHUB_TOKEN`。现有 `GITHUB_TOKEN` plain_text 与独立 `MCP_DISPATCH_TOKEN` Secret 保持原样。
+- 触发只允许用户选择的仓库默认分支，固定目标 `verify-project.yml`；必须有 active 的 `controlled-workflow-dispatch-relay.yml`，且 Relay Git blob SHA 精确匹配 `a5e874c776c5a66084166403b812dd1f11d868bc`。其他仓库需要先复制完全相同的受信 Relay 文件并提供 active 的 `verify-project.yml`。
+- **尚未完成真实验收：** GitHub App 尚未注册，Cloudflare Worker `openmanus-gateway` 的 App credentials 尚未配置；未部署本轮代码，未进行真实 OAuth、Installation 授权、多仓库切换或线上 dispatch。不得报告已通过。
 
