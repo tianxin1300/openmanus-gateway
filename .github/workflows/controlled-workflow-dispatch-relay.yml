@@ -171,8 +171,13 @@ jobs:
           if lower == "workbench-e2e-manual-trigger.yml":
               if set(inputs) != {"target_ref"} or inputs.get("target_ref") != ref:
                   raise SystemExit("workbench-e2e requires only target_ref matching the requested ref")
-          if lower == "test-project.yml" and inputs:
-              raise SystemExit("test-project does not accept workflow inputs")
+          if lower == "test-project.yml":
+              if set(inputs) != {"ref", "authorize_l4"}:
+                  raise SystemExit("test-project requires exactly ref/authorize_l4 inputs through the relay")
+              if inputs.get("ref") != ref or ref != "fix/p0-agent-execution-chain":
+                  raise SystemExit("test-project dispatch is restricted to the matching P0 branch ref")
+              if inputs.get("authorize_l4") not in {"no", "yes"}:
+                  raise SystemExit("test-project authorize_l4 must be the explicit no/yes choice")
           encoded = base64.b64encode(json.dumps({"workflow": filename, "ref": ref, "inputs": inputs}, separators=(",", ":")).encode()).decode()
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write("request_b64=" + encoded + "\n")

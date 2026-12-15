@@ -320,6 +320,36 @@ test("WB-REVIEW-03: successful file save records actor, path and old/new SHA", a
   assert.equal(audit.save_events[0].new_sha, headSha);
 });
 
+test("WB-REVIEW-03B: file save reports failure when operator audit persistence fails", async () => {
+  let reads = 0;
+  const save = loadFunction("codeWorkbenchBranchSaveFileUnlocked", {
+    ...standardGuardDeps(),
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, task_id: "task-review-save-0001" }),
+    codeTaskRecord: async () => ({ task_id: "task-review-save-0001", checkpoint: { files: { "src/app.js": { base_blob_sha: baseSha } } } }),
+    codeWorkbenchBranchKey: () => branchKey,
+    codeGetFile: async () => (++reads === 1
+      ? { ok: true, exists: true, sha: baseSha }
+      : { ok: true, exists: true, sha: headSha }),
+    codeUpdateFile: async () => ({ ok: true, url: "https://github.com/owner/project/commit/example" })
+  });
+  const env = {
+    GH_PAT: "token",
+    KV: {
+      get: async () => ({ branch, save_events: [] }),
+      put: async () => { throw new Error("audit unavailable"); }
+    }
+  };
+  const result = await save(env, user, {
+    repo, branch, task_id: "task-review-save-0001", path: "src/app.js", sha: baseSha, content: "new edit"
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 503);
+  assert.equal(result.saved, true);
+  assert.equal(result.partial, true);
+  assert.equal(result.audit_saved, false);
+  assert.match(result.msg, /审计未完整保存/);
+});
+
 test("WB-REVIEW-04: renamed-file rejection restores the old path and deletes the new path", async () => {
   const updates = [];
   const deletes = [];

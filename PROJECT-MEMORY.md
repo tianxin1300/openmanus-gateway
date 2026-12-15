@@ -622,6 +622,51 @@ Detailed lifecycle and acceptance criteria are maintained only in ARCHITECTURE-V
 本轮将 `.github/workflows/*.yml` 全部改名为 `.disabled`，不依赖 GitHub Actions。Cloudflare 部署尚未完成：当前沙箱没有 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID`，Wrangler 未认证；仓库工作流引用这些 Secret，但 Secret 值不能从 GitHub Actions 反向导出。不得把本地测试或历史 Preview URL 写成当前线上部署证据。
 
 
+## 2026-12-13 — Restore historical acceptance and project-memory records
+
+Remote `fix/p0-agent-execution-chain` was at `21a192d8bdf73befb54193d22476b27a3b4e2c3f`; `main` was `1093ad5363363bce12a01ecc07522bfb2f6a9f2b`. The latest docs commit had unintentionally truncated `ACCEPTANCE.md` and this file. Their full contents were restored from parent `07a43df3411f486d83eb1b3cb9eec4ac256739cd`, then this correction was appended. The valid Evidence Ledger record in the P0 execution matrix remains. This is documentation repair only; it adds no test/Actions evidence and does not change P0/S5 acceptance status. No `main` merge or production operation occurred.
+
+
+## 2026-12-13 Evidence Ledger 窗口滚动缺项恢复补充
+
+在 `5029f2476f5bebec67d1652c9c6859489e6ae62c` 工作树上发现 Ledger 序号 1 写入失败后，序号 2 的成功事件可能错误地将主记录置为 complete；当主记录最近 100 条事件窗口滚动后，早期缺项可能失去恢复材料。当前未提交改动让主记录保留 pending 事件，后续追加时先恢复并检查 Ledger 序号连续性、上下文绑定和 KV cursor 多页结果；正式查询遇到 complete 主记录缺行时尝试恢复，无法恢复则拒绝返回完整证据。KV 多 key 写入不具备跨 isolate 原子保证，不得描述为事务原子性。
+
+本次当前工作树实测：`node --test tests/evidence-ledger-runtime.test.cjs tests/evidence-ledger-api-runtime.test.cjs` 16/16 通过，`npm run lint` 与 `git diff --check` 通过；此前同一修复迭代已有完整 `npm test` 1122/1122、0 failed/0 skipped 记录，但属于未提交工作树，需提交前重跑并在最终 SHA 触发 Actions。现有精确 SHA Actions `49107163161` 只绑定 `5029f247…`，不能验证本轮代码。P0/S5 仍未完成，当前没有提交、推送或集成状态更新。
+
+
+本轮提交前工作树全量 `npm test` 已重新执行并通过 `1122/1122`，0 failed、0 skipped，日志 `/tmp/p0-ledger-npm-test.log`。该结果不绑定最终提交 SHA；仍须依赖最终 SHA Actions 记录。
+
+
+### Actions 实测补录（绑定 `cb8fd06d04417d65ae599ebfd34b95871b0c34ed`）
+
+Run [49109072494](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49109072494) 总体 success。L1 实际执行通过；L2 未执行，workflow 明确标注 `L2_NOT_REQUIRED`；L3 两项 GitHub API E2E 实际通过；L4 Pages Preview readiness、Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9th generation 均实际执行通过，Secret Canary 扫描与 artifact 上传成功。job IDs：L1/L2 `151064403664`、L3 `151064601492`、L4 `151064601465`。Node.js 20 弃用为 warning。该 Actions 只验证上述精确 SHA；后续如产生新 SHA，须另行验证。
+
+## 2026-12-13 — Manual scheduled task execution envelope
+
+- Commit `9d6317aa9f4cb8fb383662960aca9bff2adad68c` on `fix/p0-agent-execution-chain` repairs `/api/tasks/schedules/:id/run`: pass authenticated owner to `execTaskPrompt`, carry the channel execution envelope into `agentContextBuild`, and persist started/intent/owner-scope authorization/terminal events through the existing execution-record and Evidence Ledger helpers.
+- Three real `Worker.fetch` tests cover two-owner isolation and correlated events, start-audit fail-closed before provider invocation, and terminal Ledger failure without success reporting. The AI provider is controlled by the runtime fixture; these are Worker handler tests, not live model-service acceptance.
+- At code SHA `9d6317aa9f4cb8fb383662960aca9bff2adad68c`: targeted Scheduled context/envelope/runtime tests `19/19`; `npm test` `1125/1125`, 0 failed/0 skipped; `npm run lint`, test-file syntax, and `git diff --check` passed. Run `49113311976` is exact-SHA success: L1 executed/passed; L2 `L2_NOT_REQUIRED`; L3 skipped; L4 skipped because `authorize_l4=no`. This sub-item is `IMPLEMENTED_NOT_INTEGRATED`; overall S5/P0 remain incomplete.
+- Correction to earlier environment wording: the prior statement that the sandbox had no local `CLOUDFLARE_API_TOKEN` or Wrangler login described only the shell environment. It was not evidence that GitHub repository Secrets/Variables were absent. Repository secret/variable listing is blocked by HTTP 403 for this GitHub Connector; `workbench-preview` Environment metadata is readable and empty. Workflows reference repository names `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; values and permissions were not read. A prior exact-SHA Actions run deployed isolated Pages Preview, proving only that workflow's Pages deployment path worked.
+- Historical unauthenticated MCP initialize/tools-list/get_file success is recorded separately from the later HTTP 1010 `browser_signature_banned`. The endpoint was not retried; `update_file` was never invoked. Target Worker source, binding repository, deployment config, and server-side write authorization remain `GAP_NOT_VERIFIED`. No Secret value, Cloudflare write, production deployment, or production KV operation was performed.
+
+
+## 2026-12-13 — KV read-failure protection and local main candidate
+
+The branch commit `c0a91565d7915c90f28bba1f2ccc2c3299708a70` (parent `aa2bb855279c4dc527cfe8712a70df817ae635b2`) adds failure protection for project and long-term chat memory KV reads. Read failures stop the write-back path, and malformed stored data is not overwritten. `tests/memory-read-failure-runtime.test.cjs` exercises the actual `Worker.fetch` handler. No dependencies or API contracts changed.
+
+Evidence at the exact code SHA: targeted real-runtime tests `24/24`; `npm test` `1127/1127`, zero failures and zero skipped; lint, build, syntax and diff checks passed. Actions Run [49119145251](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49119145251) is bound to `c0a91565…` and overall succeeded. L1 ran and passed. L2 was skipped as `L2_NOT_REQUIRED`. The plan marked L3 required, but L3 and L4 jobs were skipped. Do not report L3/L4 as passed.
+
+A detached local candidate `1f8f9b31b6f255e18d631b256aae01cc97236667` was created with parents `c0a91565…` and `1093ad5363363bce12a01ecc07522bfb2f6a9f2b` (`main`). Candidate tree `1ae9171b15049d066250d713f7f6b884f2a83049` equals the code parent's tree. Candidate is not pushed or merged and has no exact-SHA Actions result. Its local exact-SHA `npm test` passed `1127/1127` with no failures or skips; lint/build/syntax/diff checks passed. Main-only Slack and prepared-tooling deployment behavior were retained. `wrangler.toml` and `.github/workflows/deploy-worker.yml` match main. Overlapping files retained the branch's security/audit fixtures and `worker.js` fixes. State: `IMPLEMENTED_NOT_INTEGRATED`; await explicit approval before main integration.
+
+GitHub MCP remains `GAP_NOT_VERIFIED` for Worker source/deployment provenance and server-side authentication, repository allowlist, path boundary and write authorization. Historical unauthenticated protocol discovery/read success and the later Cloudflare 1010 are separate observations. `update_file` was not invoked. No secret values or production data were accessed.
+
+S1–S5 remain separate P0 work items; S5 and P0 overall are not complete. The candidate is not integrated or deployed. See `ACCEPTANCE.md` for the per-run evidence and exact status.
+
+## 2026-12-13 — Exact-SHA validation of append-only documentation update
+
+Docs-only commit `243bb1785165fed30e8e61647c940d8a7464ffab` appends the preceding memory-read and candidate evidence to `ACCEPTANCE.md` and `PROJECT-MEMORY.md`. Local `npm test` at this SHA passed `1127/1127` with zero failures and zero skipped; `git diff --check` passed. Relay comment `7673850379` triggered Relay Run `49119982730`, which validated the request and received HTTP 204 from GitHub's workflow-dispatch API. Exact-SHA Actions Run [49119994521](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49119994521) succeeded with this SHA as `head_sha`. L1 executed and passed `1127/1127`; L2 was `L2_NOT_REQUIRED`; L3 and L4 jobs were skipped. These docs-only results do not alter S1–S5, MCP, candidate integration, or P0 acceptance states.
+
+
 ## 2026-12-14 — merged-branch cleanup Connector path
 
 - PR #1425 added the manual-only `.github/workflows/cleanup-merged-branches.yml`; main merge SHA: `16d5fb933fc13f7a42e36313e0a25492c9d88db4`.

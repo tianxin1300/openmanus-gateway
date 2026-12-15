@@ -773,7 +773,7 @@ async function codeWorkbenchWithLock(env, user, repo, operation, run, scopeRefVa
   const acquired = await codeWorkbenchLockCall(env, repo, "branch-lock", lockBody);
   if (!acquired || !acquired.ok) {
     const released = await codeRunnerLockCall(env, user, "release", { request_id: runnerRequestId, repo: normalizedRepo, ref: scopeRef });
-    return { ok: false, busy: !!(acquired && acquired.busy), lock_release_failed: !released || !released.ok, msg: acquired && acquired.msg || "工作台操作锁获取失败" };
+    return { ok: false, status: 409, conflict: true, busy: !!(acquired && acquired.busy), lock_release_failed: !released || !released.ok, msg: acquired && acquired.msg || "工作台操作锁获取失败" };
   }
   const controller = new AbortController();
   codeWorkbenchLocalLockControllers.set(lockId, controller);
@@ -833,6 +833,8 @@ async function codeWorkbenchBranchCurrent(env, user, repo, options = {}) {
     }
     return { ok: false, active: false, repo, msg: "GitHub 临时分支状态检查失败，已保留本地分支记录：" + (ref.msg || ("HTTP " + ref.status)) };
   }
+  if (String(record.status || "").startsWith("discard_")) return { ok: false, status: 409, active: false, repo, ...record, discard_recovery: true, branch_deleted: false,
+    msg: "临时分支正在丢弃或等待恢复；请重试丢弃，不得继续编辑、预览或合并。" };
   if (record.status === "checkpoint_cleanup_required") {
     return { ok: false, active: false, repo, branch: record.branch, checkpoint_failed: true, msg: "该临时分支的任务检查点未能持久化，已禁止继续写入；请先清理该分支。" };
   }
@@ -936,6 +938,7 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
       project, status: "running", stage: "branch_created", branch: record.branch,
       base_branch: record.baseBranch, base_sha: record.baseCommit,
       checkpoint: { base_ref: record.baseBranch, base_sha: record.baseCommit, branch: record.branch, files: {} },
+      ...(typeof codeWorkbenchExecutionContext === "function" ? { execution_context: codeWorkbenchExecutionContext(user, repo, record.branch, taskId, "workbench.branch.create", policy) } : {}),
       task_manifest: taskManifest,
       event: { type: "branch_created", branch: record.branch, base_sha: record.baseCommit, checkpoint: true, manifest_version: taskManifest.version }
     });
@@ -1078,6 +1081,7 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
     checkpointRecord = await codeTaskRecord(env, user, repo, taskId, {
       status: "running", stage: "editing", branch,
       checkpoint_files: [{ path, base_blob_sha: file.sha }],
+      ...(typeof codeWorkbenchExecutionContext === "function" ? { execution_context: codeWorkbenchExecutionContext(user, repo, branch, taskId, "workbench.branch.save_file", policy) } : {}),
       event: { type: "file_checkpointed", path, base_blob_sha: file.sha, actor: String(user) }
     });
   } catch (checkpointError) {
@@ -1089,7 +1093,7 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   const saved = await codeUpdateFile(env, repo, path, body.content, String(body.message || ("Workbench: update " + path)), branch, file.sha);
   if (!saved.ok) return { ok: false, msg: "保存到临时分支失败：" + (saved.msg || "GitHub 写入失败") };
   const updated = await codeGetFile(env, repo, path, branch, user);
-  if (!updated.ok || !updated.exists || !updated.sha) return { ok: true, saved: true, task_id: codeTaskId(current.task_id) || "", sha: "", refresh_required: true, audit_saved: false, msg: "文件已写入；新 SHA 暂时无法确认，请重新读取文件" };
+  if (!updated.ok || !updated.exists || !updated.sha) return { ok: false, status: 503, saved: true, partial: true, task_id: codeTaskId(current.task_id) || "", sha: "", refresh_required: true, audit_saved: false, msg: "文件可能已写入，但新 SHA 和操作者审计无法确认；交付未成功，请重新读取文件后恢复" };
   let auditSaved = false, auditWarning = "";
   try {
     const key = codeWorkbenchBranchKey(user, repo), record = await env.KV.get(key, "json");
@@ -1105,6 +1109,7 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   try {
     const taskEvent = await codeTaskRecord(env, user, repo, taskId, {
       status: "running", stage: "editing", branch,
+      ...(typeof codeWorkbenchExecutionContext === "function" ? { execution_context: codeWorkbenchExecutionContext(user, repo, branch, taskId, "workbench.branch.save_file", policy) } : {}),
       event: { type: "file_saved", path, previous_sha: file.sha, new_sha: updated.sha, actor: String(user), audit_saved: auditSaved }
     });
     if (!taskEvent) { taskEventSaved = false; taskWarning = "文件已保存，但任务事件记录未能更新；原始版本检查点已保留。"; }
@@ -1112,7 +1117,8 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
     taskEventSaved = false;
     taskWarning = "文件已保存，但任务事件记录更新失败；原始版本检查点已保留。";
   }
-  return { ok: true, saved: true, task_id: taskId, sha: updated.sha, url: saved.url || "", audit_saved: auditSaved, audit_warning: [auditWarning, taskWarning].filter(Boolean).join("；"), task_event_saved: taskEventSaved };
+  if (!auditSaved || !taskEventSaved) return { ok: false, status: 503, saved: true, partial: true, task_id: taskId, sha: updated.sha, url: saved.url || "", audit_saved: auditSaved, audit_warning: [auditWarning, taskWarning].filter(Boolean).join("；"), task_event_saved: taskEventSaved, msg: "文件已写入临时分支，但交付审计未完整保存；已保留任务检查点，请恢复审计后重试" };
+  return { ok: true, saved: true, task_id: taskId, sha: updated.sha, url: saved.url || "", audit_saved: true, audit_warning: "", task_event_saved: true };
 }
 async function codeWorkbenchBranchSaveFile(env, user, body = {}) {
   const repo = String(body.repo || "");
@@ -1163,7 +1169,10 @@ async function codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue) 
   current.preview_started_by = String(user);
   current.preview_events = [...(Array.isArray(current.preview_events) ? current.preview_events : []), { actor: String(user), task_id: taskId, request_id: requestId, at: current.preview_started_at, mode: "pages" }].slice(-100);
   await env.KV.put(codeWorkbenchBranchKey(user, repo), JSON.stringify(current), { expirationTtl: 2592000 });
-  await codeTaskRecord(env, user, repo, taskId, { status: "running", stage: "preview_dispatched", branch: current.branch, preview_request_id: requestId, preview_status: "pending", preview_mode: "pages", event: { type: "preview_dispatched", request_id: requestId, branch: current.branch } });
+  let previewTask;
+  try { previewTask = await codeTaskRecord(env, user, repo, taskId, { status: "running", stage: "preview_dispatched", branch: current.branch, preview_request_id: requestId, preview_status: "pending", preview_mode: "pages", ...(typeof codeWorkbenchExecutionContext === "function" ? { execution_context: codeWorkbenchExecutionContext(user, repo, current.branch, taskId, "workbench.branch.preview", policy, requestId) } : {}), event: { type: "preview_dispatched", request_id: requestId, branch: current.branch } }); }
+  catch (_) { previewTask = null; }
+  if (!previewTask) return { ok: false, status: 503, dispatched: true, partial: true, task_id: taskId, request_id: requestId, msg: "Pages Preview 已启动，但统一任务审计未能持久化；预览状态已保留，请重试状态收敛。" };
   return { ok: true, task_id: taskId, preview_url: "", request_id: requestId, branch: current.branch, state: "dispatched", preview_status: "pending", msg: "Pages Preview 已启动，等待分支预览地址通过 HTTP 200 和 Playwright 验证" };
 }
 async function codeWorkbenchBranchPreview(env, user, repo, taskIdValue) {
@@ -1193,6 +1202,7 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
   if (!record.task_id && body.task_id) return { ok: false, conflict: true, status: 409, msg: "旧版分支没有 task_id 绑定，拒绝借用外部 task_id 丢弃。" };
   if (!codeTaskMatches(record.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝丢弃。" };
   const taskId = codeTaskId(record.task_id);
+  let discardPolicy = null;
   if (!taskId) {
     // 兼容旧版未绑定 task_id 的用户私有分支记录；只允许基于当前服务端记录的精确 repo/branch 做显式丢弃。
     const branchClaim = { kind: "workbench_branch_record", token: String(record.branch), type: String(repo).toLowerCase() + "@" + String(record.baseBranch || "main"), selected: true };
@@ -1205,6 +1215,7 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
       resourceClaims: [branchClaim], requiredResources: [branchClaim]
     });
     if (!legacyPolicy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝丢弃旧版分支：" + legacyPolicy.reason };
+    discardPolicy = legacyPolicy;
   } else {
     let taskRecord;
     try { taskRecord = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
@@ -1216,9 +1227,26 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
     }
     const policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.discard", user, repo, ref: record.branch, taskId, taskRecord, manifest, paths: Object.keys(checkpoint.files || {}) });
     if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝丢弃分支：" + policy.reason };
+    discardPolicy = policy;
   }
+  if (taskId && discardPolicy && typeof codeTaskRecord === "function" && typeof codeWorkbenchExecutionContext === "function" && typeof codeExecutionContextNormalize === "function") {
+    let discardAuthorized;
+    try { discardAuthorized = await codeTaskRecord(env, user, repo, taskId, { status: "authorizing", stage: "discard_authorized", branch: record.branch, execution_context: codeWorkbenchExecutionContext(user, repo, record.branch, taskId, "workbench.branch.discard", discardPolicy), event: { type: "discard_authorized", branch: record.branch, policy: discardPolicy } }); }
+    catch (_) { discardAuthorized = null; }
+    if (!discardAuthorized) return { ok: false, status: 503, audit_failed: true, msg: "丢弃授权审计未能持久化，已拒绝删除 GitHub 分支。" };
+  }
+  record.status = "discard_pending";
+  record.updated_at = new Date().toISOString();
+  try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); }
+  catch (recordError) { return { ok: false, status: 503, recovery_record_saved: false, msg: "丢弃恢复状态未能持久化，未删除 GitHub 分支：" + (recordError && recordError.message || "KV 写入失败") }; }
   const deleted = await codeDeleteBranch(env, repo, record.branch);
-  if (!deleted.ok && deleted.status !== 404) return { ok: false, msg: "GitHub 删除临时分支失败，记录保留：" + deleted.msg };
+  if (!deleted.ok && deleted.status !== 404) {
+    record.status = "discard_delete_failed";
+    record.updated_at = new Date().toISOString();
+    let recoveryRecordSaved = false;
+    try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); recoveryRecordSaved = true; } catch (_) {}
+    return { ok: false, recovery_record_saved: recoveryRecordSaved, msg: "GitHub 删除临时分支失败，恢复记录保留：" + deleted.msg };
+  }
   const auditId = "workbench-discard-" + record.branch;
   try {
     const history = await codeHistoryLoad(env, user, repo);
@@ -1233,15 +1261,28 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
     try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); recoveryRecordSaved = true; } catch (_) {}
     return { ok: false, discarded: true, branch_deleted: true, audit_saved: false, recovery_record_saved: recoveryRecordSaved, msg: "临时分支已删除，但操作者审计记录写入失败；" + (recoveryRecordSaved ? "恢复状态已保留，刷新后仍可重试：" : "恢复状态也未能保存，请勿关闭页面并立即重试：") + (auditError && auditError.message || "审计写入失败") };
   }
+  if (codeTaskId(record.task_id)) {
+    let discardedTask;
+    try { discardedTask = await codeTaskRecord(env, user, repo, record.task_id, { status: "discarded", stage: "discarded", branch: record.branch, ...(typeof codeWorkbenchExecutionContext === "function" && discardPolicy ? { execution_context: codeWorkbenchExecutionContext(user, repo, record.branch, record.task_id, "workbench.branch.discard", discardPolicy) } : {}), event: { type: "discarded", branch: record.branch } }); }
+    catch (_) { discardedTask = null; }
+    if (!discardedTask) {
+      record.status = "discard_task_record_failed";
+      record.discard_audit_id = auditId;
+      record.updated_at = new Date().toISOString();
+      let recoveryRecordSaved = false;
+      try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); recoveryRecordSaved = true; } catch (_) {}
+      return { ok: false, status: 503, discarded: true, branch_deleted: true, audit_saved: true, task_event_saved: false, recovery_record_saved: recoveryRecordSaved, msg: "临时分支已删除，但任务丢弃事件未能持久化；" + (recoveryRecordSaved ? "恢复记录已保留，请重试状态收敛。" : "原 discard_pending 恢复记录仍保留，请重试状态收敛。") };
+    }
+  }
   try { await env.KV.delete(key); }
   catch (recordError) {
     record.status = "discard_record_cleanup_failed";
     record.discard_audit_id = auditId;
     record.updated_at = new Date().toISOString();
-    await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }).catch(() => null);
-    return { ok: false, discarded: true, branch_deleted: true, audit_saved: true, msg: "临时分支已删除且审计已记录，但状态记录清理失败；刷新后仍可重试清理：" + (recordError && recordError.message || "KV 删除失败") };
+    let recoveryRecordSaved = false;
+    try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); recoveryRecordSaved = true; } catch (_) {}
+    return { ok: false, discarded: true, branch_deleted: true, audit_saved: true, task_event_saved: true, recovery_record_saved: recoveryRecordSaved, msg: "临时分支已删除且任务事件已记录，但状态记录清理失败；恢复记录" + (recoveryRecordSaved ? "已保留，可重试清理：" : "可能仅保留原 discard_pending 状态，请重试清理：") + (recordError && recordError.message || "KV 删除失败") };
   }
-  if (codeTaskId(record.task_id)) await codeTaskRecord(env, user, repo, record.task_id, { status: "discarded", stage: "discarded", branch: record.branch, event: { type: "discarded", branch: record.branch } });
   return { ok: true, discarded: true, task_id: codeTaskId(record.task_id) || "", branch: record.branch, main_untouched: true, audit_saved: true };
 }
 async function codeWorkbenchBranchDiscard(env, user, body = {}) {
@@ -1376,6 +1417,13 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   const mergePaths = fileChanges.flatMap(change => [String(change.filename || ""), String(change.previous_filename || "")].filter(Boolean));
   const pathPolicy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.merge", user, repo, ref: record.branch, taskId, taskRecord, manifest, paths: mergePaths });
   if (!pathPolicy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝合并文件：" + pathPolicy.reason };
+  const mergeContext = typeof codeWorkbenchExecutionContext === "function" ? codeWorkbenchExecutionContext(user, repo, record.branch, taskId, "workbench.branch.merge", pathPolicy) : null;
+  if (taskId && mergeContext && typeof codeTaskRecord === "function" && typeof codeExecutionContextNormalize === "function") {
+    let mergeAuthorized;
+    try { mergeAuthorized = await codeTaskRecord(env, user, repo, taskId, { status: "authorizing", stage: "merge_authorized", branch: record.branch, execution_context: mergeContext, event: { type: "merge_authorized", branch: record.branch, paths: mergePaths, policy: pathPolicy } }); }
+    catch (_) { mergeAuthorized = null; }
+    if (!mergeAuthorized) return { ok: false, status: 503, audit_failed: true, msg: "合并授权审计未能持久化，已拒绝执行 GitHub 合并。" };
+  }
   if (!files.length) {
     const deleted = await codeDeleteBranch(env, repo, record.branch);
     if (!deleted.ok && deleted.status !== 404) return { ok: false, msg: "没有文件改动，但临时分支删除失败：" + deleted.msg };
@@ -1541,7 +1589,12 @@ function codePreferencesPrompt(value) {
 const codeMemoryKey = (user, repo) => "code:memory:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160);
 async function codeMemoryLoad(env, user, repo) {
   if (!env.KV || !codeRepoOk(env, repo)) return [];
-  return (await env.KV.get(codeMemoryKey(user, repo), "json").catch(() => null) || []);
+  let rows;
+  try { rows = await env.KV.get(codeMemoryKey(user, repo), "json"); }
+  catch { console.error("[code-memory] KV read failed; append aborted to preserve stored state"); throw new Error("代码项目记忆读取失败，为避免覆盖旧数据，本次未修改"); }
+  if (rows == null) return [];
+  if (!Array.isArray(rows)) throw new Error("代码项目记忆格式异常，为避免覆盖旧数据，本次未修改");
+  return rows;
 }
 async function codeMemorySave(env, user, repo, rows) {
   if (!env.KV || !codeRepoOk(env, repo)) throw new Error("代码记忆仓库不在 CODE_REPOS 授权名单内");
@@ -2292,6 +2345,51 @@ function codeDeliveryEvidenceNormalize(value) {
   return { version: 1, task_id: taskId, repo, branch, commit_sha: commitSha, preview, pull_request: pullRequest,
     verification_run_ids: [...new Set(ids.map(String))], recorded_at: String(value.recorded_at || new Date().toISOString()) };
 }
+function codeExecutionContextNormalize(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || value.version !== 1) return null;
+  const allowed = new Set(["version", "user", "repo", "ref", "task_id", "operation", "session", "policy", "request_id", "trace_id", "ueap", "at"]);
+  if (Object.keys(value).some(key => !allowed.has(key))) return null;
+  const user = String(value.user || "").trim(), repo = String(value.repo || "").trim();
+  const ref = String(value.ref || "").trim(), taskId = codeTaskId(value.task_id);
+  const operation = String(value.operation || "").trim(), session = String(value.session || "").trim();
+  if (!user || user.length > 200 || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || !codeVerifyRef(ref) || !taskId ||
+      !/^(?:workbench|channel)\.[a-z0-9_.-]{1,120}$/.test(operation) || !session || session.length > 300) return null;
+  const policy = value.policy;
+  if (!policy || typeof policy !== "object" || Array.isArray(policy) || policy.ok !== true ||
+      !policy.scope || typeof policy.scope !== "object" || policy.scope.taskKey !== taskId ||
+      String(policy.scope.principal || "") !== user || String(policy.scope.repo || "").toLowerCase() !== repo.toLowerCase() ||
+      String(policy.scope.ref || "") !== ref) return null;
+  const requestId = value.request_id == null ? "" : String(value.request_id);
+  if (requestId.length > 200) return null;
+  const at = value.at == null ? new Date().toISOString() : String(value.at);
+  if (!Number.isFinite(Date.parse(at))) return null;
+  const traceId = value.trace_id == null ? requestId : String(value.trace_id);
+  if (traceId.length > 200) return null;
+  const rawUeap = value.ueap == null ? {} : value.ueap;
+  if (!rawUeap || typeof rawUeap !== "object" || Array.isArray(rawUeap)) return null;
+  const ueapKeys = new Set(["actor", "tenant", "project", "parent_task_id", "agent_run_id", "deadline", "budget", "cancel", "timeout", "recovery", "approval_ref", "evidence_refs"]);
+  if (Object.keys(rawUeap).some(key => !ueapKeys.has(key))) return null;
+  const actor = String(rawUeap.actor == null ? user : rawUeap.actor).trim();
+  const tenant = String(rawUeap.tenant == null ? "" : rawUeap.tenant).trim();
+  const project = String(rawUeap.project == null ? "" : rawUeap.project).trim();
+  const parentTaskId = rawUeap.parent_task_id == null ? "" : String(rawUeap.parent_task_id).trim();
+  const agentRunId = rawUeap.agent_run_id == null ? "" : String(rawUeap.agent_run_id).trim();
+  if (!actor || actor.length > 200 || tenant.length > 200 || project.length > 200 || parentTaskId.length > 120 || agentRunId.length > 160) return null;
+  if (parentTaskId && !codeTaskId(parentTaskId)) return null;
+  const deadline = rawUeap.deadline == null ? null : Number(rawUeap.deadline);
+  if (deadline != null && (!Number.isSafeInteger(deadline) || deadline < 0)) return null;
+  const budget = rawUeap.budget == null ? null : Number(rawUeap.budget);
+  if (budget != null && (!Number.isSafeInteger(budget) || budget < 0)) return null;
+  const boolField = key => rawUeap[key] == null ? false : rawUeap[key] === true;
+  const recovery = String(rawUeap.recovery == null ? "" : rawUeap.recovery).trim();
+  if (recovery.length > 80) return null;
+  const approvalRef = String(rawUeap.approval_ref == null ? "" : rawUeap.approval_ref).trim();
+  if (approvalRef.length > 200) return null;
+  const evidenceRefs = rawUeap.evidence_refs == null ? [] : rawUeap.evidence_refs;
+  if (!Array.isArray(evidenceRefs) || evidenceRefs.length > 100 || evidenceRefs.some(ref => typeof ref !== "string" || ref.length > 200)) return null;
+  return { version: 1, user, repo, ref, task_id: taskId, operation, session, policy: { ok: true, scope: { ...policy.scope } }, request_id: requestId, trace_id: traceId,
+    ueap: { actor, tenant, project, parent_task_id: parentTaskId, agent_run_id: agentRunId, deadline, budget, cancel: boolField("cancel"), timeout: boolField("timeout"), recovery, approval_ref: approvalRef, evidence_refs: [...new Set(evidenceRefs)] }, at };
+}
 function agToolCallNormalize(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const id = String(value.id || ""), type = String(value.type || ""), fn = value.function;
@@ -2356,7 +2454,7 @@ function workbenchPolicyScopeResolve(input = {}) {
   if (input.repo != null && input.expectedRepo != null && String(input.repo).trim().toLowerCase() !== String(input.expectedRepo).trim().toLowerCase()) return { ok: false, reason: "policy_repo_mismatch" };
   if (input.ref != null && input.expectedRef != null && String(input.ref) !== String(input.expectedRef)) return { ok: false, reason: "policy_ref_mismatch" };
   if (mode === "admin_readonly" && (channel !== "admin_plan" || access === "write")) return { ok: false, reason: "admin_policy_read_only" };
-  if (mode === "user_task" && !["web_chat", "feishu", "workbench_code"].includes(channel)) return { ok: false, reason: "unsupported_policy_channel" };
+  if (mode === "user_task" && !["web_chat", "feishu", "slack", "openai_api", "agent_tool", "dify", "schedule", "issue_agent", "workbench_code"].includes(channel)) return { ok: false, reason: "unsupported_policy_channel" };
   return { ok: true, scope: { version: 1, mode, channel, principal, session, taskKey, access, repo: input.repo == null ? "" : String(input.repo), ref: input.ref == null ? "" : String(input.ref) } };
 }
 const WORKBENCH_POLICY_OPERATIONS = Object.freeze({
@@ -2458,6 +2556,9 @@ function codeWorkbenchPolicyEvaluate(input = {}) {
     access: input.access === "read" ? "read" : "write", resourceClaims, requiredResources
   });
 }
+function codeWorkbenchExecutionContext(user, repo, ref, taskId, operation, policy, requestId = "") {
+  return { version: 1, user: String(user || ""), repo: String(repo || ""), ref: String(ref || ""), task_id: codeTaskId(taskId), operation: String(operation || ""), session: "code:" + String(repo || "").toLowerCase() + ":" + String(ref || ""), policy, request_id: String(requestId || ""), trace_id: String(requestId || ""), at: new Date().toISOString() };
+}
 function codeTaskMatches(storedTaskId, suppliedTaskId) {
   const rawStored = String(storedTaskId || "").trim();
   if (!rawStored) return true;
@@ -2557,7 +2658,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   try { old = await env.KV.get(key, "json"); } catch { return null; }
   if (old == null) old = {};
   if (typeof old !== "object" || Array.isArray(old)) return null;
-  const { event, run_record, checkpoint, checkpoint_files, task_manifest, verification_result, delivery_evidence, correlation_id: ignoredCorrelationId, parent_task_id: ignoredParentTaskId, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
+  const { event, run_record, checkpoint, checkpoint_files, task_manifest, verification_result, delivery_evidence, execution_context, correlation_id: ignoredCorrelationId, parent_task_id: ignoredParentTaskId, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
   const parentTaskId = codeTaskId(old.parent_task_id) || codeTaskId(ignoredParentTaskId);
   let parentCorrelationId = "";
   if (parentTaskId) {
@@ -2580,6 +2681,15 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   let savedDelivery = old.delivery_evidence ? codeDeliveryEvidenceNormalize(old.delivery_evidence) : null;
   if (old.delivery_evidence && !savedDelivery) return null;
   if (delivery_evidence !== undefined) { savedDelivery = codeDeliveryEvidenceNormalize(delivery_evidence); if (!savedDelivery) return null; }
+  let savedContext = old.execution_context ? codeExecutionContextNormalize(old.execution_context) : null;
+  if (old.execution_context && !savedContext) return null;
+  if (execution_context !== undefined) {
+    const incomingContext = codeExecutionContextNormalize(execution_context);
+    if (!incomingContext) return null;
+    if (incomingContext.user !== String(user || "") || incomingContext.repo.toLowerCase() !== scope.toLowerCase() || incomingContext.task_id !== taskId) return null;
+    if (savedContext && (savedContext.user !== incomingContext.user || savedContext.repo.toLowerCase() !== incomingContext.repo.toLowerCase() || savedContext.ref !== incomingContext.ref || savedContext.task_id !== incomingContext.task_id)) return null;
+    savedContext = incomingContext;
+  }
   let savedCheckpoint = old.checkpoint && typeof old.checkpoint === "object" ? old.checkpoint : null;
   if (checkpoint && typeof checkpoint === "object") {
     const incomingBase = String(checkpoint.base_sha || ""), incomingBranch = String(checkpoint.branch || "");
@@ -2622,18 +2732,9 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   }
   if (event && typeof event === "object") {
     const eventType = String(event.type || fields.stage || fields.status || "updated").slice(0, 120);
-    events.push({
-      ...event,
-      schema_version: 1,
-      event_id: "evt-" + Date.now().toString(36) + "-" + rand(8),
-      task_id: taskId,
-      correlation_id: correlationId,
-      parent_task_id: parentTaskId,
-      type: eventType,
-      at: new Date().toISOString()
-    });
+    events.push({ ...event, schema_version: 1, event_id: "evt-" + Date.now().toString(36) + "-" + rand(8), task_id: taskId, correlation_id: correlationId, parent_task_id: parentTaskId, type: eventType, at: new Date().toISOString() });
   }
-  const record = { ...old, ...fields, ...(savedCheckpoint ? { checkpoint: savedCheckpoint } : {}), ...(savedManifest ? { task_manifest: savedManifest } : {}), ...(savedVerification ? { verification_result: savedVerification } : {}), ...(savedDelivery ? { delivery_evidence: savedDelivery } : {}), task_id: taskId, parent_task_id: parentTaskId, correlation_id: correlationId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
+  const record = { ...old, ...fields, ...(savedCheckpoint ? { checkpoint: savedCheckpoint } : {}), ...(savedManifest ? { task_manifest: savedManifest } : {}), ...(savedVerification ? { verification_result: savedVerification } : {}), ...(savedDelivery ? { delivery_evidence: savedDelivery } : {}), ...(savedContext ? { execution_context: savedContext } : {}), task_id: taskId, parent_task_id: parentTaskId, correlation_id: correlationId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
   await env.KV.put(key, JSON.stringify(record), { expirationTtl: 31536000 });
   return record;
 }
@@ -2676,6 +2777,19 @@ async function codeVerifyStart(env, user, body) {
 
   const lock = await codeRunnerLockCall(env, user, "claim", { request_id: requestId, repo, ref, started_at: new Date().toISOString(), operation: "verify" });
   if (!lock || !lock.ok) return { ok: false, status: 409, msg: lock && lock.msg || "同一仓库分支已有任务，验证未启动", active_request_id: lock && lock.active && lock.active.request_id };
+  const verifyPolicy = { ok: true, scope: context.policy_scope };
+  if (taskId && typeof codeTaskRecord === "function" && typeof codeWorkbenchExecutionContext === "function" && typeof codeExecutionContextNormalize === "function") {
+    let authorized;
+    try {
+      authorized = await codeTaskRecord(env, user, repo, taskId, { status: "authorizing", stage: "verify_authorized", branch: ref,
+        execution_context: codeWorkbenchExecutionContext(user, repo, ref, taskId, "workbench.workflow.verify", verifyPolicy, requestId),
+        event: { type: "verify_authorized", request_id: requestId, ref, policy: verifyPolicy } });
+    } catch (_) { authorized = null; }
+    if (!authorized) {
+      await codeRunnerLockCall(env, user, "release", { request_id: requestId, repo, ref });
+      return { ok: false, status: 503, audit_failed: true, msg: "验证授权审计未能持久化，已拒绝启动外部验证。" };
+    }
+  }
   const api = "https://api.github.com/repos/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW + "/dispatches";
   const dispatched = await codeGhApi(env, api, { method: "POST", body: JSON.stringify({ ref, inputs: { request_id: requestId, ref } }), headers: { "Content-Type": "application/json" } });
   if (!dispatched.ok) {
@@ -4523,7 +4637,7 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), { status, head
 const xmlEsc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]));
 // KV 的 metadata 总共不能超过 1024 字节：prompt/name 太长会让 put 直接抛错(生成图片/语音、上传都会 500)。统一在这里截断。
 const KV_BLOCK = { until: 0 };      // KV 写入额度爆了（“put() limit exceeded”）以后，这个时间点之前非关键写入直接跳过，不再每次都撞错
-const KV_HARD = /^(todos|tasks|user|history|projects|file|share|kb|fb|token|loc|rl|memory|code:repo-acl):|^mem:(todo|note):|^agg$/;      // 用户数据 / 登录：写失败必须报错，不能假装保存了；其余（日志、缓存、去重、token 缓存、热榜缓存、聊天记忆…）都算非关键
+const KV_HARD = /^(todos|tasks|user|history|projects|file|share|kb|fb|token|loc|rl|memory|code:repo-acl):|^code:(?:task|workbench-branch|history):|^mem:(todo|note):|^agg$|^execution:channel:|^evidence:ledger:/;       // 用户数据 / 登录 / Workbench 任务、恢复和历史审计：写失败必须报错，不能假装保存了；其余（日志、缓存、去重、token 缓存、热榜缓存、聊天记忆…）都算非关键
 function safeKV(kv) {
   if (!kv) return kv;
   const quota = (e) => /limit exceeded/i.test(String(e && e.message || e));
@@ -7349,7 +7463,7 @@ async function procureReply(env, p) {
   return procureRender(r, p, note);
 }
 // ===== /v87 =====
-async function execTaskPrompt(t, env, user) {
+async function execTaskPrompt(t, env, user, executionContext = null) {
   // v81：和聊天一样先自动选连接器查真实资料（天气 / 新闻 / 搜索…），再让模型回答，并附“来源”。以前定时任务只问模型，查天气会编。
   let text = "", status = "ok";
   const q = String(t.prompt || t.title).slice(-12000);
@@ -7371,7 +7485,16 @@ async function execTaskPrompt(t, env, user) {
         if (cids.length) { connRes = await runConnectors(cids, q, env); msgs = mergeSys(msgs, connSystem(connRes)); }
       }
     } catch {}
-    const cognitive = await agentContextBuild(env, { user, channel: "schedule", includeProjectMemory: false, includePreferences: false });
+    const cognitive = await agentContextBuild(env, {
+      user, channel: "schedule", source: executionContext ? "scheduled_task" : "schedule",
+      task_id: executionContext && executionContext.task_id || "",
+      operation: executionContext ? "schedule.task.run" : "schedule.task.execute",
+      request_id: executionContext && executionContext.request_id || "",
+      trace_id: executionContext && executionContext.trace_id || "",
+      policy: executionContext && executionContext.policy || null,
+      checkpoint: executionContext ? { stage: "task_execution" } : null,
+      includeProjectMemory: false, includePreferences: false
+    });
     if (cognitive.systemPrompt) msgs = mergeSys(msgs, cognitive.systemPrompt);
     const r = await tryAllFree(msgs, env, async () => {}, false); text = r ? r.text : "";
     if (!text) status = "failed";
@@ -7380,7 +7503,7 @@ async function execTaskPrompt(t, env, user) {
   const sk = stripApiLinks(text);
   return { text: sk.text, status, links: sk.links };
 }
-async function runDueTasks(env) {
+async function runDueTasks(env, parentExecution = null) {
   if (!env.KV) return 0;
   let ran = 0;
   const l = await env.KV.list({ prefix: "tasks:", limit: 1000 });
@@ -7398,13 +7521,29 @@ async function runDueTasks(env) {
       if (!ct || ct.last_run_day === n.day) continue;
       ct.last_run_day = n.day; await env.KV.put(k.name, JSON.stringify(cur));
       ran++;
-      const { text, status, links } = await execTaskPrompt(t, env, taskUser);
+      const taskExecution = codeChannelExecutionContext("schedule", "schedule:" + taskUser, codeNewTaskId(), "schedule-task:" + String(t.id || ran), "schedule-task:" + String(t.id || ran), {
+        parent_task_id: parentExecution && parentExecution.task_id || "", agent_run_id: parentExecution && parentExecution.ueap && parentExecution.ueap.agent_run_id || "", recovery: "retry_next_schedule"
+      });
+      const taskAudit = async (event, fields) => taskExecution && codeChannelExecutionRecord(env, taskExecution, event, fields);
+      if (!taskExecution || !(await taskAudit({ type: "task_execution_started", source_task_id: String(t.id || "") }, { status: "accepted", stage: "task_execution_started" })) ||
+          !(await taskAudit({ type: "intent_declared", intent: "run_scheduled_task", source_task_id: String(t.id || "") }, { status: "accepted", stage: "intent_declared" })) ||
+          !(await taskAudit({ type: "authorization_decided", decision: "allow", source_task_id: String(t.id || "") }, { status: "accepted", stage: "authorization_decided" }))) {
+        const skipped = (await env.KV.get(k.name, "json")) || [], current = skipped.find((x) => x.id === t.id);
+        if (current) { current.last_run_at = Date.now(); current.last_status = "audit_failed"; current.last_result = "定时任务执行审计不可用，已拒绝执行"; await env.KV.put(k.name, JSON.stringify(skipped)); }
+        throw new Error("scheduled task execution audit unavailable at start");
+      }
+      const { text, status, links } = await execTaskPrompt(t, env, taskUser, taskExecution);
       const fresh = (await env.KV.get(k.name, "json")) || []; const ft = fresh.find((x) => x.id === t.id);
       if (ft) {
         Object.assign(ft, { last_run_day: n.day, last_run_at: Date.now(), last_status: status, last_result: text.slice(0, 6000), last_links: links, updated_at: Date.now() });
         if (t.repeat === "once") ft.enabled = false;
         ft.next_run = nextRunOf(ft);
         await env.KV.put(k.name, JSON.stringify(fresh));
+      }
+      if (!(await taskAudit({ type: status === "ok" ? "task_execution_completed" : "task_execution_failed" }, { status: status === "ok" ? "completed" : "failed", stage: status === "ok" ? "task_execution_completed" : "task_execution_failed" }))) {
+        const failed = (await env.KV.get(k.name, "json")) || [], current = failed.find((x) => x.id === t.id);
+        if (current) { current.last_status = "audit_failed"; current.last_result = "定时任务终态审计不可用，结果不可视为完成"; await env.KV.put(k.name, JSON.stringify(failed)); }
+        throw new Error("scheduled task execution audit unavailable at terminal state");
       }
     }
   }
@@ -8636,12 +8775,35 @@ const WORKER_DEFAULT = {
   },
   async scheduled(event, env, ctx) {
     const e2 = { ...env, KV: safeKV(env.KV) };
-    const cronMin = new Date(event && event.scheduledTime || Date.now()).getUTCMinutes(), fiveMin = cronMin % 5 === 0;
-    if (fiveMin) console.log("[cron] start", JSON.stringify({ scheduled: true, has_kv: !!env.KV, has_hot_key: !!String(env.TANG_HOT_KEY || env.TGMENG_KEY || "").trim(), at: new Date().toISOString() }));
+    const scheduledAt = event && event.scheduledTime || Date.now();
+    const scheduledTaskId = codeNewTaskId(), scheduledRequestId = "schedule-" + String(scheduledAt);
+    const scheduledExecution = codeChannelExecutionContext("schedule", "system:schedule", scheduledTaskId, scheduledRequestId, "schedule:" + scheduledAt);
+    const writeScheduledAudit = async (event, fields) => {
+      if (!scheduledExecution) return false;
+      const saved = await codeChannelExecutionRecord(e2, scheduledExecution, event, fields);
+      if (!saved) console.error("[cron] execution audit unavailable", JSON.stringify({ task_id: scheduledTaskId, stage: fields && fields.stage }));
+      return !!saved;
+    };
+    const cronMin = new Date(scheduledAt).getUTCMinutes(), fiveMin = cronMin % 5 === 0;
+    if (fiveMin) console.log("[cron] start", JSON.stringify({ scheduled: true, task_id: scheduledTaskId, request_id: scheduledRequestId, has_kv: !!env.KV, has_hot_key: !!String(env.TANG_HOT_KEY || env.TGMENG_KEY || "").trim(), at: new Date().toISOString() }));
     ctx.waitUntil((async () => {
+      let scheduledFailed = false;
+      if (!scheduledExecution) {
+        console.error("[cron] execution context rejected", JSON.stringify({ task_id: scheduledTaskId, request_id: scheduledRequestId }));
+        return;
+      }
+      if (!(await writeScheduledAudit({ type: "execution_started", scheduled_time: scheduledAt }, { status: "accepted", stage: "execution_started" }))) return;
+      if (!(await writeScheduledAudit({ type: "intent_declared", intent: "run_scheduled_work" }, { status: "accepted", stage: "intent_declared" }))) return;
+      if (!(await writeScheduledAudit({ type: "authorization_decided", decision: "allow" }, { status: "accepted", stage: "authorization_decided" }))) return;
+      const finishScheduled = async () => {
+        const terminalType = scheduledFailed ? "execution_failed" : "execution_completed";
+        if (!(await writeScheduledAudit({ type: terminalType }, { status: scheduledFailed ? "failed" : "completed", stage: terminalType }))) {
+          throw new Error("execution audit unavailable at terminal state");
+        }
+      };
       try { const r = await agCronReminders(e2); if (r.sent || r.msg) console.log("[cron] reminders", JSON.stringify({ sent: r.sent || 0, pending: r.pending || 0, msg: r.msg || "" })); }
-      catch (e) { console.error("[cron] reminders failed", e && e.message || e); }
-      try { const swept = await codePendingSweep(e2); if (swept.count) console.log("[cron] pending-sweep", JSON.stringify(swept)); } catch (e) { console.error("[cron] pending-sweep failed", e && e.message || e); }   // v108：过期待处理改动兜底清理
+      catch (e) { scheduledFailed = true; console.error("[cron] reminders failed", e && e.message || e); }
+      try { const swept = await codePendingSweep(e2); if (swept.count) console.log("[cron] pending-sweep", JSON.stringify(swept)); } catch (e) { scheduledFailed = true; console.error("[cron] pending-sweep failed", e && e.message || e); }   // v108：过期待处理改动兜底清理
       try {      // v99k：早报——北京时间（UTC+8）08 点这一小时内每分钟都会尝试，morning:<北京日期> 防重复；没日程 / 没待办也发；成败都写日志
         const bj = agParts(event && event.scheduledTime || Date.now());
         if (bj.h === 8) {
@@ -8651,12 +8813,16 @@ const WORKER_DEFAULT = {
           else console.log("[cron] morning fail", JSON.stringify({ ok: false, reason: r.msg || "未知" }));
         }
       }
-      catch (e) { console.error("[cron] morning fail", String(e && e.message || e).slice(0, 160)); }
-      if (!fiveMin) return;                                           // v90：Cron 改成每分钟一次后，热榜 / 定时任务 / 糖果指数仍然只在整 5 分钟跑，额度不变
+      catch (e) { scheduledFailed = true; console.error("[cron] morning fail", String(e && e.message || e).slice(0, 160)); }
+      if (!fiveMin) {
+        await finishScheduled();
+        return;
+      }                                           // v90：Cron 改成每分钟一次后，热榜 / 定时任务 / 糖果指数仍然只在整 5 分钟跑，额度不变
       try { const r = await refreshHotList(e2); console.log("[cron] hot done", JSON.stringify({ ok: r.ok, skipped: !!r.skipped, error: r.error || "" })); }
-      catch (e) { console.error("[cron] hot uncaught", e && e.stack || e); }
-      try { const n = await runDueTasks(e2); console.log("[cron] tasks done", n); } catch (e) { console.error("[cron] tasks failed", e && e.stack || e); }
-      try { const r = await refreshCandy(e2); console.log("[cron] candy done", JSON.stringify({ ok: r.ok, skipped: !!r.skipped })); } catch (e) { console.error("[cron] candy failed", e && e.stack || e); }
+      catch (e) { scheduledFailed = true; console.error("[cron] hot uncaught", e && e.stack || e); }
+      try { const n = await runDueTasks(e2, scheduledExecution); console.log("[cron] tasks done", n); } catch (e) { scheduledFailed = true; console.error("[cron] tasks failed", e && e.stack || e); }
+      try { const r = await refreshCandy(e2); console.log("[cron] candy done", JSON.stringify({ ok: r.ok, skipped: !!r.skipped })); } catch (e) { scheduledFailed = true; console.error("[cron] candy failed", e && e.stack || e); }
+      await finishScheduled();
       console.log("[cron] finish", new Date().toISOString());
     })());
   }   // v89：Cron 先真实刷新热榜并记录每一步，再执行其他任务
@@ -10393,12 +10559,12 @@ async function fsCryptoKey(env) {
   return crypto.subtle.importKey("raw", await crypto.subtle.digest("SHA-256", new TextEncoder().encode(k)), "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 async function fsUSeal(env, obj) {
-  const s = JSON.stringify(obj), key = await fsCryptoKey(env); if (!key) return s;
+  const s = JSON.stringify(obj), key = await fsCryptoKey(env); if (!key) throw new Error("FEISHU_TOKEN_KEY 未配置，拒绝以明文保存令牌");
   const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(s)));
   const buf = new Uint8Array(12 + ct.length); buf.set(iv); buf.set(ct, 12); let b = ""; for (const x of buf) b += String.fromCharCode(x); return "enc1:" + btoa(b);
 }
 async function fsUOpen(env, raw) {
-  if (!raw) return null; if (!String(raw).startsWith("enc1:")) { try { return JSON.parse(raw); } catch { return null; } }
+  if (!raw || !String(raw).startsWith("enc1:")) return null;
   const key = await fsCryptoKey(env); if (!key) return null;
   try { const b = Uint8Array.from(atob(String(raw).slice(5)), (c) => c.charCodeAt(0)); return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12) }, key, b.slice(12)))); } catch { return null; }
 }
@@ -10442,7 +10608,8 @@ async function fsUserToken(env, open, need, force) {      // → { tok, rec } | 
         return { err: "刷新授权暂时失败（" + r.msg + "），稍后再试一次" };
       }
       const nr = { ...r.rec, refresh_token: r.rec.refresh_token || base.refresh_token, scope: r.rec.scope || base.scope, name: base.name || "", open_id: open };
-      await fsUPut(env, open, nr); return { rec: nr };
+      if (!(await fsUPut(env, open, nr))) return { err: "刷新授权令牌已取得，但安全保存失败；为避免丢失一次性 refresh_token，本次不会继续调用，请修复 KV 或 FEISHU_TOKEN_KEY 后重试" };
+      return { rec: nr };
     })().finally(() => setTimeout(() => FS_UFLIGHT.delete(open), 3000));
     FS_UFLIGHT.set(open, p);
   }
@@ -10451,6 +10618,7 @@ async function fsUserToken(env, open, need, force) {      // → { tok, rec } | 
 }
 async function fsAuthLink(cx, group, rec) {
   if (!cx.env.KV) return { err: "授权要把令牌存起来，Worker 还没绑定 KV。" };
+  if (!String(cx.env.FEISHU_TOKEN_KEY || "").trim()) return { err: "授权令牌必须加密保存，当前未配置 FEISHU_TOKEN_KEY。" };
   const origin = fsOrigin(cx.env, cx.request); if (!origin) return { err: "拿不到 Worker 对外地址（可设变量 PUBLIC_BASE_URL）。" };
   const scopes = [...new Set(["offline_access", ...String(rec && rec.scope || "").split(/\s+/).filter(Boolean), ...fsUScopes(cx.env, group)])];
   const n = crypto.randomUUID().replace(/-/g, "");
@@ -10493,13 +10661,14 @@ async function feishuOAuthCallback(request, env, ctx) {
   const u = new URL(request.url), code = u.searchParams.get("code") || "", n = u.searchParams.get("state") || "", er = u.searchParams.get("error") || "";
   const st = env.KV && n ? await env.KV.get("fsoauth:" + n, "json") : null;
   if (!st) return fsHtml("授权链接已过期", "回飞书，把刚才的话再发一次，机器人会给你新的授权链接。", 400);
+  if (!String(env.FEISHU_TOKEN_KEY || "").trim()) return fsHtml("授权暂不可用", "服务端未配置安全令牌密钥，未执行授权交换。", 503);
   if (er || !code) return fsHtml("没有授权成功", er === "access_denied" ? "你点了拒绝。需要时回飞书再说一次，会给新的链接。" : "飞书返回：" + (er || "没有授权码") + "。如果提示应用没开通某权限，到开放平台给应用开通并发布版本：" + fsOAuthScopes(st).join("、"), 400);
   const r = await fsOAuthToken(env, { grant_type: "authorization_code", code, redirect_uri: fsOrigin(env, request) + "/api/feishu/oauth/callback" });
   if (!r.ok) return fsHtml("换令牌失败", r.msg + "（检查：重定向 URL 是否已在开放平台登记为 " + fsOrigin(env, request) + "/api/feishu/oauth/callback）", 502);
   const me = await fsUApi(env, r.rec.access_token, "GET", "/open-apis/authen/v1/user_info"), open = me.ok && me.data && me.data.open_id;
   if (!open) return fsHtml("没认出授权的是谁", "授权拿到了，但读不到你的身份信息，没有保存。", 502);
   if (st.who && open !== st.who) return fsHtml("授权账号不对", "你用另一个飞书账号授权了，和发消息的不是同一个人，没有保存。请用发消息的那个账号重新点链接。", 403);
-  if (!(await fsUPut(env, open, { ...r.rec, open_id: open, name: String(me.data.name || "") }))) return fsHtml("没存上", "令牌没能写入 KV，稍后再试。", 502);
+  if (!(await fsUPut(env, open, { ...r.rec, open_id: open, name: String(me.data.name || "") }))) return fsHtml("没存上", "令牌未能安全写入 KV，未完成授权。稍后再试。", 502);
   try { await env.KV.delete("fsoauth:" + n); } catch {}
   // v99p：不在 OAuth callback 主动往群里发第二条消息；后续由 Agent 继续原任务。
   return fsHtml("授权成功", "授权已完成，可以返回对话。");
@@ -10722,6 +10891,29 @@ function workToolSpec(list) {
 // 普通 Agent 对话上下文：只接收调用方显式传入的 user/assistant 历史；不接受 system/tool 角色。
 // 最近 12 条、总计最多 12,000 字符，每条最多 3,000 字符；当前 user 消息由 runWorkChat 单独追加。
 // AgentOS 统一上下文构建器：所有内部入口复用同一记忆分层与信任边界；不执行 KV 写入。
+function agentExecutionEnvelope(input = {}) {
+  const user = String(input.user || "").trim().slice(0, 120);
+  const repo = String(input.repo || "").trim().toLowerCase().slice(0, 160);
+  const rawTaskId = String(input.task_id || "").trim();
+  const taskId = /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(rawTaskId) ? rawTaskId : "";
+  const requestId = String(input.request_id || "").trim().slice(0, 160);
+  return {
+    version: 1,
+    actor: user,
+    user,
+    channel: String(input.channel || input.source || "unknown").trim().slice(0, 40),
+    source: String(input.source || input.channel || "unknown").trim().slice(0, 40),
+    repo,
+    ref: String(input.ref || "").trim().slice(0, 160),
+    task_id: taskId,
+    operation: String(input.operation || "execute").trim().slice(0, 80),
+    request_id: requestId,
+    policy: input.policy && typeof input.policy === "object" ? input.policy : null,
+    budget: input.budget && typeof input.budget === "object" ? input.budget : null,
+    checkpoint: input.checkpoint && typeof input.checkpoint === "object" ? input.checkpoint : null,
+    trace_id: String(input.trace_id || requestId || taskId || "").trim().slice(0, 160)
+  };
+}
 async function agentContextBuild(env, input = {}) {
   const user = String(input.user || "").trim().slice(0, 120);
   const repo = String(input.repo || "").trim().toLowerCase().slice(0, 160);
@@ -10771,6 +10963,7 @@ async function agentContextBuild(env, input = {}) {
     channel: String(input.channel || "unknown").slice(0, 40),
     userBound: !!user,
     repoBound: !!(repo && codeRepoOk(env, repo)),
+    execution: agentExecutionEnvelope(input),
     systemPrompt: parts.join(""),
     history: fsAgentHistoryMessages(input.history, input.currentText)
   };
@@ -10806,7 +10999,10 @@ async function runWorkChat(o) {
   cx.T = cx.T || fsTables(env);
   const cognitive = await agentContextBuild(env, {
     user: cx.memoryUser, repo: cx.repo, history: o.history, currentText: text,
-    channel: cx.channel || "work_chat"
+    channel: cx.channel || "work_chat", source: cx.source || cx.channel || "work_chat",
+    ref: cx.ref, task_id: cx.task_id, operation: cx.operation || "chat",
+    request_id: cx.request_id, policy: cx.toolPolicy, budget: { deadline_at: cx.deadline },
+    trace_id: cx.trace_id
   });
   // v99z：统一认知上下文附加在完整 system prompt 上；紧凑 fallback 也保留同一份记忆边界。
   const baseSystem = WORK_SYSTEM_PROMPT + workRuntime() + "\n\n" + fsAgentSystem(cx) + cognitive.systemPrompt;
@@ -10839,7 +11035,7 @@ async function runWorkChat(o) {
     else if (cx.steps.length) reply = cx.steps.slice(-3).map((s) => (s.ok ? "✅ " : "❌ ") + s.text).join("\n") + (modelFail ? "\n（没来得及总结。回复「继续」我再接着办。）" : "");
     else reply = "❌ 这次没处理成：模型这轮没接上，任务已记下。回复「继续」我再试一次。";
   }
-  return { reply, direct, awaiting, taskDone, taskNote, taskIntent, modelFail, decided, steps: cx.steps, confirmQ: cx.confirmQ };
+  return { reply, direct, awaiting, taskDone, taskNote, taskIntent, modelFail, decided, steps: cx.steps, confirmQ: cx.confirmQ, execution: cognitive.execution };
 }
 function fsAgentSystem(cx) {
   const now = Date.now(), tom = fsFullStamp(now + 86400e3).slice(0, 10), T = cx.T, N = T.list.length;
@@ -11187,7 +11383,7 @@ async function fsAgentRun(request, env, ctx, chat, tag, p, sid, msg, rec) {     
   rec.memory_binding = memoryUser ? "bound" : "unbound";
   rec.tools = [];
   const taskKey = fsTaskKey(chat, who), turnKey = fsTurnKey(chat, who), resourceKey = fsResourceKey(chat, who);
-  const cx = { request, env, ctx, chat, tag, msg, openId, memoryUser, channel: "feishu", feishuIdentityBound: !!openId, toolPolicy: { version: 1, mode: "user_task", channel: "feishu", principal: openId, session: chat, taskKey: fsTaskKey(chat, openId) }, T, userText: p.text, deadline: t0 + FS_AGENT_TOTAL_MS, materials: [], links: [], resourceKey, resourceRefs: await fsResourceGet(env, resourceKey), pkey, tkey: turnKey, last: await fsTurnGet(env, turnKey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, taskKey), taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+  const cx = { request, env, ctx, chat, tag, msg, openId, memoryUser, channel: "feishu", source: "feishu", feishuIdentityBound: !!openId, task_id: codeTaskId(p.task_id), operation: "chat", request_id: String(p.request_id || request.headers.get("X-Request-ID") || "").slice(0, 160), trace_id: String(p.trace_id || "").slice(0, 160), ref: String(p.ref || "").slice(0, 160), toolPolicy: { version: 1, mode: "user_task", channel: "feishu", principal: openId, session: chat, taskKey: fsTaskKey(chat, openId) }, T, userText: p.text, deadline: t0 + FS_AGENT_TOTAL_MS, materials: [], links: [], resourceKey, resourceRefs: await fsResourceGet(env, resourceKey), pkey, tkey: turnKey, last: await fsTurnGet(env, turnKey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, taskKey), taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
   for (const st of ((cx.task && cx.task.steps) || []).slice().reverse()) if (Array.isArray(st.wikiSpaces) && st.wikiSpaces.length) { cx.wikiSpaces = st.wikiSpaces.map((x) => ({ id: fsWikiSid(x.id), name: String(x.name || ""), desc: String(x.desc || "") })); break; }
   try {      // 读文件按来源分流：先看这条消息里有没有飞书链接（走云盘接口），没有再看聊天里有没有上传的文件（走聊天接口）；不看关键词
     cx.link = null; for (const u of (String(p.text || "").match(/https?:\/\/[^\s)）\]>"']+/g) || [])) { const f0 = feishuParse(u); if (f0) { cx.link = f0; cx.linkUrl = u; break; } }
@@ -11269,7 +11465,7 @@ async function feishuToolCheck(env, request) {
   { const P = async (p) => { const r = await fsApi(env, "GET", p); return r.ok ? { ok: true } : { ok: false, err: fsApiErr(r) }; };      // v99f 第 1 批：只读探针，看每类权限开了没
     const [dr, dl, ws, ct, ch] = await Promise.all([P("/open-apis/drive/explorer/v2/root_folder/meta"), P("/open-apis/drive/v1/files?page_size=1"), P("/open-apis/wiki/v2/spaces?page_size=5"), P("/open-apis/contact/v3/users/find_by_department?department_id=0&department_id_type=open_department_id&user_id_type=open_id&page_size=1"), P("/open-apis/im/v1/chats?page_size=5")]);
     out.batch1 = { drive_root: dr, drive_list: dl, wiki_spaces: ws, contact: ct, chats: ch }; }
-  out.oauth = { redirect_uri_to_register: fsOrigin(env, request) + "/api/feishu/oauth/callback", kv_bound: !!env.KV, token_encrypted: !!env.FEISHU_TOKEN_KEY, scopes: { cal: fsUScopes(env, "cal"), drive: fsUScopes(env, "drive") }, note: "把 redirect_uri_to_register 登记到开放平台“安全设置 → 重定向 URL”；给应用开通 scopes 里的用户身份权限并发布版本；没设 FEISHU_TOKEN_KEY 时令牌明文存在 KV" };
+  out.oauth = { redirect_uri_to_register: fsOrigin(env, request) + "/api/feishu/oauth/callback", kv_bound: !!env.KV, token_encrypted: !!env.FEISHU_TOKEN_KEY, scopes: { cal: fsUScopes(env, "cal"), drive: fsUScopes(env, "drive") }, note: "把 redirect_uri_to_register 登记到开放平台“安全设置 → 重定向 URL”；给应用开通 scopes 里的用户身份权限并发布版本；必须配置 FEISHU_TOKEN_KEY 才会启用用户令牌授权" };
   out.ok = out.bitable.every((x) => x.ok) && out.calendar.ok;
   return json(out);
 }
@@ -11659,9 +11855,247 @@ async function feishuEvent(request, env, ctx) {
     await fsLogPut(env, { at_ms: t0, t: new Date(t0).toISOString(), chat_id: String(em.chat_id || ""), msg_id: String(em.message_id || ""), msg_type: String(em.message_type || "event"), via: String(hd.get("x-feishu-relay") || "worker"), raw: "（token 对不上，没处理）" + (type ? " 类型=" + type : ""), text: "", action: "拒收：token 不对", reply: "收到 " + token.length + " 位 / 配置 " + vt.length + " 位", ms: Date.now() - t0 });
     return json({ code: 1, msg: "token 不对，或 Worker 没配置 FEISHU_VERIFY_TOKEN" }, 403);
   }
-  if (type === "im.message.receive_v1" && body.event) ctx.waitUntil(fsHandleMessage(request, env, ctx, body.event).catch((e) => console.error("[feishu] 处理失败", e && e.message || e)));
+  if (type === "im.message.receive_v1" && body.event) {
+    const message = body.event.message || {}, sender = body.event.sender && body.event.sender.sender_id || {};
+    const eventId = String(body.header && body.header.event_id || message.message_id || crypto.randomUUID());
+    const taskId = codeTaskId(body.event.task_id) || codeNewTaskId();
+    const requestId = "feishu-" + eventId;
+    const execution = codeChannelExecutionContext("feishu", "feishu:" + String(sender.open_id || sender.user_id || "anonymous").slice(0, 160), taskId, requestId, "feishu:" + String(message.chat_id || "unknown"));
+    if (!execution) return json({ code: 1, msg: "execution context rejected" }, 503);
+    const recordFeishuEvent = (stage, event, fields) => codeChannelExecutionRecord(env, execution, { ...event, event_id: eventId, idempotency_key: eventId + ":" + stage }, fields);
+    if (!(await recordFeishuEvent("event_received", { type: "event_received", chat_id: String(message.chat_id || "") }, { status: "accepted", stage: "event_received" })) ||
+        !(await recordFeishuEvent("intent_declared", { type: "intent_declared", intent: "handle_feishu_message" }, { status: "accepted", stage: "intent_declared" })) ||
+        !(await recordFeishuEvent("authorization_decided", { type: "authorization_decided", decision: "allow", basis: "verified_feishu_event_token" }, { status: "accepted", stage: "authorization_decided" })) ||
+        !(await recordFeishuEvent("execution_started", { type: "execution_started" }, { status: "running", stage: "execution_started" }))) return json({ code: 1, msg: "execution audit unavailable" }, 503);
+    const task = (async () => {
+      try {
+        await fsHandleMessage(request, { ...env, __OPENMANUS_EXECUTION_TASK_ID: taskId }, ctx, body.event);
+        if (!(await recordFeishuEvent("handler_completed", { type: "handler_completed" }, { status: "completed", stage: "handler_completed" }))) throw new Error("execution audit unavailable");
+      } catch (error) {
+        let failureAuditSaved = false;
+        try { failureAuditSaved = !!(await recordFeishuEvent("handler_failed", { type: "handler_failed", error: String(error && error.message || error).slice(0, 200) }, { status: "failed", stage: "handler_failed" })); }
+        catch (auditError) { console.error("[feishu] 失败审计异常", auditError && auditError.message || auditError); }
+        if (!failureAuditSaved) console.error("[feishu] 失败审计未持久化");
+        console.error("[feishu] 处理失败", error && error.message || error);
+      }
+    })();
+    ctx.waitUntil(task);
+  }
   console.log("[feishu] 事件 " + (type || "?") + " 已回 200，用时 " + (Date.now() - t0) + "ms，" + from);
   return json({ code: 0 });      // 先回 200，真正的处理放后台；不是“@机器人 / 提醒我 / 测试飞书”的消息在 fsHandleMessage 里直接跳过
+}
+
+// 跨入口 execution envelope：非仓库 Workbench 入口也必须保留 task/trace/policy/audit 关联。
+function codeChannelExecutionContext(channel, principal, taskId, requestId, session, ueapOverrides = {}) {
+  const user = String(principal || '').trim(), id = codeTaskId(taskId), req = String(requestId || '').trim();
+  const repo = 'channel/' + String(channel || '').trim().toLowerCase(), ref = 'events';
+  const policy = workbenchPolicyScopeResolve({ mode: 'user_task', channel: String(channel || ''), principal: user, session: String(session || ''), taskKey: id, access: 'write', repo, ref, requireTask: true, expectedPrincipal: user, expectedSession: String(session || ''), expectedTaskKey: id, expectedRepo: repo, expectedRef: ref });
+  if (!policy.ok) return null;
+  return { version: 1, user, repo, ref, task_id: id, operation: 'channel.' + String(channel || '').toLowerCase() + '.event', session: String(session || ''), policy, request_id: req, trace_id: req,
+    ueap: { actor: user, tenant: '', project: '', parent_task_id: '', agent_run_id: id, deadline: null, budget: null, cancel: false, timeout: false, recovery: '', approval_ref: '', evidence_refs: [], ...ueapOverrides }, at: new Date().toISOString() };
+}
+async function codeChannelExecutionParentTaskResolve(env, channel, principal, parentTaskId, childTaskId) {
+  if (parentTaskId == null || String(parentTaskId).trim() === '') return { ok: true, parent_task_id: '' };
+  const parentId = codeTaskId(parentTaskId), childId = codeTaskId(childTaskId);
+  if (!parentId || !childId || parentId === childId) return { ok: false, status: 400, error: 'parent_task_invalid' };
+  const user = String(principal || '').trim(), expectedRepo = 'channel/' + String(channel || '').trim().toLowerCase();
+  if (!user || user === 'anonymous') return { ok: false, status: 403, error: 'parent_task_forbidden' };
+  if (!env.KV || typeof env.KV.get !== 'function') return { ok: false, status: 503, error: 'parent_task_lookup_unavailable' };
+  let record;
+  try { record = await env.KV.get('execution:channel:' + expectedRepo.slice('channel/'.length) + ':' + parentId, 'json'); }
+  catch { return { ok: false, status: 503, error: 'parent_task_lookup_unavailable' }; }
+  const parent = record && codeExecutionContextNormalize(record.execution_context);
+  if (!record || String(record.task_id || '') !== parentId || record.audit_status !== 'complete' || !parent ||
+      parent.task_id !== parentId || parent.repo !== expectedRepo || parent.operation !== 'channel.' + String(channel || '').trim().toLowerCase() + '.event' ||
+      parent.policy.scope.channel !== String(channel || '').trim().toLowerCase() || parent.user !== user || parent.ueap.actor !== user) {
+    return { ok: false, status: 403, error: 'parent_task_forbidden' };
+  }
+  return { ok: true, parent_task_id: parentId };
+}
+const CODE_CHANNEL_RECORD_LOCKS = new Map();
+async function codeChannelExecutionRecord(env, context, event, fields = {}) {
+  const normalized = codeExecutionContextNormalize(context);
+  if (!normalized || !env.KV || typeof env.KV.get !== 'function' || typeof env.KV.put !== 'function') return null;
+  const channel = normalized.repo.split('/')[1], key = 'execution:channel:' + channel + ':' + normalized.task_id;
+  const previous = CODE_CHANNEL_RECORD_LOCKS.get(key) || Promise.resolve();
+  let release;
+  const current = new Promise(resolve => { release = resolve; });
+  const queued = previous.then(() => current);
+  CODE_CHANNEL_RECORD_LOCKS.set(key, queued);
+  await previous;
+  try {
+    let old = null;
+    try { old = await env.KV.get(key, 'json'); } catch { return null; }
+    if (!old || typeof old !== 'object' || Array.isArray(old)) old = {};
+    const events = Array.isArray(old.events) ? [...old.events] : [];
+    const idempotency = old.audit_idempotency && typeof old.audit_idempotency === 'object' && !Array.isArray(old.audit_idempotency) ? { ...old.audit_idempotency } : {};
+    const nextEvent = event && typeof event === 'object' ? { type: String(event.type || 'updated'), at: new Date().toISOString(), ...event } : null;
+    if (!nextEvent) return null;
+    const correlationId = normalized.trace_id || normalized.request_id || normalized.task_id;
+    const idempotencyKey = String(nextEvent.idempotency_key || nextEvent.event_id || '').trim();
+    if (idempotencyKey) {
+      const duplicate = events.find(item => String(item && (item.idempotency_key || item.event_id) || '') === idempotencyKey);
+      if (duplicate || idempotency[idempotencyKey]) return { ...old, events };
+    }
+    const sequence = Math.max(0, Number(old.evidence_sequence) || 0) + 1;
+    nextEvent.correlation_id = correlationId;
+    nextEvent.task_id = normalized.task_id;
+    nextEvent.evidence_id = correlationId + ':' + String(sequence);
+    const pendingLedgerEvents = Array.isArray(old.pending_ledger_events) ? [...old.pending_ledger_events] : [];
+    if (!pendingLedgerEvents.some(item => item && item.evidence_id === nextEvent.evidence_id)) pendingLedgerEvents.push(nextEvent);
+    if (idempotencyKey) { nextEvent.idempotency_key = idempotencyKey; idempotency[idempotencyKey] = nextEvent.evidence_id; }
+    events.push(nextEvent);
+    const next = { ...old, ...fields, task_id: normalized.task_id, execution_context: normalized,
+      request_id: normalized.request_id, trace_id: normalized.trace_id || normalized.request_id,
+      evidence_sequence: sequence, audit_idempotency: idempotency, audit_status: 'pending', audit_error: '',
+      created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), events: events.slice(-100),
+      pending_ledger_events: pendingLedgerEvents };
+    try {
+      await env.KV.put(key, JSON.stringify(next), { expirationTtl: 31536000 });
+    } catch (error) {
+      return null;
+    }
+    const ledgerKey = 'evidence:ledger:' + channel + ':' + normalized.task_id + ':' + String(sequence);
+    const ledger = { version: 1, evidence_id: nextEvent.evidence_id, correlation_id: correlationId,
+      task_id: normalized.task_id, request_id: normalized.request_id, trace_id: normalized.trace_id,
+      execution_context: normalized, event: nextEvent, fields: { ...fields } };
+    try {
+      await env.KV.put(ledgerKey, JSON.stringify(ledger), { expirationTtl: 31536000 });
+    } catch (error) {
+      const partial = { ...next, audit_status: 'partial', audit_error: 'evidence_ledger_write_failed',
+        updated_at: new Date().toISOString() };
+      try { await env.KV.put(key, JSON.stringify(partial), { expirationTtl: 31536000 }); } catch {}
+      return null;
+    }
+    if ((Number(old.evidence_sequence) > 0 && old.audit_status !== 'complete') || pendingLedgerEvents.length > 1) {
+      const recovered = await codeChannelExecutionLedgerRecover(env, normalized);
+      return recovered && recovered.audit_status === 'complete' ? recovered : null;
+    }
+    const complete = { ...next, audit_status: 'complete', audit_error: '', updated_at: new Date().toISOString(), pending_ledger_events: [] };
+    try { await env.KV.put(key, JSON.stringify(complete), { expirationTtl: 31536000 }); } catch { return null; }
+    return complete;
+  } finally {
+    release();
+    if (CODE_CHANNEL_RECORD_LOCKS.get(key) === queued) CODE_CHANNEL_RECORD_LOCKS.delete(key);
+  }
+}
+async function codeChannelExecutionLedgerRead(env, context, limit = 100) {
+  const normalized = codeExecutionContextNormalize(context);
+  if (!normalized || !env.KV || typeof env.KV.list !== 'function' || typeof env.KV.get !== 'function') return null;
+  const bounded = Math.min(1000, Math.max(1, Number(limit) || 100));
+  const prefix = 'evidence:ledger:' + normalized.repo.split('/')[1] + ':' + normalized.task_id + ':';
+  try {
+    const listed = await env.KV.list({ prefix, limit: bounded });
+    const entries = [];
+    for (const item of (listed && Array.isArray(listed.keys) ? listed.keys : [])) {
+      const value = await env.KV.get(item.name, 'json');
+      if (value && typeof value === 'object' && value.task_id === normalized.task_id &&
+          value.correlation_id === (normalized.trace_id || normalized.request_id || normalized.task_id) &&
+          value.execution_context && value.execution_context.user === normalized.user &&
+          value.execution_context.repo === normalized.repo) entries.push(value);
+    }
+    return entries.sort((a, b) => String(a.evidence_id || '').localeCompare(String(b.evidence_id || ''), undefined, { numeric: true })).slice(-bounded);
+  } catch { return null; }
+}
+async function codeChannelExecutionLedgerIsComplete(env, context, expected) {
+  const normalized = codeExecutionContextNormalize(context), count = Math.max(0, Number(expected) || 0);
+  if (!normalized || !env.KV || typeof env.KV.get !== 'function' || typeof env.KV.list !== 'function') return false;
+  if (!count) return true;
+  const prefix = 'evidence:ledger:' + normalized.repo.split('/')[1] + ':' + normalized.task_id + ':';
+  try {
+    const sequences = new Set(), cursors = new Set(), correlationId = normalized.trace_id || normalized.request_id || normalized.task_id;
+    let cursor = '';
+    do {
+      const listed = await env.KV.list({ prefix, limit: 1000, ...(cursor ? { cursor } : {}) });
+      if (!listed || !Array.isArray(listed.keys) || typeof listed.list_complete !== 'boolean') return false;
+      const keys = listed.keys;
+      for (const item of keys) {
+        const name = String(item && item.name || ''), match = name.match(/:(\d+)$/), sequence = match ? Number(match[1]) : 0;
+        if (!sequence || sequence > count || name !== prefix + String(sequence) || sequences.has(sequence)) return false;
+        const value = await env.KV.get(name, 'json'), execution = value && value.execution_context;
+        if (!value || value.evidence_id !== correlationId + ':' + sequence || value.correlation_id !== correlationId ||
+            value.task_id !== normalized.task_id || value.request_id !== normalized.request_id || value.trace_id !== normalized.trace_id ||
+            !execution || execution.user !== normalized.user || String(execution.repo || '').toLowerCase() !== normalized.repo.toLowerCase()) return false;
+        sequences.add(sequence);
+      }
+      if (listed.list_complete) cursor = '';
+      else {
+        const nextCursor = String(listed.cursor || '');
+        if (!nextCursor || cursors.has(nextCursor)) return false;
+        cursors.add(nextCursor);
+        cursor = nextCursor;
+      }
+    } while (cursor);
+    return sequences.size === count;
+  } catch { return false; }
+}
+async function codeChannelExecutionLedgerRecover(env, context, limit = 1000) {
+  const normalized = codeExecutionContextNormalize(context);
+  if (!normalized || !env.KV || typeof env.KV.get !== 'function' || typeof env.KV.put !== 'function' || typeof env.KV.list !== 'function') return null;
+  const channel = normalized.repo.split('/')[1], primaryKey = 'execution:channel:' + channel + ':' + normalized.task_id;
+  try {
+    const primary = await env.KV.get(primaryKey, 'json');
+    if (!primary || primary.execution_context && (primary.execution_context.user !== normalized.user || String(primary.execution_context.repo || '').toLowerCase() !== normalized.repo.toLowerCase())) return null;
+    const events = [...(Array.isArray(primary.events) ? primary.events : []), ...(Array.isArray(primary.pending_ledger_events) ? primary.pending_ledger_events : [])];
+    const uniqueEvents = new Map();
+    for (const event of events) if (event && event.evidence_id) uniqueEvents.set(String(event.evidence_id), event);
+    const max = Math.min(1000, Math.max(1, Number(limit) || 1000));
+    const pendingEvents = [];
+    for (const event of [...uniqueEvents.values()].slice(-max)) {
+      const evidenceId = String(event && event.evidence_id || ''), match = evidenceId.match(/^(.*):(\d+)$/);
+      if (!match || String(event.correlation_id || '') !== (normalized.trace_id || normalized.request_id || normalized.task_id)) continue;
+      const ledgerKey = 'evidence:ledger:' + channel + ':' + normalized.task_id + ':' + match[2];
+      const existing = await env.KV.get(ledgerKey, 'json');
+      if (existing) continue;
+      try {
+        await env.KV.put(ledgerKey, JSON.stringify({ version: 1, evidence_id: evidenceId, correlation_id: event.correlation_id,
+          task_id: normalized.task_id, request_id: normalized.request_id, trace_id: normalized.trace_id,
+          execution_context: normalized, event, fields: {} }), { expirationTtl: 31536000 });
+      } catch { pendingEvents.push(event); }
+    }
+    const expected = Math.max(0, Number(primary.evidence_sequence) || 0);
+    if (!await codeChannelExecutionLedgerIsComplete(env, normalized, expected)) {
+      const partial = { ...primary, pending_ledger_events: pendingEvents, audit_status: 'partial', audit_error: 'evidence_ledger_incomplete', updated_at: new Date().toISOString() };
+      await env.KV.put(primaryKey, JSON.stringify(partial), { expirationTtl: 31536000 });
+      return null;
+    }
+    const complete = { ...primary, pending_ledger_events: [], audit_status: 'complete', audit_error: '', updated_at: new Date().toISOString() };
+    await env.KV.put(primaryKey, JSON.stringify(complete), { expirationTtl: 31536000 });
+    return complete;
+  } catch { return null; }
+}
+async function codeChannelExecutionEvidenceQuery(env, { user, repo, taskId, correlationId, requestId, traceId, limit = 100, cursor = '' } = {}) {
+  const principal = String(user || '').trim(), scopeRepo = String(repo || '').trim().toLowerCase(), id = codeTaskId(taskId);
+  const correlation = String(correlationId || '').trim(), request = String(requestId || '').trim(), trace = String(traceId || '').trim();
+  if (!principal || !/^channel\/[a-z0-9_.-]{1,120}$/i.test(scopeRepo) || !id || !correlation || (!request && !trace) ||
+      correlation.length > 200 || request.length > 200 || trace.length > 200 || !env.KV || typeof env.KV.get !== 'function' || typeof env.KV.list !== 'function') return { ok: false, status: 400, reason: 'invalid_evidence_scope' };
+  const channel = scopeRepo.slice('channel/'.length), primaryKey = 'execution:channel:' + channel + ':' + id;
+  const bounded = Math.min(100, Math.max(1, Number(limit) || 100));
+  try {
+    let primary = await env.KV.get(primaryKey, 'json');
+    if (!primary || !primary.execution_context || primary.execution_context.user !== principal || String(primary.execution_context.repo || '').toLowerCase() !== scopeRepo) return { ok: false, status: 404, reason: 'evidence_not_found' };
+    if (primary.audit_status === 'partial' || primary.audit_status === 'pending') {
+      const recovered = await codeChannelExecutionLedgerRecover(env, primary.execution_context);
+      if (!recovered || recovered.audit_status !== 'complete') return { ok: false, status: 503, reason: 'evidence_partial', audit_error: String(primary.audit_error || 'evidence_incomplete') };
+      primary = recovered;
+    }
+    const expected = Math.max(0, Number(primary.evidence_sequence) || 0);
+    if (primary.audit_status === 'complete' && expected && !await codeChannelExecutionLedgerIsComplete(env, primary.execution_context, expected)) {
+      const recovered = await codeChannelExecutionLedgerRecover(env, primary.execution_context);
+      if (!recovered || recovered.audit_status !== 'complete') return { ok: false, status: 503, reason: 'evidence_partial', audit_error: 'evidence_ledger_incomplete' };
+      primary = recovered;
+    }
+    const listed = await env.KV.list({ prefix: 'evidence:ledger:' + channel + ':' + id + ':', limit: bounded, ...(cursor ? { cursor } : {}) });
+    const entries = [];
+    for (const item of (listed && Array.isArray(listed.keys) ? listed.keys : [])) {
+      const value = await env.KV.get(item.name, 'json');
+      if (!value || value.task_id !== id || value.correlation_id !== correlation ||
+          !value.execution_context || value.execution_context.user !== principal || String(value.execution_context.repo || '').toLowerCase() !== scopeRepo ||
+          (request && value.request_id !== request) || (trace && value.trace_id !== trace)) continue;
+      entries.push(value);
+    }
+    return { ok: true, entries: entries.sort((a, b) => String(a.evidence_id || '').localeCompare(String(b.evidence_id || ''), undefined, { numeric: true })), next_cursor: listed && listed.list_complete === false ? String(listed.cursor || '') : '' };
+  } catch { return { ok: false, status: 503, reason: 'evidence_read_failed' }; }
 }
 
 // ================= Slack 渠道集成（Webhook 验签、@Gemini 事件监听、中文回复） =================
@@ -11760,15 +12194,22 @@ async function slackCallGemini(env, prompt) {
   return { ok: false, error: "Gemini 模型暂无法连接或未返回内容" };
 }
 
-async function slackHandleEvent(env, ev) {
+async function slackHandleEvent(env, ev, execution) {
   const raw = String(ev && ev.text || "").trim();
   let prompt = raw.replace(/<@[A-Z0-9]+(?:\|[^>]+)?>/gi, "").trim();
   prompt = prompt.replace(/^@?gemini[:,\s]*/i, "").trim();
   if (!prompt) prompt = "你好！请问有什么我可以帮你的？";
-  const res = await slackCallGemini(env, prompt);
+  let res;
+  try { res = await slackCallGemini(env, prompt); }
+  catch (error) {
+    await codeChannelExecutionRecord(env, execution, { type: "model_failed", error: String(error && error.message || error).slice(0, 200) }, { status: "failed", stage: "model_failed" });
+    throw error;
+  }
   const reply = res.ok ? res.reply : ("❌ 回复失败：" + (res.error || "调用 Gemini 异常"));
   const threadTs = ev.thread_ts || ev.ts;
-  return await slackPostMessage(env, ev.channel, reply, threadTs);
+  const posted = await slackPostMessage(env, ev.channel, reply, threadTs);
+  if (!(await codeChannelExecutionRecord(env, execution, { type: posted && posted.ok ? "reply_sent" : "reply_failed", channel: String(ev.channel || ""), event_id: String(ev.event_id || "") }, { status: posted && posted.ok ? "completed" : "failed", stage: posted && posted.ok ? "reply_sent" : "reply_failed" }))) throw new Error("execution audit unavailable");
+  return posted;
 }
 
 async function slackEvent(request, env, ctx) {
@@ -11815,12 +12256,27 @@ async function slackEvent(request, env, ctx) {
     if (!isMention) {
       return json({ ok: true, ignored: "unhandled_event" });
     }
-    const task = slackHandleEvent(env, ev).catch((err) => console.error("[slack] 处理异常:", err && err.message || err));
+    const requestId = "slack-" + (eventId || (crypto.randomUUID ? crypto.randomUUID() : rand(12)));
+    const taskId = codeNewTaskId();
+    const principal = "slack:" + String(ev.user || ev.bot_id || "anonymous").slice(0, 160);
+    const execution = codeChannelExecutionContext("slack", principal, taskId, requestId, "slack:" + String(ev.channel || "unknown"));
+    if (!execution) return json({ ok: false, error: "execution_context_rejected" }, 503);
+    if (!(await codeChannelExecutionRecord(env, execution, { type: "event_received", event_id: eventId, channel: String(ev.channel || "") }, { status: "accepted", stage: "event_received" }))) {
+      return json({ ok: false, error: "execution_audit_unavailable" }, 503);
+    }
+    const task = slackHandleEvent(env, ev, execution).catch(async (err) => {
+      let failureAuditSaved = false;
+      try { failureAuditSaved = !!(await codeChannelExecutionRecord(env, execution, { type: "event_failed", error: String(err && err.message || err).slice(0, 200) }, { status: "failed", stage: "event_failed" })); }
+      catch (auditError) { console.error("[slack] 失败审计异常:", auditError && auditError.message || auditError); }
+      if (!failureAuditSaved) console.error("[slack] 失败审计未持久化");
+      console.error("[slack] 处理异常:", err && err.message || err);
+    });
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(task);
-    return json({ ok: true });
+    return json({ ok: true, task_id: taskId, request_id: requestId, trace_id: requestId });
   }
   return json({ ok: true, ignored: "unhandled_payload" });
 }
+
 
 // ---- v91：输出时把露出来的含 % 的长链接藏起来（百分号编码的，如 hk01 那种）：裸链接 → [域名](链接)，链接还在只是不露；已经是 [来源名](链接) 的、不带 % 的短链接都不动 ----
 const _U = "[A-Za-z0-9\\-._~:/?#@!$&*+,;=%]";
@@ -11904,7 +12360,11 @@ async function agToolChat(env, messages, tools, toolChoice) {
 //     每次对话先读出来拼成 system 放最前面，回完再把这次的 user / assistant 文本写回去。用户：登录用户，没登录（Dify 来的）用 AGENT_USER。
 const LM_TTL = 7 * 86400, LM_CHAT_MAX = 50;
 const lmDay = (ms) => { const p = agParts(ms); return p.y + "-" + agPad(p.mo) + "-" + agPad(p.d); };   // 北京时间的日期
-const lmGet = async (env, k) => { try { return await env.KV.get(k, "json"); } catch { return null; } };
+const lmGet = async (env, k) => {
+  if (!env.KV) return null;
+  try { return await env.KV.get(k, "json"); }
+  catch { console.error("[memory] KV read failed; write aborted to preserve stored state"); throw new Error("长期记忆读取失败，为避免覆盖旧数据，本次未修改"); }
+};
 async function lmUserOf(request, env, url, token) {
   let u = null; try { u = await userFromReq(request, env, url, String(token || "")); } catch {}
   if (u) return u;
@@ -12135,8 +12595,8 @@ async function handle(request, env, ctx) {
     if (path === "/api/feishu/bind/start" && request.method === "POST") return await feishuBindStart(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "GET") return await feishuBindStatus(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "DELETE") return await feishuBindRemove(request, env, url);
-    if (path === "/api/feishu/event" && (request.method === "POST" || request.method === "GET")) return await feishuEvent(request, env, ctx);   // v95：飞书事件订阅回调（自己校验 token，不走登录）
-    if ((path === "/api/slack/events" || path === "/slack/events") && (request.method === "POST" || request.method === "GET")) return await slackEvent(request, env, ctx);   // Slack 事件回调与 @Gemini 监听
+    if (path === "/api/feishu/event" && (request.method === "POST" || request.method === "GET")) return await feishuEvent(request, env, ctx);
+    if ((path === "/api/slack/events" || path === "/slack/events") && (request.method === "POST" || request.method === "GET")) return await slackEvent(request, env, ctx);   // Slack 事件回调：独立验签，不走登录
     if (path === "/api/feishu/relaylog" && request.method === "POST") return await feishuRelayLog(request, env);      // v96：relay 把“转给 Worker 成没成”回写到这里
     if ((path === "/api/feishu/logs" || path === "/feishu/logs" || path === "/feishu/logs/") && request.method === "GET") return await feishuLogs(request, env, url);      // v96：调试页 /feishu/logs（最近 5 条收到的消息）
     if (path === "/api/feishu/agent-plan" && request.method === "GET") return await feishuAgentPlan(request, env, ctx, url);      // 读类工具真执行、写类工具只记录；看模型的完整决策链
@@ -12749,9 +13209,49 @@ async function handle(request, env, ctx) {
       const id = decodeURIComponent(path.split("/")[4]);
       const t0 = (await loadTasks(user)).find(x=>x.id===id);
       if (!t0) return json({ ok: false, msg: "没找到这个任务（可能已被删除）" }, 404);
-      const { text, status, links } = await execTaskPrompt(t0, env);
-      const fresh = await loadTasks(user), ft = fresh.find(x=>x.id===id);
-      if (ft) { Object.assign(ft, { last_run_at: Date.now(), last_status: status, last_result: text.slice(0, 6000), last_links: links, updated_at: Date.now() }); await env.KV.put("tasks:"+user, JSON.stringify(fresh)); }
+      const runTaskId = codeNewTaskId();
+      const requestId = String(request.headers.get("X-Request-ID") || "schedule-manual:" + runTaskId).trim().slice(0, 160);
+      const execution = codeChannelExecutionContext("schedule", user, runTaskId, requestId, "schedule-manual:" + id, {
+        agent_run_id: runTaskId, recovery: "manual_retry"
+      });
+      const taskAudit = async (event, fields) => execution && codeChannelExecutionRecord(env, execution, event, fields);
+      const markAuditFailure = async (resultNote = "计划任务执行审计不可用，已拒绝执行") => {
+        try {
+          const failed = await loadTasks(user), current = failed.find((x) => x.id === id);
+          if (current) {
+            Object.assign(current, { last_run_at: Date.now(), last_status: "audit_failed", last_result: resultNote, updated_at: Date.now() });
+            await env.KV.put("tasks:" + user, JSON.stringify(failed));
+          }
+        } catch {}
+      };
+      if (!execution ||
+          !(await taskAudit({ type: "task_execution_started", execution_mode: "manual", source_task_id: String(t0.id || "") }, { status: "accepted", stage: "task_execution_started" })) ||
+          !(await taskAudit({ type: "intent_declared", intent: "run_scheduled_task", execution_mode: "manual", source_task_id: String(t0.id || "") }, { status: "accepted", stage: "intent_declared" })) ||
+          !(await taskAudit({ type: "authorization_decided", decision: "allow", reason: "authenticated_owner_task", execution_mode: "manual", source_task_id: String(t0.id || "") }, { status: "accepted", stage: "authorization_decided" }))) {
+        await markAuditFailure();
+        return json({ ok: false, status: "audit_failed", result: "", links: [], msg: "计划任务执行审计不可用，已拒绝执行" }, 503);
+      }
+      let text = "", status = "failed", links = [];
+      try {
+        const result = await execTaskPrompt(t0, env, user, execution);
+        text = String(result.text || ""); status = result.status; links = Array.isArray(result.links) ? result.links : [];
+      } catch (error) { text = String(error && error.message || error); }
+      let persisted = false;
+      try {
+        const fresh = await loadTasks(user), ft = fresh.find(x => x.id === id);
+        if (ft) {
+          Object.assign(ft, { last_run_at: Date.now(), last_status: status, last_result: text.slice(0, 6000), last_links: links, updated_at: Date.now() });
+          await env.KV.put("tasks:" + user, JSON.stringify(fresh));
+          persisted = true;
+        }
+      } catch {}
+      const terminalStatus = status === "ok" && persisted ? "completed" : "failed";
+      const terminalType = terminalStatus === "completed" ? "task_execution_completed" : "task_execution_failed";
+      if (!(await taskAudit({ type: terminalType, execution_mode: "manual", source_task_id: String(t0.id || ""), result_status: status }, { status: terminalStatus, stage: terminalType, result_persisted: persisted }))) {
+        await markAuditFailure("计划任务终态审计不可用，结果不可视为完成");
+        return json({ ok: false, status: "audit_failed", result: text.slice(0, 6000), links, msg: "计划任务终态审计不可用，结果不可视为完成" }, 503);
+      }
+      if (!persisted) return json({ ok: false, status: "failed", result: text.slice(0, 6000), links, msg: "任务结果未能可靠保存" }, 503);
       return json({ ok: status === "ok", status, result: text.slice(0, 6000), links, msg: status === "ok" ? "" : "这次执行没拿到结果：" + text.slice(0, 200) });
     }
     if (path.match(/^\/api\/tasks\/schedules\/[^/]+$/) && request.method === "DELETE") {
@@ -13193,17 +13693,34 @@ async function handle(request, env, ctx) {
       if (!user && (selectedRepo || codeRequested)) return json({ ok: false, msg: "代码模式或项目操作请先登录" }, 401);
       const anonScope = "anon:" + ((typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2));
       const who = user ? String(user) : anonScope, chat = user ? String(b.chat || b.chat_id || ("web:" + who)) : anonScope;
+      const taskId = codeTaskId(b.task_id) || codeNewTaskId();
+      const requestId = String(b.request_id || request.headers.get("X-Request-ID") || "web-" + taskId).slice(0, 160);
+      const traceId = String(b.trace_id || request.headers.get("X-Trace-ID") || requestId).slice(0, 160);
+      const execution = codeChannelExecutionContext("web_chat", who, taskId, requestId, chat);
+      if (!execution) return json({ ok: false, msg: "execution context rejected" }, 503);
+      execution.trace_id = traceId;
+      if (!(await codeChannelExecutionRecord(env, execution, { type: "request_received", path: path }, { status: "accepted", stage: "request_received" })) ||
+          !(await codeChannelExecutionRecord(env, execution, { type: "intent_declared", intent: "web_chat_completion" }, { status: "accepted", stage: "intent_declared" })) ||
+          !(await codeChannelExecutionRecord(env, execution, { type: "authorization_decided", decision: "allow", scope: "chat_request", basis: user ? "authenticated_session" : "anonymous_chat_scope" }, { status: "accepted", stage: "authorization_decided" }))) return json({ ok: false, msg: "execution audit unavailable" }, 503);
       // Never accept caller-supplied who/open_id as an authorization identity.
       const binding = user ? await fsIdentityCall(env, "lookup-user", { user_id: user }) : null;
       const boundOpenId = binding && binding.ok && binding.bound && /^ou_[A-Za-z0-9_-]{6,128}$/.test(String(binding.open_id || "")) ? String(binding.open_id) : "";
       const pkey = fsPendKey(chat, who), tkey = fsTurnKey(chat, who), taskKey = fsTaskKey(chat, who), resourceKey = fsResourceKey(chat, who);
       let userLink = null, userLinkUrl = "";
       for (const candidate of (text.match(/https?:\/\/[^\s)）\]>"']+/g) || [])) { const parsed = feishuParse(candidate); if (parsed) { userLink = parsed; userLinkUrl = candidate; break; } }
-      const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: boundOpenId, feishuIdentityBound: !!boundOpenId, memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", toolPolicy: { version: 1, mode: "user_task", channel: "web_chat", principal: String(user || ""), session: chat, taskKey }, link: userLink, linkUrl: userLinkUrl, resourceKey, resourceRefs: user ? await fsResourceGet(env, resourceKey) : [], userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: user ? await fsTurnGet(env, tkey) : null, pend: user ? await fsPendGet(env, pkey) : null, task: user ? await fsTaskGet(env, taskKey) : null, taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+      const cx = { request, env, ctx, chat, task_id: taskId, tag: "", msg: {}, openId: boundOpenId, feishuIdentityBound: !!boundOpenId, memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", source: "web", operation: "chat", request_id: requestId, trace_id: traceId, ref: String(b.ref || "").slice(0, 160), toolPolicy: { version: 1, mode: "user_task", channel: "web_chat", principal: String(user || ""), session: chat, taskKey }, link: userLink, linkUrl: userLinkUrl, resourceKey, resourceRefs: user ? await fsResourceGet(env, resourceKey) : [], userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: user ? await fsTurnGet(env, tkey) : null, pend: user ? await fsPendGet(env, pkey) : null, task: user ? await fsTaskGet(env, taskKey) : null, taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
       const history = Array.isArray(b.history) ? b.history : [];
-      let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) { return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500); }
+      if (!(await codeChannelExecutionRecord(env, execution, { type: "execution_started" }, { status: "running", stage: "execution_started" }))) return json({ ok: false, msg: "execution audit unavailable" }, 503);
+      let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) {
+        let failureAuditSaved = false;
+        try { failureAuditSaved = !!(await codeChannelExecutionRecord(env, execution, { type: "handler_failed", error: String(e && e.message || e).slice(0, 200) }, { status: "failed", stage: "handler_failed" })); }
+        catch (auditError) { console.error("[web_chat] 失败审计异常", auditError && auditError.message || auditError); }
+        if (!failureAuditSaved) console.error("[web_chat] 失败审计未持久化");
+        return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500);
+      }
+      if (!(await codeChannelExecutionRecord(env, execution, { type: "response_ready", tool_count: Array.isArray(r.steps) ? r.steps.length : 0 }, { status: "completed", stage: "response_ready" }))) return json({ ok: false, status: "partial", msg: "执行完成但审计保存失败，结果不可确认", task_id: taskId, request_id: requestId, trace_id: traceId }, 503);
       if (user && r.awaiting && r.reply) await fsTurnSet(env, tkey, { user: text, reply: String(r.reply).slice(0, 400), at: Date.now() });
-      const payload = { ok: true, build: FS_BUILD, reply: r.reply || "", awaiting: !!r.awaiting, confirm: r.confirmQ || "", tools: (r.steps || []).map((x) => x.tool), steps: (r.steps || []).map((x) => ({ tool: x.tool, ok: !!x.ok, held: !!x.held, text: String(x.text || "").slice(0, 1200) })) };
+      const payload = { ok: true, build: FS_BUILD, task_id: taskId, request_id: requestId, trace_id: traceId, policy: execution.policy.scope, reply: r.reply || "", awaiting: !!r.awaiting, confirm: r.confirmQ || "", execution: r.execution || null, tools: (r.steps || []).map((x) => x.tool), steps: (r.steps || []).map((x) => ({ tool: x.tool, ok: !!x.ok, held: !!x.held, text: String(x.text || "").slice(0, 1200) })) };
       if (String(env.APP_ENV || "") === "preview") {
         const failure = String(r.modelFail || "");
         const failureClass = !failure ? "" : /(?:429|限流|rate.?limit)/i.test(failure) ? "rate_limited" : /(?:超时|timeout|超过 .*秒)/i.test(failure) ? "timeout" : /(?:没配置密钥|401|403|unauthorized|forbidden|api.?key)/i.test(failure) ? "credential_or_access" : /(?:合法 JSON|JSON)/i.test(failure) ? "invalid_model_output" : "provider_failure";
@@ -13434,6 +13951,19 @@ async function handle(request, env, ctx) {
       if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
       return json(await codeRuns(env, user, repo));
     }
+    if (path === "/api/code/evidence" && request.method === "GET") {
+      let user;
+      try { user = await userFromReq(request, env, url, ""); } catch { return json({ ok: false, msg: "证据查询身份存储不可用。" }, 503); }
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const repo = String(url.searchParams.get("repo") || "").trim().toLowerCase(), taskId = String(url.searchParams.get("task_id") || "").trim();
+      const correlationId = String(url.searchParams.get("correlation_id") || "").trim(), requestId = String(url.searchParams.get("request_id") || "").trim();
+      const traceId = String(url.searchParams.get("trace_id") || "").trim(), cursor = String(url.searchParams.get("cursor") || "").trim();
+      if (!/^channel\/[a-z0-9_.-]{1,120}$/i.test(repo)) return json({ ok: false, msg: "证据查询必须使用明确的 channel/* 虚拟仓库范围。" }, 400);
+      if (!taskId || !correlationId || (!requestId && !traceId)) return json({ ok: false, msg: "证据查询必须同时绑定 task_id、correlation_id 以及 request_id 或 trace_id。" }, 400);
+      const result = await codeChannelExecutionEvidenceQuery(env, { user, repo, taskId, correlationId, requestId, traceId, limit: url.searchParams.get("limit"), cursor });
+      if (!result.ok) return json({ ok: false, msg: result.reason === "evidence_partial" ? "证据仍处于 partial 状态，拒绝伪装为完整结果。" : "证据查询失败：" + result.reason }, result.status || 503);
+      return json({ ok: true, user, repo, task_id: taskId, correlation_id: correlationId, request_id: requestId, trace_id: traceId, entries: result.entries, next_cursor: result.next_cursor || "" });
+    }
     if (path === "/api/code/tasks" && request.method === "GET") {
       const user = await userFromReq(request, env, url, ""); if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const repo = String(url.searchParams.get("repo") || "").trim(), taskId = String(url.searchParams.get("task_id") || "");
@@ -13566,19 +14096,36 @@ async function handle(request, env, ctx) {
       const raw = await request.text();
       if (raw.length > 400000) return json({ error: "请求太大", choices: [{ message: { role: "assistant", content: "❌ 请求太大" } }] }, 413);
       let b = {}; try { b = JSON.parse(raw); } catch {}
+      const apiTaskId = codeTaskId(b.task_id) || codeNewTaskId();
+      const apiRequestId = String(request.headers.get("x-request-id") || b.request_id || ("openai-" + apiTaskId)).slice(0, 160);
+      const apiPrincipal = (await userFromReq(request, env, url, String(b.token || "")).catch(() => "")) || "anonymous";
+      const apiParent = await codeChannelExecutionParentTaskResolve(env, "openai_api", apiPrincipal, b.parent_task_id, apiTaskId);
+      if (!apiParent.ok) return json({ error: apiParent.error }, apiParent.status);
+      const apiExecution = codeChannelExecutionContext("openai_api", apiPrincipal, apiTaskId, apiRequestId, "openai:" + apiRequestId,
+        apiParent.parent_task_id ? { parent_task_id: apiParent.parent_task_id } : {});
+      if (!apiExecution) return json({ error: "execution_context_rejected" }, 503);
+      if (!(await codeChannelExecutionRecord(env, apiExecution, { type: "request_received", path }, { status: "accepted", stage: "request_received" }))) return json({ error: "execution_audit_unavailable" }, 503);
+      let apiOutcome = "completed";
       const msgs = (Array.isArray(b.messages) ? b.messages : [{ role: "user", content: String(b.prompt || "") }])
         .map((m) => m && m.role === "tool" ? { role: "user", content: "【工具返回】" + (typeof m.content === "string" ? m.content : textOf(m.content)) } : m)   // v91：只有“工具都失败、退回纯文本”时才用到；正常 Function Calling 走下面的 b.messages 原样转发
         .filter((m) => m && ["system", "user", "assistant"].includes(m.role)).slice(-40);
+      if (!(await codeChannelExecutionRecord(env, apiExecution, { type: "intent_declared", intent: "chat_completion" }, { status: "accepted", stage: "intent_declared" })) ||
+          !(await codeChannelExecutionRecord(env, apiExecution, { type: "authorization_decided", decision: "allow" }, { status: "accepted", stage: "authorization_decided" }))) return json({ error: "execution_audit_unavailable" }, 503);
 
       // 前端带 stream:true 就返回 SSE 流；老前端不带，就返回一整段 JSON（等待期间只发空格保活）
       const wantStream = b.stream === true;
       const { readable, writable } = new TransformStream();
       const writer = writable.getWriter();
       const enc = new TextEncoder();
-      const rawWrite = (s) => writer.write(enc.encode(s)).catch(() => {});
+      const responseBuffer = [];
+      let responseFlushed = false, streamDoneRequested = false;
+      const rawWrite = (s) => {
+        if (!wantStream && !responseFlushed) { responseBuffer.push(s); return Promise.resolve(); }
+        return writer.write(enc.encode(s)).catch(() => {});
+      };
       const san = linkSanitizer();   // v91：流式时挡住“可能还没写完的链接”，写完判断含 % 就整段去掉
       const write = async (s) => {
-        if (s === "data: [DONE]\n\n") { const rest = san.flush(); if (rest) await rawWrite(sse(rest)); return rawWrite(s); }   // 结束前把扣住的尾巴放出来
+        if (s === "data: [DONE]\n\n") { streamDoneRequested = true; const rest = san.flush(); if (rest) await rawWrite(sse(rest)); return; }   // 终态审计成功后才真正写 DONE
         return rawWrite(s.charAt(0) === "d" || s.charAt(0) === "{" ? cleanLinks(s) : s);   // 整段输出（非流式 JSON / 工具轮文本）直接清；保活的空格不动
       };
       const sse = (t) => "data: " + JSON.stringify({ choices: [{ delta: { content: t } }] }) + "\n\n";
@@ -13630,7 +14177,7 @@ async function handle(request, env, ctx) {
             } catch (e) { await emit("代码助手出错：" + String(e && e.message || e).slice(0, 200)); handled = true; }
             if (handled) {
               if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
-              clearInterval(ping); await writer.close().catch(() => {}); return;
+              clearInterval(ping); return;
             }
           }
           // v94：口令“测试早报”——马上推 1 条早报到飞书，不等 8 点
@@ -13638,7 +14185,7 @@ async function handle(request, env, ctx) {
             try { const r = await agMorningBrief(env, { force: true }); await emit(r.ok ? "✅ 早报已推送到飞书群（下面是推送的内容）\n\n" + r.preview : "❌ 早报没推出去：" + r.msg + (r.preview ? "\n\n（本来要推的内容）\n\n" + r.preview : "")); }
             catch (e) { await emit("❌ 早报失败：" + String(e && e.message || e).slice(0, 160)); }
             if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
-            clearInterval(ping); await writer.close().catch(()=>{}); return;
+            clearInterval(ping); return;
           }
           // 地图周边请求在模型前强制走统一接口，避免模型编“无法定位”、表格或虚构地点。
           const nearbyQ = lastText.length <= 200 && !/【文件[:：]/.test(lastText) ? parseChatNearby(lastText) : null;
@@ -13663,7 +14210,7 @@ async function handle(request, env, ctx) {
               else await emit(nearbyReply(await placeNearby(env, nearbyQ.keyword, center, nearbyQ.radius)));
             } catch (e) { await emit("周边地图查询失败：" + String(e.message || e)); }
             if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
-            clearInterval(ping); await writer.close().catch(()=>{}); return;
+            clearInterval(ping); return;
           }
           // v89：天气优先使用前端 navigator.geolocation 的坐标；没有坐标就询问用户，绝不默认北京或使用 IP 定位。
           const weatherQ = lastText.length <= 200 && !/【文件[:：]/.test(lastText) && !/```/.test(lastText) && /天气|气温|温度|下雨|下雪|降雨|降水|带伞|穿什么|未来\s*7\s*天|未来七天/.test(lastText);
@@ -13673,7 +14220,7 @@ async function handle(request, env, ctx) {
               await emit(!place && !loc ? "没拿到你的定位，你在上海吗？请确认城市，或打开定位后再问一次。" : weatherDirectReply(await cWeather(lastText, env, loc)));
             } catch (e) { await emit("天气查询失败：" + String(e && e.message || e).slice(0, 180)); }
             if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
-            clearInterval(ping); await writer.close().catch(()=>{}); return;
+            clearInterval(ping); return;
           }
           // v88：热搜 / 热榜优先读糖果梦热榜缓存；问新闻时在后面附带今日新闻。
           // 只处理短消息，附件或长文中的“热搜”不应劫持正常问答。
@@ -13681,7 +14228,7 @@ async function handle(request, env, ctx) {
           if (lastText.length <= 20 && /^\s*(?:帮我)?(?:清空|清除|清掉|清)(?:一下)?(?:所有|全部)?(?:的)?待办(?:事项|列表)?\s*$/.test(lastText)) {
             try { const r = lmUser ? await agTodo(env, lmUser, "clear", {}) : null; await emit(r ? "✅ " + r.msg + "（网页和飞书用的是同一份待办）" : "没拿到你的账号，清不了待办。"); } catch (e) { await emit("清待办失败：" + String(e && e.message || e).slice(0, 120)); }
             if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
-            clearInterval(ping); await writer.close().catch(() => {}); return;
+            clearInterval(ping); return;
           }
           const hotPromptQ = lastText.length <= 200 && !/【文件[:：]/.test(lastText) && !/```/.test(lastText) && !/^\s*测试早报\s*$/.test(lastText) && /今日早报|今天早报|早报|今日热榜|今天热榜|热榜新闻|今天有什么新闻|今日有什么新闻|今天.{0,4}新闻|今日新闻/.test(lastText);
           let hotCtx = "";
@@ -13695,7 +14242,7 @@ async function handle(request, env, ctx) {
               else await emit("糖果梦热榜暂不可用：没有返回热榜缓存或最近一次抓取错误未记录。请点击首页热榜面板中的“刷新”重试。");
             } catch (e) { await emit("读取糖果梦热榜缓存失败：" + String(e && e.message || e).slice(0, 160)); }
             if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
-            clearInterval(ping); await writer.close().catch(()=>{}); return;
+            clearInterval(ping); return;
           }
           // v87：糖果指数 / 招采：短消息、没带附件时，直接调糖果梦接口回复（数字、顺序、链接全部来自接口，不经过模型）
           const tangQ = lastText.length <= 120 && !/【文件[:：]/.test(lastText) && !/```/.test(lastText) ? tangIntent(lastText) : null;
@@ -13703,7 +14250,7 @@ async function handle(request, env, ctx) {
             try { await emit(tangQ.type === "candy" ? await candyReply(env, tangQ.cats) : await procureReply(env, tangQ)); }
             catch (e) { await emit((tangQ.type === "candy" ? "糖果指数" : "招采") + "没查到：" + String(e && e.message || e).slice(0, 200) + "。我不会编数据。"); }
             if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
-            clearInterval(ping); await writer.close().catch(()=>{}); return;
+            clearInterval(ping); return;
           }
           // v23：只拦“短消息、没带附件”的搜索意图。前端会把附件全文拼进消息，长文档里提到 GitHub 不该被劫持。
           const isGithubQ = lastText.length <= 200 && !/【文件[:：]/.test(lastText) && /github/i.test(lastText) && /(搜|查|找|仓库|repo)/i.test(lastText);
@@ -13725,7 +14272,7 @@ async function handle(request, env, ctx) {
               } catch(e) { await emit("GitHub 连接器没调通："+e.message); }
             }
             if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
-            clearInterval(ping); await writer.close().catch(()=>{}); return;
+            clearInterval(ping); return;
           }
           // v90：选了“Dify Agent”：整句话交给 Dify 主 Agent（它自己决定用搜索 / 待办 / 收藏 / 翻译 / 地图），对话上下文由 Dify 按会话保存
           if (String(b.provider || "") === "Dify Agent") {
@@ -13735,7 +14282,7 @@ async function handle(request, env, ctx) {
               else { const r = await difyChat(env, du, lastText, b.project_id); await emit(r.answer || "（Dify 没有返回内容）"); }
             } catch (e) { await emit("Dify 智能体出错：" + String(e && e.message || e)); }
             if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
-            clearInterval(ping); await writer.close().catch(()=>{}); return;
+            clearInterval(ping); return;
           }
           // 工作模式：先走云端大模型，Kaggle 当备用（Kaggle 断了也不影响干活）
           const requested = normProvider(b.provider);
@@ -13748,7 +14295,7 @@ async function handle(request, env, ctx) {
               if (mt.text) {
                 await emit(mt.text);
                 if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
-                clearInterval(ping); await writer.close().catch(() => {}); return;
+                clearInterval(ping); return;
               }
             }
           } catch {}
@@ -13805,14 +14352,40 @@ async function handle(request, env, ctx) {
           if (wantStream) await write("data: [DONE]\n\n");
           else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
         } catch (e) {
+          apiOutcome = "failed";
           if (wantStream) await write(sse("❌ " + e.message));
           else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: "❌ " + e.message } }] }));
-        } finally { clearInterval(ping); await writer.close().catch(() => {}); }
+        } finally {
+          clearInterval(ping);
+          const terminalType = apiOutcome === "completed" ? "response_ready" : "handler_failed";
+          const terminal = await codeChannelExecutionRecord(env, apiExecution, { type: terminalType }, { status: apiOutcome, stage: terminalType });
+          if (!terminal) {
+            apiOutcome = "audit_failed";
+            console.error("[openai] terminal execution audit unavailable", apiTaskId);
+            // Non-streaming output is still buffered; streaming output may already contain deltas,
+            // but it never receives the success terminator when terminal evidence is absent.
+            responseBuffer.length = 0;
+            responseFlushed = true;
+            if (wantStream) await rawWrite(sse("❌ 执行审计未能完成，结果不可确认"));
+            else await rawWrite(JSON.stringify({ error: "execution_audit_unavailable", choices: [{ message: { role: "assistant", content: "❌ 执行审计未能完成，结果不可确认" } }] }));
+          } else if (wantStream) {
+            if (streamDoneRequested) await rawWrite("data: [DONE]\n\n");
+          } else {
+            responseFlushed = true;
+            for (const buffered of responseBuffer) await writer.write(enc.encode(buffered)).catch(() => {});
+            responseBuffer.length = 0;
+          }
+          await writer.close().catch(() => {});
+        }
       })());
 
-      return new Response(readable, { headers: wantStream
+      const responseHeaders = wantStream
         ? { ...CORS, "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform" }
-        : { ...JH, "Cache-Control": "no-cache, no-transform" } });
+        : { ...JH, "Cache-Control": "no-cache, no-transform" };
+      responseHeaders["X-OpenManus-Task-Id"] = apiTaskId;
+      responseHeaders["X-OpenManus-Request-Id"] = apiRequestId;
+      responseHeaders["X-OpenManus-Trace-Id"] = apiExecution.trace_id;
+      return new Response(readable, { headers: responseHeaders });
     }
 
     // 不存在的 /api/ 接口要明确报错，不能假装成功

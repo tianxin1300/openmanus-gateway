@@ -188,21 +188,33 @@ async function readRepositoryFile(path, blobSha, issue) {
   return { path, content: snippets.content, chunks: snippets.chunks, matchedTerms: snippets.matchedTerms, fallback: snippets.fallback, totalLines: snippets.totalLines };
 }
 async function requestCodeAssist(prompt, history = [], budgetMs = 300000) {
+  const taskId = String(process.env.OPENMANUS_TASK_ID || "task-issue-agent-" + runId).slice(0, 120);
+  const requestId = String(process.env.OPENMANUS_REQUEST_ID || "issue-agent-" + runId).slice(0, 160);
   const response = await fetch(backend + "/v1/chat/completions", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: "Bearer " + userToken
+      Authorization: "Bearer " + userToken,
+      "X-OpenManus-Task-Id": taskId,
+      "X-Request-Id": requestId
     },
     body: JSON.stringify({
       model: "claude-sonnet-4-5",
       provider: "OpenRouter",
       stream: false,
       code_budget_ms: budgetMs,
+      task_id: taskId,
+      request_id: requestId,
       message: prompt,
       messages: [...history, { role: "user", content: prompt }]
     }),
     signal: AbortSignal.timeout(8 * 60 * 1000)
+  });
+  log("backend_execution", {
+    task_id: response.headers?.get?.("X-OpenManus-Task-Id") || taskId,
+    request_id: response.headers?.get?.("X-OpenManus-Request-Id") || requestId,
+    trace_id: response.headers?.get?.("X-OpenManus-Trace-Id") || requestId,
+    status: response.status
   });
   const raw = await response.text();
   if (!response.ok) {

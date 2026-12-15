@@ -343,6 +343,8 @@ async function openWorkbench(page) {
   await expect(page.locator("#auth-mask")).toBeHidden();
   await page.locator("#wb-open").click();
   await expect(page.locator("#wb")).toBeVisible();
+  await page.locator('#wb-studio-tabs [data-wbpanel="code"]').click();
+  await expect(page.locator('#wb-studio-tabs [data-wbpanel="code"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator("#wb-branch")).toContainText("code/");
 }
 
@@ -478,7 +480,7 @@ test("mobile workbench shows Pages and Worker logs without a fake terminal and k
     const height = Math.max(240, viewport ? viewport.height : window.innerHeight);
     const top = Math.max(0, viewport ? viewport.offsetTop : 0);
     const toolbar = document.querySelector("#wb-bar").getBoundingClientRect();
-    return {
+    const result = {
       all: Math.abs(wbRect.top - top) <= 2
         && Math.abs(wbRect.height - height) <= 2
         && toolbar.height <= 58
@@ -496,6 +498,7 @@ test("mobile workbench shows Pages and Worker logs without a fake terminal and k
       logsBottom: logsRect.bottom,
       workbenchBottom: wbRect.bottom
     };
+    return result;
   });
   await expect.poll(fitsViewport).toMatchObject({ all: true });
   await page.setViewportSize({ width: 390, height: 360 });
@@ -900,6 +903,7 @@ test("mobile file search filters paths and an unsaved file switch is cancelled w
   const readme = page.locator("#wb-file-list button").filter({ hasText: "README.md" });
   await readme.click();
   const editor = page.locator("#wb-editor textarea");
+  await expect(editor).toHaveValue(state.fileContents["README.md"]);
   const edited = "# 聚合体\n\n尚未保存的移动端修改。\n";
   await editor.fill(edited);
   await expect(page.locator("#wb-state")).toContainText("有未保存的修改");
@@ -954,6 +958,7 @@ test("mobile run verification stops when saving is cancelled", async ({ page }) 
   await page.locator("#wb-file-list button").filter({ hasText: "README.md" }).click();
 
   const editor = page.locator("#wb-editor textarea");
+  await expect(editor).toHaveValue(state.fileContents["README.md"]);
   const edited = "# 聚合体\n\n本次修改尚未保存。\n";
   await editor.fill(edited);
   await expect(page.locator("#wb-state")).toContainText("有未保存的修改");

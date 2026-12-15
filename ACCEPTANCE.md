@@ -395,7 +395,7 @@ npm test
 
 
 ## 8. 工作台写操作并发互斥（WORKBENCH-10）
- 
+
 ### WORKBENCH-10 — 同一项目写操作互斥与无锁失败关闭
 
 **自动化测试：** `ACCEPTANCE WORKBENCH-CONCURRENCY-01`、`ACCEPTANCE WORKBENCH-LOCK-FAIL-CLOSED-01`、`ACCEPTANCE WORKBENCH-SAVE-CAS-01`、`ACCEPTANCE WORKBENCH-LOCK-SCOPE-01`、`ACCEPTANCE WORKBENCH-LOCK-CASE-01`，并由 `ACCEPTANCE LOCK-CLEANUP-01` 检查 Durable Object 锁释放。
@@ -2336,6 +2336,68 @@ This is local evidence for the integrated code tree. It does not close the separ
 ## 2026-12-10 精确 SHA Actions 复验结果
 
 最终 main 文档提交 SHA `7dfb8e235052a53524494966ff2486a3e5ccbaeb` 的 [verify-project Run 48385729277](https://github.com/tianxin1300/openmanus-gateway/actions/runs/48385729277) 已成功完成。该 run 由 `workflow_dispatch` 启动，head SHA 与目标提交精确匹配；`Setup Node 22`、`Verify Node 22`、`npm test`、`npm run build` 和验证摘要步骤均为成功。定向测试输入为空，未执行 targeted rerun；完整 npm 测试和构建实际执行。该证据只覆盖项目依赖无关测试/构建工作流，不代表浏览器设备、Cloudflare、生产部署或 Workbench 第三项远程验收已完成。
+
+## 2026-12-13 — Documentation truncation recovery
+
+- Remote branch `fix/p0-agent-execution-chain` was inspected at `21a192d8bdf73befb54193d22476b27a3b4e2c3f`; `main` remained `1093ad5363363bce12a01ecc07522bfb2f6a9f2b`.
+- That documentation commit unintentionally replaced the historical contents of `ACCEPTANCE.md` (2,338 lines at its parent) and `PROJECT-MEMORY.md` (619 lines at its parent) with short append notes. Both files have been restored from parent `07a43df3411f486d83eb1b3cb9eec4ac256739cd`; the existing P0 execution matrix update is retained.
+- This correction is documentation-only. It does not change the code-validation SHA, create new test or Actions evidence, or mark P0/S5 accepted. No `main` merge, production deployment, production variable, KV, or data operation was performed.
+
+
+## 2026-12-13 Evidence Ledger 窗口滚动恢复与完整性校验（工作树验证）
+
+- 审阅基线：`5029f2476f5bebec67d1652c9c6859489e6ae62c`，分支 `fix/p0-agent-execution-chain`；该基线不是本条代码修复的提交 SHA。
+- 可复现缺陷：首次 Ledger 行写入失败后，后续成功事件可能将主记录提前标记为 `complete`；且主记录仅保留最近 100 条事件，导致超过窗口后早期缺项不可恢复；完整记录的缺行也可能未被一致性检查发现。
+- 当前未提交修复：保留待恢复 Ledger 事件；后续写入前恢复不完整记录；完整性验证分页检查预期序号连续性及 user/repo/task/correlation/request/trace 绑定；查询检测到 complete 记录缺行时尝试恢复，失败则 fail-closed。KV 不提供跨写事务原子性，本实现不宣称原子事务。
+- 同步回归：新增超过 100 条后早期缺项恢复、1001 条分页完整性验证、complete 主记录缺行拒绝、真实 `Worker.fetch` 查询分页测试；更新 KV cursor 与真实 execution-context fixture。
+- 当前工作树验证（非提交 SHA 证据）：Ledger 两个定向测试文件 `16/16` 通过（0 skipped）；`npm run lint` 通过；`git diff --check` 通过。继承的本轮上次完整测试记录为 `npm test` `1122/1122`、0 failed、0 skipped，但该结果属于当时工作树；本次提交前全量测试仍待重跑。
+- 当前代码改动尚未提交/推送，故无最终 SHA Actions 证据。P0/S5 仍未完成；本项局部 Ledger 修复不代表跨入口审计、授权和恢复闭环完成。
+
+
+### 本轮全量测试结果更正
+
+上述提交前待重跑项已于当前工作树完成：`npm test` `1122/1122` 通过，0 failed、0 skipped（日志 `/tmp/p0-ledger-npm-test.log`）。该结果仍是提交前工作树证据，不可冒充最终提交 SHA 的 Actions 验证。
+
+
+### 精确 SHA Actions 结果：`cb8fd06d04417d65ae599ebfd34b95871b0c34ed`
+
+- GitHub Actions Run [49109072494](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49109072494)，workflow_dispatch，head SHA 精确匹配 `cb8fd06d…`，总体 success。L1/L2 job `151064403664`：L1 unit tests 实际执行并成功；L2 affected-module tests 未执行，workflow 记录为 `L2_NOT_REQUIRED`（不可表述为 PASS）。exact-SHA manifest 恢复及校验步骤成功。
+- L3 job `151064601492` 成功；GitHub branch/pull-request lifecycle 与 Workbench merge transaction GitHub API E2E 两步骤均实际执行并通过。
+- L4 job `151064601465` 成功；隔离 Cloudflare Pages Preview 部署及 Chromium readiness 实际通过；Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9th generation 四项目均实际执行并通过；输出 secret-canary scan 与诊断状态记录成功，Playwright artifact 上传成功。
+- Node.js 20 action 弃用提示为 warning。该结果绑定 `cb8fd06d…`；本段是对该 SHA 的精确记录。若后续文档另行提交，不能将本次 Actions 自动外推到后续 SHA。
+
+## 2026-12-13 手动计划任务执行链修复
+
+- 基线为 `01b4ce5966af1addfdba59ac2464625b12270bb9`，分支为 `fix/p0-agent-execution-chain`。代码提交 `9d6317aa9f4cb8fb383662960aca9bff2adad68c` 已推送至该分支；main 仍为 `1093ad5363363bce12a01ecc07522bfb2f6a9f2b`，本轮未合并 main。
+- `/api/tasks/schedules/:id/run` 现在把 `userFromReq` 得到的用户传给 `execTaskPrompt()`。任务仍从该用户的 `tasks:<user>` 记录中读取。执行前创建现有 `codeChannelExecutionContext()` envelope，并依序持久化 started、intent、owner-scope authorization 事件；事件绑定同一 task_id、request_id、trace_id 和 schedule record ID。Execution Context 同时传入共享 `agentContextBuild()`。自动计划任务路径也把已有 child envelope 传入 Context Builder。
+- 初始审计或 Ledger 写入失败时 handler 返回 503 且不调用模型。终态审计失败时 handler 返回 503、状态为 `audit_failed`，不报告成功；任务记录明确标为结果不可视为完成。正常响应字段保持既有 `ok/status/result/links/msg` 形状。
+- 新增 `tests/scheduled-task-manual-runtime.test.cjs` 的三个真实 `Worker.fetch` 用例，使用受控 AI provider fixture，验证双用户 owner/memory 隔离、execution envelope 与四阶段事件关联、开始审计失败不执行，以及终态 Ledger 失败不返回成功。更新 `tests/agent-context-unification.test.cjs` 对自动任务上下文透传的断言。
+- 在代码 SHA `9d6317aa9f4cb8fb383662960aca9bff2adad68c` 执行：定向 context/envelope/runtime 集合 `19/19`；全量 `npm test` `1125/1125`，0 failed、0 skipped；`npm run lint`、测试文件 `node --check`、`git diff --check` 均通过。
+- Actions Run [49113311976](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49113311976) 的 `head_sha` 精确匹配 `9d6317aa9f4cb8fb383662960aca9bff2adad68c`，总体 success。L1 实际执行通过；L2 标记 `L2_NOT_REQUIRED`，不是 PASS；L3 job skipped；L4 job skipped（本轮明确 `authorize_l4=no`，未部署 Pages Preview，也未运行浏览器项目）。L1/L2 job ID `151077848098`，L3 `151078012905`，L4 `151078013610`。Node.js 20 deprecation 为 warning。
+- 局部 Scheduled manual-run 缺口状态：`IMPLEMENTED_NOT_INTEGRATED`。S5 和 P0 仍未完成；未合并 main、未部署生产、未修改生产变量或读取/修改生产 KV。
+
+## 2026-12-13 GitHub MCP 与 Cloudflare Secrets 访问核查补充
+
+- 既往外部协议探测成功：未认证 `initialize` 与 `tools/list` 返回 MCP 工具；清单含 `get_file`、`update_file`。曾实际调用未认证 `get_file` 读取 `tianxin1300/openmanus-gateway` 的 `frontend/index.html`，HTTP 200。未调用 `update_file`，无任何写入证据。这是历史结果，不是本次部署状态证明。
+- 本次对 `https://my-github-mcp.tianxinyuan881.workers.dev/mcp` 的响应为 Cloudflare HTTP 1010 `browser_signature_banned`。按要求未重试；这不能定位 Server 源码、Worker 名称或部署仓库。Endpoint、`frontend/index.html` 的 `wb-devbench` 与 `tests/workbench-ui.spec.cjs` 保持原样。
+- Server 源码、部署配置、绑定 Git 仓库、构建来源/历史、`get_file`/`update_file` 服务端认证、仓库 allowlist、路径限制与写入授权均未验证。历史未认证 `get_file` 的 200 是已验证的读取边界缺口；`update_file` 暴露在工具 schema 中，但写入授权是否存在未知。最小修复需要目标 Worker 源码只读访问、部署配置/历史只读访问，以及非生产 Preview Worker 的发布验证权限；不授权真实写工具或生产部署。
+- 本次 GitHub Actions repository secrets/variables 元数据接口分别返回 HTTP 403 `Resource not accessible by integration`，因此无法确认 Repository secrets/variables 的名称和存在性。GitHub 当前列出 `workbench-preview` Environment，其 secrets 与 variables 列表均为零项。工作流源码引用 `secrets.CLOUDFLARE_API_TOKEN` 和 `secrets.CLOUDFLARE_ACCOUNT_ID`；这些是工作流依赖名称，不是本会话读取到的 Secret 值或 Settings 存在性证明。
+- Actions Run `49110212655` 在旧 SHA `01b4ce5966af1addfdba59ac2464625b12270bb9` 成功部署隔离 Cloudflare Pages PR Preview，并通过当次 L4。它证明该次 Pages Preview 工作流可用，不证明凭据具备目标 MCP Worker 的只读查询或发布权限。未发现该 Endpoint 对应 Worker 的源仓库或绑定配置，不能据此声称 Server 源码不存在。
+- 所需最小只读权限：GitHub repository Actions Secrets/Variables 元数据只读；Cloudflare 正确 Account ID 下的 Workers Scripts:Read，以及读取已部署绑定/路由所需的最小只读权限。当前 GitHub Connector 对上述 repository metadata 返回 403；`My Browser` connector 在 Session 中为 disabled。未读取、输出或记录任何 Secret 明文；未发起 Cloudflare API 写操作。
+- MCP Server 服务端安全项状态：`GAP_NOT_VERIFIED`。P0 不因本次运行时修复或 Actions 通过而完成。
+
+
+## 2026-12-13 — Memory KV read-failure guard and main integration candidate
+
+- Code commit `c0a91565d7915c90f28bba1f2ccc2c3299708a70` (`fix/p0-agent-execution-chain`; parent `aa2bb855279c4dc527cfe8712a70df817ae635b2`) preserves project and long-term chat memory when KV reads fail, and prevents malformed stored values from being overwritten. It adds `tests/memory-read-failure-runtime.test.cjs`, exercising the real `Worker.fetch` path. No dependency or API contract was added.
+- At exact code SHA `c0a91565…`, targeted runtime tests passed `24/24`; full `npm test` passed `1127/1127` with 0 failures and 0 skipped; build, syntax and diff checks passed. The exact-SHA Actions run [49119145251](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49119145251) completed successfully on that SHA. L1 executed and passed. L2 was skipped and explicitly recorded `L2_NOT_REQUIRED`. The plan marked L3 required, but L3 and L4 jobs were skipped; neither level passed in this run.
+- Local detached integration candidate `1f8f9b31b6f255e18d631b256aae01cc97236667` has parents `c0a91565…` and `1093ad5363363bce12a01ecc07522bfb2f6a9f2b` (current `main`). Its tree `1ae9171b15049d066250d713f7f6b884f2a83049` exactly matches the code parent tree. The candidate is local only, not pushed or merged; it has no Actions result. On this exact candidate SHA, local `npm test` passed `1127/1127` with 0 failures and 0 skipped; lint, build, syntax and diff checks passed. Main-only Slack and prepared-tooling deployment behavior was retained during conflict resolution; `wrangler.toml` and `.github/workflows/deploy-worker.yml` match main. Other overlap resolutions retained the branch's audit fixtures/assertions and the repaired `worker.js` behavior. Candidate remains `IMPLEMENTED_NOT_INTEGRATED` pending separate approval for main integration.
+- MCP status is unchanged: historical unauthenticated `initialize`, `tools/list` and `get_file` success remains distinct from the later Cloudflare 1010 response. `update_file` was not called. Worker source, deployment association, server authentication, repository allowlist, path boundary and write authorization remain `GAP_NOT_VERIFIED`; no secret values were read and no production operation occurred.
+- This memory-read fix does not close S1–S5 or P0 as a whole. S5 remains incomplete. Existing main-only capabilities are preserved in the local candidate but are not yet integrated. This record adds evidence only and does not change acceptance status for other denominators.
+
+### Documentation commit validation — `243bb1785165fed30e8e61647c940d8a7464ffab`
+
+The docs-only commit adds the preceding two append-only entries. At this exact SHA, local `npm test` passed `1127/1127` with 0 failures and 0 skipped; `git diff --check` passed. Relay comment `7673850379` dispatched `test-project.yml` through Relay Run `49119982730`, which validated the request and received GitHub API HTTP 204. Exact-SHA target Run [49119994521](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49119994521) completed successfully with `head_sha=243bb178…`. Its L1 executed and passed `1127/1127`; L2 was not required (`L2_NOT_REQUIRED`); L3 job `151099044102` and L4 job `151099044026` were skipped. The Node.js 20 deprecation annotation was a warning. No browser or integration E2E test ran for this docs-only SHA.
 
 
 ## 2026-12-14 — merged-branch cleanup workflow acceptance
