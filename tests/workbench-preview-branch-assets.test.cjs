@@ -39,6 +39,8 @@ test('Workbench editor preview does not use the parent or production Pages origi
   assert.doesNotMatch(source, /location\.origin/);
   assert.doesNotMatch(source, /previewBaseOrigin/);
   assert.match(source, /const baseHref = "https:\/\/raw\.githubusercontent\.com\//);
+  assert.match(source, /Content-Security-Policy/);
+  assert.match(source, /connect-src 'none'/);
   assert.match(source, /base\.href = baseHref/);
   assert.match(source, /sourceMeta\.content = snapshot\.repo \+ "@" \+ snapshot\.branch \+ "#" \+ snapshot\.commitSha/);
   assert.ok(source.includes("zhineng-et5"), "preview blocks production Pages host");
