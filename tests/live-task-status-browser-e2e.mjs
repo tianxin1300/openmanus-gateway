@@ -163,6 +163,7 @@ try {
   await page.locator("#inp").fill(prompt);
   const sentAt = Date.now();
   await page.locator("#send").click();
+  const historyWrite = page.waitForResponse(response => response.url().includes("/api/history") && response.request().method() === "POST", { timeout: 30000 });
 
   await taskLive.waitFor({ state: "visible", timeout: 5000 });
   assert.ok(await taskLive.evaluate(el => !!el.closest(".row.assistant .bub")), "task status must belong to its own assistant answer bubble");
@@ -189,8 +190,6 @@ try {
     const panel = document.querySelector(".row.assistant .bub .task-live .task-live-panel");
     return panel && /任务完成，共\s*\d+(?:\s*\/\s*\d+)?\s*字/.test(document.querySelectorAll(".row.assistant .bub .task-live .task-live-text").item(document.querySelectorAll(".row.assistant .bub .task-live .task-live-text").length - 1)?.textContent || "");
   }, null, { timeout: 500000 });
-  const historyWrite = page.waitForResponse(response => response.url().includes("/api/history") && response.request().method() === "POST", { timeout: 30000 });
-  await page.waitForTimeout(600);
   const historyWriteResponse = await historyWrite;
   assert.equal(historyWriteResponse.status(), 200, "completed task must be written to the real account cloud history");
   await page.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
