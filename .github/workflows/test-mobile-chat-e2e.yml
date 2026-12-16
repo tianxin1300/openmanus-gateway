@@ -43,6 +43,7 @@ jobs:
           LIVE_TASK_WORKER_URL: https://openmanus-gateway.tianxinyuan881.workers.dev
           PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
           LIVE_TASK_STATUS_TEST_TOKEN: ${{ secrets.LIVE_TASK_STATUS_TEST_TOKEN }}
+          LIVE_TASK_HISTORY_TOKEN: ${{ secrets.LIVE_TASK_HISTORY_TOKEN }}
           LIVE_TASK_REQUEST_ID: ${{ github.event.inputs.request_id || github.run_id }}
         run: node tests/live-task-status-browser-e2e.mjs
       - name: Upload real mobile browser evidence
