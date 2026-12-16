@@ -90,11 +90,15 @@ test('P2-PROJECT-007: Workbench file reads go through the allowlisted Worker API
   assert.match(worker, /sha: g\.sha \|\| ""/);
 });
 
-test('P2-PROJECT-008: code-mode project selector is populated from CODE_REPOS and fails closed', () => {
-  assert.match(studio, /api\("\/api\/code\/projects"/);
-  assert.match(studio, /PROJECTS = data\.projects\.filter/);
+test('P2-PROJECT-008: Agent projects use the shared GitHub App status and retain the Worker code ACL gate', () => {
+  assert.match(studio, /function loadProjects\(refreshStatus\)/);
+  assert.match(studio, /ghAppStatusPromise \|\| ghAppRefresh\(true\)/);
+  assert.match(studio, /var selected = new Set\(\(Array\.isArray\(status\.selected_repository_ids\)/);
+  assert.match(studio, /githubRepos\.filter\(function \(repo\) \{ return codeByName\.has/);
+  assert.match(studio, /代码访问未启用/);
+  assert.match(studio, /Worker CODE_REPOS\/ACL 代码访问门禁/);
+  assert.match(studio, /loadProjects\(true\)\.then\(function \(\)/);
   assert.match(studio, /if \(!PROJECTS\.length\)[\s\S]{0,180}state\.on = false/);
-  assert.match(studio, /PROJECTS\.find\(function \(project\) \{ return project\.repo === state\.project \|\| project\.label === state\.project; \}\)/);
 });
 
 test('P2-PROJECT-009: no hard-coded fallback allowlist remains in Worker authorization', () => {
