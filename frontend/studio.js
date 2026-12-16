@@ -585,8 +585,7 @@
     var head = el("div", "om-ph");
     head.appendChild(el("strong", "", "改动预览"));
     head.appendChild(el("span", "om-meta", (p.project || state.project) + " · " + p.branch + " · " + p.edits.length + " 处"));
-    if (p.preview_url) { var pl = el("a", "om-preview-link", "临时预览 · 当前分支"); pl.href = p.preview_url; pl.target = "_blank"; pl.rel = "noopener noreferrer"; head.appendChild(pl); }
-    var mainPreview = el("a", "om-preview-link om-main-preview-link", "正式预览 · main"); mainPreview.href = "https://zhineng-et5.pages.dev"; mainPreview.target = "_blank"; mainPreview.rel = "noopener noreferrer"; mainPreview.title = "打开由 main 分支部署的正式 Pages 版本"; head.appendChild(mainPreview);
+    if (p.preview_url) { var pl = el("a", "om-preview-link", "当前线上预览 · 共用登录"); pl.href = p.preview_url; pl.target = "_blank"; pl.rel = "noopener noreferrer"; pl.title = "打开当前生产站点；不会加载过期的临时 Pages 预览"; head.appendChild(pl); }
     var refreshBtn = el("button", "om-refresh", "刷新 ↻"); refreshBtn.type = "button"; refreshBtn.addEventListener("click", function () { refreshPending(false); }); head.appendChild(refreshBtn);
     var touchY = null; head.addEventListener("touchstart", function (ev) { if (ev.touches && ev.touches.length === 1) touchY = ev.touches[0].clientY; }, {passive:true});
     head.addEventListener("touchend", function (ev) { if (touchY == null || !ev.changedTouches || !ev.changedTouches.length) return; var dy = ev.changedTouches[0].clientY - touchY; touchY = null; if (Math.abs(dy) > 42) refreshPending(false); }, {passive:true});

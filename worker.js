@@ -3912,11 +3912,14 @@ async function codeAutoDebugTick(env, user, repo, pending) {
 
 function codePendingView(p) {
   if (!p || !Array.isArray(p.edits) || !p.edits.length || !["awaiting_approval", "applying", "partial", "conflict", "failed", "verifying", "repairing", "rolling_back", "rollback_failed"].includes(p.status || "awaiting_approval")) return null;
+  // Old pending records may still contain an immutable Pages preview from a stale branch build.
+  // The supported preview for this repository is the authenticated same-origin production site.
+  const sameOriginPreview = p.preview_mode === "pages" ? codeTempPreview(p.branch, p.repo) : "";
   return {
     id: p.id || "", pending_id: p.id || "", task_id: codeTaskId(p.task_id), version: Number(p.version) || 1,
     project: p.project || "", status: p.status || "awaiting_approval", repo: p.repo,
     branch: p.branch, baseBranch: p.baseBranch || "main",
-    preview_url: p.preview_url || "", preview_status: p.preview_status || "",
+    preview_url: sameOriginPreview || p.preview_url || "", preview_status: p.preview_status || "",
     preview_error: p.preview_error || "", auto_debug: p.auto_debug || null,
     summary: p.summary, at: p.at, updatedAt: p.updatedAt || p.at, warn: p.warn || [],
     edits: p.edits.map((e) => ({ path: e.path, line: e.line || 0, old: codeCut(e.old, 4000), new: codeCut(e.new, 4000) }))
