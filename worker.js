@@ -556,7 +556,7 @@ async function codeWorkbenchPagesPreviewRefresh(env, record) {
   if (run.status === "completed") {
     if (run.conclusion === "success") {
       const candidate = codeTempPreview(record.branch, record.repo);
-      if (!/^https:\/\/preview-[a-z0-9-]{1,32}\.zhineng-et5\.pages\.dev$/.test(candidate)) {
+      if (candidate !== "https://zhineng-et5.pages.dev") {
         record.preview_status = "failed";
         record.preview_url = "";
         record.preview_error = "Pages Preview workflow 已成功，但返回的分支预览地址不合法";
@@ -582,8 +582,7 @@ function codeTempPreviewBranch(branch) {
 }
 function codeTempPreview(branch, repo) {
   if (String(repo || "") !== "tianxin1300/openmanus-gateway") return "";
-  const alias = codeTempPreviewBranch(branch);
-  return alias ? "https://" + alias + ".zhineng-et5.pages.dev" : "";
+  return "https://zhineng-et5.pages.dev";
 }
 async function codeCreateTempBranch(env, repo, project, base = "main") {
   const safeBase = codeVerifyRef(base);

@@ -7309,7 +7309,7 @@ async function waitForWorkbenchPreview() {
     activeBranchRecord = current;
     updateWorkbenchBranchUI();
     if (current.preview_status === "ready" && current.preview_url) {
-      say("独立预览已通过 HTTP 200 验证。再次点击「打开预览」即可查看。");
+      say("主站预览已就绪；打开后与聊天页共用登录状态。");
       return true;
     }
     if (current.preview_status === "failed") {
@@ -7327,7 +7327,7 @@ async function previewWorkbenchBranch() {
   if (dirty) { await save(); if (dirty) return; }
   if (activeBranchRecord.preview_status === "ready" && activeBranchRecord.preview_url) {
     window.open(activeBranchRecord.preview_url, "_blank", "noopener");
-    return say("已打开通过 HTTP 200 验证的独立预览。");
+    return say("已打开当前主站预览（与聊天页共用登录）。");
   }
   if (activeBranchRecord.preview_status === "pending") {
     say("预览部署中，正在等待真实部署和验证结果…");
@@ -7338,14 +7338,14 @@ async function previewWorkbenchBranch() {
   try {
     const result = await wbApi("/api/code/branch/preview", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), task_id: activeBranchRecord.task_id || "" }) });
     if (result.preview_url) {
-      say("临时预览构建已触发，已返回预览地址：" + result.preview_url);
+      say("主站预览检查已触发，已返回同源地址：" + result.preview_url);
       window.open(result.preview_url, "_blank", "noopener");
       return;
     }
     if (result.preview_status === "pending") {
       activeBranchRecord = { ...activeBranchRecord, preview_status: "pending", preview_request_id: result.request_id, preview_url: "" };
       updateWorkbenchBranchUI();
-      say("独立预览已启动，等待部署完成与 HTTP 200 验证…");
+      say("主站预览检查已启动，等待部署完成与 HTTP 200 验证…");
       await waitForWorkbenchPreview();
       return;
     }
