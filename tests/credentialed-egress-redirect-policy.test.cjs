@@ -38,7 +38,7 @@ test('CEGRESS-001: credential-bearing provider, maps, connectors and task-monito
       assert.match(source, /modelProviderFetch\(/, 'Coze must use the shared provider transport, which enforces redirect:error');
     } else {
       if (name === 'GitHub App connector authorization') {
-        assert.match(source, /githubAppAccess\(env, x && x\.user\)/, 'GitHub connector must use the current user's Installation');
+        assert.match(source, /githubAppAccess\(env, x && x\.user\)/, "GitHub connector must use the current user's Installation");
         assert.doesNotMatch(source, /GH_PAT|fetch\(/, 'GitHub connector must not use a PAT or direct unauthenticated search');
       } else assert.match(source, /redirect:\s*"error"/, name + ' must reject redirects');
     }
