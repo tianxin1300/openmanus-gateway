@@ -7574,7 +7574,9 @@ function workbenchPreviewAssetUrl(value, baseHref, snapshot) {
   url.searchParams.set("v", blobSha);
   return url.href;
 }
-function srcdocOf(code, snapshot) {
+function srcdocOf(code) {
+  const snapshot = workbenchPreviewSnapshot;
+  if (!snapshot) throw new Error("当前 Git commit 尚未固定，无法装配预览资源。");
   const baseHref = "https://raw.githubusercontent.com/" + snapshot.repo + "/" + snapshot.commitSha + "/frontend/";
   const doc = new DOMParser().parseFromString(String(code || ""), "text/html");
   const authMask = doc.querySelector("#auth-mask");
@@ -7629,7 +7631,7 @@ async function renderPreview() {
       if (renderId !== workbenchPreviewRenderSequence) return;
       const expectedHtmlSha = snapshot.fileShas[FILE];
       if (!expectedHtmlSha || expectedHtmlSha !== curSha) throw new Error("当前编辑 HTML 的 Blob SHA 与所选 Git commit 不一致；请重新读取该文件后再预览。");
-      g("wb-preview").srcdoc = srcdocOf(code, snapshot);
+      g("wb-preview").srcdoc = srcdocOf(code);
       const meta = g("wb-preview-source");
       if (meta) {
         const label = "本地编辑器预览 · " + snapshot.repo + "@" + snapshot.branch + " · " + FILE + " · " + String(curSha || "").slice(0, 12) + " · Git commit " + snapshot.commitSha.slice(0, 12);
