@@ -69,7 +69,7 @@ test('P2-PEND-001: Durable Object identity is unique per user and normalized rep
   assert.equal(api.codeClaimStub(env, 'user-1', 'Owner/Alpha').id, 'code:user-1:owner/alpha');
   assert.equal(api.codeClaimStub(env, 'user-1', 'owner/beta').id, 'code:user-1:owner/beta');
   assert.equal(api.codeClaimStub(env, 'user-2', 'owner/alpha').id, 'code:user-2:owner/alpha');
-  assert.equal(api.codeClaimStub(env, 'user-1', 'owner/denied'), null);
+  assert.equal(api.codeClaimStub(env, 'user-1', 'owner/denied').id, 'code:user-1:owner/denied', 'DO identity validates repository syntax; GitHub App authorization is enforced at API boundaries');
   assert.equal(new Set(names).size, 3);
 });
 
