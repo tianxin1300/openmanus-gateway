@@ -765,6 +765,30 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 @media(prefers-color-scheme:dark){.assistant .bub .task-live[data-state="warning"]{background:#422006;color:#fde68a;border-color:#a16207}.assistant .bub .task-live[data-state="warning"] .task-live-text{color:#fde68a!important}.assistant .bub .task-live[data-state="warning"] .task-live-detail small{color:#fcd34d}}
 @media(max-width:600px){.assistant .bub .task-live{margin-top:10px}.assistant .bub .task-live-trigger{min-height:44px;padding:9px 10px}.assistant .bub .task-live-panel{max-height:38vh}}
 </style>
+<style id="wb-runlogs-modal">
+/* Run history is an on-demand dialog, never a permanent fourth workbench pane. */
+#wb-term{display:none!important}
+#wb{grid-template-rows:46px auto auto minmax(0,1fr)!important}
+#wb-logs-dialog{position:fixed;inset:0;margin:auto;width:min(920px,calc(100vw - 28px));max-width:calc(100vw - 28px);height:min(78dvh,760px);max-height:calc(100dvh - 28px);padding:0;border:1px solid #3b4352;border-radius:14px;background:#171b24;color:#e2e6ee;box-shadow:0 24px 80px rgba(0,0,0,.55);overflow:hidden}
+#wb-logs-dialog::backdrop{background:rgba(0,0,0,.68);backdrop-filter:blur(3px)}
+#wb-logs-dialog .wb-logs-dialog-head{height:48px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 14px;border-bottom:1px solid #3b4352;background:#202733}
+#wb-logs-dialog .wb-logs-dialog-head strong{font-size:13px;font-weight:650}
+#wb-logs-dialog .wb-logs-dialog-head button{height:30px;min-height:30px;padding:0 12px;border:1px solid #465267;border-radius:8px;background:#252c39;color:#e2e6ee;font-size:12px}
+#wb-logs-dialog #wb-term{display:flex!important;flex:1 1 auto!important;width:100%;height:calc(100% - 48px);min-height:0!important;max-height:none!important;overflow:hidden!important;border:0!important;background:#171b24}
+#wb-logs-dialog #wb-runlogs{display:flex!important;flex:1 1 auto!important;flex-direction:column!important;gap:8px!important;width:100%;height:100%;min-height:0!important;max-height:none!important;overflow:auto!important;padding:12px!important;background:#171b24!important;color:#e2e6ee!important}
+#wb-logs-dialog #wb-runlogs-title{display:none!important;position:static!important}
+#wb-logs-dialog #wb-history{display:flex;flex-direction:column;gap:6px;max-height:190px;overflow:auto;padding:0 0 4px}
+#wb-logs-dialog #wb-history button{width:100%;max-width:none;margin:0!important;padding:8px 10px;text-align:left;overflow-wrap:anywhere;white-space:normal;border:1px solid #3b4352;border-radius:8px;background:#202733;color:#e2e6ee}
+#wb-logs-dialog #wb-runlogs .wb-logbox{flex:0 0 auto;margin:0;min-height:0;border:1px solid #3b4352;border-radius:9px;background:#1d2330}
+#wb-logs-dialog #wb-runlogs .wb-logtitle{padding:8px 10px;background:#252c39}
+#wb-logs-dialog #wb-runlogs pre{max-height:180px;min-height:52px;padding:8px 10px}
+#wb-logs-dialog #wb-run-detail-links{padding:8px 10px}
+@media(max-width:600px){
+  #wb-logs-dialog{width:calc(100vw - 20px);max-width:calc(100vw - 20px);height:calc(100dvh - 24px);max-height:calc(100dvh - 24px);border-radius:12px}
+  #wb-logs-dialog #wb-runlogs{padding:9px!important}
+  #wb-logs-dialog #wb-runlogs pre{max-height:140px}
+}
+</style>
 </head>
 <body data-product="aggregator">
 <aside id="side">
@@ -6703,7 +6727,7 @@ const bestPlace = (list, q) => {
     <button id="wb-branch-preview" class="sec" type="button" title="构建当前临时分支的独立 Pages 预览">临时预览</button>
     <button id="wb-both" class="sec" type="button" title="触发 GitHub Actions：前端 build 与 Worker deploy 并行执行，日志收纳在统一运行日志">同时启动</button>
     <button id="wb-local-preview" class="sec" type="button" title="在独立页面打开当前编辑器内容">独立预览</button>
-    <button id="wb-open-logs" class="sec" type="button" title="一键切换到 Pages / Worker 运行日志">查看日志</button>
+    <button id="wb-open-logs" class="sec" type="button" title="打开 Pages / Worker 运行日志弹窗">运行日志</button>
     <button id="wb-ci" class="sec" type="button" title="触发 GitHub Actions：checkout → npm install → npm test → npm run build，并把结果回传到开发台">运行 / 验证</button>
     <button id="wb-deploy" class="sec" type="button" title="验证通过后构建并部署到 Cloudflare Pages">部署</button>
     <button id="wb-complete" class="sec" type="button" title="根据当前文件和光标上下文生成 AI 补全建议；预览后再插入">AI补全</button>
@@ -6745,15 +6769,20 @@ const bestPlace = (list, q) => {
       <div id="wb-artifacts" class="wb-pane" aria-label="本次会话产物库"></div>
     </div>
   </div>
-  <div id="wb-term" aria-label="Pages 与 Worker 运行日志">
-    <div id="wb-runlogs" aria-label="Pages 与 Worker 运行日志">
-      <div id="wb-runlogs-title" class="wb-runlogs-title">运行日志（历史记录 · Pages · Worker）</div>
-      <div id="wb-history" aria-label="历史运行日志"></div>
-      <section id="wb-run-detail" class="wb-logbox" aria-live="polite" aria-label="任务最终状态"><div class="wb-logtitle">选择一条历史任务查看 Runner 最终状态</div><pre id="wb-run-detail-content">选择一条历史任务查看 Runner 对 Pages 和 Worker 的分别确认结果。</pre><div id="wb-run-detail-links"></div></section>
-      <div class="wb-logbox"><div class="wb-logtitle">Pages 前端日志 · <a id="wb-pages-run-link" href="https://github.com/tianxin1300/openmanus-gateway/actions/runs/45809262138" target="_blank" rel="noopener">打开 Pages Actions Run</a></div><pre id="wb-front-log"></pre></div>
-      <div class="wb-logbox"><div class="wb-logtitle">Worker 后端日志 · <a id="wb-worker-run-link" href="https://github.com/tianxin1300/openmanus-gateway/actions/runs/45809265485" target="_blank" rel="noopener">打开 Worker Actions Run</a></div><pre id="wb-back-log"></pre></div>
+  <dialog id="wb-logs-dialog" aria-labelledby="wb-runlogs-title">
+    <div class="wb-logs-dialog-head">
+      <strong id="wb-runlogs-title">运行日志（历史记录 · Pages · Worker）</strong>
+      <button id="wb-logs-close" class="sec" type="button" aria-label="关闭运行日志">关闭</button>
     </div>
-  </div>
+    <div id="wb-term" aria-label="Pages 与 Worker 运行日志">
+      <div id="wb-runlogs" aria-label="Pages 与 Worker 运行日志">
+        <div id="wb-history" aria-label="历史运行日志"></div>
+        <section id="wb-run-detail" class="wb-logbox" aria-live="polite" aria-label="任务最终状态"><div class="wb-logtitle">选择一条历史任务查看 Runner 最终状态</div><pre id="wb-run-detail-content">选择一条历史任务查看 Runner 对 Pages 和 Worker 的分别确认结果。</pre><div id="wb-run-detail-links"></div></section>
+        <div class="wb-logbox"><div class="wb-logtitle">Pages 前端日志 · <a id="wb-pages-run-link" href="https://github.com/tianxin1300/openmanus-gateway/actions/runs/45809262138" target="_blank" rel="noopener">打开 Pages Actions Run</a></div><pre id="wb-front-log"></pre></div>
+        <div class="wb-logbox"><div class="wb-logtitle">Worker 后端日志 · <a id="wb-worker-run-link" href="https://github.com/tianxin1300/openmanus-gateway/actions/runs/45809265485" target="_blank" rel="noopener">打开 Worker Actions Run</a></div><pre id="wb-back-log"></pre></div>
+      </div>
+    </div>
+  </dialog>
 </div>
 <script id="wb-devbench">
 /* 开发台：Monaco 编辑器 + 实时预览 + GitHub Actions 运行日志；文件读写直接走 MCP。 */
@@ -8329,6 +8358,7 @@ async function openWb() {
   }
 }
 function closeWb() {
+  const logsDialog = g("wb-logs-dialog"); if (logsDialog && logsDialog.open) logsDialog.close();
   document.body.classList.remove("wb-open"); g("wb").setAttribute("aria-hidden", "true"); restoreWorkbenchChat(); amdOff();
   if (window.WorkspaceStores) window.WorkspaceStores.WorkbenchModeStore.setMode("launchpad");
 }
@@ -8374,7 +8404,18 @@ window.openLocalTaskPreview = openLocalTaskPreview;
 window.addEventListener("open-local-task-preview", () => { try { openLocalTaskPreview(); } catch (error) { say(error.message, true); } });
 g("wb-close").addEventListener("click", closeWb);
 g("wb-save").addEventListener("click", save);
-g("wb-open-logs").addEventListener("click", () => { showTab("run"); loadRunHistory(); const logs = g("wb-runlogs"); if (logs) logs.scrollIntoView({ block: "nearest", behavior: "smooth" }); });
+const logsDialog = g("wb-logs-dialog");
+g("wb-open-logs").addEventListener("click", () => {
+  if (logsDialog && !logsDialog.open) logsDialog.showModal();
+  g("wb-open-logs").setAttribute("aria-expanded", "true");
+  loadRunHistory();
+});
+g("wb-logs-close").addEventListener("click", () => { if (logsDialog && logsDialog.open) logsDialog.close(); });
+if (logsDialog) {
+  logsDialog.addEventListener("click", event => { if (event.target === logsDialog) logsDialog.close(); });
+  logsDialog.addEventListener("close", () => g("wb-open-logs").setAttribute("aria-expanded", "false"));
+}
+g("wb-open-logs").setAttribute("aria-haspopup", "dialog");
 g("wb-complete").addEventListener("click", requestAiCompletion);
 g("wb-both").addEventListener("click", runBoth);
 g("wb-local-preview").addEventListener("click", () => {
