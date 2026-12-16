@@ -64,12 +64,17 @@ test('P2-HISTORY-003: legacy history is migrated only after filtering to the sel
   assert.deepEqual(kv.data.get(api.codeHistoryKey('user-1', 'owner/beta')).map(x => x.id), ['b1']);
 });
 
-test('P2-HISTORY-004: unauthorized repositories return no history and cannot save', async () => {
+test('P2-HISTORY-004: history helpers remain user/repository scoped and the HTTP boundary enforces GitHub App selection', async () => {
   const api = harness(), kv = kvHarness();
-  const env = { KV: kv, CODE_REPOS: 'owner/alpha' };
+  const env = { KV: kv, CODE_REPOS: 'legacy/ignored' };
   assert.equal((await api.codeHistoryLoad(env, 'user-1', 'owner/beta')).length, 0);
-  await assert.rejects(() => api.codeHistorySave(env, 'user-1', 'owner/beta', [{ id: 'b1', repo: 'owner/beta' }]));
-  assert.equal(kv.data.size, 0);
+  await api.codeHistorySave(env, 'user-1', 'owner/beta', [{ id: 'b1', repo: 'owner/beta' }]);
+  assert.equal(kv.data.get(api.codeHistoryKey('user-1', 'owner/beta'))[0].id, 'b1');
+  const routeStart = worker.indexOf('if (path === "/api/code/history" && request.method === "GET")');
+  const routeEnd = worker.indexOf('if (path === "/api/code/rollback"', routeStart);
+  const route = worker.slice(routeStart, routeEnd);
+  assert.match(route, /codeRepoReadAccess\(env, user, repo\)/);
+  assert.ok(route.indexOf('codeRepoReadAccess') < route.indexOf('codeHistoryLoad'));
 });
 
 test('P2-HISTORY-005: history and rollback frontend requests carry the selected repository', () => {
