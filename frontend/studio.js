@@ -208,6 +208,9 @@
     ghAppStatusPromise = request;
     return request;
   }
+  // One shared GitHub App status reader for the main chat, code mode and Workbench.
+  // Workbench calls this with refresh on every open; no parallel connection cache.
+  window.refreshGitHubAppStatus = function () { return ghAppRefresh(true); };
   function ghAppResumeAfterInstall() {
     // Installation 状态属于服务端持久状态；每次页面初始化/刷新都主动读取，
     // 不依赖 GitHub 是否把浏览器自动带回并附加 query 参数。
