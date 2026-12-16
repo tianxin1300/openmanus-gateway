@@ -1650,10 +1650,11 @@ test('ACCEPTANCE AUTO-03: Monaco and textarea fallback both wrap long lines with
 
 test('ACCEPTANCE AUTO-04: run-log quick action loads history and visual viewport changes update workbench bounds', () => {
   const script = /<script\b(?=[^>]*\bid=["']wb-devbench["'])[^>]*>([\s\S]*?)<\/script\s*>/i.exec(frontendSource)[1];
-  assert.match(script, /g\("wb-open-logs"\)\.addEventListener\("click"/);
-  assert.match(script, /logsDialog\.showModal\(\)/);
-  assert.match(script, /loadRunHistory\(\)/);
-  assert.doesNotMatch(script, /showTab\("run"\)/,
+  const openLogsHandler = /g\("wb-open-logs"\)\.addEventListener\("click", \(\) => \{([\s\S]*?)\}\);/.exec(script);
+  assert.ok(openLogsHandler, 'dedicated run-log click handler exists');
+  assert.match(openLogsHandler[1], /logsDialog\.showModal\(\)/);
+  assert.match(openLogsHandler[1], /loadRunHistory\(\)/);
+  assert.doesNotMatch(openLogsHandler[1], /showTab\("run"\)/,
     'opening run logs must not switch the selected workbench page');
   assert.match(frontendSource, /#wb-logs-dialog #wb-runlogs\{display:flex!important;[^}]*overflow:auto!important/);
   assert.match(frontendSource, /#wb-term\{display:none!important\}/);
