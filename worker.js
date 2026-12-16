@@ -461,7 +461,7 @@ async function codeLLM(env, msgs, budgetMs) {
 // Workbench GitHub REST uses the current product user's GitHub App Installation Token only.
 const codeGhHeaders = (token) => ({ Authorization: "Bearer " + token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "openmanus-gateway" });
 const codeGhUrl = (repo, path) => "https://api.github.com/repos/" + repo + "/contents/" + path.split("/").map(encodeURIComponent).join("/");
-const codeRepoList = (env) => { const seen = new Set(); return String(env && env.CODE_REPOS || "").split(",").map((x) => x.trim()).filter((x) => /^[A-Za-z0-9_.\-]+\/[A-Za-z0-9_.\-]+$/.test(x)).filter((x) => { const key = x.toLowerCase(); if (seen.has(key)) return false; seen.add(key); return true; }); };
+const codeRepoList = (env) => { const source = Array.isArray(env && env.__codeGithubRepos) ? env.__codeGithubRepos : []; const seen = new Set(); return source.map((item) => String(item && typeof item === "object" ? item.full_name || "" : item || "").trim()).filter((repo) => /^[A-Za-z0-9_.\-]+\/[A-Za-z0-9_.\-]+$/.test(repo)).filter((repo) => { const key = repo.toLowerCase(); if (seen.has(key)) return false; seen.add(key); return true; }); };
 const codeRepoOk = (_env, repo) => /^[A-Za-z0-9_.\-]+\/[A-Za-z0-9_.\-]+$/.test(String(repo)); // syntax only; Installation authorization is checked separately
 
 const codeRepoAclKey = async (user, repo) => "code:repo-acl:v1:" + String(repo || "").trim().toLowerCase() + ":" + await sha256Hex(String(user || ""));

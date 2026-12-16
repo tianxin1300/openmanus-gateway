@@ -217,7 +217,9 @@ test("WB-ISO-01: CODE_REPOS registry deduplicates entries and never adds an unli
   const sandbox = { CODE_PROJECTS: [] };
   vm.runInNewContext(workerSource.slice(start, end) + "\n" + registrySource +
     "\nglobalThis.list = codeRepoList; globalThis.registry = codeProjectRegistry;", sandbox);
-  const env = { CODE_REPOS: "owner/one,owner/two,OWNER/ONE,not a repo" };
+  const legacy = { CODE_REPOS: "owner/one,owner/two,OWNER/ONE,not a repo" };
+  assert.deepEqual(Array.from(sandbox.list(legacy)), []);
+  const env = { __codeGithubRepos: ["owner/one", "owner/two", "OWNER/ONE", "not a repo"] };
   assert.deepEqual(Array.from(sandbox.list(env)), ["owner/one", "owner/two"]);
   assert.deepEqual(Array.from(sandbox.registry(env), item => item.repo), ["owner/one", "owner/two"]);
 });

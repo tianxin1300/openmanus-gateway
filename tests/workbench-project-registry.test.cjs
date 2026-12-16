@@ -32,9 +32,11 @@ test('P2-PROJECT-001: CODE_REPOS is compatibility data, not the authorization de
   assert.equal(codeRepoOk({}, 'owner/private-app'), true);
 });
 
-test('P2-PROJECT-002: parse only valid owner/repo entries and deduplicate case-insensitively', () => {
+test('P2-PROJECT-002: only Installation repositories populate the project registry; legacy CODE_REPOS is ignored', () => {
   const { codeRepoList, codeRepoOk } = loadRegistry();
-  const env = { CODE_REPOS: ' owner/alpha,OWNER/ALPHA, bad value, owner/beta, owner/../escape, /repo, owner/repo/extra ' };
+  const legacy = { CODE_REPOS: ' owner/alpha,OWNER/ALPHA, owner/beta ' };
+  assert.deepEqual(Array.from(codeRepoList(legacy)), []);
+  const env = { __codeGithubRepos: [' owner/alpha ', 'OWNER/ALPHA', ' bad value', 'owner/beta', 'owner/../escape', '/repo', 'owner/repo/extra'] };
   assert.deepEqual(Array.from(codeRepoList(env)), ['owner/alpha', 'owner/beta']);
   assert.equal(codeRepoOk(env, 'OWNER/ALPHA'), true);
   assert.equal(codeRepoOk(env, 'other/alpha'), true);
