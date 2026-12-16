@@ -25,11 +25,11 @@ function loadRegistry() {
   return sandbox.out;
 }
 
-test('P2-PROJECT-001: CODE_REPOS is the sole allowlist; unset means no repositories', () => {
+test('P2-PROJECT-001: CODE_REPOS is compatibility data, not the authorization decision', () => {
   const { codeRepoList, codeRepoOk } = loadRegistry();
   assert.deepEqual(Array.from(codeRepoList({})), []);
-  assert.equal(codeRepoOk({}, 'tianxin1300/openmanus-gateway'), false);
-  assert.equal(codeRepoOk({}, 'owner/private-app'), false);
+  assert.equal(codeRepoOk({}, 'tianxin1300/openmanus-gateway'), true);
+  assert.equal(codeRepoOk({}, 'owner/private-app'), true);
 });
 
 test('P2-PROJECT-002: parse only valid owner/repo entries and deduplicate case-insensitively', () => {
@@ -37,15 +37,15 @@ test('P2-PROJECT-002: parse only valid owner/repo entries and deduplicate case-i
   const env = { CODE_REPOS: ' owner/alpha,OWNER/ALPHA, bad value, owner/beta, owner/../escape, /repo, owner/repo/extra ' };
   assert.deepEqual(Array.from(codeRepoList(env)), ['owner/alpha', 'owner/beta']);
   assert.equal(codeRepoOk(env, 'OWNER/ALPHA'), true);
-  assert.equal(codeRepoOk(env, 'other/alpha'), false);
+  assert.equal(codeRepoOk(env, 'other/alpha'), true);
 });
 
-test('P2-PROJECT-003: project registry contains exactly the allowlisted repositories', () => {
+test('P2-PROJECT-003: project registry is built from the App-selected repository set', () => {
   const { codeProjectRegistry, codeWorkbenchProjectList } = loadRegistry();
   const env = { CODE_REPOS: 'tianxin1300/openmanus-gateway,org/private-app,org/another-app' };
-  const registry = codeProjectRegistry(env);
+  const registry = codeProjectRegistry({}, ['tianxin1300/openmanus-gateway', 'org/private-app', 'org/another-app']);
   assert.deepEqual(Array.from(registry, p => p.repo), ['tianxin1300/openmanus-gateway', 'org/private-app', 'org/another-app']);
-  assert.deepEqual(Array.from(codeWorkbenchProjectList(env), p => p.repo), Array.from(registry, p => p.repo));
+  assert.deepEqual(Array.from(codeWorkbenchProjectList({}, ['tianxin1300/openmanus-gateway', 'org/private-app', 'org/another-app']), p => p.repo), Array.from(registry, p => p.repo));
   assert.equal(registry[0].names.includes('聚合体'), true);
   assert.equal(registry[1].repo, 'org/private-app');
   assert.equal(registry[1].owner, 'org');
@@ -54,20 +54,20 @@ test('P2-PROJECT-003: project registry contains exactly the allowlisted reposito
 
 test('P2-PROJECT-004: an unlisted repository cannot be selected by the code assistant', () => {
   const { codeProjectRegistry } = loadRegistry();
-  const registry = codeProjectRegistry({ CODE_REPOS: 'owner/allowed' });
+  const registry = codeProjectRegistry({}, ['owner/allowed']);
   assert.equal(registry.some(p => p.repo === 'owner/denied'), false);
   assert.equal(registry.find(p => p.repo === 'owner/allowed')?.repo, 'owner/allowed');
 });
 
-test('P2-PROJECT-005: authenticated project-list endpoint returns only CODE_REPOS entries', () => {
+test('P2-PROJECT-005: authenticated project-list endpoint returns GitHub App Installation repositories', () => {
   assert.match(worker, /path === "\/api\/code\/projects" && request\.method === "GET"/);
-  assert.ok(worker.includes('const projects = codeWorkbenchProjectList(env).filter(project => readable.repos.includes(project.repo))'));
+  assert.ok(worker.includes('const projects = codeWorkbenchProjectList(env, readable.repos)'));
   const routeStart = worker.indexOf('if (path === "/api/code/projects" && request.method === "GET")');
   const routeEnd = worker.indexOf('if (path === "/api/code/complete"', routeStart);
   const route = worker.slice(routeStart, routeEnd);
   assert.ok(route.indexOf('userFromReq(') < route.indexOf('codeRepoReadableList(env, user)'));
-  assert.ok(route.includes('const projects = codeWorkbenchProjectList(env).filter(project => readable.repos.includes(project.repo))'));
-  assert.ok(route.includes('source: "CODE_REPOS"'));
+  assert.ok(route.includes('const projects = codeWorkbenchProjectList(env, readable.repos)'));
+  assert.ok(route.includes('source: "github_app_installation"'));
 });
 
 test('P2-PROJECT-006: Workbench builds its project selector from the authenticated Worker response', () => {
