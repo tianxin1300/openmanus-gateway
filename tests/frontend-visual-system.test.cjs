@@ -74,7 +74,7 @@ test('add-to-conversation sheet uses scoped modern styles without leaking into o
   assert.ok(attachCss.includes('#attach-sheet .media-tile'), 'media actions must be scoped to the attach sheet');
   assert.ok(attachCss.includes('#attach-sheet .sheet-list button'), 'menu rows must be scoped to the attach sheet');
   assert.ok(attachCss.includes('#attach-sheet .create-grid button'), 'creation actions must be scoped to the attach sheet');
-  assert.match(attachCss, /@media \\(max-width: 560px\\)[\\s\\S]*?#attach-sheet \\.create-grid/);
+  assert.match(attachCss, /@media\\s*\\(max-width:\\s*560px\\)[\\s\\S]*?#attach-sheet\\s+\\.create-grid/);
   assert.equal(/(^|\\n)\\.media-tile\\s*\\{/.test(attachCss), false, 'no unscoped media-tile override');
   assert.equal(/(^|\\n)\\.sheet-list button\\s*\\{/.test(attachCss), false, 'no unscoped sheet-list override');
 });
