@@ -372,6 +372,28 @@ test('repository selection is a server-side subset of the live installation and 
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test('repository selection returns the upstream GitHub error details and correlation ID', async () => {
+  const { githubAppRoute } = await githubAppModule;
+  const kv = memoryKV(), e = env(kv), originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = githubMock().fetchMock;
+    const started = await startConnect(githubAppRoute, e, 'product-user-save-error');
+    const installUrl = await getAuthorizationUrl(githubAppRoute, e, started);
+    await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + installUrl.searchParams.get('state')), e, null);
+
+    globalThis.fetch = githubMock({ failInstall: true }).fetchMock;
+    const response = await githubAppRoute(request('/api/github/app/repositories', 'PUT', { selected_repository_ids: ['101'] }), e, 'product-user-save-error');
+    assert.equal(response.status, 404);
+    const result = await response.json();
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'GITHUB_REPOSITORY_SELECTION_FAILED');
+    assert.match(result.request_id, /.+/);
+    assert.match(result.msg, /GitHub API HTTP 404: installation revoked/);
+    assert.equal(result.upstream.http_status, 404);
+    assert.equal(result.upstream.message, 'installation revoked');
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test('removed installation repositories are removed from saved selection before dispatch', async () => {
   const { githubAppRoute } = await githubAppModule;
   const kv = memoryKV(), e = env(kv), initial = githubMock();
