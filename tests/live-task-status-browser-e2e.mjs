@@ -294,7 +294,14 @@ try {
   const normalizedLastBodyLine = lastBodyLine.replace(/[\*_~`]/g, "").replace(/^\s*(?:[-*]\s+|\d+[.)]\s+)/, "").replace(/\s+/g, " ").trim();
   assert.ok(previewText.includes(firstBodyLine.slice(0, Math.min(60, firstBodyLine.length))), "preview pane must render the beginning of the full document");
   assert.ok(previewText.includes(normalizedLastBodyLine.slice(-Math.min(60, normalizedLastBodyLine.length))), "preview pane must render the ending of the full document");
-  assert.ok(await page.locator("#preview-body").evaluate(el => el.scrollHeight > el.clientHeight), "long-form preview must remain scrollable on the iPad viewport");
+  const previewScrollMetrics = await previewDocument.evaluate(el => ({
+    scrollHeight: el.scrollHeight,
+    clientHeight: el.clientHeight,
+    overflowY: getComputedStyle(el).overflowY
+  }));
+  assert.ok(["auto","scroll"].includes(previewScrollMetrics.overflowY), "markdown document element must own vertical scrolling");
+  assert.ok(previewScrollMetrics.scrollHeight > previewScrollMetrics.clientHeight, "long-form markdown document must overflow its visible iPad viewport");
+
   const persistedTask = page.locator(".row.assistant .bub .task-live").last();
   await persistedTask.waitFor({ state: "visible", timeout: 15000 });
   assert.match(await persistedTask.locator(".task-live-text").innerText(), /任务完成，共/);
@@ -353,7 +360,7 @@ try {
     chat_bubble_contains_document_body: renderedBubble.includes(firstBodyLine.slice(0,80)),
     preview_contains_document_start: previewText.includes(firstBodyLine.slice(0, Math.min(60, firstBodyLine.length))),
     preview_contains_document_end: previewText.includes(normalizedLastBodyLine.slice(-Math.min(60, normalizedLastBodyLine.length))),
-    preview_scrollable_on_ipad: await page.locator("#preview-body").evaluate(el => el.scrollHeight > el.clientHeight),
+    preview_scrollable_on_ipad: previewScrollMetrics.scrollHeight > previewScrollMetrics.clientHeight && ["auto","scroll"].includes(previewScrollMetrics.overflowY),
     first_status_ms: firstStatusMs,
     model_attempts: starts,
     event_count: events.length,
