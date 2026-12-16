@@ -209,13 +209,24 @@
     var save = el("button", "om-refresh", "保存授权仓库"); save.type = "button";
     save.addEventListener("click", function () {
       save.disabled = true; ghAppMessage("正在保存仓库选择…");
+      var saveUrl = new URL("/api/github/app/repositories", gw() || window.location.origin).toString();
       api("/api/github/app/repositories", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ selected_repository_ids: ghAppSelected }) })
-        .then(function (r) { return r.json().catch(function () { return { ok: false, msg: "保存响应无法解析" }; }); })
+        .then(function (r) {
+          return r.json().catch(function () { return { ok: false, msg: "保存响应不是有效 JSON", http_status: r.status }; })
+            .then(function (result) { result.http_status = r.status; return result; });
+        })
         .then(function (result) {
-          if (!result || !result.ok) throw new Error(result && result.msg || "保存失败");
+          if (!result || !result.ok) {
+            var detail = "HTTP " + (result && result.http_status || "未知") + " · " + (result && result.msg || "保存失败");
+            if (result && result.request_id) detail += " · 请求 ID " + result.request_id;
+            throw new Error(detail);
+          }
           ghAppMessage("已保存 " + result.selected_repository_ids.length + " 个仓库的产品内授权选择。");
           return ghAppRefresh(true);
-        }).catch(function (error) { ghAppMessage("保存失败：" + (error && error.message || error)); })
+        }).catch(function (error) {
+          var detail = error && error.message || String(error);
+          ghAppMessage("保存失败：PUT " + saveUrl + "；未获得成功响应。若错误为网络层 Load failed，通常表示浏览器拦截了跨域预检或连接失败。详情：" + detail);
+        })
         .finally(function () { save.disabled = false; });
     });
     ghAppPanel.appendChild(save);
