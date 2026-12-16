@@ -20,27 +20,43 @@ jobs:
   portrait-ipad-chat-scroll:
     name: Portrait 810x1080 touch scroll E2E
     runs-on: ubuntu-24.04
-    container:
-      image: mcr.microsoft.com/playwright:v1.56.1-noble@sha256:f1e7e01021efd65dd1a2c56064be399f3e4de00fd021ac561325f2bfbb2b837a
-      options: --ipc=host
     timeout-minutes: 8
     steps:
       - name: Checkout tested main
         uses: actions/checkout@v4
         with:
           ref: main
-      - name: Restore prepared Playwright tooling without installation
-        uses: ./.github/actions/installation-cache
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
         with:
-          wrangler: false
-          playwright: true
-          container_runtime: true
+          node-version: 22
+      - name: Restore prepared Node tooling without installation
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: installation-node22-Linux-X64-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.169.1-tooling-v2-host-v1
+      - name: Restore prepared Chromium browser cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: installation-playwright-Linux-X64-1.56.1-chromium-webkit-host-v1
+      - name: Require prepared Chromium without installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x ./node_modules/.bin/playwright
+          chromium_executable="$(node -p 'require("@playwright/test").chromium.executablePath()')"
+          test -f "$chromium_executable"
+          missing="$(ldd "$chromium_executable" 2>/dev/null | awk '/not found/ {print $1}')"
+          if [ -n "$missing" ]; then
+            echo "::error::ENVIRONMENT_BLOCKED: Chromium libraries missing: $missing"
+            exit 78
+          fi
       - name: Validate test harness
         run: node --check tests/ipad-chat-scroll-e2e.mjs
       - name: Run portrait 810x1080 touch scroll E2E
         env:
           PLAYWRIGHT_BASE_URL: ${{ github.event.inputs.base_url }}
-          PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
         run: node tests/ipad-chat-scroll-e2e.mjs
       - name: Upload scroll evidence
         if: always()
