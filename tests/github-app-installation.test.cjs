@@ -50,7 +50,7 @@ function githubMock({ repositories = repoRows, failInstall = false, oauthError =
     }
     if (url.pathname === '/app/installations/9001/access_tokens' && method === 'POST') return ok({ token: installationToken, expires_at: '2099-01-01T00:00:00Z' });
     if (url.pathname === '/installation/repositories') return ok({ total_count: repositories.length, repositories });
-    if (url.pathname.endsWith('/contents/.github/workflows/controlled-workflow-dispatch-relay.yml')) return ok({ sha: 'a5e874c776c5a66084166403b812dd1f11d868bc' });
+    if (url.pathname.endsWith('/contents/.github/workflows/controlled-workflow-dispatch-relay.yml')) return ok({ sha: '33d511a8818bdb8526647dd15782bbb7eca8a940' });
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml')) return ok({ id: 1, path: '.github/workflows/controlled-workflow-dispatch-relay.yml', state: 'active' });
     if (url.pathname.endsWith('/actions/workflows/verify-project.yml')) return ok({ id: 2, path: '.github/workflows/verify-project.yml', state: 'active' });
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') return new Response(JSON.stringify({ workflow_run_id: 555, html_url: 'https://github.com/alice/alpha/actions/runs/555' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
