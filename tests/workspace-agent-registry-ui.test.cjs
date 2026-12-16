@@ -12,10 +12,12 @@ test('Agent Registry is not rendered into the main chat empty state', () => {
   assert.doesNotMatch(homeRenderer, /workspace-agent-form|workspace-agent-dialog/);
 });
 
-test('Agent Registry entry and modal belong to the Workbench Agent panel', () => {
+test('Chat and Workbench entry points open the same Agent Registry dialog', () => {
+  assert.match(html, /id="chat-agent-registry-open"/);
   assert.match(html, /<section id="wb-chat"[^>]*>[\s\S]*?id="wb-agent-registry-open"[^>]*>Agent 登记簿<\/button>/);
   assert.match(home, /id="workspace-agent-dialog"/);
   assert.match(home, /aria-labelledby="workspace-agent-dialog-title"/);
+  assert.match(home, /querySelectorAll\("#wb-agent-registry-open, #chat-agent-registry-open"\)/);
   assert.match(home, /openButton\.addEventListener\("click"/);
 });
 
@@ -31,13 +33,14 @@ test('Agent Registry events are scoped to its dialog and do not intercept chat o
   assert.match(html, /\$\("header-new"\)\.onclick = \(\) => newChat\(\);/);
 });
 
-test('Registry records remain explicitly unverified and non-dispatchable in the UI', () => {
+test('Registry records remain explicitly unverified and non-dispatchable in the shared UI', () => {
   assert.match(home, /未验证 · 不可调度/);
   assert.match(home, /workspaceRegistryRequest\("POST", body\)/);
   assert.match(home, /workspaceRegistryRequest\("DELETE", \{ id: remove\.dataset\.agentRemove \}\)/);
+  assert.match(home, /\/api\/agents\/registry/);
 });
 
-test('Registry initializer retries after the document load event and uses a cache-busted script URL', () => {
+test('Registry initializer retries after the document load event and uses a cache-busted shared script URL', () => {
   assert.match(home, /window\.addEventListener\("load", workspaceInitAgentRegistry, \{ once: true \}\)/);
-  assert.match(html, /workspace-home\.js\?v=20261216-agent-registry-modal-2/);
+  assert.match(html, /workspace-home\.js\?v=20261216-shared-agent-registry-1/);
 });
