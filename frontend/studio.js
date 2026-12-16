@@ -47,15 +47,11 @@
   }
   // 优先用统一 GatewayClient 或页面自己的 authFetch（带登录 token，过期会自动弹登录框）；没有就自己带 token
   function api(path, opt) {
+    if (typeof authFetch === "function") return authFetch(gw() + path, opt || {});
     if (typeof window !== "undefined" && window.GatewayClient && typeof window.GatewayClient.fetch === "function") {
       return window.GatewayClient.fetch(path, opt || {});
     }
-    var f = (typeof authFetch === "function") ? authFetch : function (u, o) {
-      var h = new Headers((o && o.headers) || {}), t = ls("openmanus_token");
-      if (t) h.set("Authorization", "Bearer " + t);
-      return fetch(u, Object.assign({}, o, { headers: h }));
-    };
-    return f(gw() + path, opt || {});
+    return Promise.reject(new Error("主聊天认证入口尚未初始化，开发台请求已停止。"));
   }
   function loadProjects(refreshStatus) {
     if (!loggedIn()) return Promise.resolve();
@@ -589,7 +585,8 @@
     var head = el("div", "om-ph");
     head.appendChild(el("strong", "", "改动预览"));
     head.appendChild(el("span", "om-meta", (p.project || state.project) + " · " + p.branch + " · " + p.edits.length + " 处"));
-    if (p.preview_url) { var pl = el("a", "om-preview-link", "临时预览"); pl.href = p.preview_url; pl.target = "_blank"; pl.rel = "noopener noreferrer"; head.appendChild(pl); }
+    if (p.preview_url) { var pl = el("a", "om-preview-link", "临时预览 · 当前分支"); pl.href = p.preview_url; pl.target = "_blank"; pl.rel = "noopener noreferrer"; head.appendChild(pl); }
+    var mainPreview = el("a", "om-preview-link om-main-preview-link", "正式预览 · main"); mainPreview.href = "https://zhineng-et5.pages.dev"; mainPreview.target = "_blank"; mainPreview.rel = "noopener noreferrer"; mainPreview.title = "打开由 main 分支部署的正式 Pages 版本"; head.appendChild(mainPreview);
     var refreshBtn = el("button", "om-refresh", "刷新 ↻"); refreshBtn.type = "button"; refreshBtn.addEventListener("click", function () { refreshPending(false); }); head.appendChild(refreshBtn);
     var touchY = null; head.addEventListener("touchstart", function (ev) { if (ev.touches && ev.touches.length === 1) touchY = ev.touches[0].clientY; }, {passive:true});
     head.addEventListener("touchend", function (ev) { if (touchY == null || !ev.changedTouches || !ev.changedTouches.length) return; var dy = ev.changedTouches[0].clientY - touchY; touchY = null; if (Math.abs(dy) > 42) refreshPending(false); }, {passive:true});
