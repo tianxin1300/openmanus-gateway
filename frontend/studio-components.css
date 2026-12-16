@@ -521,10 +521,57 @@
 }
 
 
-/* GitHub App connect control: native touch target, never selectable as text. */
+/* Keep every composer toolbar control on one compact visual baseline. */
+.composer-toolbar > button,
+.composer-toolbar > select,
+.composer-toolbar #om-code-bar > button,
+.composer-toolbar #om-code-bar > select,
+.composer-actions > button,
+.composer-actions > select {
+  box-sizing: border-box;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: 13px;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+}
+
+/* GitHub count is a compact numeric badge, not part of the button label. */
+#om-github-connect .om-github-button-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#om-github-connect .om-github-count-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-left: 2px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--om-info-bg, #dbeafe);
+  color: var(--om-info-ink, #1d4ed8);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Native 44px touch target extends beyond the compact 30px visual control. */
 #om-github-connect.om-github-connect-button {
-  min-height: 40px;
-  padding: 8px 14px;
+  position: relative;
+  min-height: 30px;
+  padding: 0 11px;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -533,6 +580,13 @@
   cursor: pointer;
   pointer-events: auto;
 }
+#om-github-connect.om-github-connect-button::before {
+  content: "";
+  position: absolute;
+  inset: -7px 0;
+  background: transparent;
+  touch-action: manipulation;
+}
 #om-github-connect.om-github-connect-button:active {
   transform: scale(0.97);
   filter: brightness(0.94);
@@ -540,10 +594,4 @@
 #om-github-connect.om-github-connect-button:focus-visible {
   outline: 3px solid var(--om-focus, #2563eb);
   outline-offset: 2px;
-}
-@media (max-width: 768px) {
-  #om-github-connect.om-github-connect-button {
-    min-height: 44px;
-    padding: 10px 14px;
-  }
 }
