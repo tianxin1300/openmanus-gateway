@@ -700,3 +700,35 @@
   outline: 2px solid #9ca3af !important;
   outline-offset: 2px !important;
 }
+
+
+/* Final iPad toolbar contract: hidden empty project selector must not render;
+   Direct/Plan active state stays neutral, never white. */
+#om-code-project[hidden] {
+  display: none !important;
+}
+
+.composer-toolbar #intent-mode-switch {
+  border-radius: 9px !important;
+}
+
+.composer-toolbar #intent-mode-switch > button {
+  height: 30px !important;
+  min-height: 30px !important;
+  max-height: 30px !important;
+  border-radius: 9px !important;
+  background: #f3f4f6 !important;
+  border: 1px solid #e5e7eb !important;
+  color: #6b7280 !important;
+  font-size: 12px !important;
+  box-shadow: none !important;
+}
+
+.composer-toolbar #intent-mode-switch > button[aria-pressed="true"],
+.composer-toolbar #intent-mode-switch > button:hover,
+.composer-toolbar #intent-mode-switch > button:active {
+  background: #e5e7eb !important;
+  border-color: #d1d5db !important;
+  color: #4b5563 !important;
+  box-shadow: none !important;
+}
