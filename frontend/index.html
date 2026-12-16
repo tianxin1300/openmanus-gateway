@@ -6958,7 +6958,10 @@ async function wbApi(path, options = {}) {
 }
 let githubAppWorkbenchStatus = null;
 async function loadGitHubAppWorkbenchStatus() {
-  const data = await wbApi("/api/github/app/status", { cache: "no-store" });
+  if (typeof window.refreshGitHubAppStatus !== "function") {
+    throw new Error("主页面共享 GitHub 状态服务尚未初始化；已停止读取独立连接状态。");
+  }
+  const data = await window.refreshGitHubAppStatus();
   if (!data.connected) {
     githubAppWorkbenchStatus = { connected: false, repositories: [], selected_repository_ids: [] };
     const status = g("wb-github-state");
@@ -8483,7 +8486,7 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 })();
 })();
 </script>
-<script src="studio.js?v=20261216-ipad-toolbar3"></script>
+<script src="studio.js?v=20261216-github-status2"></script>
 <link rel="stylesheet" href="/aggregator-studio.css?v=20261209-buildstudio-1&rev=5">
 <link rel="stylesheet" href="/visual-system.css?v=20261216-workbench-github1">
 <link rel="stylesheet" href="/studio-components.css?v=20261216-ipad-toolbar4">
