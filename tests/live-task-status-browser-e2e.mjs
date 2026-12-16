@@ -161,9 +161,13 @@ try {
   const trigger = taskLive.locator(".task-live-trigger");
   const panel = taskLive.locator(".task-live-panel");
   await page.locator("#inp").fill(prompt);
+  let output = "";
   const sentAt = Date.now();
+  const historyWrite = page.waitForResponse(response => {
+    if (!response.url().includes("/api/history") || response.request().method() !== "POST" || !output) return false;
+    try { const body = JSON.parse(String(response.request().postData() || "{}")); return (body.history || []).some(c => (c.msgs || []).some(m => m && m.role === "assistant" && m.text === output)); } catch { return false; }
+  }, { timeout: 600000 });
   await page.locator("#send").click();
-  const historyWrite = page.waitForResponse(response => response.url().includes("/api/history") && response.request().method() === "POST", { timeout: 600000 });
 
   await taskLive.waitFor({ state: "visible", timeout: 5000 });
   assert.ok(await taskLive.evaluate(el => !!el.closest(".row.assistant .bub")), "task status must belong to its own assistant answer bubble");
@@ -191,7 +195,6 @@ try {
     return panel && /任务完成，共\s*\d+(?:\s*\/\s*\d+)?\s*字/.test(document.querySelectorAll(".row.assistant .bub .task-live .task-live-text").item(document.querySelectorAll(".row.assistant .bub .task-live .task-live-text").length - 1)?.textContent || "");
   }, null, { timeout: 500000 });
   const raw = proxiedResponseBody;
-  let output = "";
   const events = [];
   for (const block of raw.split(/\r?\n\r?\n/)) {
     if (!block.trim()) continue;
@@ -240,6 +243,7 @@ try {
   assert.equal(cloudGet.status, 200, "independent real cloud GET must return HTTP 200");
   assert.ok(findAssistant(cloudGet.body.history), "independent real cloud GET must return the exact complete 3588-character response");
   fs.writeFileSync(path.join(evidenceDir, "history-independent-get.json"), JSON.stringify(cloudGet.body, null, 2) + "\n");
+  await page.evaluate(() => localStorage.removeItem("openmanus_chats_v2"));
   const reloadedHistory = page.waitForResponse(response => response.url().includes("/api/history") && response.request().method() === "GET", { timeout: 30000 });
   await page.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
   await page.locator("#inp").waitFor({ state: "visible", timeout: 30000 });
