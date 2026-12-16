@@ -6971,8 +6971,9 @@ async function loadGitHubAppWorkbenchStatus() {
   githubAppWorkbenchStatus = { connected: true, account: data.account || null, repositories: selectedRepositories, selected_repository_ids: [...selectedIds] };
   const status = g("wb-github-state");
   if (status) {
-    status.textContent = "GitHub 已连接 · 授权仓库 " + selectedRepositories.length + " 个";
-    status.title = "账号 @" + String(data.account && data.account.login || "unknown") + "；" + selectedRepositories.map(repo => repo.full_name).join("、");
+    const repoNames = selectedRepositories.map(repo => repo.full_name);
+    status.textContent = "GitHub 已连接 · @" + String(data.account && data.account.login || "unknown") + " · 授权仓库：" + (repoNames.join("、") || "无");
+    status.title = status.textContent;
   }
   if (!selectedRepositories.length) throw new Error("GitHub 已连接，但尚未选择授权仓库；请在主聊天页的 GitHub 仓库面板勾选仓库。");
   return selectedRepositories;
@@ -6984,31 +6985,43 @@ async function loadWorkbenchProjects() {
   const githubRepositories = await loadGitHubAppWorkbenchStatus();
   const data = await wbApi("/api/code/projects", { cache: "no-store" });
   const githubNames = new Set(githubRepositories.map(repo => String(repo.full_name).toLowerCase()));
+  const codeProjects = (Array.isArray(data.projects) ? data.projects : []).filter(project =>
+    project && githubNames.has(String(project.repo || "").toLowerCase()) &&
+    /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(project.repo || ""))
+  );
+  const codeByName = new Map(codeProjects.map(project => [String(project.repo).toLowerCase(), project]));
   const items = (Array.isArray(data.projects) ? data.projects : []).filter(project =>
     project && githubNames.has(String(project.repo || "").toLowerCase()) &&
     /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(project.repo || ""))
   );
+  const displayItems = githubRepositories.map(repo => {
+    const fullName = String(repo.full_name);
+    const codeProject = codeByName.get(fullName.toLowerCase());
+    const parts = fullName.split("/");
+    return codeProject || { repo: fullName, owner: parts[0], name: parts[1], label: fullName, github_app_only: true };
+  });
   const select = g("wb-project");
   Object.keys(WORKBENCH_PROJECTS).forEach(key => delete WORKBENCH_PROJECTS[key]);
   if (select) { select.replaceChildren(); select.disabled = true; }
-  items.forEach(project => {
+  displayItems.forEach(project => {
     const fullName = String(project.repo), parts = fullName.split("/");
     const entry = { label: String(project.label || parts[1]), owner: parts[0], repo: parts[1], full_name: fullName };
-    WORKBENCH_PROJECTS[fullName] = entry;
+    if (!project.github_app_only) WORKBENCH_PROJECTS[fullName] = entry;
     if (select) {
       const option = document.createElement("option");
       option.value = fullName;
       option.textContent = entry.label === fullName ? fullName : entry.label + " · " + fullName;
+      option.disabled = !!project.github_app_only;
+      if (project.github_app_only) option.title = "GitHub App 已授权，但 Worker 代码仓库/ACL 门禁尚未允许此仓库";
       select.appendChild(option);
     }
   });
   if (!items.length) {
     if (select) {
-      const option = document.createElement("option");
-      option.value = ""; option.textContent = "没有授权仓库";
-      select.appendChild(option);
+      select.value = displayItems.length ? String(displayItems[0].repo) : "";
+      select.disabled = true;
     }
-    throw new Error("GitHub 已连接并已返回授权仓库，但没有仓库同时通过 Worker CODE_REPOS/ACL 代码访问门禁；已按 fail-closed 规则禁止项目读写。");
+    throw new Error("GitHub 已连接，授权仓库列表已恢复；但这些仓库尚未通过 Worker CODE_REPOS/ACL 代码访问门禁，已按 fail-closed 规则禁止项目读写。");
   }
   const currentName = workbenchRepoFull();
   let selected = items.find(item => String(item.repo).toLowerCase() === currentName.toLowerCase());
