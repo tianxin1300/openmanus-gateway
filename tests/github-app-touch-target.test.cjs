@@ -51,13 +51,16 @@ test("the collapsed GitHub repository label toggles the picker open and closed",
   assert.match(studio, /function ghAppUpdateButtonLabel\(\)[\s\S]*?"GitHub 仓库"[\s\S]*?om-github-count-badge/);
 });
 
-test("composer toolbar controls share a fixed visual height and truncate long labels", () => {
-  assert.match(styles, /\.composer-toolbar > button[\s\S]*?height:\s*30px/);
-  assert.match(styles, /\.composer-actions > button[\s\S]*?text-overflow:\s*ellipsis/);
-  assert.match(styles, /\.composer-toolbar \.intent-router-controls > button[\s\S]*?#intent-mode-switch > button/);
-  assert.match(styles, /white-space:\s*nowrap/);
-  assert.match(styles, /#om-github-connect \.om-github-count-badge[\s\S]*?border-radius:\s*50%/);
-  assert.match(studio, /el\("span", "om-github-button-text", ghAppConnected \? "GitHub 仓库"/);
+test("composer toolbar is a swipeable single row and keeps each control at its full width", () => {
+  assert.match(styles, /#composer-toolbar\.composer-toolbar[\s\S]*?flex-wrap:\s*nowrap !important/);
+  assert.match(styles, /overflow-x:\s*auto !important/);
+  assert.match(styles, /#composer-toolbar #om-code-bar > \*[\s\S]*?flex:\s*0 0 auto !important/);
+  assert.match(styles, /#composer-toolbar \.intent-router-controls[\s\S]*?display:\s*inline-flex !important/);
+  assert.match(styles, /#composer-toolbar \.om-hint[\s\S]*?display:\s*none !important/);
+  assert.match(styles, /#composer-toolbar #intent-mode-switch > button[\s\S]*?background:\s*#000 !important[\s\S]*?color:\s*#fff !important/);
+  assert.match(styles, /#composer-toolbar #intent-mode-switch > button[\s\S]*?border:\s*0 !important/);
+  assert.match(studio, /"GitHub 仓库 " \+ selectedCount/);
+  assert.doesNotMatch(studio, /om-github-count-badge/);
 });
 
 test("GitHub repository button keeps the 44px touch target without enlarging its visual height", () => {
