@@ -29,3 +29,22 @@ test("GitHub connect touch target disables selection and uses manipulation touch
   assert.match(styles, /#om-github-connect\.om-github-connect-button:active/);
   assert.match(styles, /min-height:\s*44px/);
 });
+
+
+test("successful repository save collapses the picker and reports a two-second saved notice", () => {
+  assert.match(studio, /ghAppSelected\s*=\s*Array\.isArray\(result\.selected_repository_ids\)/);
+  assert.match(studio, /ghAppConnectButton\.textContent\s*=\s*ghAppButtonLabel\(\)/);
+  assert.match(studio, /ghAppConnectButton\.setAttribute\("aria-expanded",\s*"false"\)/);
+  assert.match(studio, /if \(ghAppPanel\) ghAppPanel\.hidden = true/);
+  assert.match(studio, /ghAppShowSavedNotice\(ghAppSelected\.length\)/);
+  assert.match(studio, /"已保存 " \+ count \+ " 个仓库"/);
+  assert.match(studio, /setTimeout\(function \(\) \{[\s\S]*?ghAppSavedNotice\.hidden = true;[\s\S]*?\}, 2000\)/);
+  assert.doesNotMatch(studio, /ghAppMessage\("已保存 "[\s\S]*?return ghAppRefresh\(true\)/);
+});
+
+test("the collapsed GitHub repository label toggles the picker open and closed", () => {
+  assert.match(studio, /ghAppPanel\.hidden = !ghAppPanel\.hidden/);
+  assert.match(studio, /ghAppConnectButton\.setAttribute\("aria-expanded", ghAppPanel\.hidden \? "false" : "true"\)/);
+  assert.match(studio, /ghAppConnectButton\.textContent = ghAppButtonLabel\(\)/);
+  assert.match(studio, /function ghAppButtonLabel\(\)[\s\S]*?return "GitHub 仓库 · 已选 " \+ ghAppSelected\.length \+ " 个"/);
+});
