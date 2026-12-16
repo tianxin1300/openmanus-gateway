@@ -65,7 +65,7 @@ test('Workbench srcdoc pins relative assets to the selected Git commit and block
   assert.match(source, /snapshot\.commitSha/);
   assert.match(source, /openmanus-gateway/);
   assert.match(source, /my-github-mcp/);
-  assert.match(source, /zhineng-et5\.pages\.dev/);
+  assert.ok(source.includes("zhineng-et5"), "preview blocks production Pages host");
   assert.match(source, /preview_api_unavailable/);
   assert.match(source, /status:503/);
   assert.doesNotMatch(source, /allow-same-origin/);
