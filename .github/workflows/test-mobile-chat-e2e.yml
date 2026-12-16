@@ -8,6 +8,10 @@ on:
         description: "Live mobile browser chat E2E request id"
         required: false
         type: string
+      base_url:
+        description: "Pages URL to test (use the immutable branch-preview URL for preview validation)"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -19,7 +23,7 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.56.1-noble@sha256:f1e7e01021efd65dd1a2c56064be399f3e4de00fd021ac561325f2bfbb2b837a
       options: --ipc=host
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - name: Checkout main
         uses: actions/checkout@v4
@@ -35,7 +39,7 @@ jobs:
         run: node --check tests/live-task-status-browser-e2e.mjs
       - name: Run real mobile browser chat against production Pages and Worker
         env:
-          PLAYWRIGHT_BASE_URL: https://zhineng-et5.pages.dev
+          PLAYWRIGHT_BASE_URL: ${{ github.event.inputs.base_url || 'https://zhineng-et5.pages.dev' }}
           LIVE_TASK_WORKER_URL: https://openmanus-gateway.tianxinyuan881.workers.dev
           PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
           LIVE_TASK_STATUS_TEST_TOKEN: ${{ secrets.LIVE_TASK_STATUS_TEST_TOKEN }}

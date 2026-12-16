@@ -183,7 +183,7 @@ try {
   await page.waitForFunction(() => {
     const panel = document.querySelector(".row.assistant .bub .task-live .task-live-panel");
     return panel && /任务完成，共\s*\d+(?:\s*\/\s*\d+)?\s*字/.test(document.querySelectorAll(".row.assistant .bub .task-live .task-live-text").item(document.querySelectorAll(".row.assistant .bub .task-live .task-live-text").length - 1)?.textContent || "");
-  }, null, { timeout: 300000 });
+  }, null, { timeout: 500000 });
   await page.screenshot({ path: path.join(evidenceDir, "03-task-done.png"), fullPage: false });
 
   assert.ok(diagnostics.browser_post, "browser must have made a real chat request to the Worker");
@@ -241,6 +241,8 @@ try {
     assert.ok(timelineText.includes(start.model), "model switch row must show model " + start.model);
   }
   assert.ok(starts.some((x, i) => i > 0 && x.model !== starts[0].model), "second model_start must identify a different model");
+  const callbackCount = await page.evaluate(() => window.__omTaskStatusEventCallCount || 0);
+  assert.ok(callbackCount > 0, "frontend task event callback must observe real SSE events");
   const observedStates = await taskLive.evaluate(el => el.dataset.state);
   assert.ok(["running", "retry", "done"].includes(observedStates), "successful task status must remain non-failed in the UI");
 
@@ -265,6 +267,7 @@ try {
     first_status_ms: firstStatusMs,
     model_attempts: starts,
     event_count: events.length,
+    frontend_event_callback_count: callbackCount,
     output_chars: outputChars,
     task_done_chars: done.total_chars,
     status_dot_colors: dotColors,

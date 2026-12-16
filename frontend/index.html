@@ -2543,7 +2543,8 @@ async function requestReply(c, am) {
   };
   const tick = setInterval(() => { if (!got) paintWaiting(); }, 1000);
   paintWaiting();
-  const killer = setTimeout(() => ctrl.abort(), 300000);
+  const requestTimeoutMs = targetChars >= 2000 ? 480000 : 300000;
+  const killer = setTimeout(() => ctrl.abort(), requestTimeoutMs);
   let partial = "", raf = 0;
   const paint = () => {
     raf = 0; live.b.innerHTML = ""; live.b.classList.add("streaming");
@@ -2584,7 +2585,7 @@ async function requestReply(c, am) {
     const ct = r.headers.get("content-type") || "";
     if (!fellBack && r.body && ct.includes("text/event-stream")) {
       streamSupported = true;
-      reply = await readSSE(r, onDelta, extra, onTaskEvent);
+      reply = await readSSE(r, onDelta, extra, window.__omTaskStatusEvent || onTaskEvent);
       if (!reply.trim()) throw new Error("模型没有返回内容");
     } else {
       const t = await r.text();
