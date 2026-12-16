@@ -8,13 +8,14 @@ import { chromium } from "@playwright/test";
 
 const baseUrl = String(process.env.PLAYWRIGHT_BASE_URL || "https://zhineng-et5.pages.dev").replace(/\/$/, "");
 const testToken = String(process.env.LIVE_TASK_STATUS_TEST_TOKEN || "").trim();
+const historyToken = String(process.env.LIVE_TASK_HISTORY_TOKEN || "").trim();
 const requestId = String(process.env.LIVE_TASK_REQUEST_ID || Date.now()).replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 100);
 const workerUrl = String(process.env.LIVE_TASK_WORKER_URL || "https://openmanus-gateway.tianxinyuan881.workers.dev").replace(/\/$/, "");
 const evidenceDir = "artifacts";
 fs.mkdirSync(evidenceDir, { recursive: true });
 assert.match(baseUrl, /^https:\/\//, "PLAYWRIGHT_BASE_URL must be HTTPS");
-if (!testToken) {
-  process.stderr.write("ENVIRONMENT_BLOCKED: configure LIVE_TASK_STATUS_TEST_TOKEN as a repository Actions secret for a real authenticated browser session.\\n");
+if (!testToken || !historyToken) {
+  process.stderr.write("ENVIRONMENT_BLOCKED: configure LIVE_TASK_STATUS_TEST_TOKEN (chat scope) and LIVE_TASK_HISTORY_TOKEN (same user account, cloud-history read/write scope) as repository Actions secrets.\\n");
   process.exit(78);
 }
 
@@ -113,23 +114,20 @@ page.on("response", response => {
     status: response.status(), url: response.url(), headers: safeHeaders(response.headers())
   };
 });
-// The scoped live-task token authorizes the real chat endpoint, not cloud-history reads.
-  // Start with an empty isolated chat history; the browser's POST /v1/chat/completions
-  // and its SSE response still go to the production Worker without event fabrication.
-  await page.route("**/api/history", route => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ history: [] })
-  }));
-
+// Do not mock /api/history: the test reads and writes the same account history used by the iPad preview.
 try {
   // Seed the same-origin session before the first document script reads localStorage.
-  await page.addInitScript(({ token, proxyUrl, workerUrl }) => {
+  await page.addInitScript(({ token, historyToken, proxyUrl, workerUrl }) => {
     if (window.top !== window) return;
     localStorage.setItem("openmanus_token", token);
     const originalFetch = window.fetch.bind(window);
     window.fetch = function(input, init) {
       const requestUrl = typeof input === "string" ? input : (input && input.url) || "";
+      if (requestUrl.includes("/api/history") && historyToken) {
+        const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
+        headers.set("Authorization", "Bearer " + historyToken);
+        init = { ...(init || {}), headers };
+      }
       if (requestUrl.startsWith(workerUrl) && requestUrl.includes("/v1/chat/completions")) {
         return originalFetch(proxyUrl, init);
       }
@@ -147,10 +145,17 @@ try {
       }
     });
     window.__omTaskStatusEventCallCount = 0;
-  }, { token: testToken, proxyUrl, workerUrl });
+  }, { token: testToken, historyToken, proxyUrl, workerUrl });
+  const historyRead = page.waitForResponse(response => response.url().includes("/api/history") && response.request().method() === "GET", { timeout: 30000 });
   await page.goto(baseUrl, { waitUntil: "domcontentloaded", timeout: 45000 });
   await page.locator("#inp").waitFor({ state: "visible", timeout: 30000 });
-  assert.equal(await page.locator("#auth-mask").isVisible().catch(() => false), false, "existing scoped test token must authenticate the real Pages browser session");
+  assert.equal(await page.locator("#auth-mask").isVisible().catch(() => false), false, "chat test token must authenticate the real Pages browser session");
+  const historyResponse = await historyRead;
+  assert.equal(historyResponse.status(), 200, "real account cloud history must be readable; no /api/history mock is allowed");
+  const initialHistory = await historyResponse.json();
+  assert.ok(Array.isArray(initialHistory.history), "real cloud history response must contain history[]");
+  await page.locator("#new").click();
+  await page.locator("#inp").waitFor({ state: "visible", timeout: 5000 });
 
   const taskLive = page.locator(".row.assistant .bub .task-live").last();
   const trigger = taskLive.locator(".task-live-trigger");
@@ -184,6 +189,22 @@ try {
     const panel = document.querySelector(".row.assistant .bub .task-live .task-live-panel");
     return panel && /任务完成，共\s*\d+(?:\s*\/\s*\d+)?\s*字/.test(document.querySelectorAll(".row.assistant .bub .task-live .task-live-text").item(document.querySelectorAll(".row.assistant .bub .task-live .task-live-text").length - 1)?.textContent || "");
   }, null, { timeout: 500000 });
+  const historyWrite = page.waitForResponse(response => response.url().includes("/api/history") && response.request().method() === "POST", { timeout: 30000 });
+  await page.waitForTimeout(600);
+  const historyWriteResponse = await historyWrite;
+  assert.equal(historyWriteResponse.status(), 200, "completed task must be written to the real account cloud history");
+  await page.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
+  const reloadedHistory = page.waitForResponse(response => response.url().includes("/api/history") && response.request().method() === "GET", { timeout: 30000 });
+  await page.locator("#inp").waitFor({ state: "visible", timeout: 30000 });
+  await reloadedHistory;
+  const persistedTask = page.locator(".row.assistant .bub .task-live").last();
+  await persistedTask.waitFor({ state: "visible", timeout: 15000 });
+  assert.match(await persistedTask.locator(".task-live-text").innerText(), /任务完成，共/);
+  const persistedPanel = persistedTask.locator(".task-live-panel");
+  assert.equal(await persistedPanel.isVisible(), true, "completed task timeline must remain expanded after cloud-history reload");
+  const latestEvent = persistedPanel.locator(".task-live-event").last();
+  assert.equal(await latestEvent.getAttribute("data-server-time"), done.server_time, "persisted completion row must retain the exact server_time from the real task_done event");
+  assert.match(await latestEvent.innerText(), /任务完成，共/);
   await page.screenshot({ path: path.join(evidenceDir, "03-task-done.png"), fullPage: false });
 
   assert.ok(diagnostics.browser_post, "browser must have made a real chat request to the Worker");
@@ -264,6 +285,10 @@ try {
     viewport: "iPhone-sized 390x844",
     task_id: realTaskId,
     task_created_server_time: events[0].server_time,
+    task_done_server_time: done.server_time,
+    cloud_history_read_status: historyResponse.status(),
+    cloud_history_write_status: historyWriteResponse.status(),
+    cloud_history_persisted_after_reload: true,
     first_status_ms: firstStatusMs,
     model_attempts: starts,
     event_count: events.length,
