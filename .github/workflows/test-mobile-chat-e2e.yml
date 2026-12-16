@@ -12,6 +12,11 @@ on:
         description: "Pages URL to test (use the immutable branch-preview URL for preview validation)"
         required: false
         type: string
+      ref:
+        description: "Git ref containing the E2E implementation to execute"
+        required: false
+        default: main
+        type: string
 
 permissions:
   contents: read
@@ -25,10 +30,10 @@ jobs:
       options: --ipc=host
     timeout-minutes: 15
     steps:
-      - name: Checkout main
+      - name: Checkout requested E2E ref
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.event.inputs.ref || 'main' }}
       - name: Restore prepared Playwright tooling without installation
         uses: ./.github/actions/installation-cache
         with:
@@ -37,7 +42,7 @@ jobs:
           container_runtime: true
       - name: Validate mobile browser E2E script syntax
         run: node --check tests/live-task-status-browser-e2e.mjs
-      - name: Run real mobile browser chat against production Pages and Worker
+      - name: Run real mobile browser chat against preview Pages and Worker
         env:
           PLAYWRIGHT_BASE_URL: ${{ github.event.inputs.base_url || 'https://zhineng-et5.pages.dev' }}
           LIVE_TASK_WORKER_URL: https://openmanus-gateway.tianxinyuan881.workers.dev
