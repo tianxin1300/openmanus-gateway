@@ -934,9 +934,10 @@ a,.om-project-dot,.om-current-model{color:#d4d4d8!important}
 <script src="/workspace-stores.js?v=20261209-4"></script>
 <script src="/workspace-home.js?v=20261216-shared-agent-registry-1"></script>
 <script>
-const GATEWAY = (typeof window !== "undefined" && window.GatewayClient && typeof window.GatewayClient.getBaseUrl === "function")
+const GATEWAY = (typeof window !== "undefined" && window.__OM_WORKBENCH_PREVIEW__ !== true && window.GatewayClient && typeof window.GatewayClient.getBaseUrl === "function")
   ? window.GatewayClient.getBaseUrl()
   : (() => {
+    if (typeof window !== "undefined" && window.__OM_WORKBENCH_PREVIEW__ === true) return "";
     const production = "https://openmanus-gateway.tianxinyuan881.workers.dev";
     const pagesPreview = location.hostname.endsWith(".pages.dev");
     try {
@@ -967,13 +968,22 @@ function setAuthToken(token) {
     : String(token || "");
   try { if (authToken) localStorage.setItem(AUTH_KEY, authToken); else localStorage.removeItem(AUTH_KEY); } catch (e) {}
 }
-function showAuth(message = "") { const mask = $("auth-mask"); const wasHidden = mask.classList.contains("hidden"); mask.classList.remove("hidden"); if (message) $("auth-error").textContent = message; document.body.classList.add("auth-locked"); if (wasHidden) setTimeout(() => $("auth-user").focus(), 0); }
+function showAuth(message = "") {
+  if (typeof window !== "undefined" && window.__OM_WORKBENCH_PREVIEW__ === true) { hideAuth(); return; }
+  const mask = $("auth-mask"); const wasHidden = mask.classList.contains("hidden"); mask.classList.remove("hidden"); if (message) $("auth-error").textContent = message; document.body.classList.add("auth-locked"); if (wasHidden) setTimeout(() => $("auth-user").focus(), 0);
+}
 function hideAuth() { $("auth-mask").classList.add("hidden"); document.body.classList.remove("auth-locked"); }
 function logout(message = "") { cloudReady = false; const mask = $("auth-mask"); const alreadyVisible = mask && !mask.classList.contains("hidden"); setAuthToken(""); if (alreadyVisible) { if (message) $("auth-error").textContent = message; return; } showAuth(message || "请先登录"); }
 if (typeof window !== "undefined" && window.GatewayClient && typeof window.GatewayClient.setUnauthorizedHandler === "function") {
   window.GatewayClient.setUnauthorizedHandler((msg) => logout(msg));
 }
 async function authFetch(url, options = {}) {
+  if (typeof window !== "undefined" && window.__OM_WORKBENCH_PREVIEW__ === true) {
+    return new Response(JSON.stringify({ ok: false, preview_mode: true, message: "工作台预览仅展示界面，不调用登录态和后端接口" }), {
+      status: 503,
+      headers: { "Content-Type": "application/json" }
+    });
+  }
   if (typeof window !== "undefined" && window.GatewayClient && typeof window.GatewayClient.fetch === "function") {
     return window.GatewayClient.fetch(url, options);
   }
@@ -7524,11 +7534,15 @@ async function initEditor() {
 }
 
 /* ---------------- 实时预览 ---------------- */
-function srcdocOf(code) {   // 复用主页面预览用的 ART_PROBE（报错回传 + 沙箱里 localStorage 兜底），只注入到真正的 <head> 后面；
-  // 不用 artSrcdoc：它会往第一个 </body> 字样处塞脚本，而 index.html 自己的 JS 字符串里就有 </body>，会把页面弄坏
-  const probe = (typeof ART_PROBE === "string") ? ART_PROBE : ""; if (!probe) return code;
-  const m = /<head[^>]*>/i.exec(code); if (!m) return probe + code;
-  const at = m.index + m[0].length; return code.slice(0, at) + probe + code.slice(at);
+function srcdocOf(code) {
+  // Preview mode is deliberately unauthenticated: never copy the parent token into the sandbox.
+  const previewMode = '<script>window.__OM_WORKBENCH_PREVIEW__=true;<\\/script><style id="om-workbench-preview-mode">#auth-mask{display:none!important}</style>';
+  const probe = (typeof ART_PROBE === "string") ? ART_PROBE : "";
+  const injected = previewMode + probe;
+  const m = /<head[^>]*>/i.exec(code);
+  if (!m) return injected + code;
+  const at = m.index + m[0].length;
+  return code.slice(0, at) + injected + code.slice(at);
 }
 function renderPreview() {
   if (!ed) return;
