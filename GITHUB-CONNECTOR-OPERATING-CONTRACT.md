@@ -44,7 +44,7 @@ inputs:
 - `target_ref`：目标 workflow 的分支或 commit ref。
 - `target_inputs`：目标 workflow 输入的 JSON 字符串，必须符合该 workflow 的专属 schema；不需要输入时为 `{}`。
 
-GitHub App 多仓库路径由 [GITHUB-APP-INSTALLATION-AUTH.md](./GITHUB-APP-INSTALLATION-AUTH.md) 约束：后端只对当前用户已安装、已选择的仓库触发；先验证 Relay 文件的受信 Git blob SHA `a5e874c776c5a66084166403b812dd1f11d868bc`，再检查 Relay 与固定目标 `verify-project.yml` 均 active。当前 App UI 只允许目标仓库默认分支。Relay workflow_dispatch 可在包含同一受信 Relay 文件的仓库运行；Relay Job 用本次运行短时 GitHub Actions token（仅 Actions write）触发同仓库目标 workflow，不读取全局 Worker `GITHUB_TOKEN`，也不要求每仓库配置 `DISPATCH_TOKEN`。必须核对 HTTP 200（含 workflow_run_id）或历史 HTTP 204，并单独回读目标 Run。
+GitHub App 多仓库路径由 [GITHUB-APP-INSTALLATION-AUTH.md](./GITHUB-APP-INSTALLATION-AUTH.md) 约束：后端只对当前用户已安装、已选择的仓库触发；先验证 Relay 文件的受信 Git blob SHA `33d511a8818bdb8526647dd15782bbb7eca8a940`，再检查 Relay 与固定目标 `verify-project.yml` 均 active。当前 App UI 只允许目标仓库默认分支。Relay workflow_dispatch 可在包含同一受信 Relay 文件的仓库运行；Relay Job 用本次运行短时 GitHub Actions token（仅 Actions write）触发同仓库目标 workflow，不读取全局 Worker `GITHUB_TOKEN`，也不要求每仓库配置 `DISPATCH_TOKEN`。必须核对 HTTP 200（含 workflow_run_id）或历史 HTTP 204，并单独回读目标 Run。
 
 仓库内调用方证据：`.github/workflows/apply-v105.yml` 使用 GitHub API 调用 `controlled-workflow-dispatch-relay.yml/dispatches`，Relay workflow ref 为 `main`，输入为 `target_workflow`、`target_ref`、`target_inputs`。这证明仓库内 workflow 可以直接调用 Relay；不证明 ChatGPT 平台 Connector 或自建 MCP endpoint 暴露相同动作。
 
