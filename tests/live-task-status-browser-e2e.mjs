@@ -149,6 +149,45 @@ try {
   await page.goto(baseUrl, { waitUntil: "domcontentloaded", timeout: 45000 });
   await page.locator("#inp").waitFor({ state: "visible", timeout: 30000 });
   assert.equal(await page.locator("#auth-mask").isVisible().catch(() => false), false, "chat test token must authenticate the real Pages browser session");
+  const modeSwitch = page.locator("#intent-mode-switch");
+  const directModeButton = modeSwitch.locator('[data-exec-mode="direct"]');
+  const planModeButton = modeSwitch.locator('[data-exec-mode="plan"]');
+  await directModeButton.waitFor({state:"visible",timeout:10000});
+  const initialMode = await page.evaluate(() => document.querySelector('#intent-mode-switch [aria-pressed="true"]')?.dataset.execMode);
+  assert.ok(initialMode === "direct" || initialMode === "plan", "exactly one execution mode must be selected on page load");
+  const assertModeControlStyle = async button => button.evaluate(el => {
+    const s = getComputedStyle(el);
+    return {background:s.backgroundColor,borderStyle:s.borderTopStyle,borderWidth:s.borderTopWidth,color:s.color};
+  });
+  const directInitialStyle = await assertModeControlStyle(directModeButton);
+  const planInitialStyle = await assertModeControlStyle(planModeButton);
+  for (const [label, style] of [["Direct",directInitialStyle],["Plan",planInitialStyle]]) {
+    assert.notEqual(style.background, "rgb(0, 0, 0)", label + " must not be hard-coded black");
+    assert.notEqual(style.borderStyle, "none", label + " must retain a visible border");
+    assert.notEqual(style.borderWidth, "0px", label + " must retain a border width");
+  }
+  if (initialMode === "direct") {
+    await planModeButton.click();
+    await page.waitForFunction(() => document.querySelector('#intent-mode-switch [data-exec-mode="plan"]')?.getAttribute("aria-pressed") === "true");
+    assert.equal(await directModeButton.getAttribute("aria-pressed"), "false");
+    assert.equal(await planModeButton.getAttribute("aria-pressed"), "true");
+    await directModeButton.click();
+  } else {
+    await directModeButton.click();
+    await page.waitForFunction(() => document.querySelector('#intent-mode-switch [data-exec-mode="direct"]')?.getAttribute("aria-pressed") === "true");
+    assert.equal(await planModeButton.getAttribute("aria-pressed"), "false");
+    assert.equal(await directModeButton.getAttribute("aria-pressed"), "true");
+    await planModeButton.click();
+  }
+  await page.waitForFunction(mode => document.querySelector('#intent-mode-switch [data-exec-mode="' + mode + '"]')?.getAttribute("aria-pressed") === "true", initialMode);
+  const directPlanVisual = {
+    initial_mode: initialMode,
+    direct: await assertModeControlStyle(directModeButton),
+    plan: await assertModeControlStyle(planModeButton),
+    mode_toggle_verified: true
+  };
+  assert.notEqual(directPlanVisual.direct.background, "rgb(0, 0, 0)");
+  assert.notEqual(directPlanVisual.plan.background, "rgb(0, 0, 0)");
   await page.locator("#header-new").click();
   await page.locator("#inp").waitFor({ state: "visible", timeout: 5000 });
 
@@ -307,6 +346,7 @@ try {
     task_created_server_time: events[0].server_time,
     task_done_server_time: done.server_time,
     display_only: true,
+    direct_plan_visual: directPlanVisual,
     actual_output_characters: outputChars,
     artifact_body_characters: artifactBody.length,
     artifact_card_visible: await visibleAssistant.locator(".art-card").count() > 0,
