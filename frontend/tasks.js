@@ -17,12 +17,11 @@
 
   function gw() { try { return typeof GATEWAY !== "undefined" ? GATEWAY : ""; } catch (e) { return ""; } }
   function api(path, opt) {
-    var f = (typeof authFetch === "function") ? authFetch : function (u, o) {
-      var h = new Headers((o && o.headers) || {}), t = ls("openmanus_token");
-      if (t) h.set("Authorization", "Bearer " + t);
-      return fetch(u, Object.assign({}, o, { headers: h }));
-    };
-    return f(gw() + path, opt || {});
+    if (typeof authFetch === "function") return authFetch(gw() + path, opt || {});
+    if (window.GatewayClient && typeof window.GatewayClient.fetch === "function") {
+      return window.GatewayClient.fetch(path, opt || {});
+    }
+    return Promise.reject(new Error("主聊天认证入口尚未初始化，请刷新页面后重试。"));
   }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
