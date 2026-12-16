@@ -66,6 +66,7 @@ async function appJwt(env) {
 async function githubRequest(path, token, options = {}) {
   const response = await fetch(API + path, {
     method: options.method || "GET",
+    redirect: "error",
     headers: {
       Accept: "application/vnd.github+json",
       Authorization: "Bearer " + token,
