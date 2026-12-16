@@ -2513,21 +2513,7 @@ async function requestReply(c, am) {
   };
   const taskUI = live.taskStatusUI;
   const refreshTaskUI = () => { if (taskUI) taskUI.refresh(); };
-  const taskEventLabel = (type, e) => {
-    const provider = e.provider || "", model = e.model || "";
-    if (type === "task_created") return "任务已创建";
-    if (type === "task_queued") return "任务已进入执行队列";
-    if (type === "model_start") return "正在调用 " + provider + " " + model + "（第 " + (e.attempt || 1) + " 次尝试）";
-    if (type === "model_timeout") return provider + " " + model + " 超时，准备切换";
-    if (type === "model_retry") return provider + " " + model + " 正在重试（第 " + (e.attempt || 1) + " 次）";
-    if (type === "model_error") return provider + " " + model + " 失败：" + (e.error_code || "unknown");
-    if (type === "token_progress") return "已生成 " + (e.chars_written || 0) + " 字";
-    if (type === "task_continue") return "正在续写，已保留 " + (e.chars || 0) + " 字";
-    if (type === "task_done") return "任务完成，共 " + (e.total_chars || e.chars_written || 0) + " 字";
-    if (type === "task_failed") return "任务失败：" + (e.error || "执行未完成");
-    return type;
-  };
-  const onTaskEvent = (type, e) => {
+    const onTaskEvent = (type, e) => {
     if (e && e.task_id && e.task_id !== chatTaskId) return;
     taskLastEventAt = Date.now(); taskStatus.warning = false;
     if (type === "task_done" || type === "task_failed") { taskTerminal = true; if (taskWatch) clearInterval(taskWatch); }
