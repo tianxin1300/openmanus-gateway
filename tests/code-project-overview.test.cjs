@@ -62,7 +62,7 @@ test('P2-OVERVIEW-003: oversized project trees fail closed instead of giving Age
   const api = loadOverview();
   const files = Array.from({ length: 1800 }, (_, i) => 'src/generated/module-' + i + '.js');
   const result = await api.codeProjectOverview(
-    { CODE_OWNER: 'owner', CODE_REPOS: 'owner/app' }, 'owner/app', 'main', { ok: true, files },
+    { installationRepositories: ['owner/app'] }, 'owner/app', 'main', { ok: true, files },
     async () => ({ ok: true, exists: false }), 'owner'
   );
   assert.equal(result.ok, false);
@@ -81,7 +81,7 @@ test('P2-OVERVIEW-007: incomplete GitHub trees fail closed before any documentat
   assert.equal(reads, 0);
 });
 
-test('P2-OVERVIEW-004: repositories outside CODE_REPOS are denied before reading any files', async () => {
+test('P2-OVERVIEW-004: repositories outside GitHub App selection are denied before reading any files', async () => {
   const api = loadOverview();
   let reads = 0;
   const result = await api.codeProjectOverview(
