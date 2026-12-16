@@ -29,6 +29,7 @@ test("GitHub connect touch target disables selection and uses manipulation touch
   assert.match(styles, /#om-github-connect\.om-github-connect-button:active/);
   assert.match(styles, /min-height:\s*30px/);
   assert.match(styles, /#om-github-connect\.om-github-connect-button::before[\s\S]*?inset:\s*-7px 0/);
+  assert.match(styles, /#om-github-connect\.om-github-connect-button[\s\S]*?overflow:\s*visible/);
 });
 
 
