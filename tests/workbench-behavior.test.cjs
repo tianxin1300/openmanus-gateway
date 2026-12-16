@@ -957,7 +957,7 @@ test("WB-PREVIEW-02: Pages preview failure clears the URL and preserves an expli
       id: 123, html_url: "https://github.com/owner/project/actions/runs/123",
       status: "completed", conclusion: "failure", name: "preview-request"
     }] } }),
-    codeTempPreview: () => "https://code-preview.zhineng-et5.pages.dev",
+    codeTempPreview: () => "https://preview-code-preview.zhineng-et5.pages.dev",
     Date
   });
   const record = {
@@ -987,7 +987,7 @@ test("WB-PREVIEW-03: Pages preview success accepts only the generated branch-sco
   const result = await refresh({}, record);
   assert.equal(result.ok, true);
   assert.equal(record.preview_status, "ready");
-  assert.equal(record.preview_url, "https://code-preview.zhineng-et5.pages.dev");
+  assert.equal(record.preview_url, "https://preview-code-preview.zhineng-et5.pages.dev");
 });
 
 test("WB-PREVIEW-04: malformed preview hosts are rejected even when the workflow reports success", async () => {
