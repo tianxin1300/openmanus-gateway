@@ -54,7 +54,7 @@ test("iPad composer toolbar keeps Direct/Plan neutral and reflects the selected 
   assert.ok(composerStyles.includes("background: var(--om-surface-2) !important;"));
   assert.ok(composerStyles.includes("background: var(--om-surface-3) !important;"));
   assert.ok(composerStyles.includes("border: 1px solid var(--om-border-strong) !important;"));
-  assert.doesNotMatch(composerStyles, /#composer-toolbar[\\s\\S]*?background: #000 !important/);
+  assert.doesNotMatch(composerStyles, /#composer-toolbar #intent-mode-switch[\s\S]*?background: #000 !important/);
   assert.ok(html.includes("stores.SessionStore.setExecutionMode(btn.dataset.execMode)"));
   assert.ok(html.includes('btn.setAttribute("aria-pressed", btn.dataset.execMode === mode ? "true" : "false")'));
   assert.ok(html.includes("studio-components.css?v=20261216-ipad-toolbar4"));
