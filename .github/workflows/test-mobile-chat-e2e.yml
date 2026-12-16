@@ -33,7 +33,7 @@ jobs:
       - name: Checkout requested E2E ref
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.ref || 'main' }}
+          ref: ${{ github.event.inputs.ref || github.ref }}
       - name: Restore prepared Playwright tooling without installation
         uses: ./.github/actions/installation-cache
         with:
