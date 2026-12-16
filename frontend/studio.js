@@ -124,7 +124,19 @@
     var inp = document.getElementById("inp");
     if (inp) { if (hint0 === null) hint0 = inp.getAttribute("placeholder") || ""; inp.setAttribute("placeholder", state.on ? "代码模式：说想改什么…" : hint0); }
   }
-  var ghAppPanel = null, ghAppStatus = null, ghAppRepos = [], ghAppSelected = [], ghAppConnected = false, ghAppConnectButton = null;
+  var ghAppPanel = null, ghAppStatus = null, ghAppRepos = [], ghAppSelected = [], ghAppConnected = false, ghAppConnectButton = null, ghAppSavedNotice = null, ghAppSavedNoticeTimer = 0;
+  function ghAppButtonLabel() {
+    return "GitHub 仓库 · 已选 " + ghAppSelected.length + " 个";
+  }
+  function ghAppShowSavedNotice(count) {
+    if (!ghAppSavedNotice) return;
+    ghAppSavedNotice.textContent = "已保存 " + count + " 个仓库";
+    ghAppSavedNotice.hidden = false;
+    clearTimeout(ghAppSavedNoticeTimer);
+    ghAppSavedNoticeTimer = setTimeout(function () {
+      if (ghAppSavedNotice) ghAppSavedNotice.hidden = true;
+    }, 2000);
+  }
   function ghAppMessage(message, href) {
     if (!ghAppStatus) return;
     ghAppStatus.replaceChildren(document.createTextNode(String(message || "")));
@@ -146,7 +158,7 @@
       ghAppRepos = Array.isArray(j.repositories) ? j.repositories : [];
       ghAppSelected = Array.isArray(j.selected_repository_ids) ? j.selected_repository_ids.map(String) : [];
       if (ghAppConnectButton) {
-        ghAppConnectButton.textContent = ghAppConnected ? "GitHub 仓库" : "连接 GitHub";
+        ghAppConnectButton.textContent = ghAppConnected ? ghAppButtonLabel() : "连接 GitHub";
         ghAppConnectButton.setAttribute("aria-expanded", "true");
       }
       if (ghAppPanel) {
@@ -221,8 +233,13 @@
             if (result && result.request_id) detail += " · 请求 ID " + result.request_id;
             throw new Error(detail);
           }
-          ghAppMessage("已保存 " + result.selected_repository_ids.length + " 个仓库的产品内授权选择。");
-          return ghAppRefresh(true);
+          ghAppSelected = Array.isArray(result.selected_repository_ids) ? result.selected_repository_ids.map(String) : ghAppSelected.slice();
+          if (ghAppConnectButton) {
+            ghAppConnectButton.textContent = ghAppButtonLabel();
+            ghAppConnectButton.setAttribute("aria-expanded", "false");
+          }
+          if (ghAppPanel) ghAppPanel.hidden = true;
+          ghAppShowSavedNotice(ghAppSelected.length);
         }).catch(function (error) {
           var detail = error && error.message || String(error);
           ghAppMessage("保存失败：PUT " + saveUrl + "；未获得成功响应。若错误为网络层 Load failed，通常表示浏览器拦截了跨域预检或连接失败。详情：" + detail);
@@ -243,6 +260,7 @@
     if (ghAppConnected) {
       ghAppPanel.hidden = !ghAppPanel.hidden;
       ghAppConnectButton.setAttribute("aria-expanded", ghAppPanel.hidden ? "false" : "true");
+      ghAppConnectButton.textContent = ghAppButtonLabel();
       ghAppMessage(ghAppPanel.hidden ? "GitHub 仓库面板已收起" : "正在刷新 GitHub 授权仓库…");
       if (!ghAppPanel.hidden) ghAppRefresh(false);
       return;
@@ -280,7 +298,14 @@
     ghAppPanel.appendChild(ghAppStatus);
     ghAppConnectButton.addEventListener("click", activateGitHubConnect);
     ghAppConnectButton.addEventListener("touchend", activateGitHubConnect, { passive: false });
-    toolbarBar.appendChild(ghAppConnectButton); toolbarBar.appendChild(ghAppPanel);
+    ghAppSavedNotice = el("div", "om-meta");
+    ghAppSavedNotice.setAttribute("role", "status");
+    ghAppSavedNotice.setAttribute("aria-live", "polite");
+    ghAppSavedNotice.style.cssText = "padding:4px 2px";
+    ghAppSavedNotice.hidden = true;
+    toolbarBar.appendChild(ghAppConnectButton);
+    toolbarBar.appendChild(ghAppSavedNotice);
+    toolbarBar.appendChild(ghAppPanel);
     ghAppResumeAfterInstall();
   }
 
