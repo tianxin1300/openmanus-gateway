@@ -1,99 +1,62 @@
 /**
- * Agent 首页登记区域。
- * 仅渲染当前页面风格下的 Agent Registry；不承载其他首页模块。
+ * Agent 首页保持空白；Agent Registry 只属于开发台 Agent 面板中的独立弹窗。
+ * 聊天首页渲染不得挂载登记簿 UI，也不得接管聊天区的全局事件。
  */
 function workspaceHomeHTML() {
-  const html = `
-    <div id="empty" class="workspace-home workspace-minimal-empty workspace-agent-home">
-      <section id="workspace-agent-panel" aria-labelledby="workspace-agent-title">
-        <header class="workspace-agent-heading">
-          <span class="workspace-agent-kicker">AGENT REGISTRY</span>
-          <h2 id="workspace-agent-title">Agent</h2>
-          <p>登记 Agent 名称、运行协议与能力声明。登记不代表连接成功或具备调度资格。</p>
-        </header>
-        <div class="workspace-registry-layout">
-          <form id="workspace-agent-form" class="workspace-registry-form">
-            <label>Agent 名称
-              <input name="name" maxlength="80" required placeholder="例如：代码审查 Agent">
-            </label>
-            <label>唯一 ID
-              <input name="id" maxlength="64" required pattern="[a-z0-9][a-z0-9._-]{1,63}" placeholder="例如：code-reviewer">
-            </label>
-            <label>运行协议
-              <select name="runtime">
-                <option value="a2a">A2A</option>
-                <option value="mcp">MCP</option>
-                <option value="local">本地 Runtime</option>
-              </select>
-            </label>
-            <label>能力声明
-              <input name="capabilities" required placeholder="代码审查, 测试分析, 文档生成">
-            </label>
-            <label class="workspace-registry-description">说明（可选）
-              <input name="description" maxlength="240" placeholder="Agent 的职责和适用任务">
-            </label>
-            <button type="submit">登记 Agent</button>
-            <p class="workspace-registry-note">仅保存能力声明，不接收远程 URL、API Key 或其他凭据。所有新登记项均为未验证、不可调度。</p>
-          </form>
-          <section class="workspace-registry-results" aria-labelledby="workspace-agent-list-title">
-            <div class="workspace-registry-results-head">
-              <b id="workspace-agent-list-title">已登记的 Agent</b>
-              <button type="button" class="workspace-registry-refresh" id="workspace-agent-refresh">刷新</button>
-            </div>
-            <div id="workspace-agent-list" aria-live="polite">
-              <p class="workspace-registry-empty">正在读取账号下的 Agent 登记…</p>
-            </div>
-            <p id="workspace-agent-feedback" class="workspace-agent-feedback" role="status" aria-live="polite"></p>
-          </section>
-        </div>
-      </section>
-    </div>
-    <style>
-      #workspace-agent-panel { width:min(100%,920px); margin:0 auto; padding:24px 0 32px; color:var(--agg-ink,#f4f4f5); }
-      #workspace-agent-panel .workspace-agent-heading { margin:0 0 18px; }
-      #workspace-agent-panel .workspace-agent-kicker { color:var(--agg-subtle,#71717a); font-size:10px; font-weight:700; letter-spacing:1.15px; }
-      #workspace-agent-panel .workspace-agent-heading h2 { margin:7px 0 5px; color:var(--agg-ink,#f4f4f5); font-size:20px; font-weight:650; letter-spacing:-.25px; }
-      #workspace-agent-panel .workspace-agent-heading p { margin:0; color:var(--agg-muted,#a1a1aa); font-size:12px; line-height:1.65; }
-      #workspace-agent-panel .workspace-registry-layout { grid-template-columns:minmax(0,1fr) minmax(0,1.08fr); gap:12px; }
-      #workspace-agent-panel .workspace-registry-form,
-      #workspace-agent-panel .workspace-registry-results { padding:15px; border:1px solid var(--agg-line,#27272a); border-radius:12px; background:var(--agg-panel,#1c1c1e); box-shadow:none; }
-      #workspace-agent-panel .workspace-registry-form { gap:10px; }
-      #workspace-agent-panel .workspace-registry-form label { color:var(--agg-muted,#a1a1aa); font-size:11px; font-weight:550; }
-      #workspace-agent-panel .workspace-registry-form input,
-      #workspace-agent-panel .workspace-registry-form select { min-height:38px; border:1px solid #3a3a3c; border-radius:8px; background:#121214; color:var(--agg-ink,#f4f4f5); font-size:12px; }
-      #workspace-agent-panel .workspace-registry-form input::placeholder { color:#71717a; }
-      #workspace-agent-panel .workspace-registry-form input:focus,
-      #workspace-agent-panel .workspace-registry-form select:focus { outline:1px solid #71717a; border-color:#71717a; }
-      #workspace-agent-panel .workspace-registry-form>button { min-height:38px; border:1px solid #3a3a3c; border-radius:8px; background:#2c2c2e; color:#f4f4f5; font-size:12px; font-weight:600; box-shadow:none; }
-      #workspace-agent-panel .workspace-registry-form>button:hover,
-      #workspace-agent-panel .workspace-registry-refresh:hover,
-      #workspace-agent-panel .workspace-agent-remove:hover { background:#3a3a3c !important; color:#fff !important; }
-      #workspace-agent-panel .workspace-registry-note { color:var(--agg-subtle,#71717a); font-size:10px; }
-      #workspace-agent-panel .workspace-registry-results-head { border-bottom-color:var(--agg-line,#27272a); }
-      #workspace-agent-panel .workspace-registry-results-head b { color:var(--agg-ink,#f4f4f5); font-size:12px; }
-      #workspace-agent-panel .workspace-registry-refresh,
-      #workspace-agent-panel .workspace-agent-remove { border:1px solid #3a3a3c !important; border-radius:7px !important; background:transparent !important; color:var(--agg-muted,#a1a1aa) !important; box-shadow:none !important; }
-      #workspace-agent-panel .workspace-registry-empty { color:var(--agg-subtle,#71717a); }
-      #workspace-agent-panel .workspace-agent-entry { border-bottom-color:var(--agg-line,#27272a); }
-      #workspace-agent-panel .workspace-agent-entry-main b { color:var(--agg-ink,#f4f4f5); }
-      #workspace-agent-panel .workspace-agent-entry-main>span:not(.workspace-agent-state),
-      #workspace-agent-panel .workspace-agent-entry-main p { color:var(--agg-muted,#a1a1aa); }
-      #workspace-agent-panel .workspace-agent-state { width:auto; padding:0; border-radius:0; background:transparent; color:var(--agg-muted,#a1a1aa); font-size:10px; font-weight:500; }
-      #workspace-agent-panel .workspace-agent-feedback { min-height:0; margin:9px 0 0; color:var(--agg-subtle,#71717a); font-size:10px; line-height:1.5; }
-      #workspace-agent-panel button:disabled { opacity:.55; cursor:wait; }
-      @media (max-width:900px) { #workspace-agent-panel .workspace-registry-layout { grid-template-columns:1fr; } }
-      @media (max-width:520px) {
-        #workspace-agent-panel { padding:14px 0 22px; }
-        #workspace-agent-panel .workspace-registry-form { grid-template-columns:1fr; }
-        #workspace-agent-panel .workspace-registry-form .workspace-registry-description,
-        #workspace-agent-panel .workspace-registry-form>button,
-        #workspace-agent-panel .workspace-registry-note { grid-column:1; }
-        #workspace-agent-panel .workspace-registry-form,
-        #workspace-agent-panel .workspace-registry-results { padding:12px; }
-      }
-    </style>`;
-  Promise.resolve().then(() => workspaceLoadAgentRegistry());
-  return html;
+  return '<div id="empty" class="workspace-home workspace-minimal-empty"></div>';
+}
+
+function workspaceAgentRegistryDialogHTML() {
+  return `
+    <dialog id="workspace-agent-dialog" aria-labelledby="workspace-agent-dialog-title">
+      <style>
+        #workspace-agent-dialog { width:min(760px,calc(100vw - 28px)); max-width:760px; max-height:min(820px,calc(100dvh - 28px)); padding:0; border:1px solid #3a3a3c; border-radius:14px; background:#18181b; color:#f4f4f5; box-shadow:0 24px 80px #0009; }
+        #workspace-agent-dialog::backdrop { background:#0009; }
+        #workspace-agent-dialog .workspace-agent-dialog-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; border-bottom:1px solid #303036; }
+        #workspace-agent-dialog .workspace-agent-dialog-head strong { font-size:14px; }
+        #workspace-agent-dialog button { min-height:34px; padding:6px 11px; border:1px solid #3a3a3c; border-radius:8px; background:#2c2c2e; color:#f4f4f5; font-size:12px; }
+        #workspace-agent-dialog button:hover { background:#3a3a3c; }
+        #workspace-agent-dialog .workspace-agent-dialog-body { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.08fr); gap:12px; max-height:calc(100dvh - 100px); overflow:auto; padding:14px; }
+        #workspace-agent-dialog .workspace-registry-form,#workspace-agent-dialog .workspace-registry-results { min-width:0; padding:13px; border:1px solid #303036; border-radius:10px; background:#202024; }
+        #workspace-agent-dialog .workspace-registry-form { display:grid; gap:9px; align-content:start; }
+        #workspace-agent-dialog label { display:grid; gap:5px; color:#a1a1aa; font-size:11px; }
+        #workspace-agent-dialog input,#workspace-agent-dialog select { width:100%; min-height:36px; padding:7px 9px; border:1px solid #3a3a3c; border-radius:7px; background:#121214; color:#f4f4f5; font-size:12px; }
+        #workspace-agent-dialog input::placeholder { color:#71717a; }
+        #workspace-agent-dialog .workspace-registry-note,#workspace-agent-dialog .workspace-agent-feedback { color:#a1a1aa; font-size:10px; line-height:1.55; }
+        #workspace-agent-dialog .workspace-registry-results-head { display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:9px; border-bottom:1px solid #303036; font-size:12px; }
+        #workspace-agent-dialog #workspace-agent-list { display:grid; gap:8px; padding-top:9px; }
+        #workspace-agent-dialog .workspace-agent-entry { display:flex; justify-content:space-between; gap:10px; padding:9px 0; border-bottom:1px solid #303036; }
+        #workspace-agent-dialog .workspace-agent-entry-main { min-width:0; display:grid; gap:4px; overflow-wrap:anywhere; }
+        #workspace-agent-dialog .workspace-agent-entry-main b { font-size:12px; }
+        #workspace-agent-dialog .workspace-agent-entry-main span,#workspace-agent-dialog .workspace-agent-entry-main p,#workspace-agent-dialog .workspace-registry-empty { margin:0; color:#a1a1aa; font-size:10px; line-height:1.5; }
+        #workspace-agent-dialog .workspace-agent-state { color:#d4d4d8!important; }
+        #workspace-agent-dialog button:disabled { opacity:.55; cursor:wait; }
+        @media(max-width:620px) { #workspace-agent-dialog .workspace-agent-dialog-body { grid-template-columns:1fr; } }
+      </style>
+      <div class="workspace-agent-dialog-head">
+        <strong id="workspace-agent-dialog-title">Agent 登记簿</strong>
+        <button type="button" id="workspace-agent-dialog-close" aria-label="关闭 Agent 登记簿">关闭</button>
+      </div>
+      <div class="workspace-agent-dialog-body">
+        <form id="workspace-agent-form" class="workspace-registry-form">
+          <label>Agent 名称<input name="name" maxlength="80" required placeholder="例如：代码审查 Agent"></label>
+          <label>唯一 ID<input name="id" maxlength="64" required pattern="[a-z0-9][a-z0-9._-]{1,63}" placeholder="例如：code-reviewer"></label>
+          <label>运行协议<select name="runtime"><option value="a2a">A2A</option><option value="mcp">MCP</option><option value="local">本地 Runtime</option></select></label>
+          <label>能力声明<input name="capabilities" required placeholder="代码审查, 测试分析, 文档生成"></label>
+          <label>说明（可选）<input name="description" maxlength="240" placeholder="Agent 的职责和适用任务"></label>
+          <button type="submit">登记 Agent</button>
+          <p class="workspace-registry-note">仅保存能力声明，不接收远程 URL、API Key 或其他凭据。所有新登记项均为未验证、不可调度。</p>
+        </form>
+        <section class="workspace-registry-results" aria-labelledby="workspace-agent-list-title">
+          <div class="workspace-registry-results-head">
+            <b id="workspace-agent-list-title">已登记的 Agent</b>
+            <button type="button" id="workspace-agent-refresh">刷新</button>
+          </div>
+          <div id="workspace-agent-list" aria-live="polite"><p class="workspace-registry-empty">打开登记簿后读取 Agent…</p></div>
+          <p id="workspace-agent-feedback" class="workspace-agent-feedback" role="status" aria-live="polite"></p>
+        </section>
+      </div>
+    </dialog>`;
 }
 
 async function workspaceRegistryRequest(method, body) {
@@ -109,8 +72,8 @@ async function workspaceRegistryRequest(method, body) {
   return data;
 }
 
-async function workspaceLoadAgentRegistry() {
-  const list = document.getElementById("workspace-agent-list");
+async function workspaceLoadAgentRegistry(dialog) {
+  const list = dialog && dialog.querySelector("#workspace-agent-list");
   if (!list) return;
   list.textContent = "正在读取…";
   try {
@@ -157,36 +120,53 @@ async function workspaceLoadAgentRegistry() {
   }
 }
 
-if (typeof document !== "undefined" && typeof window !== "undefined" && !window.__workspaceAgentRegistryBound) {
-  window.__workspaceAgentRegistryBound = true;
-  document.addEventListener("click", async event => {
+function workspaceInitAgentRegistry() {
+  const openButton = document.getElementById("wb-agent-registry-open");
+  if (!openButton || openButton.dataset.registryBound === "true") return;
+  openButton.dataset.registryBound = "true";
+  document.body.insertAdjacentHTML("beforeend", workspaceAgentRegistryDialogHTML());
+  const dialog = document.getElementById("workspace-agent-dialog");
+  if (!dialog) return;
+  const closeButton = dialog.querySelector("#workspace-agent-dialog-close");
+  const close = () => {
+    if (dialog.open) dialog.close();
+    openButton.setAttribute("aria-expanded", "false");
+  };
+  openButton.addEventListener("click", () => {
+    if (!dialog.open) dialog.showModal();
+    openButton.setAttribute("aria-expanded", "true");
+    workspaceLoadAgentRegistry(dialog);
+  });
+  closeButton.addEventListener("click", close);
+  dialog.addEventListener("close", () => openButton.setAttribute("aria-expanded", "false"));
+  dialog.addEventListener("click", async event => {
+    if (event.target === dialog) { close(); return; }
     const target = event.target && event.target.closest ? event.target : null;
-    if (!target) return;
+    if (!target || !dialog.contains(target)) return;
     if (target.id === "workspace-agent-refresh") {
-      const button = target;
-      button.disabled = true;
-      try { await workspaceLoadAgentRegistry(); }
-      finally { button.disabled = false; }
+      target.disabled = true;
+      try { await workspaceLoadAgentRegistry(dialog); }
+      finally { target.disabled = false; }
       return;
     }
     const remove = target.closest("[data-agent-remove]");
     if (remove) {
       if (!confirm("移除这个 Agent 的登记信息？")) return;
       remove.disabled = true;
-      const feedback = document.getElementById("workspace-agent-feedback");
+      const feedback = dialog.querySelector("#workspace-agent-feedback");
       try {
         await workspaceRegistryRequest("DELETE", { id: remove.dataset.agentRemove });
         if (feedback) feedback.textContent = "登记已移除。";
-        await workspaceLoadAgentRegistry();
+        await workspaceLoadAgentRegistry(dialog);
       } catch (error) {
         remove.disabled = false;
         if (feedback) feedback.textContent = "移除失败：" + String(error && error.message || error);
       }
     }
   });
-  document.addEventListener("submit", async event => {
+  dialog.addEventListener("submit", async event => {
     const form = event.target;
-    if (!form || form.id !== "workspace-agent-form") return;
+    if (!form || form.id !== "workspace-agent-form" || !dialog.contains(form)) return;
     event.preventDefault();
     const values = new FormData(form);
     const body = {
@@ -197,18 +177,23 @@ if (typeof document !== "undefined" && typeof window !== "undefined" && !window.
       description: String(values.get("description") || "").trim()
     };
     const submit = form.querySelector('button[type="submit"]');
-    const feedback = document.getElementById("workspace-agent-feedback");
+    const feedback = dialog.querySelector("#workspace-agent-feedback");
     if (submit) submit.disabled = true;
     if (feedback) feedback.textContent = "正在登记…";
     try {
       await workspaceRegistryRequest("POST", body);
       form.reset();
       if (feedback) feedback.textContent = "登记已保存；当前状态为未验证 / 不可调度。";
-      await workspaceLoadAgentRegistry();
+      await workspaceLoadAgentRegistry(dialog);
     } catch (error) {
       if (feedback) feedback.textContent = "登记失败：" + String(error && error.message || error);
     } finally {
       if (submit) submit.disabled = false;
     }
   });
+}
+
+if (typeof document !== "undefined" && typeof window !== "undefined") {
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", workspaceInitAgentRegistry, { once: true });
+  else workspaceInitAgentRegistry();
 }
