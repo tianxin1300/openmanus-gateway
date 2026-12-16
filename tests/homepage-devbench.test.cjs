@@ -18,3 +18,13 @@ test("homepage devbench script parses and registers the open button handler", ()
   assert.match(match[1], /g\(["']wb-open["']\)\.addEventListener\(["']click["']/,
     "the development-workbench button must keep its click handler");
 });
+
+test("homepage render safely handles a missing or failing workspaceHomeHTML helper", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "frontend", "index.html"), "utf8");
+  assert.match(html, /typeof workspaceHomeHTML === ["']function["']/,
+    "homepage render must guard the optional helper before calling it");
+  assert.match(html, /catch \(homeError\)/,
+    "homepage render must catch helper failures so they do not become unhandled promise rejections");
+  assert.match(html, /workspace-minimal-empty/,
+    "homepage render must retain a safe empty-state fallback");
+});
