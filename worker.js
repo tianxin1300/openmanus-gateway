@@ -836,11 +836,22 @@ async function codeWorkbenchBranchCurrent(env, user, repo, options = {}) {
     return { ok: false, status: 403, active: false, repo, branch: record.branch, task_id: codeTaskId(record.task_id), checkpoint_failed: true, manifest_violation: true,
       msg: "当前 Workbench 任务缺少有效的创建时锁定范围清单，已拒绝继续读取、审核、预览或写入；请清理后重新创建任务。" };
   }
-  if (!options.readOnly && record.preview_request_id && record.preview_status === "pending" && record.preview_mode === "pages") {
-    const refreshed = await codeWorkbenchPagesPreviewRefresh(env, record);
-    if (refreshed.ok && refreshed.changed) {
-      await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 });
+  let previewRecordChanged = false;
+  if (record.preview_mode === "pages") {
+    const sameOriginPreview = codeTempPreview(record.branch, repo);
+    if (record.preview_status === "ready" && sameOriginPreview && record.preview_url !== sameOriginPreview) {
+      record.preview_url = sameOriginPreview;
+      previewRecordChanged = true;
     }
+    const lastPreviewRefresh = Date.parse(record.preview_status_updated_at || "");
+    if (record.preview_request_id && record.preview_status === "pending" &&
+        (!Number.isFinite(lastPreviewRefresh) || Date.now() - lastPreviewRefresh >= 5000)) {
+      const refreshed = await codeWorkbenchPagesPreviewRefresh(env, record);
+      if (refreshed.ok && refreshed.changed) previewRecordChanged = true;
+    }
+  }
+  if (previewRecordChanged) {
+    await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 });
   }
 
   return { ok: true, active: true, ...record };

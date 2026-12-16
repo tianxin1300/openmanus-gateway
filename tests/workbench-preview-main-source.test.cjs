@@ -17,4 +17,10 @@ test('Workbench Pages preview always checks out latest main source, never the te
   assert.ok(worker.includes('function codeTempPreview(branch, repo) {'));
   assert.ok(worker.includes('return "https://zhineng-et5.pages.dev";'));
   assert.ok(worker.includes('candidate !== "https://zhineng-et5.pages.dev"'));
+  const currentStart = worker.indexOf("async function codeWorkbenchBranchCurrent(");
+  const currentEnd = worker.indexOf("async function codeWorkbenchBranchCreateUnlocked(", currentStart);
+  const current = worker.slice(currentStart, currentEnd);
+  assert.match(current, /record\.preview_status === "ready"[\s\S]*?record\.preview_url = sameOriginPreview/);
+  assert.match(current, /record\.preview_status === "pending"[\s\S]*?codeWorkbenchPagesPreviewRefresh\(env, record\)/);
+  assert.doesNotMatch(current, /!options\.readOnly && record\.preview_request_id/);
 });
