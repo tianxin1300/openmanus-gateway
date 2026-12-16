@@ -7,6 +7,15 @@ const root = path.resolve(__dirname, "..");
 const studio = fs.readFileSync(path.join(root, "frontend/studio.js"), "utf8");
 const styles = fs.readFileSync(path.join(root, "frontend/studio-components.css"), "utf8");
 
+
+test("GitHub repository state is fetched on every composer initialization, independent of callback query parameters", () => {
+  assert.match(studio, /function ghAppResumeAfterInstall\\(\\)[\\s\\S]*?return ghAppRefresh\\(false\\)/);
+  assert.match(studio, /function ghAppRefresh\\(quiet\\)[\\s\\S]*?api\\("\/api\/github\/app\/status", \\{ cache: "no-store", rawUnauthorized: true \\}\\)/);
+  assert.match(studio, /toolbarBar\\.appendChild\\(ghAppPanel\\);[\\s\\S]*?ghAppResumeAfterInstall\\(\\)/);
+  assert.match(studio, /mountGitHubApp\\(bar\\)/);
+  assert.doesNotMatch(studio, /location\\.search[\\s\\S]{0,300}github_app=connected/);
+});
+
 test("GitHub connect control is a native button with an explicit button type and stable id", () => {
   assert.match(studio, /ghAppConnectButton\s*=\s*el\("button"/);
   assert.match(studio, /ghAppConnectButton\.id\s*=\s*"om-github-connect"/);
