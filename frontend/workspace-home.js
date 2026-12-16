@@ -133,7 +133,7 @@ function workspaceInitAgentRegistry() {
   const closeButton = dialog.querySelector("#workspace-agent-dialog-close");
   const close = () => {
     if (dialog.open) dialog.close();
-    openButton.setAttribute("aria-expanded", "false");
+    openButtons.forEach(button => button.setAttribute("aria-expanded", "false"));
   };
   unboundButtons.forEach(openButton => {
     openButton.addEventListener("click", () => {
