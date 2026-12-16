@@ -2085,3 +2085,18 @@ a, .bub a, .art-md a {
   color: var(--om-ink) !important;
   border: 1px solid var(--om-border-strong) !important;
 }
+
+/* Workbench connection and branch labels remain fully readable; the toolbar scrolls horizontally on narrow screens. */
+#wb-bar #wb-branch,
+#wb-bar #wb-github-state,
+#wb-bar #wb-state {
+  max-width: none !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  white-space: nowrap !important;
+  flex: 0 0 auto !important;
+}
+#wb-bar #wb-github-state {
+  color: var(--om-muted) !important;
+  font-size: 11px !important;
+}
