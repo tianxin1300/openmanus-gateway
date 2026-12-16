@@ -472,13 +472,14 @@ test("mobile workbench shows Pages and Worker logs without a fake terminal and k
   await expect(page.locator("#wb-terminal-command-form")).toHaveCount(0);
   await expect(page.locator("#wb-terminal-tab")).toHaveCount(0);
   await expect(page.locator("#wb-terminal-shortcuts")).toHaveCount(0);
+  const before = historyRequests;
+  await page.locator("#wb-open-logs").click();
+  await expect(page.locator("#wb-logs-dialog")).toBeVisible();
+  await page.locator("#wb-runlogs > summary").click();
   await expect(page.locator("#wb-runlogs")).toBeVisible();
   await expect(page.locator("#wb-runlogs-title")).toContainText("运行日志");
   await expect(page.locator("#wb-pages-run-link")).toBeVisible();
   await expect(page.locator("#wb-worker-run-link")).toBeVisible();
-
-  const before = historyRequests;
-  await page.locator("#wb-open-logs").click();
   await expect.poll(() => historyRequests).toBeGreaterThan(before);
   await expect(page.locator("#wb-history")).toContainText("暂无历史任务记录");
 

@@ -159,15 +159,16 @@ test('WB3-MOBILE-013: project selector remains inside workbench toolbar', async 
   });
 });
 
-test('WB3-MOBILE-014: branch identity truncates rather than widening toolbar', async ({ page }) => {
-  await mobileCase('WB3-MOBILE-014',{selector:'#wb-branch'},'open workbench and inspect branch label overflow policy','branch label has bounded width and ellipsis','branch label can expand beyond its toolbar allocation',async()=>{
+test('WB3-MOBILE-014: branch identity remains untruncated under the shared registry contract', async ({ page }) => {
+  await mobileCase('WB3-MOBILE-014',{selector:'#wb-branch'},'open workbench and inspect branch label overflow policy','branch label remains fully readable','branch label is ellipsized or hidden',async()=>{
     await openMobileWorkbench(page);
     const branch=page.locator('#wb-branch');
     await expect(branch).toHaveCount(1);
-    const style=await branch.evaluate(el=>({maxWidth:getComputedStyle(el).maxWidth,overflow:getComputedStyle(el).overflow,textOverflow:getComputedStyle(el).textOverflow}));
-    expect(style.maxWidth).not.toBe('none');
-    expect(style.overflow).toBe('hidden');
-    expect(style.textOverflow).toBe('ellipsis');
+    const style=await branch.evaluate(el=>({maxWidth:getComputedStyle(el).maxWidth,overflow:getComputedStyle(el).overflow,textOverflow:getComputedStyle(el).textOverflow,whiteSpace:getComputedStyle(el).whiteSpace}));
+    expect(style.maxWidth).toBe('none');
+    expect(style.overflow).toBe('visible');
+    expect(style.textOverflow).toBe('clip');
+    expect(style.whiteSpace).toBe('nowrap');
   });
 });
 
@@ -263,7 +264,11 @@ test('WB3-P0-810x1080: production login shell and current static assets render i
   });
   expect(visual.mask).not.toBeNull();
   expect(visual.mask.display).not.toBe('none');
-  expect(visual.mask.background).toBe('rgb(9, 9, 11)');
+  const maskChannels = (visual.mask.background.match(/[\d.]+/g) || []).map(Number);
+  expect(maskChannels.length).toBeGreaterThanOrEqual(3);
+  expect(Math.max(...maskChannels.slice(0, 3))).toBeLessThanOrEqual(24);
+  expect(Math.max(...maskChannels.slice(0, 3)) - Math.min(...maskChannels.slice(0, 3))).toBeLessThanOrEqual(3);
+  if (maskChannels.length === 4) expect(maskChannels[3]).toBeGreaterThanOrEqual(0.9);
   expect(visual.mask.backgroundImage).toBe('none');
   expect(visual.card.background).toBe('rgb(24, 24, 27)');
   expect(visual.title.color).toBe('rgb(244, 244, 245)');

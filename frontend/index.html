@@ -7364,7 +7364,7 @@ async function previewWorkbenchBranch() {
   if (dirty) { await save(); if (dirty) return; }
   if (activeBranchRecord.preview_status === "ready" && activeBranchRecord.preview_url) {
     window.open(activeBranchRecord.preview_url, "_blank", "noopener");
-    return say("已打开当前主站预览（与聊天页共用登录）。");
+    return say("已打开当前生产站点；页面将按生产站点正常认证。");
   }
   if (activeBranchRecord.preview_status === "pending") {
     say("main 正式来源预览部署中，正在等待真实部署和验证结果…");
