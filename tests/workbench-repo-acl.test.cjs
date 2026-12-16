@@ -72,7 +72,7 @@ test('Workbench GitHub API calls use the user-scoped Installation Token and neve
   assert.match(worker, /codeWorkbenchProjectList\(env, readable\.repos\)/);
 });
 
-test('CodeRunnerDO polls GitHub Actions with the bound user's Installation Token', () => {
+test("CodeRunnerDO polls GitHub Actions with the bound user's Installation Token", () => {
   const start = worker.indexOf('export class CodeRunnerDO');
   const end = worker.indexOf('\nexport default WORKER_DEFAULT', start);
   const source = worker.slice(start, end);
