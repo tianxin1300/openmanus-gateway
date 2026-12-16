@@ -151,7 +151,7 @@ jobs:
                   if not re.fullmatch(r"[0-9]+", str(inputs.get("deployment_id", ""))) or not re.fullmatch(r"[0-9a-f]{32}", str(inputs.get("kv_namespace_id", ""))):
                       raise SystemExit("Worker Preview delete requires deployment_id and kv_namespace_id")
           if lower == "deploy-branch-preview.yml":
-              if set(inputs) - {"ref", "request_id", "preview_branch"} or inputs.get("ref") != ref:
+              if set(inputs) - {"ref", "request_id", "preview_branch"} or not re.fullmatch(r"preview/[A-Za-z0-9._/-]{1,160}", str(inputs.get("ref", ""))):
                   raise SystemExit("Branch Preview requires ref/request_id/optional preview_branch and matching checkout ref")
               if "request_id" in inputs and len(str(inputs["request_id"])) > 160:
                   raise SystemExit("Invalid Branch Preview request ID")
