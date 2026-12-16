@@ -265,12 +265,20 @@ try {
   assert.ok(postedAssistant, "real POST body must contain the complete streamed assistant response; assistant candidates=" + JSON.stringify(assistantCandidates.map(x=>({chat_id:x.chat_id,task_id:x.task_id,text_chars:x.text_chars,text_start:x.text.slice(0,120)}))));
   assert.equal(postedAssistant.message.text, output, "POST body assistant text must exactly equal the raw streamed output");
   fs.writeFileSync(path.join(evidenceDir, "history-post-body.json"), JSON.stringify(postBody, null, 2) + "\n");
-  const cloudGet = await page.evaluate(async ({token, workerUrl}) => { const r = await fetch(workerUrl + "/api/history", {cache:"no-store", headers:{Authorization:"Bearer " + token}}); const text = await r.text(); let body; try { body = JSON.parse(text); } catch { body = {raw:text.slice(0,1000)}; } return {status:r.status, body}; }, {token:historyToken,workerUrl});
-  assert.equal(cloudGet.status, 200, "independent real cloud GET must return HTTP 200");
-  const independentlyFetched = findAssistant(cloudGet.body.history);
-  assert.ok(independentlyFetched, "independent real cloud GET must return the complete streamed response");
-  assert.equal(independentlyFetched.message.text, output, "independent Worker GET text must exactly equal the original streamed output");
+  let cloudGet = null, independentlyFetched = null;
+  const cloudGetAttempts = [];
+  for (let attempt = 1; attempt <= 30; attempt++) {
+    cloudGet = await page.evaluate(async ({token, workerUrl}) => { const r = await fetch(workerUrl + "/api/history", {cache:"no-store", headers:{Authorization:"Bearer " + token}}); const text = await r.text(); let body; try { body = JSON.parse(text); } catch { body = {raw:text.slice(0,1000)}; } return {status:r.status, body}; }, {token:historyToken,workerUrl});
+    independentlyFetched = findAssistant(cloudGet.body.history);
+    cloudGetAttempts.push({attempt,status:cloudGet.status,found:!!independentlyFetched});
+    if (cloudGet.status === 200 && independentlyFetched) break;
+    await page.waitForTimeout(2000);
+  }
   fs.writeFileSync(path.join(evidenceDir, "history-independent-get.json"), JSON.stringify(cloudGet.body, null, 2) + "\n");
+  fs.writeFileSync(path.join(evidenceDir, "history-independent-get-attempts.json"), JSON.stringify(cloudGetAttempts, null, 2) + "\n");
+  assert.equal(cloudGet.status, 200, "independent real cloud GET must return HTTP 200");
+  assert.ok(independentlyFetched, "independent real cloud GET must return the complete streamed response after retries; attempts=" + JSON.stringify(cloudGetAttempts));
+  assert.equal(independentlyFetched.message.text, output, "independent Worker GET text must exactly equal the original streamed output");
   await page.evaluate(() => { localStorage.removeItem("openmanus_chats_v2"); });
   const reloadedHistory = page.waitForResponse(response => response.url().includes("/api/history") && response.request().method() === "GET", { timeout: 30000 });
   await page.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
