@@ -5965,8 +5965,8 @@ async function cHF(q, env, x) {
   return { items };
 }
 function githubRepoSearchResults(repositories, query) {
-  const kw = cCl(String(query || "").replace(/github|仓库|\\brepo\\b|代码库|开源项目|源码/gi, " ").replace(C_FILLER, " ")) || cCl(query, 60);
-  const words = kw.toLowerCase().split(/\\s+/).filter(Boolean);
+  const kw = cCl(String(query || "").replace(/github|仓库|\brepo\b|代码库|开源项目|源码/gi, " ").replace(C_FILLER, " ")) || cCl(query, 60);
+  const words = kw.toLowerCase().split(/\s+/).filter(Boolean);
   const rows = (Array.isArray(repositories) ? repositories : []).filter(repo => {
     const haystack = (String(repo.full_name || "") + " " + String(repo.description || "") + " " + String(repo.language || "")).toLowerCase();
     return !words.length || words.every(word => haystack.includes(word));
@@ -14334,13 +14334,13 @@ async function handle(request, env, ctx) {
             if (!access.ok) await emit("GitHub 未连接：请先在聊天页连接 GitHub App；开发台与聊天页共用这一个授权。");
             else {
               try {
-                const q = /openmanus/i.test(lastText) ? "openmanus" : (lastText.split(/\\s+/).filter(w => w.length > 2 && !/github|搜|查|找|仓库|帮我|一下/i.test(w))[0] || "openmanus");
+                const q = /openmanus/i.test(lastText) ? "openmanus" : (lastText.split(/\s+/).filter(w => w.length > 2 && !/github|搜|查|找|仓库|帮我|一下/i.test(w))[0] || "openmanus");
                 const found = githubRepoSearchResults(access.repositories, q);
-                const lines = found.results.map((x,i) => `${i+1}. ${x.full_name} ★${x.stars} | ${x.language || ""} | ${x.description || ""}\\n   ${x.url}`).join("\\n\\n");
-                await emit(`在 GitHub 已授权仓库中搜索“${q}”（账号 @${access.account.login}），找到 ${found.total} 个，取前 5 个：\\n\\n${lines || "当前 Installation 授权仓库中没有匹配项"}`);
+                const lines = found.results.map((x,i) => `${i+1}. ${x.full_name} ★${x.stars} | ${x.language || ""} | ${x.description || ""}\n   ${x.url}`).join("\n\n");
+                await emit(`在 GitHub 已授权仓库中搜索“${q}”（账号 @${access.account.login}），找到 ${found.total} 个，取前 5 个：\n\n${lines || "当前 Installation 授权仓库中没有匹配项"}`);
               } catch (e) { await emit("GitHub 连接器没调通：" + e.message); }
             }
-            if (wantStream) await write("data: [DONE]\\n\\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
+            if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
             clearInterval(ping); return;
           }
           // v90：选了“Dify Agent”：整句话交给 Dify 主 Agent（它自己决定用搜索 / 待办 / 收藏 / 翻译 / 地图），对话上下文由 Dify 按会话保存
