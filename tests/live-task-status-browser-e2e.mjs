@@ -192,8 +192,8 @@ try {
   }, null, { timeout: 500000 });
   const historyWriteResponse = await historyWrite;
   assert.equal(historyWriteResponse.status(), 200, "completed task must be written to the real account cloud history");
-  await page.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
   const reloadedHistory = page.waitForResponse(response => response.url().includes("/api/history") && response.request().method() === "GET", { timeout: 30000 });
+  await page.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
   await page.locator("#inp").waitFor({ state: "visible", timeout: 30000 });
   await reloadedHistory;
   const persistedTask = page.locator(".row.assistant .bub .task-live").last();
