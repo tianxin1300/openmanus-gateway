@@ -7560,7 +7560,7 @@ async function loadWorkbenchPreviewSnapshot() {
 }
 function workbenchPreviewAssetUrl(value, baseHref, snapshot) {
   const raw = String(value || "").trim();
-  if (!raw || /^(?:data:|blob:|https?:|\\/\\/|#|javascript:|mailto:)/i.test(raw)) return raw;
+  if (!raw || /^(?:data:|blob:|https?:|\/\/|#|javascript:|mailto:)/i.test(raw)) return raw;
   const normalized = raw.startsWith("/") ? raw.slice(1) : raw;
   const url = new URL(normalized, baseHref);
   const commitRoot = new URL("https://raw.githubusercontent.com/" + snapshot.repo + "/" + snapshot.commitSha + "/");
@@ -7577,19 +7577,28 @@ function workbenchPreviewAssetUrl(value, baseHref, snapshot) {
 function srcdocOf(code, snapshot) {
   const baseHref = "https://raw.githubusercontent.com/" + snapshot.repo + "/" + snapshot.commitSha + "/frontend/";
   const doc = new DOMParser().parseFromString(String(code || ""), "text/html");
-  if (doc.querySelector("#auth-mask")) doc.querySelector("#auth-mask").remove();
+  const authMask = doc.querySelector("#auth-mask");
+  if (authMask) authMask.remove();
   if (doc.body) doc.body.classList.remove("auth-locked");
   doc.querySelectorAll("link[href],script[src],img[src],source[src],video[poster],audio[src],track[src],embed[src],object[data],input[src]").forEach(element => {
     const attr = element.hasAttribute("href") ? "href" : element.hasAttribute("src") ? "src" : element.hasAttribute("poster") ? "poster" : "data";
     const original = element.getAttribute(attr);
-    if (!original || /^(?:data:|blob:|https?:|\\/\\/|#|javascript:|mailto:)/i.test(original.trim())) return;
+    if (!original || /^(?:data:|blob:|https?:|\/\/|#|javascript:|mailto:)/i.test(original.trim())) return;
     element.setAttribute(attr, workbenchPreviewAssetUrl(original, baseHref, snapshot));
   });
+  doc.querySelectorAll("[srcset]").forEach(element => {
+    const rewritten = element.getAttribute("srcset").split(",").map(candidate => {
+      const parts = candidate.trim().split(/\s+/);
+      if (parts[0] && !/^data:/i.test(parts[0])) parts[0] = workbenchPreviewAssetUrl(parts[0], baseHref, snapshot);
+      return parts.join(" ");
+    }).join(", ");
+    element.setAttribute("srcset", rewritten);
+  });
   doc.querySelectorAll("[style]").forEach(element => {
-    element.setAttribute("style", element.getAttribute("style").replace(/url\\(\\s*(['"]?)([^'")]+)\\1\\s*\\)/gi, (whole, quote, url) => "url('" + workbenchPreviewAssetUrl(url, baseHref, snapshot) + "')"));
+    element.setAttribute("style", element.getAttribute("style").replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (whole, quote, url) => "url('" + workbenchPreviewAssetUrl(url, baseHref, snapshot) + "')"));
   });
   doc.querySelectorAll("style").forEach(style => {
-    style.textContent = style.textContent.replace(/url\\(\\s*(['"]?)([^'")]+)\\1\\s*\\)/gi, (whole, quote, url) => "url('" + workbenchPreviewAssetUrl(url, baseHref, snapshot) + "')");
+    style.textContent = style.textContent.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (whole, quote, url) => "url('" + workbenchPreviewAssetUrl(url, baseHref, snapshot) + "')");
   });
   const base = doc.createElement("base");
   base.href = baseHref;
@@ -7602,7 +7611,43 @@ function srcdocOf(code, snapshot) {
   sourceMeta.name = "om-workbench-preview-source";
   sourceMeta.content = snapshot.repo + "@" + snapshot.branch + "#" + snapshot.commitSha;
   head.appendChild(sourceMeta);
-  return "<!doctype html>\\n" + doc.documentElement.outerHTML;
+  return "<!doctype html>\n" + doc.documentElement.outerHTML;
+}
+async function renderPreview() {
+  if (!ed) return;
+  const renderId = ++workbenchPreviewRenderSequence;
+  updateWorkbenchPreviewSource();
+  const code = String(ed.get() || "");
+  if (!code.trim()) {
+    g("wb-preview").srcdoc = "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{height:100%;margin:0}body{display:grid;place-items:center;background:#09090b;color:#a1a1aa;font:13px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}</style><body>暂无预览</body></html>";
+    syncLocalTaskPreview();
+    return;
+  }
+  if (/\.html?$/i.test(FILE)) {
+    try {
+      const snapshot = await loadWorkbenchPreviewSnapshot();
+      if (renderId !== workbenchPreviewRenderSequence) return;
+      const expectedHtmlSha = snapshot.fileShas[FILE];
+      if (!expectedHtmlSha || expectedHtmlSha !== curSha) throw new Error("当前编辑 HTML 的 Blob SHA 与所选 Git commit 不一致；请重新读取该文件后再预览。");
+      g("wb-preview").srcdoc = srcdocOf(code, snapshot);
+      const meta = g("wb-preview-source");
+      if (meta) {
+        const label = "本地编辑器预览 · " + snapshot.repo + "@" + snapshot.branch + " · " + FILE + " · " + String(curSha || "").slice(0, 12) + " · Git commit " + snapshot.commitSha.slice(0, 12);
+        meta.textContent = label;
+        meta.title = label + " · HTML Blob SHA: " + String(curSha || "未知");
+      }
+    } catch (error) {
+      if (renderId !== workbenchPreviewRenderSequence) return;
+      const message = String(error && error.message || error).replace(/[<>&]/g, "");
+      g("wb-preview").srcdoc = "<!doctype html><meta charset='utf-8'><body style='margin:0;padding:18px;background:#18181b;color:#fca5a5;font:13px/1.6 sans-serif'><strong>预览装配失败</strong><p>" + message + "</p><p>未回退到生产资源；请修复资源读取或 SHA 不一致问题后刷新。</p></body>";
+      const meta = g("wb-preview-source");
+      if (meta) { meta.textContent = "预览失败 · 未加载生产资源"; meta.title = message; }
+    }
+  } else {
+    const escaped = code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    g("wb-preview").srcdoc = "<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{margin:0;padding:14px;background:#09090b;color:#f4f4f5}pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font:12px/1.6 ui-monospace,monospace}</style><pre>" + escaped + "</pre>";
+  }
+  syncLocalTaskPreview();
 }
 function updateWorkbenchPreviewSource() {
   const meta = g("wb-preview-source");
