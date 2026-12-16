@@ -7577,6 +7577,8 @@ function workbenchPreviewAssetUrl(value, baseHref, snapshot) {
 function srcdocOf(code, snapshot) {
   const baseHref = "https://raw.githubusercontent.com/" + snapshot.repo + "/" + snapshot.commitSha + "/frontend/";
   const doc = new DOMParser().parseFromString(String(code || ""), "text/html");
+  if (doc.querySelector("#auth-mask")) doc.querySelector("#auth-mask").remove();
+  if (doc.body) doc.body.classList.remove("auth-locked");
   doc.querySelectorAll("link[href],script[src],img[src],source[src],video[poster],audio[src],track[src],embed[src],object[data],input[src]").forEach(element => {
     const attr = element.hasAttribute("href") ? "href" : element.hasAttribute("src") ? "src" : element.hasAttribute("poster") ? "poster" : "data";
     const original = element.getAttribute(attr);
@@ -7594,7 +7596,7 @@ function srcdocOf(code, snapshot) {
   const head = doc.head || doc.documentElement.insertBefore(doc.createElement("head"), doc.documentElement.firstChild);
   head.insertBefore(base, head.firstChild);
   const previewMode = doc.createElement("script");
-  previewMode.textContent = 'window.__OM_WORKBENCH_PREVIEW__=true;window.__OM_WORKBENCH_PREVIEW_BASE_ORIGIN__="https://raw.githubusercontent.com";document.addEventListener("DOMContentLoaded",function(){var mask=document.getElementById("auth-mask");if(mask)mask.remove();if(document.body)document.body.classList.remove("auth-locked");},{once:true});(function(){var nativeFetch=window.fetch.bind(window);window.fetch=function(input,init){var raw=typeof input==="string"?input:(input&&input.url)||String(input||"");var target;try{target=new URL(raw,document.baseURI);}catch(error){return Promise.reject(error);}var blockedHost=/^(?:openmanus-gateway|my-github-mcp)\\.tianxinyuan881\\.workers\\.dev$|^zhineng-et5\\.pages\\.dev$/i.test(target.hostname);var blockedPath=/^\\/(?:api(?:\\/|$)|agg(?:\\/|$)|v1(?:\\/|$)|health(?:\\/|$)|login(?:\\/|$)|register(?:\\/|$)|debug(?:\\/|$)|openmanus_tools\\.(?:yaml|yml)$)/.test(target.pathname);if(blockedHost||(target.origin==="https://raw.githubusercontent.com"&&blockedPath)){return Promise.resolve(new Response(JSON.stringify({ok:false,error:"preview_api_unavailable",message:"本地预览不连接生产 Gateway、Pages 或 GitHub MCP"}),{status:503,headers:{"Content-Type":"application/json"}}));}return nativeFetch(input,init);};})();';
+  previewMode.textContent = 'window.__OM_WORKBENCH_PREVIEW__=true;window.__OM_WORKBENCH_PREVIEW_BASE_ORIGIN__="https://raw.githubusercontent.com";(function(){var nativeFetch=window.fetch.bind(window);window.fetch=function(input,init){var raw=typeof input==="string"?input:(input&&input.url)||String(input||"");var target;try{target=new URL(raw,document.baseURI);}catch(error){return Promise.reject(error);}var blockedHost=/^(?:openmanus-gateway|my-github-mcp)\\.tianxinyuan881\\.workers\\.dev$|^zhineng-et5\\.pages\\.dev$/i.test(target.hostname);var blockedPath=/^\\/(?:api(?:\\/|$)|agg(?:\\/|$)|v1(?:\\/|$)|health(?:\\/|$)|login(?:\\/|$)|register(?:\\/|$)|debug(?:\\/|$)|openmanus_tools\\.(?:yaml|yml)$)/.test(target.pathname);if(blockedHost||(target.origin==="https://raw.githubusercontent.com"&&blockedPath)){return Promise.resolve(new Response(JSON.stringify({ok:false,error:"preview_api_unavailable",message:"本地预览不连接生产 Gateway、Pages 或 GitHub MCP"}),{status:503,headers:{"Content-Type":"application/json"}}));}return nativeFetch(input,init);};})();';
   head.insertBefore(previewMode, base.nextSibling);
   const sourceMeta = doc.createElement("meta");
   sourceMeta.name = "om-workbench-preview-source";
@@ -7627,6 +7629,8 @@ async function renderPreview() {
     try {
       const snapshot = await loadWorkbenchPreviewSnapshot();
       if (renderId !== workbenchPreviewRenderSequence) return;
+      const expectedHtmlSha = snapshot.fileShas[FILE];
+      if (!expectedHtmlSha || expectedHtmlSha !== curSha) throw new Error("当前编辑 HTML 的 Blob SHA 与所选 Git commit 不一致；请重新读取该文件后再预览。");
       g("wb-preview").srcdoc = srcdocOf(code, snapshot);
       const meta = g("wb-preview-source");
       if (meta) {
@@ -7830,6 +7834,7 @@ window.addEventListener("message", e => {
 
 /* ---------------- 读 / 写 index.html ---------------- */
 async function loadFile() {
+  workbenchPreviewSnapshot = null; workbenchPreviewSnapshotKey = ""; workbenchPreviewSnapshotPromise = null;
   say("正在从 " + REPO.repo + "@" + REPO.branch + " 读取 " + FILE + " …");
   try {
     const r = await mcpGet(FILE);
@@ -7918,6 +7923,8 @@ async function save() {
     if (!ns) { try { const r = await mcpGet(FILE); ns = r.sha || null; } catch (_) {} }
     if (!ns) throw new Error("保存请求已完成，但无法确认新文件 SHA；请重新读取文件后再继续。");
     curSha = ns; dirty = false;
+    workbenchPreviewSnapshot = null; workbenchPreviewSnapshotKey = ""; workbenchPreviewSnapshotPromise = null;
+    renderPreview();
     say(auditSaved ? ("已保存到临时分支 " + REPO.branch + "（" + new Date().toLocaleTimeString() + "），main 未改变") : ("文件已保存，但操作者审计记录未同步：" + (auditWarning || "请保留当前状态并重试刷新"))); note(auditSaved ? "已保存到临时分支" : "已保存，但审计记录待补写");
     await Promise.all([loadWorkbenchChanges(), loadWorkbenchTree()]);
   } catch (e) { say("保存失败：" + e.message, true); }
