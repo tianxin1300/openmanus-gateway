@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
+const githubApp = fs.readFileSync(path.join(__dirname, '..', 'github-app.js'), 'utf8');
 function between(startToken, endToken) {
   const start = worker.indexOf(startToken), end = worker.indexOf(endToken, start);
   assert.ok(start >= 0 && end > start, 'expected Worker source boundary: ' + startToken);
@@ -29,17 +30,23 @@ test('CEGRESS-001: credential-bearing provider, maps, connectors and task-monito
     ['Dify application key', between('async function difyChat0(', '\nasync function')],
     ['Coze bot token', between('const probeCoze = async', '\n  const probeSource = async')],
     ['Figma token', between('if (path === "/api/connectors/figma/execute"', '\n    // Screenshot proxy')],
-    ['GitHub connector PAT', between('if (path === "/api/connectors/github/execute" && request.method === "POST")', '\n    // ---- v24 Figma')],
+    ['GitHub App connector authorization', between('async function cGithub(', '\nasync function cArxiv')],
     ['Worker Actions monitor PAT', between('const listed = await fetch(base + "/actions/workflows/"', '\n      } catch (error)')]
   ];
   for (const [name, source] of checks) {
     if (name === 'Coze bot token') {
       assert.match(source, /modelProviderFetch\(/, 'Coze must use the shared provider transport, which enforces redirect:error');
     } else {
-      assert.match(source, /redirect:\s*"error"/, name + ' must reject redirects');
+      if (name === 'GitHub App connector authorization') {
+        assert.match(source, /githubAppAccess\(env, x && x\.user\)/, 'GitHub connector must use the current user's Installation');
+        assert.doesNotMatch(source, /GH_PAT|fetch\(/, 'GitHub connector must not use a PAT or direct unauthenticated search');
+      } else assert.match(source, /redirect:\s*"error"/, name + ' must reject redirects');
     }
   }
   assert.match(between('async function modelProviderFetch(', '\nasync function getGroqModel('), /redirect:\s*"error"/, 'shared provider transport must reject redirects');
+  const appRequest = githubApp.slice(githubApp.indexOf('async function githubRequest('), githubApp.indexOf('\nasync function appJwt', githubApp.indexOf('async function githubRequest(')));
+  assert.match(appRequest, /redirect:\s*"error"/, 'GitHub App token and repository requests must reject redirects');
+  assert.match(worker, /codeGhHeaders\(access\.token\)/, 'Workbench API calls must use Installation Tokens');
   assert.match(worker, /TrustedClientToken=.*redirect:\s*"error"/s, 'Bing speech token requests must reject redirects');
 });
 
