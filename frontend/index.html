@@ -7609,7 +7609,11 @@ function srcdocOf(code) {
   const base = doc.createElement("base");
   base.href = baseHref;
   const head = doc.head || doc.documentElement.insertBefore(doc.createElement("head"), doc.documentElement.firstChild);
-  head.insertBefore(base, head.firstChild);
+  const csp = doc.createElement("meta");
+  csp.httpEquiv = "Content-Security-Policy";
+  csp.content = "default-src 'none'; script-src 'unsafe-inline' https://raw.githubusercontent.com; style-src 'unsafe-inline' https://raw.githubusercontent.com; img-src data: https://raw.githubusercontent.com; font-src data: https://raw.githubusercontent.com; media-src data: https://raw.githubusercontent.com; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri https://raw.githubusercontent.com";
+  head.insertBefore(csp, head.firstChild);
+  head.insertBefore(base, csp.nextSibling);
   const previewMode = doc.createElement("script");
   previewMode.textContent = 'window.__OM_WORKBENCH_PREVIEW__=true;window.__OM_WORKBENCH_PREVIEW_BASE_ORIGIN__="https://raw.githubusercontent.com";(function(){var nativeFetch=window.fetch.bind(window);window.fetch=function(input,init){var raw=typeof input==="string"?input:(input&&input.url)||String(input||"");var target;try{target=new URL(raw,document.baseURI);}catch(error){return Promise.reject(error);}var blockedHost=/^(?:openmanus-gateway|my-github-mcp)\\.tianxinyuan881\\.workers\\.dev$|^zhineng-et5\\.pages\\.dev$/i.test(target.hostname);var blockedPath=/^\\/(?:api(?:\\/|$)|agg(?:\\/|$)|v1(?:\\/|$)|health(?:\\/|$)|login(?:\\/|$)|register(?:\\/|$)|debug(?:\\/|$)|openmanus_tools\\.(?:yaml|yml)$)/.test(target.pathname);if(blockedHost||(target.origin==="https://raw.githubusercontent.com"&&blockedPath)){return Promise.resolve(new Response(JSON.stringify({ok:false,error:"preview_api_unavailable",message:"本地预览不连接生产 Gateway、Pages 或 GitHub MCP"}),{status:503,headers:{"Content-Type":"application/json"}}));}return nativeFetch(input,init);};})();';
   head.insertBefore(previewMode, base.nextSibling);
