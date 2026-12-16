@@ -337,7 +337,7 @@ async function callback(request, env, url) {
     const destination = String(env.GITHUB_APP_FRONTEND_URL || "https://zhineng-et5.pages.dev").replace(/\/$/, "");
     return Response.redirect(destination + "/?github_app=connected", 302);
   } catch (error) {
-    return new Response("GitHub App installation could not be verified: " + String(error.message || "request failed").slice(0, 240), { status: error.status || 502 });
+    return new Response("GitHub App installation could not be verified: " + String(error.message || "request failed").slice(0, 900), { status: error.status || 502 });
   }
 }
 async function status(env, user) {
