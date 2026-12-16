@@ -494,7 +494,7 @@ jobs:
               codeDeleteConfirmation: body => !!(body && body.confirm_delete === true),
               codeWorkbenchBranchKey: () => 'e2e-workbench-record',
               codeHistoryLoad: async () => history,
-              codeHistorySave: async (_env, _user, rows) => { history = rows; },
+              codeHistorySave: async (_env, _user, rows) => { history.splice(0, history.length, ...rows); },
               codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'),
               codePathProtected: path => /(^|\/)\.git(?:\/|$)|(^|\/)\.env(?:$|[.\/])|(^|\/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(?:\/|$)|(^|\/)(?:id_rsa|id_ed25519|id_ecdsa|credentials\.json|service-account[^/]*\.json)$|\.(?:pem|p12|pfx|key|keystore|jks)$|(^|\/)[^/]*\.(?:secret|token|credentials)(?:\.[^/]*)?$|_\.key|_token_|_secret[^/]*$/i.test(String(path || '')),
               codeGhApi: ghApi,
