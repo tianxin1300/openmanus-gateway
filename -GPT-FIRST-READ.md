@@ -38,7 +38,17 @@
 
 > 本节是最近一次已核实的交接快照，不得当作永久状态。开始新任务时，先读取当前 main SHA、相关 workflow 最新 Run 和下列权威记录，再更新本节；不得沿用过期 Run 状态。
 
-### 当前正在验收：线上聊天 SSE 实时任务状态
+### 最新交付：GitHub App 仓库选择保存后自动收起（2026-12-16）
+
+- 当前主线实现 SHA：`7f10a582fac0d27409710025091e6cd49495c2be`；当前 main 最新文档 SHA：`c5f9e9dd83654efc3540c591e2715a48ee2280a9`。
+- 已修复 `frontend/studio.js` 保存成功后调用 `ghAppRefresh(true)` 强制重新展开的问题；现在成功保存后按钮显示“GitHub 仓库 · 已选 N 个”，面板自动收起，同一工具栏显示“已保存 N 个仓库”2 秒后消失，标签继续双向切换。
+- 回归测试：`tests/github-app-touch-target.test.cjs`；Verify Run [49691660283](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49691660283) success（`npm test` / `npm run build`）。
+- Worker Version `65518128-ccdd-4fd2-8570-8a1c11fe4879`，Deployment `b0994d0e-7f7d-4cb8-8978-e93df83217d3`，Worker Run [49691817879](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49691817879) success。
+- Pages Deployment `d46a9195-6b9f-4cdb-87f9-c095835c1215`，Production stage success；Pages Run [49691867158](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49691867158) success。
+- Relay Runs：[Worker 49691796869](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49691796869)、[Pages 49691849688](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49691849688)，均 success。
+- 用户待在 iPad 实测：保存后自动收起、2 秒提示、点击仓库标签可展开/收起。自动化通过不等于 iPad 实机通过。
+
+### 历史验收：线上聊天 SSE 实时任务状态（保留原始记录）
 
 - **当前主线：** `main`；本次交接文档提交：`b8af92a2de9cf35e1d1337ea04bea460448b54d6`；浏览器诊断脚本最新提交：`13adfee971c7cdb4511b3e99860cdb48fb03b6cb`（此前修复 `chatResponses` 未定义引用的提交为 `a2209b6970a19821ff93d8482bc3d72fabd2dfef`）。
 - **已实现并已部署的业务代码：** SSE 任务事件与长任务流式输出，相关业务提交 `fc6daccbd71c05b76f8e3af4edce313096315dd7`。Worker 部署 Run `49580302955`；Pages 部署 Run `49580427283`。本轮仅修改浏览器测试脚本，**不得因测试脚本修改而重新部署 Worker/Pages**。
