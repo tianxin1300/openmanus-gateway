@@ -149,7 +149,7 @@ test('TSP-070: actual Worker verify route fails closed on configured task-store 
     async delete(key) { data.delete(String(key)); },
     async list({ prefix = '' } = {}) { return { keys: [...data.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })) }; }
   };
-  const env = { KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'owner/app', GH_PAT: 'test-only' };
+  const env = appEnv({ KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'legacy/not-authoritative' }, kv);
   const originalFetch = globalThis.fetch;
   globalThis.fetch = withAppFetch(async () => { githubCalls++; return new Response('{}', { status: 204 }); });
   const request = (body) => new Request('https://worker.test/api/code/verify', { method: 'POST', headers: { Authorization: 'Bearer owner-token', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -370,7 +370,7 @@ test('TSP-073: actual Worker reject-file reports partial completion when task au
     CODE_CLAIMS: lockNamespace, CODE_RUNNER: lockNamespace
   }, kv);
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (input, init = {}) => {
+  globalThis.fetch = withAppFetch(async (input, init = {}) => {
     const url = String(input), method = String(init.method || 'GET').toUpperCase();
     if (method === 'GET' && url.includes('/git/ref/heads/')) {
       return new Response(JSON.stringify({ object: { sha: 'a'.repeat(40) } }), {
