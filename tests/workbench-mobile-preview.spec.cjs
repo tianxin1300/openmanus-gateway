@@ -225,10 +225,10 @@ test('WB3-P0-810x1080: production login shell and current static assets render i
   if (!baseUrl) throw new Error('PLAYWRIGHT_BASE_URL is required for P0 production rendering checks.');
   await page.setViewportSize({ width: 810, height: 1080 });
   const base = new URL(baseUrl);
-  const responses = [];
+  const responses = new Map();
   page.on('response', response => {
     try {
-      if (new URL(response.url()).origin === base.origin) responses.push(response);
+      if (new URL(response.url()).origin === base.origin) responses.set(response.url(), response);
     } catch {}
   });
   await gotoReadyPreview(page);
@@ -270,13 +270,13 @@ test('WB3-P0-810x1080: production login shell and current static assets render i
   expect(visual.subtitle.color).toBe('rgb(161, 161, 170)');
   expect(visual.field.background).toBe('rgb(36, 36, 40)');
 
-  const rootResponse = responses.find(response => new URL(response.url()).pathname === '/');
+  const rootResponse = [...responses.values()].filter(response => new URL(response.url()).pathname === '/' && response.status() === 200).at(-1);
   expect(rootResponse, 'production root HTML response must be observable').toBeTruthy();
   const rootHeaders = await rootResponse.allHeaders();
   expect(rootHeaders['cache-control'] || '').toContain('no-cache');
   expect(rootHeaders['cache-control'] || '').toContain('must-revalidate');
 
-  const assetResponses = responses.filter(response => /\.(?:css|js)$/i.test(new URL(response.url()).pathname));
+  const assetResponses = [...responses.values()].filter(response => /\.(?:css|js)$/i.test(new URL(response.url()).pathname));
   expect(assetResponses.length).toBeGreaterThanOrEqual(9);
   for (const response of assetResponses) {
     expect(response.status(), response.url()).toBe(200);

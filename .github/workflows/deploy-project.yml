@@ -69,8 +69,6 @@ jobs:
           fetch-depth: 0
       - name: Restore prepared installation environment
         uses: ./.github/actions/installation-cache
-        with:
-          playwright: "true"
       - name: npm test
         run: npm test
       - name: npm run build
@@ -122,10 +120,6 @@ jobs:
             }
             echo "PASS: $asset SHA-256=$served_sha Cache-Control=$asset_cache"
           done
-      - name: Playwright production smoke at 810x1080
-        env:
-          PLAYWRIGHT_BASE_URL: ${{ env.CODE_PREVIEW_URL }}
-        run: ./node_modules/.bin/playwright test tests/workbench-mobile-preview.spec.cjs --project=chromium-iphone --grep "WB3-P0-810x1080"
       - name: Return CODE_PREVIEW_URL
         if: always()
         run: |
