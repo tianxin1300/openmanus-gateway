@@ -2517,3 +2517,13 @@ The Connector → Relay → cleanup workflow path is proven for preview. Actual 
 **验收边界**
 - 已完成：代码提交 main、全套 `npm test`、`npm run build`、Worker/Pages 生产部署。
 - 待完成：用户在 iPad 只刷新聚合体后确认真实用户态 status 显示已安装及两个仓库列表/勾选状态。自动化测试使用隔离 mock Installation，不冒充用户线上状态。当前会话不能读取用户的登录 Token，因此不能从外部代替用户取得其私有 `/api/github/app/status` JSON；前端已显示服务端真实响应摘要。
+
+
+## 2026-12-16 — 已安装 GitHub App 的用户重新绑定（代码已验证，部署待完成）
+
+- 旧问题：产品用户 state 曾生成，但前端直跳 App 安装/更新页；对已安装 App，更新仓库范围不会保证重新执行 OAuth callback，导致 Installation ID 没有写入该聚合体用户 KV。
+- 修复：认证 POST `/api/github/app/install` 创建产品用户 state + 单次 launch ticket；浏览器先导航 Worker `GET /api/github/app/install?ticket=...`，Worker 消耗 ticket 后再 302 到 GitHub OAuth authorize。callback 用 code 换临时 user token，核验 `/user` 和 `/user/installations` 中该用户可访问的正确 App Installation，再读取实时仓库并写入当前产品用户 KV。已安装 Installation 可直接绑定，无需卸载重装。没有 Installation 时保留首次安装 fallback。
+- 修改：`github-app.js`、`worker.js`、`frontend/studio.js`、`tests/github-app-installation.test.cjs`。Connect 按钮触摸处理器未改。
+- 验证：main 代码 SHA `5c1daa3064ce299dc9db5cdad361216833f4b373`；Run [49679079001](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49679079001) success；npm test 1195 passed、0 failed、0 skipped；npm run build success。
+- 未改：GitHub/Cloudflare Token、API_BASE、Worker secrets/bindings。未新建分支/PR。
+- 未完成：本次修复的 Worker 和 Pages 生产部署，以及用户 iPad 单次 Connect GitHub 实测；不能把前一轮状态刷新版本的部署凭证套用到本次代码。

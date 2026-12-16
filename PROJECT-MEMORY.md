@@ -721,3 +721,16 @@ Docs-only commit `243bb1785165fed30e8e61647c940d8a7464ffab` appends the precedin
 - Relay Runs：Worker `49676990109`、Pages `49677000121`，均 success。
 - 本轮未修改 Connect 按钮触摸修复、`API_BASE`、`GITHUB_TOKEN`、Worker bindings 或 GitHub App secrets。
 - 待 iPad 只刷新页面后验收。真实用户态 status 响应受聚合体用户 Token 保护，不能由外部无认证请求替代；前端现在会显示真实响应摘要。不得把自动化 mock 测试当作用户真实 Installation 结果。
+
+
+## 2026-12-16 — GitHub App 已安装账号重新绑定：Worker 中转 OAuth（本轮修复）
+
+- **根因修正：** 之前 Connect 已经通过认证的 POST 创建用户绑定 state，但把浏览器直接送到 GitHub App `/installations/new`。对于已经安装的 App，GitHub 页面可能只更新仓库范围，不会重新触发 OAuth callback，因此产品用户 KV 始终没有 Installation 绑定。不能把“App 已安装”误认为“聚合体用户已绑定”。
+- **新流程：** 前端认证 POST `/api/github/app/install`；Worker 为当前聚合体用户创建 10 分钟一次性 OAuth state 与独立一次性 launch ticket，并返回本 Worker 的 `/api/github/app/install?ticket=...`。浏览器先导航到 Worker；Worker 消耗 launch ticket 后 302 到 GitHub App OAuth `/login/oauth/authorize`，显式带上已登记的 Worker callback URL 和 state。这样浏览器跳转不需要携带原聚合体 Bearer Token，也不会把用户绑定逻辑留在前端。
+- **已有 Installation 无需卸载重装：** OAuth callback 交换短期 user access token，核验 GitHub 用户身份并读取 `GET /user/installations`，只接受当前 GitHub 用户可访问且 `app_id` 匹配的现有 Installation；再用 App JWT/Installation Token 重新读取授权仓库，将 Installation ID、账户身份和仓库 ID 快照写入当前聚合体用户隔离 KV。临时 user token 不持久化。多 Installation 不猜测，返回冲突错误。
+- **首次安装兼容：** 若 OAuth 身份下尚无该 App Installation，callback 才转到 App 安装页，并为后续 OAuth callback 创建新的用户绑定 state；callback URL 在两阶段之间保留。安装完成后走同一验证/绑定逻辑。
+- **安全与边界：** launch ticket 与 OAuth state 均为随机 256-bit、KV 仅存 SHA-256 key、10 分钟 TTL、单次消费；callback 校验 state 和 GitHub API 的用户/应用/Installation 归属。仓库列表继续以 GitHub 实时 Installation API 为准，产品端选择和 Default Deny 规则不变。没有修改 Token、API_BASE、secrets、Worker bindings 或 Connect 按钮 touch/click 处理器。
+- **改动文件：** `github-app.js`、`worker.js`、`frontend/studio.js`、`tests/github-app-installation.test.cjs`。
+- **代码 SHA：** `5c1daa3064ce299dc9db5cdad361216833f4b373`。L1/L2 全套 `npm test`：1195 passed / 0 failed / 0 skipped；`npm run build` success。验证 Run [49679079001](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49679079001) success。
+- **部署状态：** 本次 OAuth 中转修复尚未部署；须以随后 Worker Version、Pages Deployment 和目标 workflow Run 的真实结果更新此交接，不得沿用前一次状态刷新版本的部署 ID。
+- **待实机验收：** 用户在 iPad 点一次 Connect GitHub，预期路径为聚合体 → Worker `/api/github/app/install` → GitHub OAuth → Worker callback → 聚合体。对已安装 App 不应再出现安装/更新仓库页；回到 Pages 后刷新，状态应显示已安装及实时授权仓库列表。当前聊天无法读取用户登录态私有 status JSON，必须以 iPad 实际页面为准。

@@ -102,3 +102,22 @@ Relay 自身使用该仓库 Actions Job 自动生成的短时 `github.token`（�
 - Pages deploy Run：`49677016956` success；Pages Deployment `ee8ce85e-7a2f-4cf6-b997-4b0b899f68e2`，production deploy stage success。
 - Relay Runs：Worker `49676990109`；Pages `49677000121`；均 success。
 - 仍待用户在 iPad 只刷新页面，核对真实用户态 status 显示和仓库列表。当前会话没有用户的产品登录 Token，不能代替用户读取私有 status JSON；不要把 mock 测试返回冒充用户真实 Installation 记录。
+
+
+## 8. 已安装 App 的重新授权与一键绑定（2026-12-16）
+
+**不要把 GitHub App 安装状态当作聚合体用户绑定状态。** App 已安装时，重新打开 `/apps/<slug>/installations/new` 可能只进入仓库范围更新页，不一定重新发出 OAuth callback。已有 Installation 的连接入口应走 GitHub App 的 OAuth web application flow：
+
+1. 聚合体登录用户向 Worker 认证 POST `/api/github/app/install`。
+2. Worker 写入产品用户绑定的随机 state，并生成单次 launch ticket；响应中的 URL 指向 Worker 自己的 `GET /api/github/app/install?ticket=...`。
+3. 浏览器导航到 Worker，Worker 校验并消费 ticket，再 302 到 `https://github.com/login/oauth/authorize`，包含 GitHub App Client ID、登记的 Worker Callback URL 和 state。
+4. Worker callback 交换 code，读取 GitHub 用户身份和 `/user/installations`，只选择该 GitHub 用户确实可访问且 app_id 匹配的 Installation；然后验证 Installation 详情、签发短期 Installation Token、读取实时仓库清单，并写入发起流程的聚合体用户 KV。
+5. 对已存在的唯一 Installation，这个过程直接完成绑定，无需卸载或重新安装 App。若该 GitHub 用户没有此 App 的 Installation，callback 才继续到 App 安装页并保留 callback URL/state，供首次安装完成后复用同一 callback。
+
+launch ticket 和 OAuth state 分离，避免浏览器跨站导航丢失聚合体 Bearer Token；二者随机生成、短 TTL、单次消费。GitHub user access token 仅用于 callback 身份核验，不持久化。多 Installation 时拒绝猜测。前端仍保留原 Connect 按钮触摸处理，不改 API_BASE、secrets 或 Token。
+
+- 实现文件：`github-app.js`、`worker.js`、`frontend/studio.js`；回归测试：`tests/github-app-installation.test.cjs`。
+- 代码 SHA：`5c1daa3064ce299dc9db5cdad361216833f4b373`；全套 1195 tests passed，build success；验证 Run [49679079001](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49679079001)。
+- 本次修复尚待 Worker/Pages 新版本部署和 iPad 一键真实授权验收。
+
+GitHub 官方流程依据：GitHub App 可使用 OAuth web application flow 取得用户 access token；授权 URL 使用 `/login/oauth/authorize`，回调返回 code/state，之后通过 `/user/installations` 确认该用户可访问的 App Installation。参见 <https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app>。

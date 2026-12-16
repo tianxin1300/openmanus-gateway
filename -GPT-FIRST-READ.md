@@ -90,3 +90,12 @@
 - Relay Runs：Worker [49676990109](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49676990109) success；Pages [49677000121](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49677000121) success。
 - 本轮未修改 Connect 按钮触摸代码、`GITHUB_TOKEN`、GitHub App secrets、Worker bindings 或 `API_BASE`。
 - **待验收：** 用户只需在 iPad 刷新聚合体，不需要再次点击 Connect GitHub。真实用户态 status JSON 由该用户的登录会话保护；本会话没有用户的登录 Token，不能从外部伪造/读取该私有响应。前端现在会直接显示真实服务端响应摘要，需以用户刷新后看到的“服务端状态”及两个仓库名称为准。
+
+
+### 当前任务交接：GitHub App 已安装账号重新绑定（2026-12-16）
+
+- 现行实现先由已登录聚合体用户 POST `/api/github/app/install` 创建 state + 单次 launch ticket，再导航到 Worker `GET /api/github/app/install?ticket=...`；Worker 校验 ticket 后 302 到 GitHub App OAuth authorize。callback 用 OAuth user identity + `/user/installations` 验证现有 Installation，并绑定到发起请求的产品用户；已有 Installation 无需卸载/重装。无 Installation 才走首次安装 fallback。
+- 变更文件：`github-app.js`、`worker.js`、`frontend/studio.js`、`tests/github-app-installation.test.cjs`。Connect 按钮触摸事件处理未修改。
+- 代码 SHA：`5c1daa3064ce299dc9db5cdad361216833f4b373`；验证 Run [49679079001](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49679079001) success；1195 tests passed / 0 failed / 0 skipped；build success。
+- 当前尚未部署本次新 OAuth 流程。部署 Worker/Pages 后提供新的 Version/Deployment/Run IDs，再由用户在 iPad 只点一次 Connect GitHub 验收；不能声称用户真实 Installation 已绑定，需看其登录态 status 页面。
+- GitHub 官方说明：GitHub App 支持 OAuth web application flow，授权后 callback 返回 code/state，再以用户 token 查询其可访问的 App Installations：<https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app>。
