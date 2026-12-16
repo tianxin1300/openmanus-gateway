@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'frontend/index.html'), 'utf8');
@@ -53,4 +54,35 @@ test('Workbench preview iframe remains opaque-origin and does not receive parent
   assert.match(source, /__OM_WORKBENCH_PREVIEW__=true/);
   assert.doesNotMatch(source, /openmanus_token/);
   assert.doesNotMatch(source, /Authorization/);
+});
+test('Workbench preview asset resolver verifies Blob SHA and rejects production or floating branch URLs', () => {
+  const start = html.indexOf('function workbenchPreviewAssetUrl(value, baseHref, snapshot)');
+  const end = html.indexOf('function srcdocOf(code)', start);
+  assert.ok(start >= 0 && end > start);
+  const context = { URL };
+  vm.runInNewContext(html.slice(start, end) + '\\nglobalThis.resolvePreviewAsset = workbenchPreviewAssetUrl;', context);
+  const commitSha = 'a'.repeat(40);
+  const blobSha = 'b'.repeat(40);
+  const snapshot = {
+    repo: 'tianxin1300/openmanus-gateway',
+    commitSha,
+    fileShas: { 'frontend/visual-system.css': blobSha }
+  };
+  const base = 'https://raw.githubusercontent.com/tianxin1300/openmanus-gateway/' + commitSha + '/frontend/';
+  assert.equal(
+    context.resolvePreviewAsset('/visual-system.css?v=' + blobSha, base, snapshot),
+    base + 'visual-system.css?v=' + blobSha
+  );
+  assert.throws(
+    () => context.resolvePreviewAsset('/visual-system.css?v=' + 'c'.repeat(40), base, snapshot),
+    /预览资源版本不匹配/
+  );
+  assert.throws(
+    () => context.resolvePreviewAsset('https://raw.githubusercontent.com/tianxin1300/openmanus-gateway/main/frontend/visual-system.css', base, snapshot),
+    /不属于固定 Git commit/
+  );
+  assert.throws(
+    () => context.resolvePreviewAsset('https://zhineng-et5.pages.dev/visual-system.css', base, snapshot),
+    /预览禁止加载生产/
+  );
 });
