@@ -70,13 +70,17 @@ test('P2-MEM-003: memory is also isolated between users within the same reposito
   assert.doesNotMatch(otherUser, /USER_ONE_ONLY/);
 });
 
-test('P2-MEM-004: repositories outside CODE_REPOS cannot read or write project memory', async () => {
+test('P2-MEM-004: project memory helpers are scoped by user/repo and chat entry gates access through the App Installation', async () => {
   const { api, env, writes } = createMemoryHarness();
-  const result = await api.codeMemoryAppend(env, 'user-1', 'owner/denied', { text: 'DENIED_CONTEXT' });
+  await api.codeMemoryAppend(env, 'user-1', 'owner/denied', { text: 'INSTALLATION_SCOPED_CONTEXT' });
   const prompt = await api.codeMemoryPrompt(env, 'user-1', 'owner/denied');
-  assert.equal(result, null);
-  assert.doesNotMatch(prompt, /DENIED_CONTEXT/);
-  assert.equal(writes.length, 0);
+  assert.match(prompt, /INSTALLATION_SCOPED_CONTEXT/);
+  assert.equal(writes.length, 1);
+  const start = worker.indexOf('async function codeChatEntry(');
+  const end = worker.indexOf('// 前端带 stream:true', start);
+  const entry = worker.slice(start, end);
+  assert.match(entry, /codeRepoReadableList\(env, user\)/);
+  assert.ok(entry.indexOf('codeRepoReadableList') < entry.indexOf('codeAssist('));
 });
 
 test('P2-MEM-005: each repository keeps its own newest 20 memory entries', async () => {
@@ -97,7 +101,7 @@ test('P2-MEM-006: code-assist routes confirmation, user and AI memory through th
   const end = worker.indexOf('const CODE_PROJECTS =', start);
   assert.ok(start >= 0 && end > start);
   const codeAssist = worker.slice(start, end);
-  assert.match(codeAssist, /const memRepo = d\.repo \|\| String\(env\.CODE_REPOS/);
+  assert.match(codeAssist, /const memRepo = d\.repo \|\| \(Array\.isArray\(env\.__codeGithubRepos\)/);
   assert.match(codeAssist, /codeMemoryPrompt\(env, user, memRepo\)/);
   assert.equal((codeAssist.match(/codeMemoryAppend\(env, user, memRepo,/g) || []).length, 3);
   assert.doesNotMatch(codeAssist, /codeMemoryAppend\(env, user, \{/);
