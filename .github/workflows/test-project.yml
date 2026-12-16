@@ -566,7 +566,7 @@ jobs:
               if (!result.ok || !result.branch_deleted) throw new Error(`Full Worker workbench merge failed against real GitHub API: ${result.msg}`);
               if (workbenchRecord !== null) throw new Error('Successful workbench merge did not clear its branch record');
               if (!history.length || history[0].actor !== 'github-actions-e2e' || history[0].commit_sha !== result.commit_sha) {
-                throw new Error('Workbench merge history did not record the authenticated actor and resulting commit');
+                throw new Error('Workbench merge history did not record the authenticated actor and resulting commit: ' + JSON.stringify({ history_length: history.length, first_history_row: history[0] || null, expected_actor: 'github-actions-e2e', expected_commit_sha: result.commit_sha || '' }));
               }
               const target = await github.rest.git.getRef({ owner, repo, ref: `heads/${baseBranch}` });
               if (target.data.object.sha !== result.commit_sha) throw new Error('Target ref does not point to the Worker workbench merge commit');

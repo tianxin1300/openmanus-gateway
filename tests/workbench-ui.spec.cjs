@@ -460,7 +460,7 @@ test("failed renamed-file rejection keeps the row retryable after restoring its 
   await expect(row).toHaveCount(0);
 });
 
-test("mobile workbench shows Pages and Worker logs without a fake terminal and keeps editor/logs in the visual viewport", async ({ page }) => {
+test("mobile workbench opens Pages and Worker logs in a bounded dialog without a fake terminal", async ({ page }) => {
   const state = fixtures();
   await installApiFixtures(page, state);
   let historyRequests = 0;
@@ -474,8 +474,9 @@ test("mobile workbench shows Pages and Worker logs without a fake terminal and k
   await expect(page.locator("#wb-terminal-shortcuts")).toHaveCount(0);
   const before = historyRequests;
   await page.locator("#wb-open-logs").click();
-  await expect(page.locator("#wb-logs-dialog")).toBeVisible();
-  await page.locator("#wb-runlogs > summary").click();
+  const dialog = page.locator("#wb-logs-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveJSProperty("open", true);
   await expect(page.locator("#wb-runlogs")).toBeVisible();
   await expect(page.locator("#wb-runlogs-title")).toContainText("运行日志");
   await expect(page.locator("#wb-pages-run-link")).toBeVisible();
@@ -486,33 +487,34 @@ test("mobile workbench shows Pages and Worker logs without a fake terminal and k
   const fitsViewport = async () => page.evaluate(() => {
     const wb = document.querySelector("#wb");
     const editor = document.querySelector("#wb-editor");
+    const dialog = document.querySelector("#wb-logs-dialog");
     const logs = document.querySelector("#wb-runlogs");
     const wbRect = wb.getBoundingClientRect();
     const editorRect = editor.getBoundingClientRect();
+    const dialogRect = dialog.getBoundingClientRect();
     const logsRect = logs.getBoundingClientRect();
     const viewport = window.visualViewport;
     const height = Math.max(240, viewport ? viewport.height : window.innerHeight);
     const top = Math.max(0, viewport ? viewport.offsetTop : 0);
     const toolbar = document.querySelector("#wb-bar").getBoundingClientRect();
-    const result = {
+    return {
       all: Math.abs(wbRect.top - top) <= 2
         && Math.abs(wbRect.height - height) <= 2
         && toolbar.height <= 58
         && editorRect.height >= 80
+        && dialog.open
+        && dialogRect.top >= top - 1
+        && dialogRect.bottom <= top + height + 1
         && logsRect.height >= 90
-        && editorRect.bottom <= logsRect.top + 2
-        && logsRect.bottom <= wbRect.bottom + 2,
+        && logsRect.top >= dialogRect.top
+        && logsRect.bottom <= dialogRect.bottom + 1,
       toolbarHeight: toolbar.height,
       workbenchHeight: wbRect.height,
       visualHeight: height,
       editorHeight: editorRect.height,
-      logsHeight: logsRect.height,
-      editorBottom: editorRect.bottom,
-      logsTop: logsRect.top,
-      logsBottom: logsRect.bottom,
-      workbenchBottom: wbRect.bottom
+      dialogHeight: dialogRect.height,
+      logsHeight: logsRect.height
     };
-    return result;
   });
   await expect.poll(fitsViewport).toMatchObject({ all: true });
   await page.setViewportSize({ width: 390, height: 360 });
@@ -520,7 +522,6 @@ test("mobile workbench shows Pages and Worker logs without a fake terminal and k
   await page.setViewportSize({ width: 390, height: 640 });
   await expect.poll(fitsViewport).toMatchObject({ all: true });
 });
-
 test("merged history recovery remains retryable after reload without a second GitHub merge", async ({ page }) => {
   const state = fixtures();
   state.mergePartialFailure = "merged_history_failed";
