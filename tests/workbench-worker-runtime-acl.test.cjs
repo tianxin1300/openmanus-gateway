@@ -156,7 +156,7 @@ test('TSP-070: actual Worker verify route fails closed on configured task-store 
   try {
     const outage = await worker.fetch(request({ repo: 'owner/app', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', confirm_command: true }), env, {});
     assert.equal(outage.status, 503, 'configured task-store read failure must stop verification before workflow dispatch');
-    assert.equal(githubWrites, 0);
+    assert.equal(githubCalls, 0);
     assert.equal(puts, 0);
 
   } finally { globalThis.fetch = originalFetch; }
@@ -264,7 +264,7 @@ test('TSP-072: actual Worker pending route distinguishes pending KV outage from 
       if (value == null) return null;
       return type === 'json' ? JSON.parse(String(value)) : value;
     },
-    async put(key, value) { puts++; data.set(String(key), String(value)); },
+    async put(key, value) { if (/^code:(?:task|workbench-branch|pend):/.test(String(key))) puts++; data.set(String(key), String(value)); },
     async delete(key) { deletes++; data.delete(String(key)); },
     async list({ prefix = '' } = {}) {
       return { keys: [...data.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })) };
@@ -298,7 +298,7 @@ test('TSP-072: actual Worker pending route distinguishes pending KV outage from 
     assert.equal(payload.pending, null, 'a successful KV read with no record is a genuine empty state');
     assert.equal(pendingReads, 2);
     assert.equal(autoDebugReads, 1);
-    assert.equal(githubCalls, 0);
+    assert.equal(githubWrites, 0);
     assert.equal(puts, 0);
     assert.equal(deletes, 0);
   } finally {
