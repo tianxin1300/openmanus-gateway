@@ -1032,15 +1032,29 @@ test("Workbench srcdoc preview keeps an opaque origin, pins its resource base, a
   ].join("");
   await installApiFixtures(page, state);
 
+  const previewAssetResponses = [];
+  await page.route("https://raw.githubusercontent.com/**", async route => {
+    const url = new URL(route.request().url());
+    const expectedBlob = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    if (url.pathname.endsWith("/frontend/visual-system.css") && url.searchParams.get("v") === expectedBlob) {
+      previewAssetResponses.push({ url: url.href, status: 200 });
+      return route.fulfill({ status: 200, contentType: "text/css", body: "#fixture-ready { color: rgb(1, 2, 3); }" });
+    }
+    previewAssetResponses.push({ url: url.href, status: 404 });
+    return route.fulfill({ status: 404, body: "unexpected preview asset" });
+  });
+
   let codeFileRequests = 0;
   let mcpRequests = 0;
   let gatewayRequests = 0;
+  let productionPagesRequests = 0;
   page.on("request", request => {
     try {
       const url = new URL(request.url());
       if (url.pathname === "/api/code/file") codeFileRequests++;
       if (url.hostname === "my-github-mcp.tianxinyuan881.workers.dev") mcpRequests++;
       if (url.hostname === "openmanus-gateway.tianxinyuan881.workers.dev") gatewayRequests++;
+      if (url.hostname === "zhineng-et5.pages.dev") productionPagesRequests++;
     } catch {}
   });
 
@@ -1067,11 +1081,17 @@ test("Workbench srcdoc preview keeps an opaque origin, pins its resource base, a
     const mcpText = await mcp.text();
     const gateway = await fetch("https://openmanus-gateway.tianxinyuan881.workers.dev/api/health");
     const gatewayText = await gateway.text();
+    const pages = await fetch("https://zhineng-et5.pages.dev/");
+    const pagesText = await pages.text();
     return {
       preview: window.__OM_WORKBENCH_PREVIEW__ === true,
       origin: location.origin,
       base: document.querySelector("base")?.href || "",
       baseOrigin: window.__OM_WORKBENCH_PREVIEW_BASE_ORIGIN__ || "",
+      sourceIdentity: document.querySelector('meta[name="om-workbench-preview-source"]')?.content || "",
+      csp: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content || "",
+      stylesheet: document.querySelector('link[rel="stylesheet"]')?.href || "",
+      fixtureColor: getComputedStyle(document.querySelector("#fixture-ready")).color,
       localToken: readToken(window),
       parentToken: readToken(window.parent),
       authMaskExists: !!document.querySelector("#auth-mask"),
@@ -1080,7 +1100,9 @@ test("Workbench srcdoc preview keeps an opaque origin, pins its resource base, a
       mcpStatus: mcp.status,
       mcpText,
       gatewayStatus: gateway.status,
-      gatewayText
+      gatewayText,
+      pagesStatus: pages.status,
+      pagesText
     };
   });
 
@@ -1088,6 +1110,11 @@ test("Workbench srcdoc preview keeps an opaque origin, pins its resource base, a
   expect(result.origin).toBe("null");
   expect(result.base).toBe("https://raw.githubusercontent.com/" + REPO + "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/frontend/");
   expect(result.baseOrigin).toBe("https://raw.githubusercontent.com");
+  expect(result.sourceIdentity).toBe(REPO + "@" + BRANCH + "#" + "a".repeat(40));
+  expect(result.stylesheet).toBe(result.base + "visual-system.css?v=" + "b".repeat(40));
+  expect(result.fixtureColor).toBe("rgb(1, 2, 3)");
+  expect(previewAssetResponses).toEqual([{ url: result.stylesheet, status: 200 }]);
+  expect(result.csp).toContain("connect-src 'none'");
   expect(result.localToken).toBe("SecurityError");
   expect(result.parentToken).toBe("SecurityError");
   expect(result.authMaskExists).toBe(false);
@@ -1097,5 +1124,7 @@ test("Workbench srcdoc preview keeps an opaque origin, pins its resource base, a
   expect(result.mcpText).toContain('"preview_api_unavailable"');
   expect(result.gatewayStatus).toBe(503);
   expect(result.gatewayText).toContain('"preview_api_unavailable"');
-  expect({ codeFileRequests, mcpRequests, gatewayRequests }).toEqual(before);
+  expect(result.pagesStatus).toBe(503);
+  expect(result.pagesText).toContain('"preview_api_unavailable"');
+  expect({ codeFileRequests, mcpRequests, gatewayRequests, productionPagesRequests }).toEqual({ ...before, productionPagesRequests: 0 });
 });
