@@ -4109,7 +4109,7 @@ async function codeSearchEvidence(env, user, repo, taskIdValue, queryValue) {
     if (!env.EGRESS || typeof env.EGRESS.fetch !== "function") {
       throw new Error("受控外联网关 EGRESS 未配置，拒绝直接抓取搜索结果来源");
     }
-    const connectorResult = await runConnectors(["searchpool"], query, env);
+    const connectorResult = await runConnectors(["searchpool"], query, env, user);
     const pool = (connectorResult && connectorResult.results || []).find(item => item && item.id === "searchpool");
     const rawItems = pool && Array.isArray(pool.items) ? pool.items.slice(0, 8) : [];
     for (const item of rawItems) {
@@ -5964,12 +5964,24 @@ async function cHF(q, env, x) {
   for (const m of hits.slice(items.length ? 1 : 0, 5)) { const mid = m.id || m.modelId; if (mid) items.push({ title: mid, url: "https://huggingface.co/" + mid, extra: `下载量：${m.downloads ?? "?"}｜点赞：${m.likes ?? "?"}｜许可证：${lic(m) || "未标注"}` }); }
   return { items };
 }
+function githubRepoSearchResults(repositories, query) {
+  const kw = cCl(String(query || "").replace(/github|仓库|\\brepo\\b|代码库|开源项目|源码/gi, " ").replace(C_FILLER, " ")) || cCl(query, 60);
+  const words = kw.toLowerCase().split(/\\s+/).filter(Boolean);
+  const rows = (Array.isArray(repositories) ? repositories : []).filter(repo => {
+    const haystack = (String(repo.full_name || "") + " " + String(repo.description || "") + " " + String(repo.language || "")).toLowerCase();
+    return !words.length || words.every(word => haystack.includes(word));
+  }).sort((a,b) => Number(b.stargazers_count || 0) - Number(a.stargazers_count || 0));
+  return { total: rows.length, results: rows.slice(0,5).map(repo => ({
+    full_name: repo.full_name, description: repo.description, stars: repo.stargazers_count,
+    forks: repo.forks_count, language: repo.language, url: repo.html_url || ("https://github.com/" + repo.full_name),
+    license: repo.license || "未标注"
+  })) };
+}
 async function cGithub(q, env, x) {
-  const pat = String(env.GH_PAT || "").trim(); if (!pat) throw new ConnErr("GH_PAT 没有配置", 500);
-  const kw = cCl(String(x.qEn).replace(/github|仓库|\brepo\b|代码库|开源项目|源码/gi, " ").replace(C_FILLER, " ")) || cCl(x.qEn, 60);
-  const { r, j } = await cGet(`https://api.github.com/search/repositories?q=${cEu(kw)}&per_page=5`, { headers: { Authorization: "Bearer " + pat, Accept: "application/vnd.github+json" }, redirect: "error" });
-  if (!r.ok) throw new ConnErr("GitHub API 返回 " + r.status, r.status);
-  return { items: (j.items || []).map((p) => ({ title: p.full_name, url: p.html_url, extra: `★${p.stargazers_count}｜forks ${p.forks_count}｜${p.language || "?"}｜许可证：${(p.license && p.license.spdx_id) || "未标注"}｜${cCl(p.description, 120)}` })) };
+  const access = await githubAppAccess(env, x && x.user);
+  if (!access.ok) throw new ConnErr(access.msg || "当前用户尚未连接 GitHub App", access.status || 403);
+  const found = githubRepoSearchResults(access.repositories, x && x.qEn || q);
+  return { items: found.results.map(repo => ({ title: repo.full_name, url: repo.url, extra: `★${repo.stars}｜forks ${repo.forks}｜${repo.language || "?"}｜许可证：${repo.license}｜${cCl(repo.description, 120)}` })), note: "仅搜索当前用户 GitHub App Installation 已授权仓库（" + access.account.login + "），不访问未授权仓库。" };
 }
 async function cArxiv(q, env, x) {
   const idm = q.match(/\b(\d{4}\.\d{4,5})(?:v\d+)?\b|\b([a-z-]+(?:\.[A-Z]{2})?\/\d{7})\b/);
@@ -6794,7 +6806,7 @@ async function cMarginalia(q) {
 }
 const CONNECTORS = {
   huggingface: { name: "HuggingFace", group: "authority", env: "HF_TOKEN", run: cHF, academic: true },
-  github: { name: "GitHub", group: "authority", env: "GH_PAT", run: cGithub, academic: true },
+  github: { name: "GitHub", group: "authority", run: cGithub, academic: true },
   arxiv: { name: "arXiv", group: "authority", run: cArxiv, academic: true },
   semantic: { name: "Semantic Scholar", group: "authority", run: cS2, academic: true },
   openalex: { name: "OpenAlex", group: "authority", run: cOpenAlex, academic: true },
@@ -6917,8 +6929,8 @@ function routeConnectors(t, env) {
   return ids.slice(0, 8);
 }
 const cGroupName = (g) => (CONN_GROUPS.find((x) => x.id === g) || {}).title || g;
-async function runConnectors(ids, text, env) {
-  const x = { qEn: text };
+async function runConnectors(ids, text, env, user = "") {
+  const x = { qEn: text, user: String(user || "") };
   if (cIsCJK(text) && ids.some((i) => CONNECTORS[i] && CONNECTORS[i].academic) && !cDoi(text)) { try { const en = await mtText(env, cKeywords(text), "en"); if (en && en.trim()) x.qEn = cCl(en, 160); } catch {} }
   const out = await Promise.all(ids.filter((i) => CONNECTORS[i]).map(async (id) => {
     const c = CONNECTORS[id], base = { id, name: c.name, group: c.group, web: !!c.web, label: c.label || "", items: [], note: "", error: "" };
@@ -7491,7 +7503,7 @@ async function execTaskPrompt(t, env, user, executionContext = null) {
     try {
       if (q.length <= 300 && !/```/.test(q)) {
         const cids = routeConnectors(q, env);
-        if (cids.length) { connRes = await runConnectors(cids, q, env); msgs = mergeSys(msgs, connSystem(connRes)); }
+        if (cids.length) { connRes = await runConnectors(cids, q, env, user); msgs = mergeSys(msgs, connSystem(connRes)); }
       }
     } catch {}
     const cognitive = await agentContextBuild(env, {
@@ -12963,7 +12975,7 @@ async function handle(request, env, ctx) {
       const q = String(b.q || b.query || "").slice(0, 300); if (!q) return json({ ok: false, msg: "缺少 q" }, 400);
       const ids = (Array.isArray(b.ids) ? b.ids : b.id ? [b.id] : routeConnectors(q, env)).filter((i) => CONNECTORS[i]).slice(0, 8);
       if (!ids.length) return json({ ok: true, ids: [], results: [], msg: "这句话没有匹配到任何连接器" });
-      const res = await runConnectors(ids, q, env);
+      const res = await runConnectors(ids, q, env, user);
       return json({ ok: true, ids, results: res.results, translated: res.translated, footer: connFooter(res, q) });
     }
     // ---- 搜索：DuckDuckGo + Wikipedia，免费不用 Key ----
@@ -14396,7 +14408,7 @@ async function handle(request, env, ctx) {
             if (b.connectors !== false && !hotCtx && lastText.length <= 300 && !/【文件[:：]/.test(lastText) && !/```/.test(lastText)) {
               const cids = routeConnectors(lastText, env);
               if (cids.length) {
-                connRes = await runConnectors(cids, lastText, env); msgs2 = mergeSys(msgs2, connSystem(connRes));
+                connRes = await runConnectors(cids, lastText, env, lmUser); msgs2 = mergeSys(msgs2, connSystem(connRes));
                 // 实时搜索结果不自动写入“我的资料”；保存只能由用户主动操作并确认。
               }
             }
