@@ -58,8 +58,9 @@ test("composer toolbar is a swipeable single row and keeps each control at its f
   assert.match(styles, /#composer-toolbar #om-code-bar > \*[\s\S]*?flex:\s*0 0 auto !important/);
   assert.match(styles, /#composer-toolbar \.intent-router-controls[\s\S]*?display:\s*inline-flex !important/);
   assert.match(styles, /#composer-toolbar \.om-hint[\s\S]*?display:\s*none !important/);
-  assert.match(styles, /#composer-toolbar #intent-mode-switch > button[\s\S]*?background:\s*#000 !important[\s\S]*?color:\s*#fff !important/);
-  assert.match(styles, /#composer-toolbar #intent-mode-switch > button[\s\S]*?border:\s*0 !important/);
+  assert.match(styles, /#composer-toolbar #intent-mode-switch > button[\\s\\S]*?background:\\s*var\\(--om-surface-2\\) !important[\\s\\S]*?color:\\s*var\\(--om-ink\\) !important/);
+  assert.match(styles, /#composer-toolbar #intent-mode-switch > button\\[aria-pressed="true"\\][\\s\\S]*?background:\\s*var\\(--om-surface-3\\) !important/);
+  assert.match(styles, /#composer-toolbar #intent-mode-switch > button[\\s\\S]*?border:\\s*1px solid var\\(--om-border-strong\\) !important/);
   assert.match(studio, /"GitHub 仓库 " \+ selectedCount/);
   assert.doesNotMatch(studio, /om-github-count-badge/);
 });
