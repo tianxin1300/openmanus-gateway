@@ -154,7 +154,7 @@ try {
   assert.equal(historyResponse.status(), 200, "real account cloud history must be readable; no /api/history mock is allowed");
   const initialHistory = await historyResponse.json();
   assert.ok(Array.isArray(initialHistory.history), "real cloud history response must contain history[]");
-  await page.locator("#new").click();
+  await page.locator("#header-new").click();
   await page.locator("#inp").waitFor({ state: "visible", timeout: 5000 });
 
   const taskLive = page.locator(".row.assistant .bub .task-live").last();
@@ -190,28 +190,6 @@ try {
     const panel = document.querySelector(".row.assistant .bub .task-live .task-live-panel");
     return panel && /任务完成，共\s*\d+(?:\s*\/\s*\d+)?\s*字/.test(document.querySelectorAll(".row.assistant .bub .task-live .task-live-text").item(document.querySelectorAll(".row.assistant .bub .task-live .task-live-text").length - 1)?.textContent || "");
   }, null, { timeout: 500000 });
-  const historyWriteResponse = await historyWrite;
-  assert.equal(historyWriteResponse.status(), 200, "completed task must be written to the real account cloud history");
-  const reloadedHistory = page.waitForResponse(response => response.url().includes("/api/history") && response.request().method() === "GET", { timeout: 30000 });
-  await page.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
-  await page.locator("#inp").waitFor({ state: "visible", timeout: 30000 });
-  await reloadedHistory;
-  const persistedTask = page.locator(".row.assistant .bub .task-live").last();
-  await persistedTask.waitFor({ state: "visible", timeout: 15000 });
-  assert.match(await persistedTask.locator(".task-live-text").innerText(), /任务完成，共/);
-  const persistedPanel = persistedTask.locator(".task-live-panel");
-  assert.equal(await persistedPanel.isVisible(), true, "completed task timeline must remain expanded after cloud-history reload");
-  const latestEvent = persistedPanel.locator(".task-live-event").last();
-  assert.equal(await latestEvent.getAttribute("data-server-time"), done.server_time, "persisted completion row must retain the exact server_time from the real task_done event");
-  assert.match(await latestEvent.innerText(), /任务完成，共/);
-  await page.screenshot({ path: path.join(evidenceDir, "03-task-done.png"), fullPage: false });
-
-  assert.ok(diagnostics.browser_post, "browser must have made a real chat request to the Worker");
-  assert.ok(diagnostics.proxy_post, "proxy must have received the browser chat request");
-  assert.ok(diagnostics.response, "proxy must capture the real Worker response");
-  assert.equal(diagnostics.response.status, 200, "real Worker chat request must succeed");
-  assert.match(diagnostics.response.headers["content-type"] || "", /text\/event-stream/i, "browser must receive the real Worker SSE response");
-
   const raw = proxiedResponseBody;
   let output = "";
   const events = [];
@@ -249,6 +227,29 @@ try {
   const idleWarningSeen = await page.evaluate(() => window.__omTaskIdleWarningSeen === true);
   assert.ok(idleWarningSeen, "UI must show the 30-second no-progress warning during the real SSE transport pause");
   assert.ok(idlePauseMs >= 30000, "proxy must pause only after the real task_created event for at least 30 seconds");
+
+
+  const historyWriteResponse = await historyWrite;
+  assert.equal(historyWriteResponse.status(), 200, "completed task must be written to the real account cloud history");
+  const reloadedHistory = page.waitForResponse(response => response.url().includes("/api/history") && response.request().method() === "GET", { timeout: 30000 });
+  await page.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
+  await page.locator("#inp").waitFor({ state: "visible", timeout: 30000 });
+  await reloadedHistory;
+  const persistedTask = page.locator(".row.assistant .bub .task-live").last();
+  await persistedTask.waitFor({ state: "visible", timeout: 15000 });
+  assert.match(await persistedTask.locator(".task-live-text").innerText(), /任务完成，共/);
+  const persistedPanel = persistedTask.locator(".task-live-panel");
+  assert.equal(await persistedPanel.isVisible(), true, "completed task timeline must remain expanded after cloud-history reload");
+  const latestEvent = persistedPanel.locator(".task-live-event").last();
+  assert.equal(await latestEvent.getAttribute("data-server-time"), done.server_time, "persisted completion row must retain the exact server_time from the real task_done event");
+  assert.match(await latestEvent.innerText(), /任务完成，共/);
+  await page.screenshot({ path: path.join(evidenceDir, "03-task-done.png"), fullPage: false });
+
+  assert.ok(diagnostics.browser_post, "browser must have made a real chat request to the Worker");
+  assert.ok(diagnostics.proxy_post, "proxy must have received the browser chat request");
+  assert.ok(diagnostics.response, "proxy must capture the real Worker response");
+  assert.equal(diagnostics.response.status, 200, "real Worker chat request must succeed");
+  assert.match(diagnostics.response.headers["content-type"] || "", /text\/event-stream/i, "browser must receive the real Worker SSE response");
 
   const starts = events.filter(x => x.type === "model_start");
   assert.ok(starts.length >= 2, "long task must show a real model change in the live event stream");
