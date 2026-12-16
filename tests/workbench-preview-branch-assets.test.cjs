@@ -20,8 +20,8 @@ test('Workbench preview snapshots one branch commit and receives its Git Blob SH
 });
 
 test('Workbench preview has one renderer and recognizes HTML paths', () => {
-  assert.equal((html.match(/async function renderPreview\\(\\) \\{/g) || []).length, 1);
-  assert.match(html, /if \\(\\/\\\\.html\\?\\$\\/i\\.test\\(FILE\\)\\)/);
+  assert.equal(html.split("async function renderPreview() {").length - 1, 1);
+  assert.ok(html.includes('if (/\\.html?$/i.test(FILE))'));
 });
 
 test('Workbench editor preview pins local assets to the immutable selected commit', () => {
