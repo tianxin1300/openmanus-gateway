@@ -17,7 +17,7 @@ function loadOverview() {
   const guardEnd = worker.indexOf('function codePushGuard(', guardStart);
   assert.ok(allowStart >= 0 && allowEnd > allowStart);
   assert.ok(guardStart >= 0 && guardEnd > guardStart);
-  const sandbox = { Set, Map, String, JSON, RegExp, Object, Array, sameStr: (a, b) => String(a).toLowerCase() === String(b).toLowerCase(), codeRepoReadAccess: async (env, user, repo) => user === 'owner' && String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo).toLowerCase()) ? { ok: true } : { ok: false, status: 403 }, getKeys: value => String(value || '').split(',').map(item => item.trim()).filter(Boolean) };
+  const sandbox = { Set, Map, String, JSON, RegExp, Object, Array, sameStr: (a, b) => String(a).toLowerCase() === String(b).toLowerCase(), githubAppAccess: async (env, user, repo) => user === 'owner' && (env.installationRepositories || []).includes(repo) ? { ok: true, token: 'installation-token-test', account: { login: 'owner' }, repository: { full_name: repo } } : { ok: false, status: 403 }, getKeys: value => String(value || '').split(',').map(item => item.trim()).filter(Boolean) };
   vm.runInNewContext(
     worker.slice(allowStart, allowEnd) +
     worker.slice(guardStart, guardEnd) +
@@ -33,7 +33,7 @@ test('P2-OVERVIEW-001: project overview reads the complete safe file tree and ex
   const reads = [];
   const files = ['README.md', 'package.json', 'src/main.js', 'src/routes/api.js', 'tests/app.test.js', '.env', 'secrets/prod.json', 'certs/client.pem'];
   const result = await api.codeProjectOverview(
-    { CODE_OWNER: 'owner', CODE_REPOS: 'owner/app' }, 'owner/app', 'main', { ok: true, files },
+    { installationRepositories: ['owner/app'] }, 'owner/app', 'main', { ok: true, files },
     async (_env, _repo, file) => {
       reads.push(file);
       if (file === 'README.md') return { ok: true, exists: true, text: '# App\n\nA workflow automation service for project delivery.' };
@@ -85,7 +85,7 @@ test('P2-OVERVIEW-004: repositories outside CODE_REPOS are denied before reading
   const api = loadOverview();
   let reads = 0;
   const result = await api.codeProjectOverview(
-    { CODE_OWNER: 'owner', CODE_REPOS: 'owner/allowed' }, 'owner/denied', 'main', { ok: true, files: ['README.md'] },
+    { installationRepositories: ['owner/allowed'] }, 'owner/denied', 'main', { ok: true, files: ['README.md'] },
     async () => { reads++; return { ok: true, exists: true, text: 'not allowed' }; }, 'owner'
   );
   assert.equal(result.ok, false);
