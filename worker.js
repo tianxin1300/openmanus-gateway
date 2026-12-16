@@ -556,7 +556,7 @@ async function codeWorkbenchPagesPreviewRefresh(env, record) {
   if (run.status === "completed") {
     if (run.conclusion === "success") {
       const candidate = codeTempPreview(record.branch, record.repo);
-      if (!/^https:\/\/code-[a-z0-9-]{1,28}\.zhineng-et5\.pages\.dev$/.test(candidate)) {
+      if (!/^https:\/\/preview-[a-z0-9-]{1,32}\.zhineng-et5\.pages\.dev$/.test(candidate)) {
         record.preview_status = "failed";
         record.preview_url = "";
         record.preview_error = "Pages Preview workflow 已成功，但返回的分支预览地址不合法";
