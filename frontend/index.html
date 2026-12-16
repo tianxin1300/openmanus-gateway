@@ -6979,9 +6979,21 @@ async function loadGitHubAppWorkbenchStatus() {
   return selectedRepositories;
 }
 async function loadWorkbenchProjects() {
-  // Connection identity and repository selection come from the same server-owned
-  // GitHub App status used by the main chat; CODE_REPOS/ACL remains an additional
-  // server-side code-execution gate and is never bypassed by this UI.
+  // Refresh from the same server-owned GitHub App state on every Workbench open.
+  // Never reuse a stale local "connected" flag or stale repository list.
+  githubAppWorkbenchStatus = null;
+  const statusLabel = g("wb-github-state");
+  if (statusLabel) { statusLabel.textContent = "GitHub 连接状态：正在读取…"; statusLabel.title = ""; }
+  const select = g("wb-project");
+  Object.keys(WORKBENCH_PROJECTS).forEach(key => delete WORKBENCH_PROJECTS[key]);
+  if (select) {
+    select.replaceChildren();
+    const pending = document.createElement("option");
+    pending.value = ""; pending.textContent = "正在读取 GitHub 授权仓库…";
+    select.appendChild(pending); select.disabled = true;
+  }
+  // CODE_REPOS/ACL remains an additional server-side code-execution gate;
+  // this UI never bypasses it.
   const githubRepositories = await loadGitHubAppWorkbenchStatus();
   const data = await wbApi("/api/code/projects", { cache: "no-store" });
   const githubNames = new Set(githubRepositories.map(repo => String(repo.full_name).toLowerCase()));
@@ -7000,9 +7012,6 @@ async function loadWorkbenchProjects() {
     const parts = fullName.split("/");
     return codeProject || { repo: fullName, owner: parts[0], name: parts[1], label: fullName, github_app_only: true };
   });
-  const select = g("wb-project");
-  Object.keys(WORKBENCH_PROJECTS).forEach(key => delete WORKBENCH_PROJECTS[key]);
-  if (select) { select.replaceChildren(); select.disabled = true; }
   displayItems.forEach(project => {
     const fullName = String(project.repo), parts = fullName.split("/");
     const entry = { label: String(project.label || parts[1]), owner: parts[0], repo: parts[1], full_name: fullName };
