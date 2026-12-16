@@ -848,6 +848,10 @@ async function codeWorkbenchBranchCurrent(env, user, repo, options = {}) {
         (!Number.isFinite(lastPreviewRefresh) || Date.now() - lastPreviewRefresh >= 5000)) {
       const refreshed = await codeWorkbenchPagesPreviewRefresh(env, record);
       if (refreshed.ok && refreshed.changed) previewRecordChanged = true;
+      else if (refreshed.ok && refreshed.pending) {
+        record.preview_status_updated_at = new Date().toISOString();
+        previewRecordChanged = true;
+      }
     }
   }
   if (previewRecordChanged) {
