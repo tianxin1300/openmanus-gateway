@@ -97,7 +97,7 @@
 - 现行实现先由已登录聚合体用户 POST `/api/github/app/install` 创建 state + 单次 launch ticket，再导航到 Worker `GET /api/github/app/install?ticket=...`；Worker 校验 ticket 后 302 到 GitHub App OAuth authorize。callback 用 OAuth user identity + `/user/installations` 验证现有 Installation，并绑定到发起请求的产品用户；已有 Installation 无需卸载/重装。无 Installation 才走首次安装 fallback。
 - 变更文件：`github-app.js`、`worker.js`、`frontend/studio.js`、`tests/github-app-installation.test.cjs`。Connect 按钮触摸事件处理未修改。
 - 代码 SHA：`5c1daa3064ce299dc9db5cdad361216833f4b373`；验证 Run [49679079001](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49679079001) success；1195 tests passed / 0 failed / 0 skipped；build success。
-- 当前尚未部署本次新 OAuth 流程。部署 Worker/Pages 后提供新的 Version/Deployment/Run IDs，再由用户在 iPad 只点一次 Connect GitHub 验收；不能声称用户真实 Installation 已绑定，需看其登录态 status 页面。
+- OAuth 重新绑定流程及本轮 OAuth code-exchange 诊断修复已部署到生产。用户真实 Installation 是否绑定仍待 iPad 使用全新 OAuth code 实测确认；不能把自动化测试当作用户真实绑定。
 - GitHub 官方说明：GitHub App 支持 OAuth web application flow，授权后 callback 返回 code/state，再以用户 token 查询其可访问的 App Installations：<https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app>。
 
 ### 本轮部署结果（2026-12-16；以 Cloudflare 实际部署记录为准）
@@ -108,3 +108,14 @@
 - Pages：Run [49679404112](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49679404112) success；Cloudflare Pages Deployment ID `a256ae98-5163-441f-a0e0-b2dca4c70f81`；production deploy stage success；部署 URL `https://a256ae98.zhineng-et5.pages.dev`。
 - Worker Relay Run `49679298490` 与 Pages Relay Run `49679289973` 均 success；另有随后针对最新文档 SHA 的 Relay/target deploy Run，最终以 Worker `49679414952` 和 Pages `49679404112` 为准。
 - 尚待用户 iPad 单次 Connect GitHub 实机验收；真实用户态 `/api/github/app/status` 必须以用户浏览器结果为准。
+
+### 2026-12-16 OAuth code-exchange 故障排查与修复（最新）
+
+- **原失败证据边界：** 用户实测 callback 已到 Worker，但旧代码把 GitHub token endpoint 的错误响应丢弃，只抛出通用 `GitHub OAuth code exchange failed`；Cloudflare Observability 在对应时间窗检索该错误无事件记录。因此无法还原那一次已消费 code 的原始 OAuth error，禁止猜测其为 `bad_verification_code` 或 `incorrect_client_credentials`。
+- **Cloudflare 配置核对：** Worker 明文变量 `GITHUB_APP_ID=6239418`、`GITHUB_APP_CLIENT_ID=Iv23li6nlAA5vJZL4KQE`、`GITHUB_APP_SLUG=openmanus-gateway-app`、`GITHUB_APP_FRONTEND_URL=https://zhineng-et5.pages.dev`。Secret binding `GITHUB_APP_CLIENT_SECRET` 确实存在且类型为 `secret_text`；Cloudflare API 明确不返回 Secret 值或更新时间，故不能声称已比对它是否为 GitHub 当前最新值，也没有改写/轮换它。
+- **Callback 核对：** Worker 运行时从当前 Worker origin 生成并在授权与 token exchange 两阶段复用 `https://openmanus-gateway.tianxinyuan881.workers.dev/api/github/app/callback`。用户的浏览器确实回调到该 Worker 域名；Cloudflare API 不提供 GitHub App Developer Settings 中已登记 Callback URL 的读取能力，不能声称已直接读取设置页字段。
+- **新运行时验证：** 已登录用户点击 Connect 时，Worker 先用 App JWT 请求 GitHub `GET /app`（callback 阶段核验 App ID / Client ID / slug）；并在生成 OAuth state 前，用故意无效的独立 dummy code 对 GitHub token endpoint 做配置预检。预期 `bad_verification_code` 表示 client credentials 与 redirect_uri 已被 GitHub 接受；`incorrect_client_credentials`、`redirect_uri_mismatch` 等则在跳转前返回具体错误，不消耗用户真实 OAuth code。callback 的实际 code exchange 现在保留 GitHub 原始 `error`、`error_description`、`error_uri`、HTTP status、client ID 和 callback URL，并做 Secret 字符串脱敏后写日志/返回诊断。
+- **代码与验证：** 代码 SHA `1e7f25c4ab64f20521199b5def74a10ddcf30127`；`npm test` 1197 passed / 0 failed / 0 skipped；`npm run build` success。验证 Run [49681873557](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49681873557) success。
+- **Worker 生产部署：** Run [49681993093](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49681993093) success；Version ID `731c18cc-0404-4d84-9164-1e79dfcd3e04`；Cloudflare Deployment ID `3409ace8-b4df-408a-9527-d49a068d4fdd`；100% traffic。
+- **Pages 生产部署：** Run [49682002227](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49682002227) success；Pages Deployment ID `ea9c24c9-12de-4b55-aa99-51bb770ee74d`；Production stage success；[部署预览](https://ea9c24c9.zhineng-et5.pages.dev)。Relay Runs：Worker `49681973136`、Pages `49681981039`，均 success。
+- **下一步实机验收：** 用户只需在 iPad 重新点击一次 Connect GitHub，生成全新的 OAuth state/code。旧 code 不可重用，也不要刷新旧 Worker 错误页。若预检通过才会跳 GitHub；若 Secret 或 callback 不匹配，会在跳转前显示准确错误；若 callback 仍失败，页面与日志会保留 GitHub 原始错误。用户无需在聊天中发送 Secret。
