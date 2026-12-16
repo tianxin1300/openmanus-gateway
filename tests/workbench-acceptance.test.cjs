@@ -304,7 +304,7 @@ test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-01: Pages preview is pending until its 
   const record = { repo, branch: 'code/pages-preview', preview_mode: 'pages', preview_request_id: 'request-pages-12345678', preview_status: 'pending' };
   const refresh = runFunction(sourceOf('async function codeWorkbenchPagesPreviewRefresh(', 'async function codeWorkbenchBranchPreview('), 'codeWorkbenchPagesPreviewRefresh', {
     codeGhApi: async (_env, url) => {
-      assert.match(url, /actions\/runs\?branch=code%2Fpages-preview&event=workflow_dispatch/);
+      assert.match(url, /actions\/runs\?branch=main&event=workflow_dispatch/);
       return { ok: true, data: { workflow_runs: [{
         id: 8801, name: 'branch preview', display_title: 'branch preview · main · request-pages-12345678',
         status: 'completed', conclusion: 'success', html_url: 'https://github.com/tianxin1300/openmanus-gateway/actions/runs/8801'
