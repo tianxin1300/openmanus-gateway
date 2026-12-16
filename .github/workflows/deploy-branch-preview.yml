@@ -21,8 +21,8 @@ permissions:
   contents: read
 
 env:
-  DEPLOY_REF: ${{ github.event.inputs.ref || github.ref_name }}
-  DEPLOY_BRANCH: ${{ github.event.inputs.preview_branch || github.event.inputs.ref || github.ref_name }}
+  DEPLOY_REF: main
+  DEPLOY_BRANCH: ${{ github.event.inputs.preview_branch || 'preview-manual' }}
   DEPLOY_REQUEST_ID: ${{ github.event.inputs.request_id || 'manual' }}
 
 jobs:
@@ -61,10 +61,10 @@ jobs:
           if not re.fullmatch(r"preview-[a-z0-9-]{1,32}", preview_branch):
               raise SystemExit("Preview branch alias must be a non-production preview-* name")
           PY
-      - name: Checkout temporary branch
+      - name: Checkout latest main source
         uses: actions/checkout@v4
         with:
-          ref: ${{ env.DEPLOY_REF }}
+          ref: main
           fetch-depth: 0
       - name: Restore prepared Node tooling without WebKit host checks
         uses: ./.github/actions/installation-cache
