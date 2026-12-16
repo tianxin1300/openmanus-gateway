@@ -3019,8 +3019,10 @@ async function codeFileTree(env, repo, ref, user) {
   if (!head.ok || !sha) return { ok: false, msg: "读取分支失败：" + (head.msg || "没有 commit SHA") };
   const tree = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/git/trees/" + encodeURIComponent(sha) + "?recursive=1");
   if (!tree.ok) return { ok: false, msg: "读取文件树失败：" + tree.msg };
-  const files = (tree.data && tree.data.tree || []).filter((x) => x.type === "blob").map((x) => x.path).filter((path) => codePathOk(path) && !codePathProtected(path));
-  return { ok: true, repo, ref: safe, files: files.slice(0, 5000), totalFiles: files.length, truncated: !!(tree.data && tree.data.truncated) || files.length > 5000 };
+  const blobs = (tree.data && tree.data.tree || []).filter((x) => x.type === "blob" && codePathOk(x.path) && !codePathProtected(x.path));
+  const files = blobs.map((x) => x.path);
+  const file_shas = Object.fromEntries(blobs.filter((x) => typeof x.sha === "string" && /^[a-f0-9]{40}$/i.test(x.sha)).map((x) => [x.path, x.sha]));
+  return { ok: true, repo, ref: safe, commit_sha: sha, files: files.slice(0, 5000), file_shas, totalFiles: files.length, truncated: !!(tree.data && tree.data.truncated) || files.length > 5000 };
 }
 
 const CODE_PROJECT_CONTEXT_PATH = "PROJECT_CONTEXT.md";
