@@ -231,13 +231,54 @@ async function callback(request, env, url) {
   try {
     const config = appConfig(env);
     if (!config.ok) throw new Error(config.msg);
+    const callbackUrl = String(pending.callback_url || "");
+    const expectedCallbackUrl = new URL("/api/github/app/callback", url.origin).toString();
+    if (callbackUrl !== expectedCallbackUrl) {
+      throw new Error("OAuth callback URL changed between authorization and callback; stored=" +
+        callbackUrl.slice(0, 220) + "; received=" + expectedCallbackUrl.slice(0, 220));
+    }
+
+    // Verify that the configured App ID, Client ID and private key all identify
+    // the same GitHub App before attempting the one-time code exchange.
+    const appIdentity = await githubRequest("/app", await appJwt(env));
+    if (String(appIdentity.data.id || "") !== config.appId ||
+        String(appIdentity.data.client_id || "") !== config.clientId ||
+        String(appIdentity.data.slug || "") !== config.slug) {
+      console.error("github_app_identity_mismatch", {
+        configured_app_id: config.appId,
+        github_app_id: String(appIdentity.data.id || ""),
+        configured_client_id: config.clientId,
+        github_client_id: String(appIdentity.data.client_id || ""),
+        configured_slug: config.slug,
+        github_slug: String(appIdentity.data.slug || "")
+      });
+      throw new Error("GitHub App identity mismatch: Worker App ID / Client ID / slug do not match the App identified by its private key.");
+    }
+
     const tokenResponse = await fetch("https://github.com/login/oauth/access_token", {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "openmanus-gateway-github-app" },
-      body: new URLSearchParams({ client_id: config.clientId, client_secret: config.clientSecret, code, redirect_uri: String(pending.callback_url || "") })
+      body: new URLSearchParams({ client_id: config.clientId, client_secret: config.clientSecret, code, redirect_uri: callbackUrl })
     });
-    const oauth = await tokenResponse.json().catch(() => ({}));
-    if (!tokenResponse.ok || !oauth.access_token) throw new Error("GitHub OAuth code exchange failed");
+    const tokenRaw = await tokenResponse.text();
+    let oauth = {};
+    try { oauth = tokenRaw ? JSON.parse(tokenRaw) : {}; }
+    catch {
+      const parsed = new URLSearchParams(tokenRaw);
+      oauth = Object.fromEntries(parsed.entries());
+    }
+    if (!tokenResponse.ok || !oauth.access_token) {
+      const detail = {
+        http_status: tokenResponse.status,
+        error: String(oauth.error || "missing_access_token"),
+        error_description: String(oauth.error_description || tokenRaw || "GitHub returned no access token").slice(0, 500),
+        error_uri: String(oauth.error_uri || "").slice(0, 300),
+        client_id: config.clientId,
+        callback_url: callbackUrl
+      };
+      console.error("github_oauth_code_exchange_failed", detail);
+      throw new Error("GitHub OAuth token exchange rejected: " + JSON.stringify(detail));
+    }
     const userToken = String(oauth.access_token);
     const githubUser = await githubRequest("/user", userToken);
     if (!githubUser.data.id || !githubUser.data.login) throw new Error("GitHub did not return an authenticated user identity");
