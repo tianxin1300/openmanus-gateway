@@ -64,7 +64,7 @@ App 准确名称：**openmanus-gateway-app**。对应 GitHub App URL slug：`ope
 
 为了防止在其他仓库触发同名恶意 workflow，后端会核对 Relay 文件的 Git blob SHA：
 
-`a5e874c776c5a66084166403b812dd1f11d868bc`
+`33d511a8818bdb8526647dd15782bbb7eca8a940`
 
 因此，除 `tianxin1300/openmanus-gateway` 外的目标仓库，还必须在其默认分支包含**完全相同内容**的：
 
