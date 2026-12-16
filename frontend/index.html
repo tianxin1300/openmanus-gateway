@@ -812,7 +812,8 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
     <div class="head-actions" role="toolbar" aria-label="对话操作">
       <button id="header-new" class="sec header-action" type="button" title="新建对话"><span class="action-icon" aria-hidden="true">＋</span><span class="action-label">新对话</span></button>
       <button id="art-toggle" class="sec header-action" type="button" title="打开 / 关闭右侧文件预览" aria-label="文件预览"><span class="action-icon" aria-hidden="true">▤</span><span class="action-label">预览</span><span id="art-badge" class="art-badge" hidden></span></button>
-      <button id="wb-open" class="sec header-action" type="button" title="开发台：在线编辑 index.html / 实时预览 / 终端" aria-label="开发台"><span class="action-icon" aria-hidden="true">⌘</span><span class="action-label">开发台</span></button>
+      <button id="chat-agent-registry-open" class="sec header-action" type="button" aria-haspopup="dialog" aria-controls="workspace-agent-dialog" aria-expanded="false" title="查看与开发台共用的 Agent 登记簿">Agent</button>
+       <button id="wb-open" class="sec header-action" type="button" title="开发台：在线编辑 index.html / 实时预览 / 终端" aria-label="开发台"><span class="action-icon" aria-hidden="true">⌘</span><span class="action-label">开发台</span></button>
       <button id="share" class="sec header-action" title="分享当前对话"><span class="action-icon" aria-hidden="true">↗</span><span class="action-label">分享</span></button>
       <button id="msg-select" class="sec header-action" type="button" title="选择消息：批量复制 / 导出 / 打包 / 存资料 / 删除" aria-label="选择消息"><span class="action-icon" aria-hidden="true">☑</span><span class="action-label">选择</span></button>
       <button id="chat-export" class="sec header-action" type="button" title="导出整段对话（Word / PDF / HTML）"><span class="action-icon" aria-hidden="true">↓</span><span class="action-label">导出</span></button>
@@ -905,7 +906,7 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 <script src="/deploy-config.js"></script>
 <script src="/gateway-client.js?v=20261209-1"></script>
 <script src="/workspace-stores.js?v=20261209-4"></script>
-<script src="/workspace-home.js?v=20261216-agent-registry-modal-2"></script>
+<script src="/workspace-home.js?v=20261216-shared-agent-registry-1"></script>
 <script>
 const GATEWAY = (typeof window !== "undefined" && window.GatewayClient && typeof window.GatewayClient.getBaseUrl === "function")
   ? window.GatewayClient.getBaseUrl()
@@ -940,9 +941,9 @@ function setAuthToken(token) {
     : String(token || "");
   try { if (authToken) localStorage.setItem(AUTH_KEY, authToken); else localStorage.removeItem(AUTH_KEY); } catch (e) {}
 }
-function showAuth(message = "") { $("auth-mask").classList.remove("hidden"); $("auth-error").textContent = message; document.body.classList.add("auth-locked"); setTimeout(() => $("auth-user").focus(), 0); }
+function showAuth(message = "") { const mask = $("auth-mask"); const wasHidden = mask.classList.contains("hidden"); mask.classList.remove("hidden"); if (message) $("auth-error").textContent = message; document.body.classList.add("auth-locked"); if (wasHidden) setTimeout(() => $("auth-user").focus(), 0); }
 function hideAuth() { $("auth-mask").classList.add("hidden"); document.body.classList.remove("auth-locked"); }
-function logout(message = "") { cloudReady = false; setAuthToken(""); showAuth(message || "请先登录"); }
+function logout(message = "") { cloudReady = false; const mask = $("auth-mask"); const alreadyVisible = mask && !mask.classList.contains("hidden"); setAuthToken(""); if (alreadyVisible) { if (message) $("auth-error").textContent = message; return; } showAuth(message || "请先登录"); }
 if (typeof window !== "undefined" && window.GatewayClient && typeof window.GatewayClient.setUnauthorizedHandler === "function") {
   window.GatewayClient.setUnauthorizedHandler((msg) => logout(msg));
 }
@@ -8534,8 +8535,8 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 })();
 })();
 </script>
-<script src="studio.js?v=20261216-github-status2"></script>
+<script src="studio.js?v=20261216-shared-main-preview-1"></script>
 <link rel="stylesheet" href="/aggregator-studio.css?v=20261209-buildstudio-1&rev=5">
 <link rel="stylesheet" href="/visual-system.css?v=20261216-workbench-github1">
-<link rel="stylesheet" href="/studio-components.css?v=20261216-ipad-toolbar4">
+<link rel="stylesheet" href="/studio-components.css?v=20261216-unified-dark-1">
 </body></html>
