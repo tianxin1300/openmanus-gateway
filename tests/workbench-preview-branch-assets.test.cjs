@@ -31,7 +31,7 @@ test('Workbench editor preview pins local assets to the immutable selected commi
 });
 
 test('Workbench editor preview does not use the parent or production Pages origin as its asset base', () => {
-  const start = html.indexOf('function srcdocOf(code, snapshot)');
+  const start = html.indexOf('function srcdocOf(code)');
   const end = html.indexOf('function updateWorkbenchPreviewSource()', start);
   assert.ok(start >= 0 && end > start);
   const source = html.slice(start, end);
@@ -47,7 +47,7 @@ test('Workbench preview iframe remains opaque-origin and does not receive parent
   const iframe = html.match(/<iframe[^>]*id="wb-preview"[^>]*>/)?.[0] || '';
   assert.match(iframe, /sandbox=/);
   assert.doesNotMatch(iframe, /allow-same-origin/);
-  const start = html.indexOf('function srcdocOf(code, snapshot)');
+  const start = html.indexOf('function srcdocOf(code)');
   const end = html.indexOf('function updateWorkbenchPreviewSource()', start);
   const source = html.slice(start, end);
   assert.match(source, /__OM_WORKBENCH_PREVIEW__=true/);
