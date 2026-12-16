@@ -55,3 +55,12 @@ test('Build Studio reuses the authenticated chat and existing Workbench Worker c
     assert.ok(worker.includes('path === "' + route + '"'), 'Worker route must remain present: ' + route);
   }
 });
+
+test('Build Studio toolbar is a horizontally scrollable navigation row and never ellipsizes status labels', () => {
+  assert.match(html, /#wb-bar\{[^}]*overflow-x:auto!important/);
+  assert.match(html, /#wb-bar\{[^}]*flex-wrap:nowrap/);
+  assert.match(css, /#wb-bar\{[^}]*overflow-x:auto!important/);
+  assert.match(css, /#wb-bar>\*\{flex:0 0 auto!important\}/);
+  assert.match(css, /#wb-bar #wb-branch,#wb-bar #wb-github-state\{[^}]*text-overflow:clip!important;white-space:nowrap!important/);
+  assert.match(css, /#wb-state\{[^}]*text-overflow:clip/);
+});
