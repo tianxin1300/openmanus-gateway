@@ -270,7 +270,7 @@ test('TSP-072: actual Worker pending route distinguishes pending KV outage from 
       return { keys: [...data.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })) };
     }
   };
-  const env = { KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'owner/app', GH_PAT: 'test-only' };
+  const env = appEnv({ KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'legacy/not-authoritative' }, kv);
   const originalFetch = globalThis.fetch;
   globalThis.fetch = withAppFetch(async () => {
     githubCalls++;
@@ -393,7 +393,7 @@ test('TSP-073: actual Worker reject-file reports partial completion when task au
     return new Response(JSON.stringify({ message: 'unexpected GitHub request' }), {
       status: 404, headers: { 'Content-Type': 'application/json' }
     });
-  };
+  });
   const request = new Request('https://worker.test/api/code/branch/reject-file', {
     method: 'POST',
     headers: { Authorization: 'Bearer owner-token', 'Content-Type': 'application/json' },
