@@ -291,12 +291,12 @@ try {
   const restoredAssistant = findAssistant(restored.history);
   assert.ok(restoredAssistant, "reload GET must include the complete assistant response");
   assert.equal(restoredAssistant.message.text, output, "reload cloud GET text must exactly equal the original streamed output");
-  const artifactOpen = /^\s*(`{4,})\s*artifact\\b/im.exec(output);
+  const artifactOpen = /^\s*(`{4,})\s*artifact\b/im.exec(output);
   assert.ok(artifactOpen, "long-form response must be emitted as a markdown artifact, not a chat-bubble essay");
   const artifactLines = output.split(/\r?\n/);
-  const artifactStart = artifactLines.findIndex(line => /^\s*`{4,}\s*artifact\\b/i.test(line));
-  const fenceMatch = /^\s*(`{4,})\s*artifact\\b/i.exec(artifactLines[artifactStart]);
-  const fenceClose = new RegExp("^\\\s*`{" + fenceMatch[1].length + ",}\\\s*$");
+  const artifactStart = artifactLines.findIndex(line => /^\s*`{4,}\s*artifact\b/i.test(line));
+  const fenceMatch = /^\s*(`{4,})\s*artifact\b/i.exec(artifactLines[artifactStart]);
+  const fenceClose = new RegExp("^\\s*`{" + fenceMatch[1].length + ",}\\s*$");
   let artifactBodyStart = artifactStart + 1;
   while (artifactBodyStart < artifactLines.length && /^\s*(filename|file|name|type|title|language|lang)\s*[:：]/i.test(artifactLines[artifactBodyStart])) artifactBodyStart++;
   if (artifactBodyStart < artifactLines.length && !artifactLines[artifactBodyStart].trim()) artifactBodyStart++;
