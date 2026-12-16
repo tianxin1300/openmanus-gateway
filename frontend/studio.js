@@ -127,12 +127,11 @@
   var ghAppPanel = null, ghAppStatus = null, ghAppRepos = [], ghAppSelected = [], ghAppConnected = false, ghAppConnectButton = null, ghAppSavedNotice = null, ghAppSavedNoticeTimer = 0;
   function ghAppUpdateButtonLabel() {
     if (!ghAppConnectButton) return;
-    ghAppConnectButton.replaceChildren(el("span", "om-github-button-text", ghAppConnected ? "GitHub 仓库" : "连接 GitHub"));
-    if (ghAppConnected) {
-      var count = el("span", "om-github-count-badge", String(ghAppSelected.length));
-      count.setAttribute("aria-label", "已选 " + ghAppSelected.length + " 个仓库");
-      ghAppConnectButton.appendChild(count);
-    }
+    var selectedCount = ghAppSelected.length;
+    ghAppConnectButton.replaceChildren(el("span", "om-github-button-text", ghAppConnected ? "GitHub 仓库 " + selectedCount : "连接 GitHub"));
+    ghAppConnectButton.setAttribute("aria-label", ghAppConnected
+      ? "GitHub 仓库，已选 " + selectedCount + " 个"
+      : "连接 GitHub App 并管理授权仓库");
   }
   function ghAppShowSavedNotice(count) {
     if (!ghAppSavedNotice) return;
