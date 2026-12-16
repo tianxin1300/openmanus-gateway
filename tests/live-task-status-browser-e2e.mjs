@@ -279,6 +279,8 @@ try {
   assert.equal(cloudGet.status, 200, "independent real cloud GET must return HTTP 200");
   assert.ok(independentlyFetched, "independent real cloud GET must return the complete streamed response after retries; attempts=" + JSON.stringify(cloudGetAttempts));
   assert.equal(independentlyFetched.message.text, output, "independent Worker GET text must exactly equal the original streamed output");
+  const callbackCount = await page.evaluate(() => window.__omTaskStatusEventCallCount || 0);
+  assert.ok(callbackCount > 0, "frontend task event callback must observe real SSE events before reload");
   await page.evaluate(() => { localStorage.removeItem("openmanus_chats_v2"); });
   const reloadedHistory = page.waitForResponse(response => response.url().includes("/api/history") && response.request().method() === "GET", { timeout: 30000 });
   await page.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
@@ -322,7 +324,6 @@ try {
     assert.ok(timelineText.includes(start.model), "model switch row must show model " + start.model);
   }
   assert.ok(starts.some((x, i) => i > 0 && x.model !== starts[0].model), "second model_start must identify a different model");
-  const callbackCount = await page.evaluate(() => window.__omTaskStatusEventCallCount || 0);
   assert.ok(callbackCount > 0, "frontend task event callback must observe real SSE events");
   const observedStates = await taskLive.evaluate(el => el.dataset.state);
   assert.ok(["running", "retry", "done"].includes(observedStates), "successful task status must remain non-failed in the UI");
