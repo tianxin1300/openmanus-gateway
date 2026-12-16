@@ -315,7 +315,7 @@ test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-01: Pages preview is pending until its 
   const result = await refresh({}, record);
   assert.equal(result.ok, true);
   assert.equal(record.preview_status, 'ready');
-  assert.equal(record.preview_url, 'https://code-pages-preview.zhineng-et5.pages.dev');
+  assert.equal(record.preview_url, 'https://preview-code-pages-preview.zhineng-et5.pages.dev');
   assert.equal(record.preview_run_id, '8801');
 });
 
