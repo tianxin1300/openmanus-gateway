@@ -248,8 +248,8 @@ try {
 
 
   await page.waitForTimeout(700); // allow the application's real 350ms cloud-history debounce to finish
-  const historyPostRequest = historyRequests.find(item => item.method === "POST");
-  const historyPostResponse = historyResponses.find(item => item.method === "POST");
+  const historyPostRequest = historyRequests.findLast(item => item.method === "POST");
+  const historyPostResponse = historyResponses.findLast(item => item.method === "POST");
   diagnostics.history_requests = historyRequests.map(item => ({method:item.method,url:item.url,body:item.method==="POST"?item.body.slice(0,200000):""}));
   diagnostics.history_responses = historyResponses;
   assert.ok(historyPostRequest, "browser must issue a real POST to /api/history; observed=" + historyRequests.map(x=>x.method+":"+x.url).join(","));
