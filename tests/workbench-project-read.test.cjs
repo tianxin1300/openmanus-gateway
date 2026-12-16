@@ -25,7 +25,7 @@ function loadFileReader(fetchImpl) {
     Set, Map, String, TextDecoder, Uint8Array, atob,
     sameStr: (a, b) => String(a).toLowerCase() === String(b).toLowerCase(),
     codeVerifyRef: value => value || null,
-    codeRepoReadAccess: async (env, user, repo) => user === 'owner' && String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo).toLowerCase()) ? { ok: true } : { ok: false, status: 403 },
+    githubAppAccess: async (env, user, repo) => user === 'owner' && (env.installationRepositories || []).includes(repo) ? { ok: true, token: 'installation-token-test', account: { login: 'owner' }, repository: { full_name: repo } } : { ok: false, status: 403, msg: 'not selected in GitHub App Installation' },
     codeGhApi: async (_env, url, options) => {
       const response = await fetchImpl(url, options);
       const data = await response.json().catch(() => null);
@@ -39,25 +39,25 @@ function loadFileReader(fetchImpl) {
   return sandbox.out.codeGetFile;
 }
 
-test('P2-READ-001: empty CODE_REPOS rejects file reads before any GitHub request', async () => {
+test('P2-READ-001: absent GitHub App Installation rejects file reads before any GitHub request', async () => {
   let calls = 0;
   const read = loadFileReader(async () => { calls++; throw new Error('unexpected GitHub request'); });
-  const result = await read({ GH_PAT: 'test-only' }, 'owner/repo', 'README.md', 'main', 'owner');
+  const result = await read({ installationRepositories: [] }, 'owner/repo', 'README.md', 'main', 'owner');
   assert.equal(result.ok, false);
   assert.match(result.msg, /读取权限/);
   assert.equal(calls, 0);
 });
 
-test('P2-READ-002: a repository outside CODE_REPOS is rejected before any GitHub request', async () => {
+test('P2-READ-002: a repository not selected in GitHub App Installation is rejected before GitHub I/O', async () => {
   let calls = 0;
   const read = loadFileReader(async () => { calls++; throw new Error('unexpected GitHub request'); });
-  const result = await read({ GH_PAT: 'test-only', CODE_REPOS: 'owner/allowed' }, 'owner/denied', 'README.md', 'main', 'owner');
+  const result = await read({ installationRepositories: ['owner/allowed'] }, 'owner/denied', 'README.md', 'main', 'owner');
   assert.equal(result.ok, false);
   assert.match(result.msg, /读取权限/);
   assert.equal(calls, 0);
 });
 
-test('P2-READ-003: an allowlisted file read uses the requested ref and returns SHA plus content', async () => {
+test('P2-READ-003: an Installation-selected file read uses the requested ref and returns SHA plus content', async () => {
   let requestedUrl = '';
   const read = loadFileReader(async url => {
     requestedUrl = String(url);
@@ -67,7 +67,7 @@ test('P2-READ-003: an allowlisted file read uses the requested ref and returns S
       json: async () => ({ type: 'file', content: 'aGVsbG8=', sha: 'abc123', size: 5 })
     };
   });
-  const result = await read({ GH_PAT: 'test-only', CODE_OWNER: 'owner', CODE_REPOS: 'owner/allowed' }, 'owner/allowed', 'README.md', 'code/task-1', 'owner');
+  const result = await read({ installationRepositories: ['owner/allowed'] }, 'owner/allowed', 'README.md', 'code/task-1', 'owner');
   assert.equal(requestedUrl, 'https://api.github.com/repos/owner/allowed/contents/README.md?ref=code%2Ftask-1');
   assert.equal(result.ok, true);
   assert.equal(result.exists, true);
