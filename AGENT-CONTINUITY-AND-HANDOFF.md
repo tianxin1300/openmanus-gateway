@@ -9,7 +9,7 @@
 
 **Snapshot:** 2026-12-16  
 **Repository:** tianxin1300/openmanus-gateway  
-**Main SHA checked:** 3cd5adc96314b7090d05c47539213338ee278361
+**Main implementation SHA checked:** e24879c9612b1fc1018059827b8a2bfec113fec6
 
 ## Product mission
 
