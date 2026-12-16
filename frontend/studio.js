@@ -45,7 +45,7 @@
       return typeof authToken === "undefined" ? true : !!authToken;
     } catch (e) { return true; }
   }
-  // 优先用统一 GatewayClient 或页面自己的 authFetch（带登录 token，过期会自动弹登录框）；没有就自己带 token
+  // 开发台 API 统一走主聊天 authFetch；仅在主入口尚未就绪时回退到同一 GatewayClient。
   function api(path, opt) {
     if (typeof authFetch === "function") return authFetch(gw() + path, opt || {});
     if (typeof window !== "undefined" && window.GatewayClient && typeof window.GatewayClient.fetch === "function") {
