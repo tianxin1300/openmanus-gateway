@@ -9,7 +9,7 @@ const html = fs.readFileSync(path.join(root, 'frontend/index.html'), 'utf8');
 const worker = fs.readFileSync(path.join(root, 'worker.js'), 'utf8');
 const studio = fs.readFileSync(path.join(root, 'frontend/studio.js'), 'utf8');
 
-test('Workbench srcdoc preview is explicitly unauthenticated and hides the login overlay', () => {
+test('Workbench srcdoc preview removes production login UI without CSS-based authorization bypass', () => {
   const start = html.indexOf('function srcdocOf(code)');
   const end = html.indexOf('\nfunction renderPreview()', start);
   assert.ok(start >= 0 && end > start);
