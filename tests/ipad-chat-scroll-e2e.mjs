@@ -39,7 +39,7 @@ try {
     bubble.append(heading);
     const paragraph = document.createElement("p");
     const sentence = "这是一段用于验证 iPad 竖向对话列表滚动的测试内容，应该随页面正常上下移动，不得被固定高度或 flex 布局撑开。";
-    const longText = sentence.repeat(25);
+    const longText = sentence.repeat(40);
     paragraph.textContent = longText;
     paragraph.dataset.testLongMessage = "true";
     bubble.append(paragraph);
