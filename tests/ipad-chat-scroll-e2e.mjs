@@ -27,6 +27,8 @@ try {
   await page.waitForTimeout(1200);
 
   const seed = await page.evaluate(() => {
+    const authMask = document.querySelector("#auth-mask");
+    if (authMask) authMask.style.display = "none";
     const scroller = document.querySelector("#msgs");
     if (!scroller) throw new Error("#msgs missing");
     scroller.replaceChildren();
