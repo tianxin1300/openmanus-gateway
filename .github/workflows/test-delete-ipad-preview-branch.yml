@@ -1,0 +1,24 @@
+name: test-delete-ipad-preview-branch
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  delete-only-this-temporary-preview-branch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate exact temporary branch identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          branch='preview/ipad-chat-scroll-20261216'
+          test "$branch" = 'preview/ipad-chat-scroll-20261216'
+          echo "Deleting only the temporary branch created for the portrait scroll E2E."
+      - name: Delete exact temporary preview ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --method DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/preview/ipad-chat-scroll-20261216"
+          echo "Deleted preview/ipad-chat-scroll-20261216"
