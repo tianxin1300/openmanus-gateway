@@ -95,8 +95,10 @@ async function installationToken(env, installationId) {
   // Installation tokens are opaque credentials: pass the complete string through unchanged.
   // Do not inspect JWT segments, impose a length limit, or persist the short-lived token.
   const jwt = await appJwt(env);
+  // Use only permissions already granted to this App Installation.
+  // This does not alter the GitHub App's configured permissions.
   const created = await githubRequest("/app/installations/" + encodeURIComponent(installationId) + "/access_tokens", jwt, {
-    method: "POST", body: { permissions: { actions: "write", contents: "read" } }
+    method: "POST"
   });
   const token = String(created.data.token || "");
   if (!token) throw new Error("GitHub did not return an installation access token");
@@ -125,6 +127,28 @@ async function loadInstallation(env, user) {
   if (!record || record.version !== 1 || String(record.user || "") !== String(user) ||
       !/^\d+$/.test(String(record.installation_id || "")) || !Array.isArray(record.selected_repository_ids)) return null;
   return record;
+}
+export async function githubAppAccess(env, user, repositoryFullName = "") {
+  const principal = String(user || "").trim();
+  if (!principal) return { ok: false, status: 401, msg: "GitHub App access requires an authenticated product user" };
+  try {
+    const live = await getLiveConnection(env, principal);
+    if (!live.record) return { ok: false, status: 403, msg: "当前用户尚未连接 GitHub App" };
+    const selected = new Set(live.record.selected_repository_ids.map(String));
+    const repositories = live.repositories.filter(repo =>
+      selected.has(String(repo.id)) &&
+      String(repo.owner || "").toLowerCase() === String(live.record.account_login || "").toLowerCase()
+    );
+    if (repositoryFullName) {
+      const requested = String(repositoryFullName).trim().toLowerCase();
+      const found = repositories.find(repo => String(repo.full_name || "").toLowerCase() === requested);
+      if (!found) return { ok: false, status: 403, msg: "该仓库未在当前用户 GitHub App Installation 的已授权仓库中，Default Deny" };
+      return { ok: true, token: live.token, account: { login: live.record.account_login, id: live.record.account_id }, repository: found, repositories };
+    }
+    return { ok: true, token: live.token, account: { login: live.record.account_login, id: live.record.account_id }, repositories };
+  } catch (error) {
+    return { ok: false, status: error.status || 503, msg: "GitHub App Installation 无法实时验证，已拒绝访问：" + String(error.message || "request failed").slice(0, 180) };
+  }
 }
 async function getLiveConnection(env, user) {
   const record = await loadInstallation(env, user);
