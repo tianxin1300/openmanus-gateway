@@ -33,7 +33,7 @@ test("GitHub connect touch target disables selection and uses manipulation touch
 
 test("successful repository save collapses the picker and reports a two-second saved notice", () => {
   assert.match(studio, /ghAppSelected\s*=\s*Array\.isArray\(result\.selected_repository_ids\)/);
-  assert.match(studio, /ghAppConnectButton\.textContent\s*=\s*ghAppButtonLabel\(\)/);
+  assert.match(studio, /ghAppUpdateButtonLabel\(\)/);
   assert.match(studio, /ghAppConnectButton\.setAttribute\("aria-expanded",\s*"false"\)/);
   assert.match(studio, /if \(ghAppPanel\) ghAppPanel\.hidden = true/);
   assert.match(studio, /ghAppShowSavedNotice\(ghAppSelected\.length\)/);
@@ -45,6 +45,21 @@ test("successful repository save collapses the picker and reports a two-second s
 test("the collapsed GitHub repository label toggles the picker open and closed", () => {
   assert.match(studio, /ghAppPanel\.hidden = !ghAppPanel\.hidden/);
   assert.match(studio, /ghAppConnectButton\.setAttribute\("aria-expanded", ghAppPanel\.hidden \? "false" : "true"\)/);
-  assert.match(studio, /ghAppConnectButton\.textContent = ghAppButtonLabel\(\)/);
+  assert.match(studio, /ghAppUpdateButtonLabel\(\)/);
   assert.match(studio, /function ghAppButtonLabel\(\)[\s\S]*?return "GitHub 仓库 · 已选 " \+ ghAppSelected\.length \+ " 个"/);
+});
+
+test("composer toolbar controls share a fixed visual height and truncate long labels", () => {
+  assert.match(styles, /\.composer-toolbar > button[\s\S]*?height:\s*30px/);
+  assert.match(styles, /\.composer-actions > button[\s\S]*?text-overflow:\s*ellipsis/);
+  assert.match(styles, /white-space:\s*nowrap/);
+  assert.match(styles, /#om-github-connect \.om-github-count-badge[\s\S]*?border-radius:\s*50%/);
+  assert.match(studio, /el\("span", "om-github-button-text", ghAppConnected \? "GitHub 仓库"/);
+});
+
+test("GitHub repository button keeps the 44px touch target without enlarging its visual height", () => {
+  assert.match(styles, /#om-github-connect\.om-github-connect-button[\s\S]*?min-height:\s*30px/);
+  assert.match(styles, /#om-github-connect\.om-github-connect-button::before[\s\S]*?inset:\s*-7px 0/);
+  assert.match(styles, /touch-action:\s*manipulation/);
+  assert.match(styles, /-webkit-user-select:\s*none/);
 });
