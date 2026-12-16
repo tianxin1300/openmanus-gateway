@@ -42,7 +42,7 @@ function withAppFetch(fallback) {
 }
 
 
-test('TSP-050: actual Worker uses the current user's GitHub App Installation and selected repositories', async () => {
+test("TSP-050: actual Worker uses the current user's GitHub App Installation and selected repositories", async () => {
   const { default: worker } = await import('../worker.js');
   const data = new Map([
     ['token:owner-token', 'owner'],
