@@ -739,23 +739,31 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 }
 </style>
 <link rel="stylesheet" href="/aggregator-workspace.css?v=20261209-4">
-<style id="om-task-live-style">
-#task-live{position:relative;z-index:25;margin:0 0 7px;border:1px solid var(--border,#d9e2ef);border-radius:11px;background:var(--panel,#fff);color:var(--text,#1f2937);font-size:12px}
-#task-live[hidden],#task-live-panel[hidden]{display:none!important}
-#task-live-trigger{display:flex;width:100%;min-height:34px;align-items:center;gap:8px;padding:6px 10px;border:0;background:transparent;color:inherit;text-align:left;cursor:pointer}
-#task-live-dot{width:8px;height:8px;flex:0 0 8px;border-radius:50%;background:#9ca3af}
-#task-live[data-state="running"] #task-live-dot{background:#16a34a;box-shadow:0 0 0 3px #16a34a20}
-#task-live[data-state="retry"] #task-live-dot{background:#eab308;box-shadow:0 0 0 3px #eab30820}
-#task-live[data-state="failed"] #task-live-dot{background:#dc2626;box-shadow:0 0 0 3px #dc262620}
-#task-live-text{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#task-live-arrow{font-size:15px;opacity:.7}
-#task-live-panel{position:absolute;left:0;right:0;bottom:calc(100% + 7px);max-height:min(42vh,340px);overflow:auto;border:1px solid var(--border,#d9e2ef);border-radius:12px;background:var(--panel,#fff);box-shadow:0 8px 30px #0002;padding:8px}
-.task-live-event{display:grid;grid-template-columns:58px minmax(0,1fr);gap:4px 8px;padding:7px 3px;border-bottom:1px solid var(--border,#e5e7eb)}
-.task-live-event:last-child{border-bottom:0}
-.task-live-time{color:var(--muted,#6b7280);font-variant-numeric:tabular-nums}
-.task-live-detail{min-width:0;overflow-wrap:anywhere}
-.task-live-detail small{display:block;color:var(--muted,#6b7280);margin-top:2px}
-@media(max-width:600px){#task-live{margin-bottom:6px}#task-live-trigger{min-height:38px;padding:7px 9px}#task-live-panel{max-height:38vh}}
+
+<style id="om-task-bubble-status-style">
+.assistant .bub .task-live{display:block;margin:12px 0 2px;border:1px solid var(--line,#e5e7eb);border-radius:11px;background:var(--panel,#fff);color:var(--ink,#1f2937);font-size:12px;line-height:1.45;overflow:hidden}
+.assistant .bub .task-live-trigger{display:flex;width:100%;min-height:42px;align-items:center;gap:8px;padding:8px 10px;border:0;border-radius:0;background:transparent;color:inherit;text-align:left;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+.assistant .bub .task-live-trigger:focus-visible{outline:2px solid var(--accent,#3569d4);outline-offset:-2px}
+.assistant .bub .task-live-dot{width:8px;height:8px;flex:0 0 8px;border-radius:50%;background:#16a34a}
+.assistant .bub .task-live[data-state="retry"] .task-live-dot{background:#d69e12;box-shadow:0 0 0 3px #d69e1220}
+.assistant .bub .task-live[data-state="failed"] .task-live-dot{background:#dc2626}
+.assistant .bub .task-live[data-state="warning"]{border-color:#eab308;background:#fffbeb;color:#854d0e}
+.assistant .bub .task-live[data-state="warning"] .task-live-dot{background:#eab308;box-shadow:0 0 0 3px #eab30825}
+.assistant .bub .task-live-text{min-width:0;flex:1;overflow-wrap:anywhere}
+.assistant .bub .task-live-arrow{font-size:15px;opacity:.7}
+.assistant .bub .task-live-panel{max-height:min(42vh,340px);overflow:auto;border-top:1px solid var(--line,#e5e7eb);padding:4px 10px 8px;-webkit-overflow-scrolling:touch}
+.assistant .bub .task-live-panel[hidden]{display:none!important}
+.assistant .bub .task-live-event{display:grid;grid-template-columns:18px 54px minmax(0,1fr);gap:4px 7px;align-items:start;padding:7px 0;border-bottom:1px solid var(--line,#e5e7eb)}
+.assistant .bub .task-live-event:last-child{border-bottom:0}
+.assistant .bub .task-live-check{font-weight:800;color:#16a34a;text-align:center}
+.assistant .bub .task-live-check.pending{color:#9ca3af}
+.assistant .bub .task-live-check.error{color:#dc2626}
+.assistant .bub .task-live-time{color:var(--muted,#6b7280);font-variant-numeric:tabular-nums}
+.assistant .bub .task-live-detail{min-width:0;overflow-wrap:anywhere}
+.assistant .bub .task-live-detail small{display:block;color:var(--muted,#6b7280);margin-top:2px}
+.assistant .bub .task-live-warning{padding:7px 0;color:#a16207}
+@media(prefers-color-scheme:dark){.assistant .bub .task-live[data-state="warning"]{background:#422006;color:#fde68a;border-color:#a16207}.assistant .bub .task-live[data-state="warning"] .task-live-detail small{color:#fcd34d}}
+@media(max-width:600px){.assistant .bub .task-live{margin-top:10px}.assistant .bub .task-live-trigger{min-height:44px;padding:9px 10px}.assistant .bub .task-live-panel{max-height:38vh}}
 </style>
 </head>
 <body data-product="aggregator">
@@ -813,12 +821,6 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
   <div id="comp">
     <button id="comp-fold" type="button" title="收起输入框" aria-label="收起输入框"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
     <div id="comp-pill" role="button" tabindex="0" aria-label="展开输入框"><span id="pill-text">写回复…</span><span class="pill-up" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></span></div>
-    <div id="task-live" hidden data-state="running" aria-live="polite">
-      <button id="task-live-trigger" type="button" aria-expanded="false" aria-controls="task-live-panel">
-        <span id="task-live-dot" aria-hidden="true"></span><span id="task-live-text">任务已提交，等待状态…</span><span id="task-live-arrow" aria-hidden="true">⌃</span>
-      </button>
-      <div id="task-live-panel" hidden aria-label="任务状态时间线"></div>
-    </div>
     <div id="composer-inner">
     <div id="att"></div>
     <div id="toolhub-popover" class="toolhub-popover" role="dialog" aria-label="Tool Hub 授权工具集" hidden>
@@ -1787,6 +1789,38 @@ function openLightbox(url) {
   const onKey = e => { if (e.key === "Escape") close(); }, close = () => { ov.remove(); document.removeEventListener("keydown", onKey); };
   ov.onclick = close; document.addEventListener("keydown", onKey); ov.appendChild(im); document.body.appendChild(ov);
 }
+function createTaskStatusUI(m) {
+  if (!m || m.role !== "assistant" || !m.taskStatus) return null;
+  const state = m.taskStatus;
+  const root = document.createElement("section"); root.className = "task-live"; root.dataset.state = state.state || "running"; root.setAttribute("aria-label", "此回答的任务状态");
+  const trigger = document.createElement("button"); trigger.type = "button"; trigger.className = "task-live-trigger"; trigger.setAttribute("aria-expanded", String(!!state.expanded));
+  const dot = document.createElement("span"); dot.className = "task-live-dot"; dot.setAttribute("aria-hidden", "true");
+  const summary = document.createElement("span"); summary.className = "task-live-text"; summary.textContent = state.summary || "任务已提交，等待服务器状态…";
+  const arrow = document.createElement("span"); arrow.className = "task-live-arrow"; arrow.setAttribute("aria-hidden", "true"); arrow.textContent = state.expanded ? "⌄" : "⌃";
+  trigger.append(dot, summary, arrow);
+  const panel = document.createElement("div"); panel.className = "task-live-panel"; panel.hidden = !state.expanded; panel.setAttribute("aria-label", "此回答的任务时间线");
+  const refresh = () => {
+    root.dataset.state = state.state || "running"; summary.textContent = state.summary || "任务已提交，等待服务器状态…";
+    panel.hidden = !state.expanded; trigger.setAttribute("aria-expanded", String(!!state.expanded)); arrow.textContent = state.expanded ? "⌄" : "⌃";
+    panel.replaceChildren();
+    const events = Array.isArray(state.events) ? state.events : [];
+    events.forEach((item, index) => {
+      const row = document.createElement("div"); row.className = "task-live-event";
+      const check = document.createElement("span"); check.className = "task-live-check";
+      const failed = /^(model_error|model_timeout|task_failed)$/.test(item.status || "");
+      const completed = index < events.length - 1 || state.state === "done";
+      check.classList.toggle("error", failed); check.classList.toggle("pending", !failed && !completed); check.textContent = failed ? "!" : completed ? "✓" : "·";
+      const tm = document.createElement("span"); tm.className = "task-live-time"; tm.textContent = item.time || "";
+      const detail = document.createElement("div"); detail.className = "task-live-detail"; detail.textContent = item.label || "";
+      const small = document.createElement("small"); small.textContent = [item.provider, item.model, item.status, item.chars ? (item.chars + " 字") : ""].filter(Boolean).join(" · ");
+      detail.appendChild(small); row.append(check, tm, detail); panel.appendChild(row);
+    });
+    if (state.warning) { const warning = document.createElement("div"); warning.className = "task-live-warning"; warning.textContent = "超过 30 秒无进展，任务可能已卡住；仍在等待服务器事件。"; panel.appendChild(warning); }
+  };
+  trigger.addEventListener("click", () => { state.expanded = !state.expanded; refresh(); });
+  root.append(trigger, panel); refresh();
+  return {root, refresh};
+}
 function bubble(m) {
   const row = document.createElement("div"); row.className = "row " + m.role;
   const b = document.createElement("div"); b.className = "bub"; row.appendChild(b);
@@ -1808,6 +1842,8 @@ function bubble(m) {
   }
   else if (m.nearby && typeof window.__omNearbyUI === "function") b.appendChild(window.__omNearbyUI(m));
   else b.appendChild(fmt(m.text || "", m));
+  const taskStatusUI = m.role === "assistant" ? createTaskStatusUI(m) : null;
+  if (taskStatusUI) b.appendChild(taskStatusUI.root);
   if (m.role === "assistant" && m.pick && typeof window.__omPickUI === "function") b.appendChild(window.__omPickUI(m));
   (m.shots || []).forEach(sh => {
     if (!/^https:\/\//.test(sh.url || "")) return;
@@ -1848,7 +1884,7 @@ function bubble(m) {
     const d0 = new Date(m.at), now = new Date();
     tm.textContent = (d0.toDateString() === now.toDateString() ? "" : (d0.getMonth() + 1) + "月" + d0.getDate() + "日 ") + d0.toLocaleTimeString("zh-CN", {hour: "2-digit", minute: "2-digit"});
     b.appendChild(tm); }
-  return {row, b};
+  return {row, b, taskStatusUI};
 }
 let JUMP = null;
 function jumpToHit(c, box) {
@@ -2443,6 +2479,10 @@ async function readSSE(r, onDelta, extra = {}, onTaskEvent = () => {}) {
   return full;
 }
 async function requestReply(c, am) {
+  const taskMessage = c.msgs[c.msgs.indexOf(am) - 1] || {};
+  const targetMatch = String(taskMessage.text || "").match(/(?:不少于|至少|目标|约|大约|写到|写一篇|写出|完成)?\s*(\d{3,5})\s*(?:字|汉字|字符)/);
+  const targetChars = targetMatch ? Number(targetMatch[1]) : 0;
+  am.taskStatus = {state:"running",summary:"任务已提交，等待服务器状态…",events:[],expanded:false,warning:false,chars:0,provider:"",model:""};
   const messages = buildMessages(c, am);
   [...ART.seen].forEach(k => { if (k.startsWith(mid(am) + "#")) ART.seen.delete(k); });
   const box = $("msgs");
@@ -2453,11 +2493,26 @@ async function requestReply(c, am) {
   busy = true; $("send").textContent = "停止"; $("send").classList.add("is-stop");
   ctrl = new AbortController();
   const t0 = Date.now(); let got = false;
-  const taskTimeline = [];
   let taskLastEventAt = Date.now(), taskState = "running", taskTerminal = false, taskWatch = null;
-  const taskLive = $("task-live"), taskLiveText = $("task-live-text"), taskLivePanel = $("task-live-panel"), taskLiveTrigger = $("task-live-trigger");
-  if (taskLive) { taskLive.hidden = false; taskLive.dataset.state = "running"; }
-  if (taskLiveText) taskLiveText.textContent = "任务已提交，等待服务器状态…";
+  const taskStatus = am.taskStatus;
+  const taskEventLabel = (type, e) => {
+    const provider = e.provider || taskStatus.provider || "", model = e.model || taskStatus.model || "";
+    const count = Number(e.chars_written || e.total_chars || e.chars || taskStatus.chars || 0);
+    const target = targetChars ? " / " + targetChars : "";
+    if (type === "task_created") return "任务已创建";
+    if (type === "task_queued") return "任务已进入执行队列";
+    if (type === "model_start") return "正在用 " + provider + " " + model + " 写长文，已写 " + count + target + " 字";
+    if (type === "model_timeout") return provider + " " + model + " 超时，错误码 " + (e.error_code || "timeout") + "，准备切换";
+    if (type === "model_retry") return provider + " " + model + " 重试（" + (e.error_code || "上游失败") + "）";
+    if (type === "model_error") return provider + " " + model + " 失败：" + (e.error_code || "unknown");
+    if (type === "token_progress") return (provider && model ? "正在用 " + provider + " " + model + " 写长文，" : "正在写长文，") + "已写 " + count + target + " 字";
+    if (type === "task_continue") return "正在续写，已写 " + count + target + " 字";
+    if (type === "task_done") return "任务完成，共 " + count + " 字";
+    if (type === "task_failed") return "任务失败：" + (e.error || "执行未完成");
+    return type;
+  };
+  const taskUI = live.taskStatusUI;
+  const refreshTaskUI = () => { if (taskUI) taskUI.refresh(); };
   const taskEventLabel = (type, e) => {
     const provider = e.provider || "", model = e.model || "";
     if (type === "task_created") return "任务已创建";
@@ -2472,48 +2527,43 @@ async function requestReply(c, am) {
     if (type === "task_failed") return "任务失败：" + (e.error || "执行未完成");
     return type;
   };
-  const renderTaskTimeline = () => {
-    if (!taskLivePanel) return;
-    taskLivePanel.innerHTML = "";
-    taskTimeline.slice().reverse().forEach(item => {
-      const row = document.createElement("div"); row.className = "task-live-event";
-      const tm = document.createElement("span"); tm.className = "task-live-time"; tm.textContent = item.time;
-      const detail = document.createElement("div"); detail.className = "task-live-detail"; detail.textContent = item.label;
-      const small = document.createElement("small");
-      small.textContent = [item.provider, item.model, item.status, item.chars ? (item.chars + " 字") : ""].filter(Boolean).join(" · ");
-      detail.appendChild(small); row.append(tm, detail); taskLivePanel.appendChild(row);
-    });
-  };
   const onTaskEvent = (type, e) => {
-    taskLastEventAt = Date.now(); taskLive.hidden = false;
+    if (e && e.task_id && e.task_id !== chatTaskId) return;
+    taskLastEventAt = Date.now(); taskStatus.warning = false;
     if (type === "task_done" || type === "task_failed") { taskTerminal = true; if (taskWatch) clearInterval(taskWatch); }
-    const label = taskEventLabel(type, e);
+    const label = taskEventLabel(type, e || {});
     if (type === "model_retry" || type === "model_timeout" || type === "model_error") taskState = "retry";
     else if (type === "task_failed") taskState = "failed";
+    else if (type === "task_done") taskState = "done";
     else taskState = "running";
-    const stamp = e.server_time ? new Date(e.server_time) : new Date();
-    taskTimeline.push({time: stamp.toLocaleTimeString("zh-CN",{hour12:false}),label,provider:e.provider||"",model:e.model||"",status:type,chars:e.chars_written||e.chars||0});
-    if (taskTimeline.length > 200) taskTimeline.shift();
-    taskLive.dataset.state = taskState; taskLiveText.textContent = label; renderTaskTimeline();
-  };
-  if (taskLiveTrigger) taskLiveTrigger.onclick = () => {
-    const open = taskLivePanel.hidden; taskLivePanel.hidden = !open;
-    taskLiveTrigger.setAttribute("aria-expanded", String(open)); $("task-live-arrow").textContent = open ? "⌄" : "⌃";
+    const stamp = e && e.server_time ? new Date(e.server_time) : new Date();
+    const chars = Number(e && (e.chars_written || e.total_chars || e.chars) || taskStatus.chars || 0);
+    if (type === "model_start") { taskStatus.provider = e.provider || ""; taskStatus.model = e.model || ""; }
+    if (chars) taskStatus.chars = chars;
+    taskStatus.state = taskState; taskStatus.summary = label;
+    taskStatus.events.push({time:stamp.toLocaleTimeString("zh-CN",{hour12:false}),label,provider:e.provider||"",model:e.model||"",status:type,chars});
+    if (taskStatus.events.length > 200) taskStatus.events.shift();
+    refreshTaskUI();
   };
   window.__omTaskStatusEvent = onTaskEvent;
   taskWatch = setInterval(() => {
-    if (!busy || taskLive.hidden || Date.now() - taskLastEventAt <= 30000) return;
-    taskLive.dataset.state = "retry"; taskLiveText.textContent = "超过 30 秒无进展，正在检查…";
+    if (!busy || taskTerminal || Date.now() - taskLastEventAt <= 30000 || taskStatus.warning) return;
+    taskStatus.warning = true; taskStatus.state = "warning"; taskStatus.summary = "超过 30 秒无进展，正在检查…"; refreshTaskUI();
   }, 1000);
   const status = document.createElement("div"); status.className = "stream-status";
-  const tick = setInterval(() => { if (!got) live.b.textContent = "…正在等待模型回复 " + Math.round((Date.now() - t0) / 1000) + " 秒"; }, 1000);
-  live.b.textContent = "…正在等待模型回复 0 秒";
+  const paintWaiting = () => {
+    live.b.replaceChildren(document.createTextNode("…正在等待模型回复 " + Math.round((Date.now() - t0) / 1000) + " 秒"));
+    if (live.taskStatusUI) live.b.appendChild(live.taskStatusUI.root);
+  };
+  const tick = setInterval(() => { if (!got) paintWaiting(); }, 1000);
+  paintWaiting();
   const killer = setTimeout(() => ctrl.abort(), 300000);
   let partial = "", raf = 0;
   const paint = () => {
     raf = 0; live.b.innerHTML = ""; live.b.classList.add("streaming");
-    if (am.cont) { live.b.textContent = "…正在续写《" + am.cont.name + "》，已写入 " + partial.length + " 字"; return; }
+    if (am.cont) { live.b.textContent = "…正在续写《" + am.cont.name + "》，已写入 " + partial.length + " 字"; if (live.taskStatusUI) live.b.appendChild(live.taskStatusUI.root); return; }
     live.b.appendChild(fmt(partial, am)); status.textContent = "生成中…"; live.b.appendChild(status);
+    if (live.taskStatusUI) live.b.appendChild(live.taskStatusUI.root);
     const near = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
     if (near) box.scrollTop = box.scrollHeight;
   };
@@ -2525,7 +2575,6 @@ async function requestReply(c, am) {
     const OL = window.openmanusLocation;
     if (OL && OL.on && OL.on()) requestLocation = await OL.fix();
   } catch (e) { requestLocation = null; }
-  const taskMessage = c.msgs[c.msgs.indexOf(am) - 1] || {};
   const chatTaskId = taskMessage.task_id || (taskMessage.task_id = newTaskId());
   if (codeModeOn()) { window.__openmanusActiveTaskId = chatTaskId; window.__omActiveTaskId = chatTaskId; }
   const execMode = window.WorkspaceStores ? window.WorkspaceStores.SessionStore.get().executionMode : "direct";
@@ -2574,7 +2623,7 @@ async function requestReply(c, am) {
       am.text = (partial ? partial + "\n\n" : "") + "❌ " + (e.name === "AbortError" ? "已停止或超过 5 分钟没有回复" : (e.message === "Failed to fetch" ? "网络连接失败" : e.message));
     }
   } finally {
-    clearInterval(tick); clearTimeout(killer); if (taskTerminal || am.failed || am.stopped) clearInterval(taskWatch); if (raf) cancelAnimationFrame(raf);
+    clearInterval(tick); clearTimeout(killer); clearInterval(taskWatch); if (raf) cancelAnimationFrame(raf);
     busy = false; ctrl = null; $("send").textContent = "发送"; $("send").classList.remove("is-stop");
     if (window.WorkspaceStores) window.WorkspaceStores.SessionStore.set({ busy: false });
   }
@@ -2586,8 +2635,16 @@ async function requestReply(c, am) {
       detail: am.failed ? String(am.text || "").slice(0, 120) : ("输出 " + String(am.text || "").length + " 字符")
     });
   }
-  if (taskLive && !am.failed) { taskLive.hidden = false; taskLive.dataset.state = "running"; if (!taskTimeline.some(x => x.status === "task_done")) taskLiveText.textContent = "任务完成，共 " + String(am.text || "").length + " 字"; }
   await autoContinuePartial(c, am);
+  if (!am.failed && !am.stopped) {
+    const finalChars = Array.from(String(am.text || "")).length;
+    taskStatus.state = "done"; taskStatus.warning = false; taskStatus.chars = finalChars;
+    taskStatus.summary = "任务完成，共 " + finalChars + " 字";
+    if (!taskStatus.events.some(item => item.status === "task_done")) taskStatus.events.push({time:new Date().toLocaleTimeString("zh-CN",{hour12:false}),label:taskStatus.summary,status:"task_done",chars:finalChars});
+  } else {
+    taskStatus.state = "failed"; taskStatus.summary = am.stopped ? "任务已停止，已保留 " + Array.from(String(am.text || "")).length + " 字" : "任务失败：" + String(am.text || "").slice(-100);
+  }
+  refreshTaskUI();
   save(); render(); autoOpenArtifacts(am); notifyDone(am);
   hardAfterReply(c, am); syncMemory(c);
 }
