@@ -58,10 +58,35 @@ jobs:
         with:
           ref: ${{ env.DEPLOY_REF }}
           fetch-depth: 0
-      - name: Restore prepared installation environment
+      - name: Restore prepared Node tooling without WebKit host checks
         uses: ./.github/actions/installation-cache
         with:
-          playwright: "true"
+          playwright: "false"
+      - name: Restore prepared Chromium browser cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: installation-playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-chromium-webkit-host-v1
+      - name: Require prepared Chromium and runner libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const { chromium } = require('@playwright/test');
+          const executable = chromium.executablePath();
+          if (!fs.existsSync(executable)) {
+            console.error(`ENVIRONMENT_BLOCKED: prepared Chromium executable is missing at ${executable}; no installation was attempted.`);
+            process.exit(78);
+          }
+          console.log(`Prepared Chromium executable: ${executable}`);
+          NODE
+          chromium_executable="$(node -p 'require("@playwright/test").chromium.executablePath()')"
+          missing="$(ldd "$chromium_executable" 2>/dev/null | awk '/not found/ {print $1}')"
+          if [ -n "$missing" ]; then
+            echo "::error::ENVIRONMENT_BLOCKED: runner image lacks Chromium libraries: $missing"
+            exit 78
+          fi
       - name: Create masked output-scan canary
         shell: bash
         run: |
