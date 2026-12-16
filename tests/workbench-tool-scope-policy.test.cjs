@@ -494,6 +494,7 @@ test('TSP-024: Workbench file writes use the allowlisted GitHub API helper and r
     codeRepoOk: (_env, repo) => repo === 'owner/repo',
     codePathOk: path => typeof path === 'string' && !!path,
     codePathProtected: path => path === '.env',
+    codeRepoReadAccess: async (_env, user, repo) => user === 'owner' && repo === 'owner/repo' ? { ok: true } : { ok: false, status: 403 },
     codeVerifyRef: ref => ref === 'code/task-1' ? ref : null,
     codeGhUrl: (repo, path) => 'https://api.github.com/repos/' + repo + '/contents/' + path,
     codeGhApi: async (_env, url, options) => {
