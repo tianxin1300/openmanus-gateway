@@ -122,7 +122,7 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
       codeGitRefUrl: (_repo, ref) => 'https://api.github.com/git/ref/' + ref,
       codeTaskRecord: async (_env, _user, _repo, taskId, patch) => { calls.push(['task.record', taskId, patch.status, patch.stage]); return { task_id: taskId, ...patch }; },
       codeWorkbenchWithLock: async (_env, _user, _repo, operation, run) => { calls.push(['workbench.lock', operation]); return workbenchLockResult || await run(); },
-      codeTempPreview: () => 'https://code-task.zhineng-et5.pages.dev',
+      codeTempPreview: () => 'https://preview-code-task.zhineng-et5.pages.dev',
       codeTempPreviewBranch: () => 'preview-code-task',
       rand: () => 'abc123'
     }
@@ -222,7 +222,7 @@ test('P2-AUTO-RUNTIME-002: successful verification opens approval only after dis
       codeGhApi, codePendingUpdate, codeAutoDebugRepair: async () => { throw new Error('repair must not run on success'); },
       codePendingDiscard: async () => { throw new Error('discard must not run on success'); },
       codeVerifyErrorLines: String, CODE_VERIFY_WORKFLOW: 'verify-project.yml',
-      codeTempPreview: () => 'https://code-task.zhineng-et5.pages.dev'
+      codeTempPreview: () => 'https://preview-code-task.zhineng-et5.pages.dev'
     }
   );
   const result = await invoke({}, 'user-1', pending.repo, pending);
@@ -539,7 +539,7 @@ test('P2-AUTO-RUNTIME-015: a failed Pages preview dispatch is persisted as a war
       codeAutoDebugRepair: async () => { throw new Error('repair must not run on success'); },
       codePendingDiscard: async () => { throw new Error('discard must not run on success'); },
       codeVerifyErrorLines: String, CODE_VERIFY_WORKFLOW: 'verify-project.yml',
-      codeTempPreview: () => 'https://code-task.zhineng-et5.pages.dev'
+      codeTempPreview: () => 'https://preview-code-task.zhineng-et5.pages.dev'
     }
   );
   const result = await invoke({}, 'user-1', pending.repo, pending);
