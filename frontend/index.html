@@ -5162,8 +5162,18 @@ document.addEventListener('DOMContentLoaded',()=>run(document));run(document);
 
   /* ---------- 第四步：对 / 错 ---------- */
   window.fbButtons = (m, tl) => {
-    const mk = (label, title) => { const x = document.createElement("button"); x.type = "button"; x.className = "fb-btn"; x.textContent = label; x.title = title; tl.appendChild(x); return x; };
-    const ok = mk("对", "这条回答是对的"), bad = mk("错", "这条回答是错的：它会记住，下次不再这样回");
+    const mk = (label, title, pathData) => {
+      const x = document.createElement("button"); x.type = "button"; x.className = "fb-btn"; x.title = title;
+      x.style.setProperty("color", "#fff", "important");
+      x.style.display = "inline-flex"; x.style.alignItems = "center"; x.style.gap = "5px";
+      const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      icon.setAttribute("viewBox", "0 0 16 16"); icon.setAttribute("width", "14"); icon.setAttribute("height", "14");
+      icon.setAttribute("fill", "none"); icon.setAttribute("stroke", "currentColor"); icon.setAttribute("stroke-width", "1.6");
+      icon.setAttribute("stroke-linecap", "round"); icon.setAttribute("stroke-linejoin", "round"); icon.setAttribute("aria-hidden", "true");
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path"); path.setAttribute("d", pathData); icon.appendChild(path);
+      x.append(icon, document.createTextNode(label)); tl.appendChild(x); return x;
+    };
+    const ok = mk("对", "这条回答是对的", "M2.5 8.2 6.1 11.5 13.5 4.5"), bad = mk("错", "这条回答是错的：它会记住，下次不再这样回", "M3.5 3.5 12.5 12.5 M12.5 3.5 3.5 12.5");
     const paint = () => { ok.className = "fb-btn"; bad.className = "fb-btn"; };
     async function setFb(verdict) {
       const c = getChat(); if (!c) return;
@@ -5187,7 +5197,15 @@ document.addEventListener('DOMContentLoaded',()=>run(document));run(document);
   const kbPost = (path, body) => kbCall(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   window.kbSaveText = (title, text) => kbPost("/api/kb", { type: "note", title, text });
   window.kbSaveBtn = (m, tl) => {
-    const x = document.createElement("button"); x.type = "button"; x.className = "fb-btn"; x.textContent = "存资料"; x.title = "把这条回答存进“我的资料”";
+    const x = document.createElement("button"); x.type = "button"; x.className = "fb-btn"; x.title = "把这条回答存进“我的资料”";
+    x.style.setProperty("color", "#fff", "important");
+    x.style.display = "inline-flex"; x.style.alignItems = "center"; x.style.gap = "5px";
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("viewBox", "0 0 16 16"); icon.setAttribute("width", "14"); icon.setAttribute("height", "14");
+    icon.setAttribute("fill", "none"); icon.setAttribute("stroke", "currentColor"); icon.setAttribute("stroke-width", "1.6");
+    icon.setAttribute("stroke-linecap", "round"); icon.setAttribute("stroke-linejoin", "round"); icon.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path"); path.setAttribute("d", "M3.5 2.5h9v11l-4.5-3-4.5 3z"); icon.appendChild(path);
+    x.append(icon, document.createTextNode("存资料"));
     x.onclick = async () => {
       const first = String(m.text || "").replace(/[#*`>\s]+/g, " ").trim().slice(0, 30) || "回答";
       const t = prompt("存到「我的资料」，标题：", first); if (t === null) return;
