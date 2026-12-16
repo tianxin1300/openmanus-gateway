@@ -59,3 +59,17 @@ test("iPad composer toolbar keeps Direct/Plan neutral and reflects the selected 
   assert.match(html, /btn\\.setAttribute\\("aria-pressed", btn\\.dataset\\.execMode === mode \\? "true" : "false"\\)/);
   assert.match(composerStyles, /#composer-toolbar \\.om-hint[\\s\\S]*?display: none !important/);
 });
+
+
+test("Direct/Plan selected state uses theme surfaces and keeps the execution-mode handler", () => {
+  assert.ok(composerStyles.includes("background: var(--om-surface-2) !important;"));
+  assert.ok(composerStyles.includes("background: var(--om-surface-3) !important;"));
+  assert.ok(composerStyles.includes("border: 1px solid var(--om-border-strong) !important;"));
+  assert.doesNotMatch(composerStyles, /#composer-toolbar #intent-mode-switch[\\s\\S]*?background: #000 !important/);
+  assert.ok(html.includes("stores.SessionStore.setExecutionMode(btn.dataset.execMode)"));
+  assert.ok(html.includes('btn.setAttribute("aria-pressed", btn.dataset.execMode === mode ? "true" : "false")'));
+});
+
+test("iPad markdown preview can shrink within its flex layout and scroll", () => {
+  assert.ok(html.includes(".art-md{flex:1;min-height:0;overflow:auto;"));
+});
