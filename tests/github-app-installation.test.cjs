@@ -231,6 +231,33 @@ test('callback verifies the GitHub installation, binds it to the initiating prod
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test('Workbench access reuses the same user-bound GitHub App Installation Token and selected repository set', async () => {
+  const { githubAppRoute, githubAppAccess } = await githubAppModule;
+  const kv = memoryKV(), e = env(kv), mock = githubMock();
+  const originalFetch = globalThis.fetch; globalThis.fetch = mock.fetchMock;
+  try {
+    const started = await startConnect(githubAppRoute, e, 'product-user-workbench');
+    const installUrl = await getAuthorizationUrl(githubAppRoute, e, started);
+    const callback = await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + installUrl.searchParams.get('state')), e, null);
+    assert.equal(callback.status, 302);
+    const allowed = await githubAppAccess(e, 'product-user-workbench', 'alice/alpha');
+    assert.equal(allowed.ok, true);
+    assert.equal(allowed.token, 'installation-token-test');
+    assert.equal(allowed.account.login, 'alice');
+    assert.equal(allowed.repository.full_name, 'alice/alpha');
+    const denied = await githubAppAccess(e, 'another-product-user', 'alice/alpha');
+    assert.equal(denied.ok, false);
+    assert.equal(denied.status, 403);
+    const selected = await githubAppRoute(request('/api/github/app/repositories', 'PUT', { selected_repository_ids: ['101'] }), e, 'product-user-workbench');
+    assert.equal(selected.status, 200);
+    const unselected = await githubAppAccess(e, 'product-user-workbench', 'alice/beta');
+    assert.equal(unselected.ok, false);
+    assert.equal(unselected.status, 403);
+    const saved = [...kv.values.values()].join('\n');
+    assert.ok(!saved.includes('installation-token-test'), 'Installation Token is never persisted');
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test('callback synchronizes all repositories explicitly selected in the GitHub App installation', async () => {
   const { githubAppRoute } = await githubAppModule;
   const kv = memoryKV(), e = env(kv), mock = githubMock();
@@ -363,7 +390,7 @@ test('repository selection is a server-side subset of the live installation and 
     assert.ok(post);
     assert.equal(post.authorization, 'Bearer installation-token-test');
     const tokenMint = mock.calls.find(call => call.method === 'POST' && call.path.endsWith('/access_tokens'));
-    assert.deepEqual(tokenMint.body.permissions, { actions: 'write', contents: 'read' });
+    assert.equal(tokenMint.body, null, 'Installation Token inherits only the permissions already granted to the GitHub App Installation');
     assert.equal(post.body.ref, 'main');
     assert.equal(post.body.inputs.target_workflow, 'verify-project.yml');
     assert.deepEqual(JSON.parse(post.body.inputs.target_inputs).ref, 'main');
