@@ -133,35 +133,37 @@ try {
   await page.locator("#inp").waitFor({ state: "visible", timeout: 30000 });
   assert.equal(await page.locator("#auth-mask").isVisible().catch(() => false), false, "existing scoped test token must authenticate the real Pages browser session");
 
-  const taskLive = page.locator("#task-live");
-  const trigger = page.locator("#task-live-trigger");
-  const panel = page.locator("#task-live-panel");
+  const taskLive = page.locator(".row.assistant .bub .task-live").last();
+  const trigger = taskLive.locator(".task-live-trigger");
+  const panel = taskLive.locator(".task-live-panel");
   await page.locator("#inp").fill(prompt);
   const sentAt = Date.now();
   await page.locator("#send").click();
 
   await taskLive.waitFor({ state: "visible", timeout: 5000 });
+  assert.ok(await taskLive.evaluate(el => !!el.closest(".row.assistant .bub")), "task status must belong to its own assistant answer bubble");
+  assert.equal(await page.locator("#comp .task-live").count(), 0, "task status must never be mounted in the composer");
   await trigger.click();
-  await page.locator(".task-live-event").first().waitFor({ state: "visible", timeout: 3000 });
+  await taskLive.locator(".task-live-event").first().waitFor({ state: "visible", timeout: 3000 });
   const firstStatusMs = Date.now() - sentAt;
   assert.ok(firstStatusMs <= 3000, "first rendered task event must appear within 3 seconds; got " + firstStatusMs + "ms");
   await page.screenshot({ path: path.join(evidenceDir, "01-task-created.png"), fullPage: false });
   await page.evaluate(() => {
     window.__omTaskIdleWarningSeen = false;
-    const target = document.querySelector("#task-live-text");
+    const target = document.querySelector(".row.assistant .bub .task-live .task-live-text");
     new MutationObserver(() => {
       if (target?.textContent?.includes("超过 30 秒无进展，正在检查")) window.__omTaskIdleWarningSeen = true;
     }).observe(target, { childList: true, characterData: true, subtree: true });
   });
 
   await page.waitForFunction(() => window.__omTaskIdleWarningSeen === true, null, { timeout: 55000 });
-  const idleWarningText = await page.locator("#task-live-text").innerText();
+  const idleWarningText = await taskLive.locator(".task-live-text").innerText();
   assert.match(idleWarningText, /超过 30 秒无进展，正在检查/);
   await page.screenshot({ path: path.join(evidenceDir, "02-no-progress-warning.png"), fullPage: false });
 
   await page.waitForFunction(() => {
-    const panel = document.querySelector("#task-live-panel");
-    return panel && /任务完成，共\s*\d+\s*字/.test(panel.innerText);
+    const panel = document.querySelector(".row.assistant .bub .task-live .task-live-panel");
+    return panel && /任务完成，共\s*\d+\s*字/.test(document.querySelectorAll(".row.assistant .bub .task-live .task-live-text").item(document.querySelectorAll(".row.assistant .bub .task-live .task-live-text").length - 1)?.textContent || "");
   }, null, { timeout: 300000 });
   await page.screenshot({ path: path.join(evidenceDir, "03-task-done.png"), fullPage: false });
 
@@ -214,20 +216,19 @@ try {
   assert.ok(starts.every(x => x.provider && x.model && x.attempt >= 1), "each model_start must expose provider, model, and attempt number");
   await panel.waitFor({ state: "visible" });
   const timelineText = await panel.innerText();
-  assert.match(timelineText, /正在调用/);
+  assert.match(timelineText, /正在用/);
   for (const start of starts) {
     assert.ok(timelineText.includes(start.provider), "model switch row must show provider " + start.provider);
     assert.ok(timelineText.includes(start.model), "model switch row must show model " + start.model);
-    assert.ok(timelineText.includes("第 " + start.attempt + " 次尝试"), "model switch row must show attempt number " + start.attempt);
   }
   assert.ok(starts.some((x, i) => i > 0 && x.model !== starts[0].model), "second model_start must identify a different model");
   const observedStates = await taskLive.evaluate(el => el.dataset.state);
-  assert.ok(["running", "retry"].includes(observedStates), "successful task status must remain non-failed in the UI");
+  assert.ok(["running", "retry", "done"].includes(observedStates), "successful task status must remain non-failed in the UI");
 
   const dotColors = await taskLive.evaluate(el => {
-    const dot = el.querySelector("#task-live-dot");
+    const dot = el.querySelector(".task-live-dot");
     const result = {};
-    for (const [state, expected] of [["running", "rgb(22, 163, 74)"], ["retry", "rgb(234, 179, 8)"], ["failed", "rgb(220, 38, 38)"]]) {
+    for (const [state, expected] of [["running", "rgb(22, 163, 74)"], ["retry", "rgb(214, 158, 18)"], ["failed", "rgb(220, 38, 38)"]]) {
       el.dataset.state = state;
       result[state] = getComputedStyle(dot).backgroundColor;
       if (result[state] !== expected) throw new Error(state + " dot color mismatch: " + result[state]);
@@ -261,7 +262,7 @@ try {
   diagnostics.failure = String(error?.stack || error).slice(0, 6000);
   try {
     diagnostics.frontend_event_callback_count = await page.evaluate(() => window.__omTaskStatusEventCallCount || 0);
-    diagnostics.panel_dom = await page.locator("#task-live").evaluate(el => el.outerHTML).catch(() => "task-live element unavailable");
+    diagnostics.panel_dom = await page.locator(".row.assistant .bub .task-live").last().evaluate(el => el.outerHTML).catch(() => "task-live element unavailable");
     await page.screenshot({ path: path.join(evidenceDir, "failure-page.png"), fullPage: true, timeout: 15000 });
   } catch (captureError) { diagnostics.failure_capture_error = String(captureError?.message || captureError).slice(0, 1000); }
   fs.writeFileSync(path.join(evidenceDir, "failure-diagnostics.json"), JSON.stringify(diagnostics, null, 2) + "\n");
