@@ -37,6 +37,7 @@ const proxyServer = https.createServer({ key: fs.readFileSync(tlsKeyPath), cert:
     "Access-Control-Allow-Credentials": "true",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Allow-Headers": req.headers["access-control-request-headers"] || "authorization,content-type",
+    "Access-Control-Allow-Private-Network": "true",
     "Vary": "Origin"
   };
   if (req.method === "OPTIONS") { res.writeHead(204, corsHeaders); res.end(); return; }
@@ -123,6 +124,7 @@ page.on("response", response => {
 try {
   // Seed the same-origin session before the first document script reads localStorage.
   await page.addInitScript(token => {
+    if (window.top !== window) return;
     localStorage.setItem("openmanus_token", token);
     let callback = null;
     Object.defineProperty(window, "__omTaskStatusEvent", {
