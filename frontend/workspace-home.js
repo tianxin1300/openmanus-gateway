@@ -4,7 +4,7 @@
  */
 function workspaceHomeHTML() {
   const html = `
-    <div id="empty" class="workspace-home workspace-agent-home">
+    <div id="empty" class="workspace-home workspace-minimal-empty workspace-agent-home">
       <section id="workspace-agent-panel" aria-labelledby="workspace-agent-title">
         <header class="workspace-agent-heading">
           <span class="workspace-agent-kicker">AGENT REGISTRY</span>
