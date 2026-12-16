@@ -177,12 +177,6 @@ async function startConnect(env, user, url) {
   // bad_verification_code; incorrect credentials or callback mismatch surface
   // here without consuming a real user authorization code.
   try {
-    const appIdentity = await githubRequest("/app", await appJwt(env));
-    if (String(appIdentity.data.id || "") !== config.appId ||
-        String(appIdentity.data.client_id || "") !== config.clientId ||
-        String(appIdentity.data.slug || "") !== config.slug) {
-      throw new Error("GitHub App identity mismatch: Worker App ID / Client ID / slug do not match the App identified by its private key.");
-    }
     const preflightResponse = await fetch("https://github.com/login/oauth/access_token", {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "openmanus-gateway-github-app" },
