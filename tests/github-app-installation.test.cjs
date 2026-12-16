@@ -35,7 +35,7 @@ function githubMock({ repositories = repoRows, failInstall = false, oauthError =
     calls.push({ host: url.hostname, path: url.pathname + url.search, method, authorization, body: requestBody });
     const ok = data => new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
     if (url.hostname === 'github.com' && url.pathname === '/login/oauth/access_token' && method === 'POST') {
-      if (requestBody?.code && String(requestBody.code).startsWith('openmanus-oauth-preflight-')) {
+      if (String(init.body || '').includes('openmanus-oauth-preflight-')) {
         return new Response(JSON.stringify({ error: 'bad_verification_code', error_description: 'The code passed is incorrect or expired.' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       if (oauthError) return new Response(JSON.stringify(oauthError), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -137,14 +137,21 @@ test('OAuth token exchange surfaces GitHub raw error code and description withou
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test('OAuth configuration preflight rejects a mismatched GitHub App identity before redirect', async () => {
+test('OAuth callback rejects mismatched GitHub App identity before exchanging the user code', async () => {
   const { githubAppRoute } = await githubAppModule;
   const e = env(memoryKV());
   const mock = githubMock({ appIdentity: { id: 12345, client_id: 'Iv1.wrong-client-id', slug: 'openmanus-gateway-app' } });
-  const started = await startConnect(githubAppRoute, e, 'product-user-app-identity', mock.fetchMock);
-  assert.equal(started.status, 502);
-  assert.match((await started.json()).msg, /GitHub App identity mismatch/);
-  assert.equal(mock.calls.some(call => call.host === 'github.com' && call.path === '/login/oauth/access_token'), false);
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = mock.fetchMock;
+    const started = await startConnect(githubAppRoute, e, 'product-user-app-identity', mock.fetchMock);
+    const authorization = await getAuthorizationUrl(githubAppRoute, e, started);
+    const state = authorization.searchParams.get('state');
+    const callback = await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + state), e, null);
+    assert.equal(callback.status, 502);
+    assert.match(await callback.text(), /GitHub App identity mismatch/);
+    assert.equal(mock.calls.some(call => call.host === 'github.com' && call.path === '/login/oauth/access_token' && !String(call.body?.code || '').startsWith('openmanus-oauth-preflight-')), false);
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 test('existing App Installation is bound after OAuth without opening the installation/update page', async () => {
