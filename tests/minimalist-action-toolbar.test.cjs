@@ -48,3 +48,11 @@ test("composer toolbar remains unchanged at its existing neutral dimensions", ()
   assert.match(composerStyles, /#intent-mode-switch > button\[aria-pressed="true"\]/);
   assert.match(html, /studio-components\.css\?v=20261216-ipad-toolbar2/);
 });
+
+
+test("iPad composer toolbar overrides keep Direct/Plan black and prevent clipping", () => {
+  assert.match(composerStyles, /#composer-toolbar\.composer-toolbar[\s\S]*?overflow-x: auto !important/);
+  assert.match(composerStyles, /#composer-toolbar #intent-mode-switch > button[\s\S]*?background: #000 !important/);
+  assert.match(composerStyles, /#composer-toolbar #intent-mode-switch > button[\s\S]*?border: 0 !important/);
+  assert.match(composerStyles, /#composer-toolbar \.om-hint[\s\S]*?display: none !important/);
+});
