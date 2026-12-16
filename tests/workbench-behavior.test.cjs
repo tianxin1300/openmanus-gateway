@@ -193,7 +193,7 @@ test("WB-PERM-04: repository authorization comes from the GitHub App Installatio
   const policy = loadRepoPolicy();
   const env = { CODE_OWNER: user };
   assert.equal(policy.codePushGuard(env, user, "other/project", "src/app.js"), "");
-  assert.match(workerSource, /githubAppAccess\\(env, user, repoMatch\\[1\\]\\)/);
+  assert.ok(workerSource.includes('githubAppAccess(env, user, repoMatch[1])'));
 });
 
 test("WB-PERM-05: traversal paths and protected secret files cannot be pushed", () => {
