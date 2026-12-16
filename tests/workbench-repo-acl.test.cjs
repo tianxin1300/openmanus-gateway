@@ -15,8 +15,9 @@ function loadAcl() {
   const sandbox = {
     String, Object, Array, Date, JSON, RegExp, Promise, Set,
     githubAppAccess: async (_env, user, repo) => {
-      if (!user || !(_env.installationRepositories || []).includes(repo)) return { ok: false, status: 403, msg: 'not selected in Installation' };
-      return { ok: true, token: 'installation-token-test', account: { login: 'tianxin1300' }, repository: { full_name: repo } };
+      const repositories = _env.installationRepositories || [];
+      if (user !== 'product-user-1' || (repo && !repositories.includes(repo))) return { ok: false, status: 403, msg: 'not selected in Installation' };
+      return { ok: true, token: 'installation-token-test', account: { login: 'tianxin1300' }, repository: repo ? { full_name: repo } : undefined, repositories: repositories.map(full_name => ({ full_name })) };
     },
     sameStr: (a, b) => String(a) === String(b),
     sha256Hex: async value => 'digest-' + String(value)
