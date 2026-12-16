@@ -8,7 +8,8 @@ const html = fs.readFileSync(path.join(__dirname, '../frontend/index.html'), 'ut
 
 test('Agent Registry is not rendered into the main chat empty state', () => {
   assert.match(home, /function workspaceHomeHTML\(\)\s*\{\s*return '<div id="empty" class="workspace-home workspace-minimal-empty"><\/div>';/);
-  const homeRenderer = home.match(/function workspaceHomeHTML\(\)\s*\{[\s\S]*?\n\}/)?.[0] || "";\n  assert.doesNotMatch(homeRenderer, /workspace-agent-form|workspace-agent-dialog/);
+  const homeRenderer = home.match(/function workspaceHomeHTML\(\)\s*\{[\s\S]*?\n\}/)?.[0] || "";
+  assert.doesNotMatch(homeRenderer, /workspace-agent-form|workspace-agent-dialog/);
 });
 
 test('Agent Registry entry and modal belong to the Workbench Agent panel', () => {
