@@ -557,7 +557,7 @@ function codeTempBranch(project) {
 const codePreviewConfig = (repo) => String(repo || "").toLowerCase() === "tianxin1300/openmanus-gateway" ? { mode: "pages", workflow_repo: "tianxin1300/openmanus-gateway", workflow_file: "deploy-branch-preview.yml" } : null;
 async function codeWorkbenchPagesPreviewRefresh(env, record) {
   if (!record || record.preview_mode !== "pages" || !record.preview_request_id) return { ok: true, changed: false };
-  const runsUrl = "https://api.github.com/repos/" + record.repo + "/actions/runs?branch=" + encodeURIComponent(record.branch) + "&event=workflow_dispatch&per_page=30";
+  const runsUrl = "https://api.github.com/repos/" + record.repo + "/actions/runs?branch=main&event=workflow_dispatch&per_page=30";
   const listed = await codeGhApi(env, runsUrl);
   const runs = listed.data && Array.isArray(listed.data.workflow_runs) ? listed.data.workflow_runs : null;
   if (!listed.ok || !runs) return { ok: false, changed: false, msg: listed.msg || "读取 Pages Preview workflow 状态失败" };
@@ -588,10 +588,14 @@ async function codeWorkbenchPagesPreviewRefresh(env, record) {
   record.preview_status_updated_at = new Date().toISOString();
   return { ok: true, changed: true, state: run.status === "completed" ? run.conclusion : run.status, run_id: record.preview_run_id };
 }
+function codeTempPreviewBranch(branch) {
+  const slug = String(branch || "").replace(/\//g, "-").replace(/[^A-Za-z0-9-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").toLowerCase().slice(0, 28).replace(/-+$/g, "");
+  return slug ? "preview-" + slug.slice(0, 32) : "";
+}
 function codeTempPreview(branch, repo) {
   if (String(repo || "") !== "tianxin1300/openmanus-gateway") return "";
-  const slug = String(branch || "").replace(/\//g, "-").replace(/[^A-Za-z0-9-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").toLowerCase().slice(0, 28).replace(/-+$/g, "");
-  return slug ? "https://" + slug + ".zhineng-et5.pages.dev" : "";
+  const alias = codeTempPreviewBranch(branch);
+  return alias ? "https://" + alias + ".zhineng-et5.pages.dev" : "";
 }
 async function codeCreateTempBranch(env, repo, project, base = "main") {
   const safeBase = codeVerifyRef(base);
@@ -1144,7 +1148,7 @@ async function codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue) 
   const requestId = "workbench-preview-" + Date.now().toString(36) + "-" + rand(8);
   const dispatched = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/actions/workflows/deploy-branch-preview.yml/dispatches", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ref: current.branch, inputs: { request_id: requestId, ref: current.branch } })
+    body: JSON.stringify({ ref: "main", inputs: { request_id: requestId, ref: "main", preview_branch: codeTempPreviewBranch(current.branch) } })
   });
   if (!dispatched.ok) return { ok: false, msg: "预览部署启动失败：" + dispatched.msg };
   current.preview_url = "";
@@ -3849,7 +3853,7 @@ async function codeAutoDebugTick(env, user, repo, pending) {
     const previewRequestId = "preview-" + String(pending.id).replace(/[^A-Za-z0-9._-]/g, "").slice(0, 80);
     const preview = await codeGhApi(env, base + "/actions/workflows/deploy-branch-preview.yml/dispatches", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ref: pending.branch, inputs: { request_id: previewRequestId, ref: pending.branch } })
+      body: JSON.stringify({ ref: "main", inputs: { request_id: previewRequestId, ref: "main", preview_branch: codeTempPreviewBranch(pending.branch) } })
     });
     const autoPassed = { ...auto, status: "passed", conclusion: "success", run_id: String(run.id), run_url: run.html_url || "", error_lines: [], failed_step: "" };
     const updated = await codePendingUpdate(env, user, repo, pending, {
