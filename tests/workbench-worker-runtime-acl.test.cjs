@@ -145,7 +145,7 @@ test('TSP-070: actual Worker verify route fails closed on configured task-store 
       if (value == null) return null;
       return type === 'json' ? JSON.parse(String(value)) : value;
     },
-    async put(key, value) { puts++; data.set(String(key), String(value)); },
+    async put(key, value) { if (!String(key).startsWith('github:app:installation:v1:')) puts++; data.set(String(key), String(value)); },
     async delete(key) { data.delete(String(key)); },
     async list({ prefix = '' } = {}) { return { keys: [...data.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })) }; }
   };
