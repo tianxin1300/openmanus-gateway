@@ -77,7 +77,7 @@ test("TSP-050: actual Worker uses the current user's GitHub App Installation and
     assert.equal(contentReads, 1, 'Installation-selected repository is readable without GH_PAT or CODE_REPOS');
 
     const guestDenied = await call('/api/code/file?repo=owner%2Fapp&path=README.md&ref=main', 'guest-token');
-    assert.equal(guestDenied.status, 403, 'a different product user cannot borrow the connected user's Installation');
+    assert.equal(guestDenied.status, 403, "a different product user cannot borrow the connected user's Installation");
     const outsideDenied = await call('/api/code/file?repo=owner%2Fother&path=README.md&ref=main', 'owner-token');
     assert.equal(outsideDenied.status, 403, 'a repository outside the App Installation selection is denied');
     assert.equal(contentReads, 1, 'denied requests never reach the repository contents endpoint');
