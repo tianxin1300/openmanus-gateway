@@ -99,3 +99,12 @@
 - 代码 SHA：`5c1daa3064ce299dc9db5cdad361216833f4b373`；验证 Run [49679079001](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49679079001) success；1195 tests passed / 0 failed / 0 skipped；build success。
 - 当前尚未部署本次新 OAuth 流程。部署 Worker/Pages 后提供新的 Version/Deployment/Run IDs，再由用户在 iPad 只点一次 Connect GitHub 验收；不能声称用户真实 Installation 已绑定，需看其登录态 status 页面。
 - GitHub 官方说明：GitHub App 支持 OAuth web application flow，授权后 callback 返回 code/state，再以用户 token 查询其可访问的 App Installations：<https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app>。
+
+### 本轮部署结果（2026-12-16；以 Cloudflare 实际部署记录为准）
+
+- 最终 main SHA：`817fdeb024a99f28fc3622676041f2d2fe894c2c`；本次运行代码 SHA：`5c1daa3064ce299dc9db5cdad361216833f4b373`（其后仅增加交接文档）。
+- 验证：Run [49679079001](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49679079001) success；1195 passed / 0 failed / 0 skipped；build success。最终 main 文档提交后验证 Run [49679369962](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49679369962) success。
+- Worker：Run [49679414952](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49679414952) success；Version 863，Version ID `b872e17a-1ea0-4b94-b514-8a45d3c5276e`；Cloudflare Deployment ID `2423bbbe-aefa-453e-bbf3-9a7b5de76376`；Cloudflare 实际查询确认 100% traffic。
+- Pages：Run [49679404112](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49679404112) success；Cloudflare Pages Deployment ID `a256ae98-5163-441f-a0e0-b2dca4c70f81`；production deploy stage success；部署 URL `https://a256ae98.zhineng-et5.pages.dev`。
+- Worker Relay Run `49679298490` 与 Pages Relay Run `49679289973` 均 success；另有随后针对最新文档 SHA 的 Relay/target deploy Run，最终以 Worker `49679414952` 和 Pages `49679404112` 为准。
+- 尚待用户 iPad 单次 Connect GitHub 实机验收；真实用户态 `/api/github/app/status` 必须以用户浏览器结果为准。
