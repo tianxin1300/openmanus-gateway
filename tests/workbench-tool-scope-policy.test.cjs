@@ -508,10 +508,10 @@ test('TSP-024: Workbench file writes use the allowlisted GitHub API helper and r
   assert.equal(captured.options.method, 'PUT');
   assert.equal(captured.url, 'https://api.github.com/repos/owner/repo/contents/src/app.js');
   assert.equal(JSON.parse(captured.options.body).branch, 'code/task-1');
-  const protectedResult = await sandbox.writeFile({ GH_PAT: 'configured' }, 'owner/repo', '.env', 'secret', 'update', 'code/task-1');
+  const protectedResult = await sandbox.writeFile({ __codeGithubUser: 'owner' }, 'owner/repo', '.env', 'secret', 'update', 'code/task-1');
   assert.equal(protectedResult.ok, false);
   assert.equal(calls, 1);
-  const foreignRepo = await sandbox.writeFile({ GH_PAT: 'configured' }, 'attacker/repo', 'src/app.js', 'x', 'update', 'code/task-1');
+  const foreignRepo = await sandbox.writeFile({ __codeGithubUser: 'owner' }, 'attacker/repo', 'src/app.js', 'x', 'update', 'code/task-1');
   assert.equal(foreignRepo.ok, false);
   assert.equal(calls, 1);
 });
