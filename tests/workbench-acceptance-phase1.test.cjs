@@ -45,10 +45,10 @@ const testCase = (id, domain, input, operation, expected, failure, run) => {
 
 // 1. 权限边界与操作者审计：真实 guard 函数，不访问 GitHub。
 const permissions = [
-  ['001','missing token','{GH_PAT:null}', 'reject',()=>assert.match(codePushGuard({...goodEnv,GH_PAT:''},'owner','owner/repo','src/a.js'),/GH_PAT/)],
+  ['001','no separate GH_PAT','{GH_PAT:null}', 'allow',()=>assert.equal(codePushGuard({...goodEnv,GH_PAT:''},'owner','owner/repo','src/a.js'),'')],
   ['002','missing owner','{CODE_OWNER:""}','reject',()=>assert.match(codePushGuard({...goodEnv,CODE_OWNER:''},'owner','owner/repo','src/a.js'),/CODE_OWNER/)],
   ['003','wrong actor','user=intruder','reject',()=>assert.match(codePushGuard(goodEnv,'intruder','owner/repo','src/a.js'),/主人账号/)],
-  ['004','unlisted repository','repo=other/repo','reject',()=>assert.match(codePushGuard(goodEnv,'owner','other/repo','src/a.js'),/不在允许名单/)],
+  ['004','repository selected by GitHub App','repo=other/repo','allow',()=>assert.equal(codePushGuard(goodEnv,'owner','other/repo','src/a.js'),'')],
   ['005','absolute path','path=/etc/passwd','reject',()=>assert.match(codePushGuard(goodEnv,'owner','owner/repo','/etc/passwd'),/路径/)],
   ['006','dot traversal','path=src/../secret','reject',()=>assert.match(codePushGuard(goodEnv,'owner','owner/repo','src/../secret'),/路径/)],
   ['007','git metadata','path=.git/config','reject',()=>assert.match(codePushGuard(goodEnv,'owner','owner/repo','.git/config'),/敏感文件/)],
@@ -186,10 +186,10 @@ for(const [id,label,needle,expected,fail] of uiCases)testCase(id,'文件树与�
 
 // Permission boundaries (25): concrete identities, repositories and path inputs.
 const wb2PermissionCases = [
-  ['001','empty GH_PAT',{GH_PAT:''},'owner','owner/repo','src/a.js',/GH_PAT/],
+  ['001','empty GH_PAT',{GH_PAT:''},'owner','owner/repo','src/a.js',null],
   ['002','missing CODE_OWNER',{CODE_OWNER:''},'owner','owner/repo','src/a.js',/CODE_OWNER/],
   ['003','wrong human actor',{},'intruder','owner/repo','src/a.js',/主人账号/],
-  ['004','unlisted repository',{},'owner','other/repo','src/a.js',/不在允许名单/],
+  ['004','repository authorization belongs to Installation',{},'owner','other/repo','src/a.js',null],
   ['005','absolute Unix path',{},'owner','owner/repo','/etc/passwd',/路径/],
   ['006','parent traversal',{},'owner','owner/repo','src/../secret.txt',/路径/],
   ['007','git metadata',{},'owner','owner/repo','.git/config',/敏感文件/],
