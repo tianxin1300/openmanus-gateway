@@ -192,7 +192,7 @@ jobs:
           if lower == "test-project.yml":
               if set(inputs) != {"ref", "authorize_l4"}:
                   raise SystemExit("test-project requires exactly ref/authorize_l4 inputs through the relay")
-              if inputs.get("ref") != ref or ref != "fix/p0-agent-execution-chain":
+              if inputs.get("ref") != ref or not ref.startswith("fix/p0-"):
                   raise SystemExit("test-project dispatch is restricted to the matching P0 branch ref")
               if inputs.get("authorize_l4") not in {"no", "yes"}:
                   raise SystemExit("test-project authorize_l4 must be the explicit no/yes choice")
