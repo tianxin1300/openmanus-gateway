@@ -157,6 +157,7 @@ try {
   const panel = taskLive.locator(".task-live-panel");
   await page.locator("#inp").fill(prompt);
   let output = "";
+  const sentAt = Date.now();
   await page.locator("#send").click();
 
   await taskLive.waitFor({ state: "visible", timeout: 5000 });
