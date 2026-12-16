@@ -116,13 +116,14 @@ test('OAuth token exchange surfaces GitHub raw error code and description withou
   const kv = memoryKV(), e = env(kv);
   const originalFetch = globalThis.fetch;
   try {
-    globalThis.fetch = githubMock({
+    const mock = githubMock({
       oauthError: {
         error: 'incorrect_client_credentials',
         error_description: 'The client_id and/or client_secret passed are incorrect.',
         error_uri: 'https://docs.github.com/oauth/errors'
       }
-    }).fetchMock;
+    });
+    globalThis.fetch = mock.fetchMock;
     const started = await startConnect(githubAppRoute, e, 'product-user-oauth-error', mock.fetchMock);
     const authorization = await getAuthorizationUrl(githubAppRoute, e, started);
     const state = authorization.searchParams.get('state');
