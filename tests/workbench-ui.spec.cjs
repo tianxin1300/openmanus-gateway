@@ -216,7 +216,17 @@ async function installApiFixtures(page, state) {
       return json({ ok: true, active: true, repo: REPO, branch: BRANCH, baseBranch: "main", baseCommit: "base-sha", project: "openmanus-gateway" });
     }
     if (path.endsWith("/tree")) {
-      return json({ ok: true, files: ["frontend/index.html", "frontend/studio.js", "README.md"] });
+      return json({
+        ok: true,
+        ref: url.searchParams.get("ref") || "main",
+        commit_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        files: ["frontend/index.html", "frontend/studio.js", "frontend/visual-system.css", "README.md"],
+        file_shas: {
+          "frontend/index.html": state.fileSha,
+          "frontend/studio.js": "cccccccccccccccccccccccccccccccccccccccc",
+          "frontend/visual-system.css": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      });
     }
     if (path.endsWith("/branch/diff")) {
       return json({ ok: true, files: state.changes });
@@ -1042,7 +1052,6 @@ test("Workbench srcdoc preview keeps an opaque origin, pins its resource base, a
 
   const frame = page.frameLocator("#wb-preview");
   await expect(frame.locator("#fixture-ready")).toHaveText("sandbox fixture");
-  const parentOrigin = new URL(page.url()).origin;
   const parentToken = await page.evaluate(() => localStorage.getItem("openmanus_token"));
   expect(parentToken).toBe("playwright-ui-token");
 
@@ -1065,7 +1074,7 @@ test("Workbench srcdoc preview keeps an opaque origin, pins its resource base, a
       baseOrigin: window.__OM_WORKBENCH_PREVIEW_BASE_ORIGIN__ || "",
       localToken: readToken(window),
       parentToken: readToken(window.parent),
-      authMaskDisplay: getComputedStyle(document.querySelector("#auth-mask")).display,
+      authMaskExists: !!document.querySelector("#auth-mask"),
       apiStatus: api.status,
       apiText,
       mcpStatus: mcp.status,
@@ -1077,11 +1086,11 @@ test("Workbench srcdoc preview keeps an opaque origin, pins its resource base, a
 
   expect(result.preview).toBe(true);
   expect(result.origin).toBe("null");
-  expect(result.base).toBe(parentOrigin + "/");
-  expect(result.baseOrigin).toBe(parentOrigin);
+  expect(result.base).toBe("https://raw.githubusercontent.com/" + REPO + "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/frontend/");
+  expect(result.baseOrigin).toBe("https://raw.githubusercontent.com");
   expect(result.localToken).toBe("SecurityError");
   expect(result.parentToken).toBe("SecurityError");
-  expect(result.authMaskDisplay).toBe("none");
+  expect(result.authMaskExists).toBe(false);
   expect(result.apiStatus).toBe(503);
   expect(result.apiText).toContain('"preview_api_unavailable"');
   expect(result.mcpStatus).toBe(503);
