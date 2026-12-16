@@ -82,6 +82,7 @@ try {
   assert.equal(seed.cardPresent, true, "digital-working-system card must be inside #msgs");
 
   const cdp = await context.newCDPSession(page);
+  await cdp.send("Input.setTouchEmulationEnabled", { enabled: true, configuration: "mobile" });
   const box = await page.locator("#msgs").boundingBox();
   assert.ok(box && box.height > 100, "#msgs must have a visible scroll viewport");
   const x = Math.round(box.x + box.width / 2);
@@ -95,7 +96,7 @@ try {
       await page.waitForTimeout(18);
     }
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await page.waitForTimeout(350);
+    await page.waitForTimeout(700);
   };
 
   await page.evaluate(() => { document.querySelector("#msgs").scrollTop = 0; });
