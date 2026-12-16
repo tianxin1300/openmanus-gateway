@@ -60,7 +60,7 @@ test('Workbench preview asset resolver verifies Blob SHA and rejects production 
   const end = html.indexOf('function srcdocOf(code)', start);
   assert.ok(start >= 0 && end > start);
   const context = { URL };
-  vm.runInNewContext(html.slice(start, end) + '\\nglobalThis.resolvePreviewAsset = workbenchPreviewAssetUrl;', context);
+  vm.runInNewContext(html.slice(start, end) + '\nglobalThis.resolvePreviewAsset = workbenchPreviewAssetUrl;', context);
   const commitSha = 'a'.repeat(40);
   const blobSha = 'b'.repeat(40);
   const snapshot = {
