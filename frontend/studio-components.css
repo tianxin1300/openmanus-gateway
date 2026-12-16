@@ -734,11 +734,6 @@
 }
 
 
-/* Final iPad toolbar contract: hidden empty project selector must not render;
-   Direct/Plan active state stays neutral, never white. */
-#om-code-project[hidden] {
-  display: none !important;
-}
 
 .composer-toolbar #intent-mode-switch {
   border-radius: 9px !important;
