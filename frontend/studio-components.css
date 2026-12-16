@@ -788,3 +788,113 @@
 #composer-toolbar .om-hint {
   display: none !important;
 }
+
+
+/* OpenManus unified always-dark shell: shared chat + Workbench + floating tools. */
+:root {
+  color-scheme: dark !important;
+  --canvas:#121214 !important; --panel:#1c1c1e !important; --ink:#f4f4f5 !important;
+  --muted:#a1a1aa !important; --line:#27272a !important; --nav:#18181b !important;
+  --om-bg:#121214 !important; --om-surface:#1c1c1e !important; --om-surface-2:#242428 !important;
+  --om-surface-3:#2c2c2e !important; --om-ink:#f4f4f5 !important; --om-muted:#a1a1aa !important;
+  --om-border:#27272a !important; --om-border-strong:#3a3a3c !important;
+  --om-btn-primary-bg:#2c2c2e !important; --om-btn-primary-ink:#ffffff !important;
+  --om-btn-primary-border:#3a3a3c !important;
+}
+html, body, #main, #msgs, #comp, #wb, #wb-main, #wb-chat, #wb-left, #wb-right {
+  background:#121214 !important; color:#f4f4f5 !important;
+}
+#side, #head, #wb-bar, #wb-studio-tabs, .wb-studio-panel-head, .wb-rhead,
+#wb-files, #wb-editor, #wb-right, #wb-res, #wb-trace {
+  background:#18181b !important; color:#f4f4f5 !important; border-color:#27272a !important;
+}
+#head h3, #wb strong, #wb .wb-files-head, #wb .wb-studio-panel-head strong { color:#ffffff !important; }
+#head .header-action, #head button, #wb button, #om-dev-panel button, #om-task-panel button,
+.workspace-home button, #toolhub-popover button, #settings-mask button {
+  background:#242428 !important; color:#f4f4f5 !important; border:1px solid #3a3a3c !important;
+  box-shadow:none !important; text-shadow:none !important;
+}
+#head .header-action:hover, #head button:hover, #wb button:hover, #om-dev-panel button:hover,
+#om-task-panel button:hover, .workspace-home button:hover, #toolhub-popover button:hover {
+  background:#2c2c2e !important; color:#ffffff !important; border-color:#52525b !important;
+}
+#composer-toolbar.composer-toolbar,
+#composer-toolbar .intent-router-controls,
+#composer-toolbar #intent-mode-switch {
+  background:transparent !important; color:#f4f4f5 !important; border-color:#3a3a3c !important;
+}
+#composer-toolbar button, #composer-toolbar select,
+#composer-toolbar #intent-mode-switch > button {
+  background:#242428 !important; background-image:none !important; color:#d4d4d8 !important;
+  border:1px solid #3a3a3c !important; border-radius:8px !important; box-shadow:none !important;
+}
+#composer-toolbar button:hover, #composer-toolbar select:hover,
+#composer-toolbar button:active, #composer-toolbar button.om-on,
+#composer-toolbar button.on, #composer-toolbar button.rec,
+#composer-toolbar .loc-t.on, #composer-toolbar #intent-mode-switch > button[aria-pressed="true"] {
+  background:#2c2c2e !important; color:#ffffff !important; border-color:#52525b !important;
+  box-shadow:none !important;
+}
+#composer-toolbar .om-hint, #composer-toolbar small { color:#a1a1aa !important; }
+#toolhub-popover, #toolhub-popover .toolhub-pop-head, #toolhub-popover .toolhub-row,
+#toolhub-popover .toolhub-quick-row, .omd-card, .omd-ct, .omd-detail,
+#om-dev-panel, #om-task-panel, #om-dev-panel .omd-card, #om-task-panel .omd-card {
+  background:#18181b !important; color:#f4f4f5 !important; border-color:#303036 !important;
+  box-shadow:none !important;
+}
+#om-dev-panel .omd-h, #om-dev-panel .omd-ct, #om-task-panel .omd-h,
+#om-task-panel .omd-ct, #om-dev-panel .omd-t, #om-task-panel .omd-t {
+  background:#202024 !important; color:#ffffff !important; border-color:#303036 !important;
+}
+#om-dev-panel .omd-m, #om-dev-panel .omd-info, #om-dev-panel .omd-rm,
+#om-task-panel .omd-m, #om-task-panel .omd-info, #om-task-panel .omd-rm,
+#om-dev-panel .omd-step, #om-task-panel .omd-step { color:#a1a1aa !important; }
+#om-dev-panel .omd-log, #om-dev-panel .omd-detail, #om-task-panel pre,
+#om-task-panel .omd-log { background:#121214 !important; color:#d4d4d8 !important; border-color:#303036 !important; }
+#om-dev-panel input, #om-dev-panel select, #om-dev-panel textarea,
+#om-task-panel input, #om-task-panel select, #om-task-panel textarea,
+#wb input, #wb select, #wb textarea {
+  background:#121214 !important; color:#f4f4f5 !important; border-color:#3a3a3c !important;
+}
+#om-dev-panel a, #om-task-panel a, #wb a, #toolhub-popover a { color:#93c5fd !important; }
+#preview-pane, .preview-head, #wb-preview, .wb-pane, #wb-res, #wb-trace {
+  background:#18181b !important; color:#f4f4f5 !important; border-color:#27272a !important;
+}
+#settings-mask, #auth-mask, #sum-mask, #attach-mask, #connector-mask,
+#more-menu, #toolhub-popover { background-color:rgba(0,0,0,.78) !important; }
+#settings-mask .settings-card, #auth-card, #sum-card, #attach-sheet, #connector-card,
+.hard-card, #wb-logs-dialog, #workspace-agent-dialog {
+  background:#18181b !important; color:#f4f4f5 !important; border:1px solid #303036 !important;
+  box-shadow:0 24px 80px rgba(0,0,0,.65) !important;
+}
+#auth-card .auth-title, #auth-card .auth-brand, #auth-card label,
+#settings-mask .settings-card, #sum-card, #attach-sheet, #connector-card,
+#wb-logs-dialog, #workspace-agent-dialog { color:#f4f4f5 !important; }
+#auth-card .auth-sub, #auth-card .auth-switch, #settings-mask small,
+#settings-mask .settings-hint { color:#a1a1aa !important; }
+#auth-card .auth-field, #settings-mask input, #settings-mask select, #settings-mask textarea {
+  background:#121214 !important; color:#f4f4f5 !important; border-color:#3a3a3c !important;
+}
+.workspace-agent-entry, .workspace-registry-form, .workspace-registry-results,
+.workspace-command-center, .workspace-starter, .workspace-capabilities .map-card,
+.workspace-capabilities .cat-box {
+  background:#1c1c1e !important; color:#f4f4f5 !important; border-color:#303036 !important;
+  box-shadow:none !important;
+}
+.workspace-agent-entry-main b, .workspace-registry-results-head b,
+.workspace-starter-title, .workspace-lane-head b { color:#ffffff !important; }
+.workspace-agent-entry-main span, .workspace-agent-entry-main p,
+.workspace-registry-note, .workspace-agent-state, .workspace-starter-copy,
+.workspace-lane-kicker { color:#a1a1aa !important; }
+.workspace-registry-form label, .workspace-registry-form input,
+.workspace-registry-form select { color:#d4d4d8 !important; }
+.workspace-registry-form input, .workspace-registry-form select {
+  background:#121214 !important; border-color:#3a3a3c !important;
+}
+.om-chip, .omd-btn, .omd-node, .omd-badge {
+  background:#242428 !important; color:#d4d4d8 !important; border-color:#3a3a3c !important;
+  box-shadow:none !important;
+}
+.omd-node.omd-ok, .omd-badge.omd-ok { background:#242428 !important; color:#d4d4d8 !important; border-color:#3a3a3c !important; }
+.omd-node.omd-fail, .omd-badge.omd-fail { background:#2a1c1c !important; color:#fca5a5 !important; border-color:#523333 !important; }
+
