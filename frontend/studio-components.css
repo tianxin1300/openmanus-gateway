@@ -527,7 +527,9 @@
 .composer-toolbar #om-code-bar > button,
 .composer-toolbar #om-code-bar > select,
 .composer-actions > button,
-.composer-actions > select {
+.composer-actions > select,
+.composer-toolbar .intent-router-controls > button,
+.composer-toolbar #intent-mode-switch > button {
   box-sizing: border-box;
   height: 30px;
   min-height: 30px;
