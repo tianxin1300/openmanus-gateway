@@ -171,9 +171,48 @@ async function startConnect(env, user, url) {
   const config = appConfig(env);
   if (!config.ok) return json({ ok: false, msg: config.msg }, 503);
   if (!env.KV) return json({ ok: false, msg: "GitHub App state storage is unavailable" }, 503);
+  const callbackUrl = new URL("/api/github/app/callback", url.origin).toString();
+  // Validate the App identity and OAuth client credentials before sending the
+  // user to GitHub. A deliberately invalid one-time code must be rejected as
+  // bad_verification_code; incorrect credentials or callback mismatch surface
+  // here without consuming a real user authorization code.
+  try {
+    const appIdentity = await githubRequest("/app", await appJwt(env));
+    if (String(appIdentity.data.id || "") !== config.appId ||
+        String(appIdentity.data.client_id || "") !== config.clientId ||
+        String(appIdentity.data.slug || "") !== config.slug) {
+      throw new Error("GitHub App identity mismatch: Worker App ID / Client ID / slug do not match the App identified by its private key.");
+    }
+    const preflightResponse = await fetch("https://github.com/login/oauth/access_token", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "openmanus-gateway-github-app" },
+      body: new URLSearchParams({
+        client_id: config.clientId, client_secret: config.clientSecret,
+        code: "openmanus-oauth-preflight-" + randomHex(16), redirect_uri: callbackUrl
+      })
+    });
+    const preflightRaw = await preflightResponse.text();
+    let preflight = {};
+    try { preflight = preflightRaw ? JSON.parse(preflightRaw) : {}; }
+    catch { preflight = Object.fromEntries(new URLSearchParams(preflightRaw).entries()); }
+    if (preflight.error !== "bad_verification_code") {
+      const detail = {
+        http_status: preflightResponse.status,
+        error: String(preflight.error || (preflight.access_token ? "unexpected_access_token" : "unknown_oauth_preflight_error")),
+        error_description: String(preflight.error_description || preflightRaw || "GitHub did not return the expected invalid-code response")
+          .replaceAll(config.clientSecret, "[redacted]").slice(0, 500),
+        error_uri: String(preflight.error_uri || "").slice(0, 300),
+        client_id: config.clientId,
+        callback_url: callbackUrl
+      };
+      console.error("github_oauth_configuration_preflight_failed", detail);
+      throw new Error("GitHub OAuth configuration preflight failed: " + JSON.stringify(detail));
+    }
+  } catch (error) {
+    return json({ ok: false, msg: String(error.message || "GitHub OAuth configuration preflight failed").slice(0, 900) }, error.status || 502);
+  }
   // Bind the OAuth state to the authenticated product user before leaving this Worker.
   const state = randomHex(32);
-  const callbackUrl = new URL("/api/github/app/callback", url.origin).toString();
   await env.KV.put(await stateKey(state), JSON.stringify({
     version: 1, user: String(user), callback_url: callbackUrl,
     created_at: Date.now(), phase: "user_authorization"
