@@ -24,7 +24,7 @@ const repoRows = [
   { id: 101, full_name: 'alice/alpha', name: 'alpha', owner: { login: 'alice' }, private: true, default_branch: 'main' },
   { id: 202, full_name: 'alice/beta', name: 'beta', owner: { login: 'alice' }, private: false, default_branch: 'trunk' }
 ];
-function githubMock({ repositories = repoRows, failInstall = false, authorizedInstallations = [{ id: 9001, app_id: 12345, account: { id: 77, login: 'alice' } }] } = {}) {
+function githubMock({ repositories = repoRows, failInstall = false, oauthError = null, appIdentity = { id: 12345, client_id: 'Iv1.test-client-id', slug: 'openmanus-gateway-app' }, authorizedInstallations = [{ id: 9001, app_id: 12345, account: { id: 77, login: 'alice' } }] } = {}) {
   const calls = [];
   const fetchMock = async (input, init = {}) => {
     const url = new URL(String(input));
@@ -34,7 +34,11 @@ function githubMock({ repositories = repoRows, failInstall = false, authorizedIn
     const requestBody = !init.body ? null : (contentType.includes('json') ? JSON.parse(init.body) : Object.fromEntries(new URLSearchParams(init.body)));
     calls.push({ host: url.hostname, path: url.pathname + url.search, method, authorization, body: requestBody });
     const ok = data => new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    if (url.hostname === 'github.com' && url.pathname === '/login/oauth/access_token' && method === 'POST') return ok({ access_token: 'user-access-token-test' });
+    if (url.hostname === 'github.com' && url.pathname === '/login/oauth/access_token' && method === 'POST') {
+      if (oauthError) return new Response(JSON.stringify(oauthError), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      return ok({ access_token: 'user-access-token-test' });
+    }
+    if (url.pathname === '/app' && method === 'GET') return ok(appIdentity);
     if (url.pathname === '/user' && method === 'GET') return ok({ id: 77, login: 'alice' });
     if (url.pathname === '/user/installations') return ok({ total_count: authorizedInstallations.length, installations: authorizedInstallations });
     if (url.pathname === '/app/installations/9001' && method === 'GET') {
@@ -93,6 +97,48 @@ test('GitHub App connect uses a product-user-bound, one-time installation state'
   const state = authorization.searchParams.get('state');
   assert.equal(state.length, 64);
   assert.ok([...kv.values.keys()].some(key => key.startsWith('github:app:state:v1:')));
+});
+
+test('OAuth token exchange surfaces GitHub raw error code and description without exposing secrets', async () => {
+  const { githubAppRoute } = await githubAppModule;
+  const kv = memoryKV(), e = env(kv);
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = githubMock({
+      oauthError: {
+        error: 'incorrect_client_credentials',
+        error_description: 'The client_id and/or client_secret passed are incorrect.',
+        error_uri: 'https://docs.github.com/oauth/errors'
+      }
+    }).fetchMock;
+    const started = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-oauth-error');
+    const authorization = await getAuthorizationUrl(githubAppRoute, e, started);
+    const state = authorization.searchParams.get('state');
+    const callback = await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + state), e, null);
+    const body = await callback.text();
+    assert.equal(callback.status, 502);
+    assert.match(body, /incorrect_client_credentials/);
+    assert.match(body, /client_id and\/or client_secret passed are incorrect/);
+    assert.match(body, /https:\/\/gateway\.test\/api\/github\/app\/callback/);
+    assert.doesNotMatch(body, /test-client-secret/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('OAuth callback rejects mismatched GitHub App identity before exchanging code', async () => {
+  const { githubAppRoute } = await githubAppModule;
+  const kv = memoryKV(), e = env(kv);
+  const originalFetch = globalThis.fetch;
+  try {
+    const mock = githubMock({ appIdentity: { id: 12345, client_id: 'Iv1.wrong-client-id', slug: 'openmanus-gateway-app' } });
+    globalThis.fetch = mock.fetchMock;
+    const started = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-app-identity');
+    const authorization = await getAuthorizationUrl(githubAppRoute, e, started);
+    const state = authorization.searchParams.get('state');
+    const callback = await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + state), e, null);
+    assert.equal(callback.status, 502);
+    assert.match(await callback.text(), /GitHub App identity mismatch/);
+    assert.equal(mock.calls.some(call => call.host === 'github.com' && call.path === '/login/oauth/access_token'), false);
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 test('existing App Installation is bound after OAuth without opening the installation/update page', async () => {
