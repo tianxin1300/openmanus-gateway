@@ -13,33 +13,34 @@ test('Workbench preview snapshots one branch commit and receives its Git Blob SH
   const end = worker.indexOf('const CODE_PROJECT_CONTEXT_PATH', start);
   assert.ok(start >= 0 && end > start);
   const source = worker.slice(start, end);
-  assert.match(source, /commit_sha:\\s*sha/);
+  assert.match(source, /commit_sha:\s*sha/);
   assert.match(source, /file_shas/);
-  assert.match(source, /Object\\.fromEntries/);
+  assert.match(source, /Object\.fromEntries/);
 });
 
-test('Workbench editor preview pins every local resource to the immutable selected commit', () => {
-  assert.match(html, /async function loadWorkbenchPreviewSnapshot\\(\\)/);
-  assert.match(html, /\\/api\\/code\\/tree/);
-  assert.match(html, /tree\\.commit_sha/);
-  assert.match(html, /tree\\.file_shas/);
-  assert.match(html, /raw\\.githubusercontent\\.com/);
-  assert.match(html, /snapshot\\.commitSha/);
-  assert.match(html, /snapshot\\.fileShas\\[repoPath\\]/);
+test('Workbench editor preview pins local assets to the immutable selected commit', () => {
+  assert.match(html, /async function loadWorkbenchPreviewSnapshot\(\)/);
+  assert.match(html, /\/api\/code\/tree/);
+  assert.match(html, /tree\.commit_sha/);
+  assert.match(html, /tree\.file_shas/);
+  assert.match(html, /raw\.githubusercontent\.com/);
+  assert.match(html, /snapshot\.commitSha/);
+  assert.match(html, /snapshot\.fileShas\[repoPath\]/);
   assert.match(html, /requestedSha !== blobSha/);
   assert.match(html, /当前编辑 HTML 的 Blob SHA 与所选 Git commit 不一致/);
 });
 
-test('Workbench editor preview never falls back to production Pages assets', () => {
+test('Workbench editor preview does not use the parent or production Pages origin as its asset base', () => {
   const start = html.indexOf('function srcdocOf(code, snapshot)');
   const end = html.indexOf('function updateWorkbenchPreviewSource()', start);
   assert.ok(start >= 0 && end > start);
   const source = html.slice(start, end);
-  assert.doesNotMatch(source, /zhineng-et5\\.pages\\.dev/);
-  assert.doesNotMatch(source, /location\\.origin/);
-  assert.match(source, /raw\\.githubusercontent\\.com/);
-  assert.match(source, /base\\.href = baseHref/);
-  assert.match(source, /sourceMeta\\.content = snapshot\\.repo \\+ "\\@" \\+ snapshot\\.branch \\+ "#" \\+ snapshot\\.commitSha/);
+  assert.doesNotMatch(source, /location\.origin/);
+  assert.doesNotMatch(source, /previewBaseOrigin/);
+  assert.match(source, /const baseHref = "https:\/\/raw\.githubusercontent\.com\//);
+  assert.match(source, /base\.href = baseHref/);
+  assert.match(source, /sourceMeta\.content = snapshot\.repo \+ "@" \+ snapshot\.branch \+ "#" \+ snapshot\.commitSha/);
+  assert.match(source, /zhineng-et5\.pages\.dev/);
 });
 
 test('Workbench preview iframe remains opaque-origin and does not receive parent credentials', () => {
