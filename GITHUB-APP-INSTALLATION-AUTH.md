@@ -177,3 +177,13 @@ GitHub 官方流程依据：GitHub App 可使用 OAuth web application flow 取�
 - **Worker 部署：** Relay Run [49691796869](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49691796869) success；Deploy Run [49691817879](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49691817879) success；Worker Version ID `65518128-ccdd-4fd2-8570-8a1c11fe4879`，Cloudflare Worker Deployment ID `b0994d0e-7f7d-4cb8-8978-e93df83217d3`，100% traffic。
 - **Pages 部署：** Relay Run [49691849688](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49691849688) success；Deploy Run [49691867158](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49691867158) success；Pages Production Deployment ID `d46a9195-6b9f-4cdb-87f9-c095835c1215`，Production stage success；[部署预览](https://d46a9195.zhineng-et5.pages.dev)，稳定地址仍为 [zhineng-et5.pages.dev](https://zhineng-et5.pages.dev)。
 - **待用户实测：** iPad 打开生产地址，检查已选 1 个时按钮折叠文案；保存成功后面板自动收起、提示显示约 2 秒后消失；再次点击“GitHub 仓库 · 已选 1 个”可展开，再点可收起。自动化测试通过不替代 iPad 实机验收。
+
+## 6. Installation Token 格式兼容（2026-12-16）
+
+- GitHub 新签发的 Installation Token 使用 ghs_ 前缀的 stateless JWT 格式，约 520 字符；旧格式仍可能在兼容场景中出现。两者都只作为不透明 Bearer 凭据使用。
+- 当前 github-app.js 的 installationToken() 只读取 created.data.token 并转成字符串；githubRequest() 将完整字符串放入 Authorization: Bearer ...。没有长度限制、Installation Token 正则校验、JWT 分段解析或内容解码。
+- Installation Token 不写入 KV、数据库、浏览器存储或配置字段；只在请求链路中使用。KV 的 Installation 记录仅保存产品用户、Installation/账号 ID、仓库 ID 和选择快照，不保存任何 access token。OAuth user access token 也仅用于回调身份验证，不持久化。
+- 仓库没有 Installation Token 的定长数据库列或自定义 Authorization 头长度限制；本实现直接使用标准 Fetch Authorization header。回归测试使用 520 字符、包含两个点的 ghs_ fixture 验证请求头完整透传，并断言 KV 不含该 Token。
+- 本实现不需要添加 token 正则；避免引入不必要的格式依赖。若未来确有外部边界必须做格式识别，应使用 GitHub 更新后的匹配规则并保持不透明处理，不得解析 JWT 内容。
+- 临时 X-GitHub-Stateless-S2S-Token 头已于 GitHub 公告的 2026-11-30 弃用日期之后，不再使用；生产请求不发送该头。当前验证以 GitHub 默认签发格式为准。
+- 刷新状态是独立的前端责任：frontend/studio.js 在 mountGitHubApp() 初始化时调用 ghAppResumeAfterInstall()，后者每次主动执行 GET /api/github/app/status，不依赖 github_app=connected query marker。对应静态回归测试确保该启动调用不被移除。
