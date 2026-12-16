@@ -15,7 +15,18 @@
 
 This summary is a navigation/continuity aid. It does not override the linked normative sources and does not claim implementation or acceptance.
 
-## 2026-12-16 latest delivery — composer toolbar alignment
+## 2026-12-16 latest delivery — minimalist chat and composer action controls
+
+- Mainline code SHA deployed: `e24879c9612b1fc1018059827b8a2bfec113fec6`; files: `frontend/index.html`, `frontend/visual-system.css`, `frontend/studio-components.css`, `tests/minimalist-action-toolbar.test.cjs`.
+- Message actions (copy/read/translate/feedback/save/regenerate/export) use text-only labels and consistent 30px neutral gray controls; feedback selected state is darker gray only. Removed colored emoji from action labels.
+- Composer toolbar buttons/selects use 30px height, 9px radius, 12px type, neutral gray background/text, no shadows/gradients/color borders; active/recording states stay neutral. GitHub count badge is gray; long labels truncate on one line.
+- GitHub 44px vertical hit area, touchend/click de-duplication, selection suppression, and expand/collapse behavior retained.
+- No changes to GitHub save API, CORS PUT, GitHub App binding, Token, chat SSE/live status, Worker business logic, or API_BASE.
+- Verify Run `49695237328`: 1205 passed / 0 failed; build passed. Relay/target Verify Runs `49695247331` / `49695264692` passed.
+- Worker Relay/Deploy Runs `49695362472` / `49695370243` passed; Version `e2e2a118-18cf-4a8b-aae0-ca590d92cdf6`; Deployment `20ffcc00-935e-43a3-9612-26dbfd8ef749`; 100% traffic.
+- Pages Relay/Deploy Runs `49695354987` / `49695379617` passed; Production Deployment `46c29a13-6455-41d0-be05-54c7ac961f3b`.
+- iPad visual/touch acceptance remains pending user confirmation; automated tests are not a substitute.
+## Historical delivery — iPad composer toolbar alignment
 
 - Mainline code SHA deployed: `c0a912929883b014ace07c1109b99ad56942dc90`; implementation paths: `frontend/studio.js`, `frontend/studio-components.css`, `tests/github-app-touch-target.test.cjs`.
 - Composer toolbar controls share a 30px visual height, 11px horizontal padding, 13px radius, 12px type, and single-line ellipsis. GitHub control is `GitHub 仓库` plus a numeric circular badge. The 44px vertical touch target remains via an unclipped transparent pseudo-element; native touchend/click and text-selection suppression remain intact.

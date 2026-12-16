@@ -38,7 +38,21 @@
 
 > 本节是最近一次已核实的交接快照，不得当作永久状态。开始新任务时，先读取当前 main SHA、相关 workflow 最新 Run 和下列权威记录，再更新本节；不得沿用过期 Run 状态。
 
-### 最新交付：iPad 底部工具栏统一尺寸与 GitHub 仓库数字徽章（2026-12-16）
+### 最新交付：对话操作栏 + 输入框工具栏统一极简灰色（2026-12-16）
+
+- **代码提交 / Pages 部署 SHA：** `e24879c9612b1fc1018059827b8a2bfec113fec6`（main）。
+- **对话操作栏：** 复制、朗读、翻译、对、错、存资料、重新生成、导出统一为文字标签和中性灰色控件；移除对/错/存资料及复制/朗读/翻译/重新生成/导出的彩色 emoji；统一 30px 高度、8px 圆角、灰底灰字、无阴影/渐变/彩色边框。反馈已选状态仅加深灰色，不改变反馈 POST/API 或知识库存储 POST/API。
+- **底部输入工具栏：** 代码模式、同时启动、历史版本、GitHub 仓库、定位、语音、工具集、Direct、Plan 的按钮/选择控件统一 30px 高度、9px 圆角、12px 字号、灰底灰字；hover/选中/录音状态保持中性灰；长文字单行省略。GitHub 显示“GitHub 仓库”+灰色数字徽章。
+- **触摸边界：** GitHub 44px 垂直触摸扩展、touchend/click 防重复激活、user-select:none 与展开/收起逻辑保留。
+- **修改文件：** `frontend/index.html`、`frontend/visual-system.css`、`frontend/studio-components.css`、`tests/minimalist-action-toolbar.test.cjs`。
+- **明确未修改：** GitHub 仓库保存 API、CORS PUT、GitHub App 安装/绑定、Token、聊天 SSE 实时状态、Worker 业务逻辑、API_BASE。
+- **验证：** Verify Run [49695237328](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695237328) success，1205 tests passed / 0 failed，`npm run build` success。受控 Relay Run [49695247331](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695247331) 与目标 Verify Run [49695264692](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695264692) success。
+- **Worker 生产部署：** Relay Run [49695362472](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695362472) success；Deploy Run [49695370243](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695370243) success；Version ID `e2e2a118-18cf-4a8b-aae0-ca590d92cdf6`；Deployment ID `20ffcc00-935e-43a3-9612-26dbfd8ef749`；Cloudflare API 确认 100% traffic。
+- **Pages 生产部署：** Relay Run [49695354987](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695354987) success；Deploy Run [49695379617](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695379617) success；Production Deployment ID `46c29a13-6455-41d0-be05-54c7ac961f3b`；[本次部署预览](https://46c29a13.zhineng-et5.pages.dev)，稳定生产地址 [zhineng-et5.pages.dev](https://zhineng-et5.pages.dev)。
+- **仓库复核：** main 为唯一提交线；扫描完整 Git tree，远端分支 132 个、开放 PR 20 个；未见本轮对话操作栏/工具栏改动的专属候选 PR；未创建新分支或 PR。
+- **待用户验收：** iPad 刷新生产页面，检查对话气泡操作按钮与底部工具栏是否统一灰色、尺寸一致、选中态只加深灰、GitHub 数字徽章与 44px 触摸正常。自动化测试不替代 iPad 实机验收。
+
+### 历史交付：iPad 底部工具栏统一尺寸与 GitHub 仓库数字徽章（2026-12-16）
 
 - **代码部署 SHA：** `c0a912929883b014ace07c1109b99ad56942dc90`（main；后续文档同步不改变前端部署内容）。
 - **修复范围：** `frontend/studio.js`、`frontend/studio-components.css`、`tests/github-app-touch-target.test.cjs`。底部工具栏代码模式、同时启动、历史版本、GitHub 仓库、定位、语音、工具集、Direct、Plan 统一 30px 视觉高度、内边距、13px 圆角、12px 字号；长标签单行省略。GitHub 按钮显示“GitHub 仓库”+数字圆徽章，不再将“已选 N 个”写入文字。

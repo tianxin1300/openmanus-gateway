@@ -2587,7 +2587,7 @@ The Connector → Relay → cleanup workflow path is proven for preview. Actual 
 - **待用户实测：** iPad 打开生产地址，检查已选 1 个时按钮折叠文案；保存成功后面板自动收起、提示显示约 2 秒后消失；再次点击“GitHub 仓库 · 已选 1 个”可展开，再点可收起。自动化测试通过不替代 iPad 实机验收。
 
 
-## 2026-12-16 — iPad composer toolbar visual alignment (deployed; physical iPad check pending)
+## Historical acceptance — iPad composer toolbar visual alignment (deployed; physical iPad check pending)
 
 - **Scope:** `frontend/studio.js`, `frontend/studio-components.css`, `tests/github-app-touch-target.test.cjs`; mainline code SHA `c0a912929883b014ace07c1109b99ad56942dc90`.
 - **Behavior:** all bottom composer controls (code mode, simultaneous start, history, GitHub repository, location, voice, Tool Hub, Direct, Plan) share 30px visual height, common vertical padding/radius/font sizing, and one-line ellipsis. GitHub label is `GitHub 仓库` plus a numeric circular badge.
@@ -2597,3 +2597,16 @@ The Connector → Relay → cleanup workflow path is proven for preview. Actual 
 - **Worker production:** Relay [49693954877](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693954877); deploy [49693971196](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693971196); Version `c5ef1e47-ab09-4f1f-8ee8-9aeffb1c6f00`; Deployment `bc7076a9-fa82-4da0-81ba-c1e63b8a0621`; 100% traffic.
 - **Pages production:** Relay [49693962878](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693962878); deploy [49693975631](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693975631); Deployment `74cd8dac-3c4d-4280-b794-c84871e24cc4`; production deploy stage success.
 - **Manual acceptance:** iPad visual equality, truncation, badge rendering, touch activation and absence of text-selection handles remain pending user confirmation.
+
+
+## 2026-12-16 — minimalist chat and composer action controls (deployed; iPad check pending)
+
+- **Code SHA:** `e24879c9612b1fc1018059827b8a2bfec113fec6` on main.
+- **Message action row:** copy, read aloud, translate, thumbs-up/down feedback, save-to-library, regenerate, export use text-only labels and consistent neutral-gray 30px controls. Selected feedback is darker gray only. No shadows, gradients, or colored borders.
+- **Composer toolbar:** all buttons/select controls share 30px height, 9px radius, 12px type, gray background/text, and single-line truncation. GitHub uses “GitHub 仓库” plus a gray numeric badge. Active/recording/hover states remain neutral.
+- **Touch:** retain 44px vertical GitHub hit area, touchend/click de-duplication, selection suppression, and expand/collapse behavior.
+- **Scope exclusions:** no GitHub save API, CORS PUT, GitHub App binding, Token, chat SSE/live status, Worker business logic, or API_BASE changes.
+- **Verification:** [49695237328](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695237328) success; 1205 passed / 0 failed; build success. Relay [49695247331](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695247331) and Verify [49695264692](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695264692) success.
+- **Worker:** Relay [49695362472](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695362472), Deploy [49695370243](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695370243), Version `e2e2a118-18cf-4a8b-aae0-ca590d92cdf6`, Deployment `20ffcc00-935e-43a3-9612-26dbfd8ef749`, 100% traffic.
+- **Pages:** Relay [49695354987](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695354987), Deploy [49695379617](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695379617), Production Deployment `46c29a13-6455-41d0-be05-54c7ac961f3b`.
+- **Manual acceptance:** iPad visual equality, neutral selected states, truncation, badge rendering, touch activation, and no text-selection handles remain pending user confirmation.

@@ -375,7 +375,7 @@ Actions 总开关已启用，允许所有 Actions，未要求 SHA pinning。运�
 - **待用户实测：** iPad 打开生产地址，检查已选 1 个时按钮折叠文案；保存成功后面板自动收起、提示显示约 2 秒后消失；再次点击“GitHub 仓库 · 已选 1 个”可展开，再点可收起。自动化测试通过不替代 iPad 实机验收。
 
 
-## 2026-12-16 latest handoff — iPad composer toolbar alignment deployed
+## Historical handoff — iPad composer toolbar alignment deployed
 
 - **Integration line:** `main`; deployed frontend code SHA `c0a912929883b014ace07c1109b99ad56942dc90`. No new branch or PR; branch inventory 132 and open PR inventory 20 were checked, with no title-level candidate for this toolbar slice.
 - **Files:** `frontend/studio.js`, `frontend/studio-components.css`, `tests/github-app-touch-target.test.cjs`.
@@ -385,3 +385,16 @@ Actions 总开关已启用，允许所有 Actions，未要求 SHA pinning。运�
 - **Worker:** Run [49693971196](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693971196), Version `c5ef1e47-ab09-4f1f-8ee8-9aeffb1c6f00`, Deployment `bc7076a9-fa82-4da0-81ba-c1e63b8a0621`, 100% traffic.
 - **Pages:** Run [49693975631](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693975631), Deployment `74cd8dac-3c4d-4280-b794-c84871e24cc4`, production stage success.
 - **Pending:** user iPad confirmation of row alignment, ellipsis, badge, tap toggle and no blue text-selection handles. Do not mark physical-device acceptance complete before user confirms.
+
+
+## 2026-12-16 latest handoff — minimalist chat and composer controls deployed
+
+- **Integration line:** `main`; deployed code SHA `e24879c9612b1fc1018059827b8a2bfec113fec6`. No new branch or PR. Full tree reviewed; 132 remote branches and 20 open PRs listed; no task-specific toolbar/action PR title found.
+- **Files:** `frontend/index.html`, `frontend/visual-system.css`, `frontend/studio-components.css`, `tests/minimalist-action-toolbar.test.cjs`.
+- **Chat action controls:** text-only labels for copy/read/translate/feedback/save/regenerate/export; uniform neutral gray 30px buttons; selected feedback darkens to gray only; no shadow/gradient/color borders.
+- **Composer toolbar:** all controls use 30px height, 9px radius, 12px type, gray background/text, one-line truncation. GitHub count badge gray. Retain 44px vertical hit target and touch handling.
+- **Unchanged:** save API, CORS PUT, GitHub App binding, Token, chat SSE/live status, Worker business logic, API_BASE.
+- **Verification:** [49695237328](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695237328) success, 1205 passed / 0 failed, build success; relay [49695247331](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695247331) and target verify [49695264692](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695264692) success.
+- **Worker:** Relay [49695362472](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695362472), deploy [49695370243](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695370243), Version `e2e2a118-18cf-4a8b-aae0-ca590d92cdf6`, Deployment `20ffcc00-935e-43a3-9612-26dbfd8ef749`, 100% traffic.
+- **Pages:** Relay [49695354987](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695354987), deploy [49695379617](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695379617), Production Deployment `46c29a13-6455-41d0-be05-54c7ac961f3b`.
+- **Pending:** user iPad confirmation of both action rows' visual consistency, selected gray state, truncation, GitHub badge and touch behavior.
