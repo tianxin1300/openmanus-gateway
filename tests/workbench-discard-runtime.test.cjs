@@ -1,6 +1,10 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { generateKeyPairSync, createHash } = require('node:crypto');
+const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const appPrivateKey = privateKey.export({ type: 'pkcs8', format: 'pem' });
+const installationKey = 'github:app:installation:v1:' + createHash('sha256').update('owner').digest('hex');
 
 const workerPromise = import('../worker.js').then(module => module.default);
 
@@ -27,6 +31,7 @@ function makeKV(initial = {}) {
     setFailBranchRead(value) { failBranchRead = !!value; },
     async get(key, type) {
       key = String(key);
+      if (key === installationKey) return { version: 1, user: 'owner', installation_id: '9001', account_id: '77', account_login: 'owner', github_user_id: '77', github_user_login: 'owner', selected_repository_ids: ['101'], authorized_repository_ids: ['101'] };
       if (failBranchRead && key === branchKey) throw new Error('branch KV unavailable');
       const value = values.get(key);
       if (value == null) return null;
@@ -102,8 +107,12 @@ function makeEnvironment(KV, extra = {}) {
   return {
     KV,
     CODE_OWNER: user,
-    CODE_REPOS: repo,
-    GH_PAT: 'test-only-token',
+    CODE_REPOS: 'legacy/ignored',
+    GITHUB_APP_ID: '12345',
+    GITHUB_APP_SLUG: 'openmanus-gateway-app',
+    GITHUB_APP_CLIENT_ID: 'Iv1.test-client-id',
+    GITHUB_APP_CLIENT_SECRET: 'test-client-secret',
+    GITHUB_APP_PRIVATE_KEY: appPrivateKey,
     CODE_CLAIMS: makeNamespace(),
     CODE_RUNNER: makeNamespace(),
     ...extra
@@ -125,7 +134,11 @@ function installGitHub(branchState) {
   const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (input, init = {}) => {
-    const url = String(input);
+    const url = String(input), method = String(init.method || 'GET').toUpperCase();
+    const target = new URL(url);
+    if (target.hostname === 'api.github.com' && target.pathname === '/app/installations/9001' && method === 'GET') return new Response(JSON.stringify({ id: 9001, account: { id: 77, login: 'owner' } }), { status: 200 });
+    if (target.hostname === 'api.github.com' && target.pathname === '/app/installations/9001/access_tokens' && method === 'POST') return new Response(JSON.stringify({ token: 'installation-token-test', expires_at: '2099-01-01T00:00:00Z' }), { status: 200 });
+    if (target.hostname === 'api.github.com' && target.pathname === '/installation/repositories') return new Response(JSON.stringify({ total_count: 1, repositories: [{ id: 101, full_name: 'owner/app', name: 'app', owner: { login: 'owner' }, private: true, default_branch: 'main' }] }), { status: 200 });
     calls.push({ url, method: init.method || 'GET' });
     if (url.endsWith('/git/ref/heads/' + branch)) {
       if (branchState.deleted) return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
