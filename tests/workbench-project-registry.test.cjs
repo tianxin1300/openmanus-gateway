@@ -72,6 +72,9 @@ test('P2-PROJECT-005: authenticated project-list endpoint returns only CODE_REPO
 
 test('P2-PROJECT-006: Workbench builds its project selector from the authenticated Worker response', () => {
   assert.match(frontend, /id="wb-project" aria-label="选择项目" disabled/);
+  assert.match(frontend, /wbApi\("\/api\/github\/app\/status"/);
+  assert.match(frontend, /function loadGitHubAppWorkbenchStatus\(\)/);
+  assert.match(frontend, /githubNames\.has\(String\(project\.repo \|\| ""\)\.toLowerCase\(\)\)/);
   assert.match(frontend, /wbApi\("\/api\/code\/projects"/);
   assert.match(frontend, /WORKBENCH_PROJECTS = Object\.create\(null\)/);
   assert.doesNotMatch(frontend, /<option value="openmanus-gateway">聚合体<\/option>/);
@@ -98,4 +101,23 @@ test('P2-PROJECT-009: no hard-coded fallback allowlist remains in Worker authori
   const guard = between(worker, 'const codeRepoList =', 'const codePathOk');
   assert.doesNotMatch(guard, /CODE_REPOS\s*\|\|\s*[\"'][^\"']+[\"']/);
   assert.match(guard, /String\(env && env\.CODE_REPOS \|\| ""\)/);
+});
+
+test('P2-PROJECT-010: Workbench shares the GitHub App status and shows selected repositories without bypassing code ACL', () => {
+  const loader = between(frontend, 'async function loadGitHubAppWorkbenchStatus()', 'function updateWorkbenchBranchUI()');
+  assert.match(loader, /\/api\/github\/app\/status/);
+  assert.match(loader, /selected_repository_ids/);
+  assert.match(loader, /githubNames\.has/);
+  assert.match(loader, /CODE_REPOS\/ACL remains an additional/);
+  assert.match(frontend, /id="wb-github-state"/);
+  assert.match(frontend, /GitHub 已连接 · @/);
+  assert.match(frontend, /github_app_only/);
+  assert.match(frontend, /option\.disabled = !!project\.github_app_only/);
+});
+
+test('P2-PROJECT-011: Workbench toolbar connection and branch labels are not ellipsized', () => {
+  const styles = fs.readFileSync(path.join(root, 'frontend/visual-system.css'), 'utf8');
+  assert.match(styles, /#wb-bar #wb-branch,[\s\S]*#wb-bar #wb-github-state,[\s\S]*#wb-bar #wb-state/);
+  assert.match(styles, /text-overflow:\s*clip\s*!important/);
+  assert.match(styles, /overflow:\s*visible\s*!important/);
 });
