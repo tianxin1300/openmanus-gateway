@@ -2507,7 +2507,7 @@ async function requestReply(c, am) {
     if (type === "model_error") return provider + " " + model + " 失败：" + (e.error_code || "unknown");
     if (type === "token_progress") return (provider && model ? "正在用 " + provider + " " + model + " 写长文，" : "正在写长文，") + "已写 " + count + target + " 字";
     if (type === "task_continue") return "正在续写，已写 " + count + target + " 字";
-    if (type === "task_done") return "任务完成，共 " + count + " 字";
+    if (type === "task_done") return "任务完成，共 " + count + (targetChars ? " / " + targetChars : "") + " 字";
     if (type === "task_failed") return "任务失败：" + (e.error || "执行未完成");
     return type;
   };
@@ -2625,7 +2625,7 @@ async function requestReply(c, am) {
   if (!am.failed && !am.stopped) {
     const finalChars = Array.from(String(am.text || "")).length;
     taskStatus.state = "done"; taskStatus.warning = false; taskStatus.chars = finalChars;
-    taskStatus.summary = "任务完成，共 " + finalChars + " 字";
+    taskStatus.summary = "任务完成，共 " + finalChars + (targetChars ? " / " + targetChars : "") + " 字";
     if (!taskStatus.events.some(item => item.status === "task_done")) taskStatus.events.push({time:new Date().toLocaleTimeString("zh-CN",{hour12:false}),label:taskStatus.summary,status:"task_done",chars:finalChars});
   } else {
     taskStatus.state = "failed"; taskStatus.summary = am.stopped ? "任务已停止，已保留 " + Array.from(String(am.text || "")).length + " 字" : "任务失败：" + String(am.text || "").slice(-100);
