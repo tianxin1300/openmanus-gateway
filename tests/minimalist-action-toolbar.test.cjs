@@ -46,7 +46,7 @@ test("composer toolbar remains unchanged at its existing neutral dimensions", ()
   assert.match(composerStyles, /background: #f3f4f6 !important/);
   assert.match(composerStyles, /#om-code-project\[hidden\]/);
   assert.match(composerStyles, /#intent-mode-switch > button\[aria-pressed="true"\]/);
-  assert.match(html, /studio-components\.css\?v=20261216-ipad-toolbar4/);
+  assert.match(html, /studio-components\.css\?v=20261216-unified-dark-1/);
 });
 
 
