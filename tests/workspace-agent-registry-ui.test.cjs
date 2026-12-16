@@ -36,3 +36,8 @@ test('Registry records remain explicitly unverified and non-dispatchable in the 
   assert.match(home, /workspaceRegistryRequest\("POST", body\)/);
   assert.match(home, /workspaceRegistryRequest\("DELETE", \{ id: remove\.dataset\.agentRemove \}\)/);
 });
+
+test('Registry initializer retries after the document load event and uses a cache-busted script URL', () => {
+  assert.match(home, /window\.addEventListener\("load", workspaceInitAgentRegistry, \{ once: true \}\)/);
+  assert.match(html, /workspace-home\.js\?v=20261216-agent-registry-modal-2/);
+});
