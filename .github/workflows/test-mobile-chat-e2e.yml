@@ -15,7 +15,6 @@ on:
       ref:
         description: "Git ref containing the E2E implementation to execute"
         required: false
-        default: main
         type: string
 
 permissions:
