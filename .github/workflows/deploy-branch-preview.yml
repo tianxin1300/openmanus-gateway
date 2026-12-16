@@ -9,8 +9,12 @@ on:
         required: false
         type: string
       ref:
-        description: "Temporary code branch to preview"
+        description: "Git ref to check out (main is supported)"
         required: true
+        type: string
+      preview_branch:
+        description: "Cloudflare Pages preview alias; must start with preview- and is not a Git branch"
+        required: false
         type: string
 
 permissions:
@@ -18,6 +22,7 @@ permissions:
 
 env:
   DEPLOY_REF: ${{ github.event.inputs.ref || github.ref_name }}
+  DEPLOY_BRANCH: ${{ github.event.inputs.preview_branch || github.event.inputs.ref || github.ref_name }}
   DEPLOY_REQUEST_ID: ${{ github.event.inputs.request_id || 'manual' }}
 
 jobs:
@@ -46,12 +51,15 @@ jobs:
           import os, re
           ref = os.environ["DEPLOY_REF"]
           request_id = os.environ["DEPLOY_REQUEST_ID"]
+          preview_branch = os.environ["DEPLOY_BRANCH"]
           if not 1 <= len(ref) <= 120 or ref != ref.strip() or any(c in ref for c in ["\r", "\n", '"', "'", ";", "]", "\\", "$", "(", "&"]):
               raise SystemExit("Invalid ref")
           if not re.fullmatch(r"(?:[0-9a-fA-F]{7,64}|[A-Za-z0-9._/-]+)", ref) or any(p in ("", ".", "..") for p in ref.split("/")):
               raise SystemExit("Ref must be a branch name or commit SHA")
           if len(request_id) > 160 or "\r" in request_id or "\n" in request_id:
               raise SystemExit("Invalid request id")
+          if not re.fullmatch(r"preview-[a-z0-9-]{1,32}", preview_branch):
+              raise SystemExit("Preview branch alias must be a non-production preview-* name")
           PY
       - name: Checkout temporary branch
         uses: actions/checkout@v4
@@ -103,7 +111,7 @@ jobs:
         run: |
           set -euo pipefail
           set +e
-          $GITHUB_WORKSPACE/node_modules/.bin/wrangler pages deploy . --project-name zhineng --branch "$DEPLOY_REF" --commit-dirty=true > /tmp/branch-preview-deploy.log 2>&1
+          $GITHUB_WORKSPACE/node_modules/.bin/wrangler pages deploy . --project-name zhineng --branch "$DEPLOY_BRANCH" --commit-dirty=true > /tmp/branch-preview-deploy.log 2>&1
           DEPLOY_STATUS=$?
           set -e
           if ! node ../scripts/secret-canary-scan.mjs --paths /tmp/branch-preview-deploy.log; then
@@ -174,4 +182,4 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          { echo "## Temporary Pages preview"; echo; echo "- Ref: $DEPLOY_REF"; echo "- Request: $DEPLOY_REQUEST_ID"; echo "- Branch preview URL: ${PREVIEW_URL:-not-verified}"; echo "- Wrangler deployment URL: ${DEPLOYMENT_URL:-not-reported}"; echo "- Result: ${{ job.status }}"; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "## Temporary Pages preview"; echo; echo "- Checkout ref: $DEPLOY_REF"; echo "- Pages preview alias: $DEPLOY_BRANCH"; echo "- Request: $DEPLOY_REQUEST_ID"; echo "- Branch preview URL: ${PREVIEW_URL:-not-verified}"; echo "- Wrangler deployment URL: ${DEPLOYMENT_URL:-not-reported}"; echo "- Result: ${{ job.status }}"; } >> "$GITHUB_STEP_SUMMARY"
