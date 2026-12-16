@@ -132,7 +132,8 @@ function loadCodeGhApi(fetchImpl) {
     URL, AbortSignal, Map, String, JSON, Object,
     codeWorkbenchLocalLockControllers: new Map(),
     codeRepoOk: (_env, repo) => repo === 'owner/repo',
-    codeGhHeaders: () => ({ Authorization: 'Bearer test' }),
+    codeGhHeaders: token => ({ Authorization: 'Bearer ' + token }),
+    githubAppAccess: async (_env, user, repo) => user === 'owner' && repo === 'owner/repo' ? { ok: true, token: 'installation-token-test' } : { ok: false, status: 403 },
     T: () => new AbortController().signal,
     fetch: fetchImpl
   };
@@ -152,7 +153,7 @@ test('TSP-008: GitHub API helper rejects non-allowlisted hosts before network ac
 test('TSP-009: GitHub API helper rejects repositories outside CODE_REPOS before network access', async () => {
   let calls = 0;
   const invoke = loadCodeGhApi(async () => { calls++; throw new Error('must not fetch'); });
-  const result = await invoke({ GH_PAT: 'configured' }, 'https://api.github.com/repos/attacker/repo/git/refs/heads/main');
+  const result = await invoke({ __codeGithubUser: 'owner' }, 'https://api.github.com/repos/attacker/repo/git/refs/heads/main');
   assert.equal(result.ok, false);
   assert.equal(result.status, 403);
   assert.equal(calls, 0);
@@ -164,7 +165,7 @@ test('TSP-010: GitHub API helper disables redirects so credentials cannot follow
     captured = options;
     return { ok: true, status: 200, text: async () => '{"ok":true}' };
   });
-  const result = await invoke({ GH_PAT: 'configured' }, 'https://api.github.com/repos/owner/repo/git/refs/heads/main');
+  const result = await invoke({ __codeGithubUser: 'owner' }, 'https://api.github.com/repos/owner/repo/git/refs/heads/main');
   assert.equal(result.ok, true);
   assert.equal(captured.redirect, 'error');
 });
@@ -173,7 +174,7 @@ test('TSP-011: network policy rejects malformed URLs and non-HTTPS GitHub endpoi
   let calls = 0;
   const invoke = loadCodeGhApi(async () => { calls++; throw new Error('must not fetch'); });
   for (const url of ['not-a-url', 'http://api.github.com/repos/owner/repo/git/refs/heads/main', 'https://user:pass@api.github.com/repos/owner/repo']) {
-    const result = await invoke({ GH_PAT: 'configured' }, url);
+    const result = await invoke({ __codeGithubUser: 'owner' }, url);
     assert.equal(result.ok, false);
   }
   assert.equal(calls, 0);
@@ -447,6 +448,7 @@ test('TSP-023: Workbench file reads use the allowlisted redirect-safe GitHub API
     codeRepoReadAccess: async (_env, user, repo) => user === 'owner' && repo === 'owner/repo' ? { ok: true } : { ok: false, status: 403 },
     codePathOk: path => typeof path === 'string' && !!path,
     codePathProtected: path => path === '.env',
+    codeRepoReadAccess: async (_env, user, repo) => user === 'owner' && repo === 'owner/repo' ? { ok: true } : { ok: false, status: 403 },
     codeVerifyRef: ref => ref === 'main',
     codeGhUrl: (repo, path) => 'https://api.github.com/repos/' + repo + '/contents/' + path,
     codeGhApi: async (_env, url) => {
@@ -500,7 +502,7 @@ test('TSP-024: Workbench file writes use the allowlisted GitHub API helper and r
     }
   };
   vm.runInNewContext(source + '\nglobalThis.writeFile = codeUpdateFile;', sandbox);
-  const allowed = await sandbox.writeFile({ GH_PAT: 'configured' }, 'owner/repo', 'src/app.js', 'hello', 'update', 'code/task-1', 'b'.repeat(40));
+  const allowed = await sandbox.writeFile({ __codeGithubUser: 'owner' }, 'owner/repo', 'src/app.js', 'hello', 'update', 'code/task-1', 'b'.repeat(40));
   assert.equal(allowed.ok, true);
   assert.equal(calls, 1);
   assert.equal(captured.options.method, 'PUT');
