@@ -89,7 +89,7 @@ const proxyServer = https.createServer({ key: fs.readFileSync(tlsKeyPath), cert:
 });
 await new Promise(resolve => proxyServer.listen(0, "127.0.0.1", resolve));
 const proxyUrl = "https://127.0.0.1:" + proxyServer.address().port + "/v1/chat/completions";
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, args: ["--disable-web-security", "--allow-insecure-localhost"] });
 const context = await browser.newContext({
   viewport: { width: 390, height: 844 },
   deviceScaleFactor: 3,
