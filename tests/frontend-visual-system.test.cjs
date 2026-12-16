@@ -47,6 +47,10 @@ test('visual-system.css defines global light/dark tokens matching Settings and u
   assert.match(visualCss, /#wb \{[\s\S]*?color-scheme:\s*dark\s*!important/);
   assert.match(html, /--agg-canvas:#09090b!important/);
   assert.match(html, /--agg-ink:#f4f4f5!important/);
+  assert.match(html, /--agg-user-bub:#27272a!important/);
+  assert.match(html, /--agg-shadow:0 8px 28px rgba\(0,0,0,.4\)!important/);
+  assert.match(studioComponentsCss, /#auth-mask \{ background:#09090b !important; \}/);
+  assert.match(studioComponentsCss, /#auth-card \.auth-field[\s\S]*?background:#242428 !important/);
   assert.match(visualCss, /@media\s*\(prefers-color-scheme:\s*dark\)/);
   for (const token of ['--om-bg:', '--om-surface:', '--om-surface-2:', '--om-ink:', '--om-muted:', '--om-link:', '--om-warn-bg:', '--om-err-bg:', '--om-ok-bg:']) {
     assert.ok(visualCss.includes(token), 'Missing CSS token ' + token);

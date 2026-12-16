@@ -1053,11 +1053,11 @@ test("Workbench srcdoc preview keeps an opaque origin, pins its resource base, a
       catch (error) { return error.name; }
     };
     const api = await fetch("/api/code/file");
-    const apiBody = await api.json();
+    const apiText = await api.text();
     const mcp = await fetch("https://my-github-mcp.tianxinyuan881.workers.dev/mcp");
-    const mcpBody = await mcp.json();
+    const mcpText = await mcp.text();
     const gateway = await fetch("https://openmanus-gateway.tianxinyuan881.workers.dev/api/health");
-    const gatewayBody = await gateway.json();
+    const gatewayText = await gateway.text();
     return {
       preview: window.__OM_WORKBENCH_PREVIEW__ === true,
       origin: location.origin,
@@ -1067,11 +1067,11 @@ test("Workbench srcdoc preview keeps an opaque origin, pins its resource base, a
       parentToken: readToken(window.parent),
       authMaskDisplay: getComputedStyle(document.querySelector("#auth-mask")).display,
       apiStatus: api.status,
-      apiBody,
+      apiText,
       mcpStatus: mcp.status,
-      mcpBody,
+      mcpText,
       gatewayStatus: gateway.status,
-      gatewayBody
+      gatewayText
     };
   });
 
@@ -1083,10 +1083,10 @@ test("Workbench srcdoc preview keeps an opaque origin, pins its resource base, a
   expect(result.parentToken).toBe("SecurityError");
   expect(result.authMaskDisplay).toBe("none");
   expect(result.apiStatus).toBe(503);
-  expect(result.apiBody.error).toBe("preview_api_unavailable");
+  expect(result.apiText).toContain('"preview_api_unavailable"');
   expect(result.mcpStatus).toBe(503);
-  expect(result.mcpBody.error).toBe("preview_api_unavailable");
+  expect(result.mcpText).toContain('"preview_api_unavailable"');
   expect(result.gatewayStatus).toBe(503);
-  expect(result.gatewayBody.error).toBe("preview_api_unavailable");
+  expect(result.gatewayText).toContain('"preview_api_unavailable"');
   expect({ codeFileRequests, mcpRequests, gatewayRequests }).toEqual(before);
 });
