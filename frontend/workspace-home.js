@@ -1,6 +1,6 @@
 /**
- * Agent 首页保持空白；Agent Registry 只属于开发台 Agent 面板中的独立弹窗。
- * 聊天首页渲染不得挂载登记簿 UI，也不得接管聊天区的全局事件。
+ * 聊天页与开发台共用同一个 Agent Registry 弹窗和 /api/agents/registry 数据源。
+ * 聊天首页内容保持独立；登记簿只通过两个明确入口打开，不接管聊天区全局事件。
  */
 function workspaceHomeHTML() {
   return '<div id="empty" class="workspace-home workspace-minimal-empty"></div>';
