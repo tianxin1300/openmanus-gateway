@@ -3883,7 +3883,7 @@ const tokenSection = artEl("section", "settings-token-section");
     authFetch(GATEWAY + "/api/code/projects", { cache: "no-store" }).then(response => response.json()).then(async data => {
       const projects = (Array.isArray(data.projects) ? data.projects : []).filter(project => project && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(project.repo || "")));
       projects.forEach(project => projectSelect.appendChild(new Option(String(project.label || project.repo), String(project.repo))));
-      if (!projects.length) { status.textContent = "当前没有可管理的 CODE_REPOS 授权项目。"; return; }
+      if (!projects.length) { status.textContent = "当前没有 GitHub App Installation 已授权的项目。"; return; }
       projectSelect.disabled = false;
       projectSelect.value = String(projects[0].repo);
       await Promise.all([loadPreferences(), loadProjectContext(), loadProjectMemory()]);
@@ -7032,8 +7032,8 @@ async function loadWorkbenchProjects() {
     pending.value = ""; pending.textContent = "正在读取 GitHub 授权仓库…";
     select.appendChild(pending); select.disabled = true;
   }
-  // CODE_REPOS/ACL remains an additional server-side code-execution gate;
-  // this UI never bypasses it.
+  // GitHub App Installation is the authoritative repository source;
+  // the Worker revalidates the live Installation before repository access.
   const githubRepositories = await loadGitHubAppWorkbenchStatus();
   const data = await wbApi("/api/code/projects", { cache: "no-store" });
   const githubNames = new Set(githubRepositories.map(repo => String(repo.full_name).toLowerCase()));

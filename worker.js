@@ -1136,7 +1136,7 @@ async function codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue) 
   const requestId = "workbench-preview-" + Date.now().toString(36) + "-" + rand(8);
   const dispatched = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/actions/workflows/deploy-branch-preview.yml/dispatches", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ref: "main", inputs: { request_id: requestId, ref: "preview/main-source", preview_branch: codeTempPreviewBranch(current.branch) } })
+    body: JSON.stringify({ ref: "main", inputs: { request_id: requestId, ref: "main", preview_branch: codeTempPreviewBranch(current.branch) } })
   });
   if (!dispatched.ok) return { ok: false, msg: "预览部署启动失败：" + dispatched.msg };
   current.preview_url = "";

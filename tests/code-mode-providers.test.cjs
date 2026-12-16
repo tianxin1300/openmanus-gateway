@@ -1851,7 +1851,9 @@ test('dynamic workbench repository syntax guard does not treat CODE_REPOS as aut
   vm.runInNewContext(source + '\nglobalThis.testRepoList = codeRepoList; globalThis.testRepoOk = codeRepoOk;', sandbox);
   assert.deepEqual(Array.from(sandbox.testRepoList({})), [], 'missing CODE_REPOS returns no authorized repositories');
   assert.equal(sandbox.testRepoOk({}, 'tianxin1300/openmanus-gateway'), true, 'valid repository syntax does not depend on CODE_REPOS');
-  const env = { CODE_REPOS: 'tianxin1300/openmanus-gateway, other/second-repo, tianxin1300/openmanus-gateway, invalid' };
+  const legacy = { CODE_REPOS: 'tianxin1300/openmanus-gateway, other/second-repo, tianxin1300/openmanus-gateway, invalid' };
+  assert.deepEqual(Array.from(sandbox.testRepoList(legacy)), [], 'legacy CODE_REPOS is not an authorization source');
+  const env = { __codeGithubRepos: ['tianxin1300/openmanus-gateway', ' other/second-repo ', 'tianxin1300/openmanus-gateway', 'invalid'] };
   assert.deepEqual(Array.from(sandbox.testRepoList(env)), ['tianxin1300/openmanus-gateway', 'other/second-repo']);
   assert.equal(sandbox.testRepoOk(env, 'OTHER/SECOND-REPO'), true, 'repository matching is case-insensitive');
   assert.equal(sandbox.testRepoOk(env, 'other/not-authorized'), true, 'GitHub App Installation performs the authorization decision');

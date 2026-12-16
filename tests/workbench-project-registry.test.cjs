@@ -100,7 +100,7 @@ test('P2-PROJECT-008: Agent projects use the shared GitHub App status and retain
   assert.match(studio, /var selected = new Set\(\(Array\.isArray\(status\.selected_repository_ids\)/);
   assert.match(studio, /githubRepos\.filter\(function \(repo\) \{ return codeByName\.has/);
   assert.match(studio, /代码访问未启用/);
-  assert.match(studio, /Worker CODE_REPOS\/ACL 代码访问门禁/);
+  assert.match(studio, /GitHub App Installation 仓库访问门禁/);
   assert.match(studio, /loadProjects\(true\)\.then\(function \(\)/);
   assert.match(studio, /if \(!PROJECTS\.length\)[\s\S]{0,180}state\.on = false/);
 });
@@ -108,7 +108,7 @@ test('P2-PROJECT-008: Agent projects use the shared GitHub App status and retain
 test('P2-PROJECT-009: no hard-coded fallback allowlist remains in Worker authorization', () => {
   const guard = between(worker, 'const codeRepoList =', 'const codePathOk');
   assert.doesNotMatch(guard, /CODE_REPOS\s*\|\|\s*[\"'][^\"']+[\"']/);
-  assert.match(guard, /String\(env && env\.CODE_REPOS \|\| ""\)/);
+  assert.match(guard, /env && env\\.__codeGithubRepos/);\n  assert.doesNotMatch(guard, /CODE_REPOS/);
 });
 
 test('P2-PROJECT-010: Workbench shares the GitHub App status and shows selected repositories without bypassing code ACL', () => {
@@ -117,7 +117,7 @@ test('P2-PROJECT-010: Workbench shares the GitHub App status and shows selected 
   assert.match(studio, /if \(typeof window !== "undefined"\) window\.refreshGitHubAppStatus = function \(\) \{ return ghAppRefresh\(true, false\); \}/);
   assert.match(loader, /selected_repository_ids/);
   assert.match(loader, /githubNames\.has/);
-  assert.match(loader, /CODE_REPOS\/ACL remains an additional/);
+  assert.match(loader, /GitHub App Installation authorization is authoritative/);
   assert.match(frontend, /id="wb-github-state"/);
   assert.match(frontend, /GitHub 已连接 · @/);
   assert.match(frontend, /github_app_only/);

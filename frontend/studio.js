@@ -94,7 +94,7 @@
         state.on = false; ls(KEY_ON, "0");
         if (box) box.disabled = true;
         if (hintEl) hintEl.textContent = githubRepos.length
-          ? "GitHub 已连接 · 已授权仓库 " + githubRepos.length + " 个，但未通过 Worker CODE_REPOS/ACL 代码访问门禁"
+          ? "GitHub 已连接 · 已授权仓库 " + githubRepos.length + " 个，但未通过 GitHub App Installation 仓库访问门禁"
           : "GitHub 已连接，但尚未选择授权仓库";
         syncToggle();
       } else {
