@@ -8294,7 +8294,9 @@ async function openWb() {
     updateWorkbenchBranchUI(); renderWorkbenchTree();
     if (ed) { ed.set(""); dirty = false; renderPreview(); }
     if (requestedTab) showTab(requestedTab);
-    say("仓库暂未连接；工作台仍可浏览。", true);
+    say(githubAppWorkbenchStatus && githubAppWorkbenchStatus.connected
+      ? "GitHub 已连接；授权仓库列表已恢复，但代码访问门禁未通过，当前保持只读。"
+      : "GitHub 尚未连接；工作台仍可浏览。", true);
     return;
   }
 
