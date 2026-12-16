@@ -57,43 +57,65 @@
     };
     return f(gw() + path, opt || {});
   }
-  function loadProjects() {
+  function loadProjects(refreshStatus) {
     if (!loggedIn()) return;
-    return api("/api/code/projects", { cache: "no-store" }).then(function (response) {
-      return response.json().catch(function () { return { ok: false, msg: "项目列表响应不是 JSON" }; });
+    var statusRequest = refreshStatus ? ghAppRefresh(true) : (ghAppStatusPromise || ghAppRefresh(true));
+    var githubRepos = [];
+    return Promise.resolve(statusRequest).then(function (status) {
+      if (!status || status.ok !== true || !status.connected) throw new Error("GitHub App 未连接；请先在主聊天页连接 GitHub。");
+      var selected = new Set((Array.isArray(status.selected_repository_ids) ? status.selected_repository_ids : []).map(String));
+      githubRepos = (Array.isArray(status.repositories) ? status.repositories : []).filter(function (repo) {
+        return repo && selected.has(String(repo.id)) && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(repo.full_name || ""));
+      });
+      return api("/api/code/projects", { cache: "no-store" }).then(function (response) {
+        return response.json().catch(function () { return { ok: false, msg: "项目列表响应不是 JSON" }; });
+      });
     }).then(function (data) {
-      if (!data || data.ok !== true || !Array.isArray(data.projects)) throw new Error((data && data.msg) || "读取 CODE_REPOS 授权仓库失败");
-      PROJECTS = data.projects.filter(function (project) { return project && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(project.repo || "")); });
+      if (!data || data.ok !== true || !Array.isArray(data.projects)) throw new Error((data && data.msg) || "读取 Worker 代码访问仓库失败");
+      var codeByName = new Map(data.projects.filter(function (project) {
+        return project && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(project.repo || ""));
+      }).map(function (project) { return [String(project.repo).toLowerCase(), project]; }));
+      PROJECTS = githubRepos.filter(function (repo) { return codeByName.has(String(repo.full_name).toLowerCase()); })
+        .map(function (repo) { return codeByName.get(String(repo.full_name).toLowerCase()); });
       if (sel) {
         sel.replaceChildren();
-        PROJECTS.forEach(function (project) {
-          var option = el("option", "", String(project.label || project.repo) + " · " + project.repo);
-          option.value = project.repo; sel.appendChild(option);
+        githubRepos.forEach(function (repo) {
+          var project = codeByName.get(String(repo.full_name).toLowerCase());
+          var option = el("option", "", project
+            ? String(project.label || project.repo) + " · " + project.repo
+            : String(repo.full_name) + " · 代码访问未启用");
+          option.value = String(repo.full_name);
+          option.disabled = !project;
+          sel.appendChild(option);
         });
-        var selected = PROJECTS.find(function (project) { return project.repo === state.project || project.label === state.project; }) || PROJECTS[0];
-        state.project = selected ? selected.repo : "";
+        var selectedProject = PROJECTS.find(function (project) { return project.repo === state.project || project.label === state.project; }) || PROJECTS[0];
+        state.project = selectedProject ? selectedProject.repo : "";
         sel.value = state.project;
-        sel.disabled = !selected;
-        if (selected) ls(KEY_PROJ, state.project);
+        sel.disabled = !selectedProject;
+        if (selectedProject) ls(KEY_PROJ, state.project);
       }
       if (!PROJECTS.length) {
         state.on = false; ls(KEY_ON, "0");
         if (box) box.disabled = true;
-        if (hintEl) hintEl.textContent = "未配置 CODE_REPOS 授权仓库";
+        if (hintEl) hintEl.textContent = githubRepos.length
+          ? "GitHub 已连接 · 已授权仓库 " + githubRepos.length + " 个，但未通过 Worker CODE_REPOS/ACL 代码访问门禁"
+          : "GitHub 已连接，但尚未选择授权仓库";
         syncToggle();
       } else {
         if (box) box.disabled = false;
-        if (hintEl) hintEl.textContent = "仅显示 CODE_REPOS 授权仓库";
+        if (hintEl) hintEl.textContent = "GitHub 已连接 · 已授权仓库 " + githubRepos.length + " 个 · Agent 可访问 " + PROJECTS.length + " 个";
         syncToggle();
       }
     }).catch(function (error) {
-      if (sel) sel.disabled = true;
+      PROJECTS = [];
+      state.on = false; ls(KEY_ON, "0");
+      if (sel) { sel.replaceChildren(); sel.disabled = true; }
       if (box) box.disabled = true;
-      if (hintEl) hintEl.textContent = "授权项目列表读取失败：" + (error && error.message || error);
-      toast("代码项目列表读取失败，已禁用代码模式");
+      if (hintEl) hintEl.textContent = "GitHub/代码仓库状态读取失败：" + (error && error.message || error);
+      syncToggle();
+      toast("开发台 GitHub 仓库状态读取失败，已禁用代码模式");
     });
   }
-
   function el(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -124,7 +146,7 @@
     var inp = document.getElementById("inp");
     if (inp) { if (hint0 === null) hint0 = inp.getAttribute("placeholder") || ""; inp.setAttribute("placeholder", state.on ? "代码模式：说想改什么…" : hint0); }
   }
-  var ghAppPanel = null, ghAppStatus = null, ghAppRepos = [], ghAppSelected = [], ghAppConnected = false, ghAppConnectButton = null, ghAppSavedNotice = null, ghAppSavedNoticeTimer = 0;
+  var ghAppPanel = null, ghAppStatus = null, ghAppRepos = [], ghAppSelected = [], ghAppConnected = false, ghAppConnectButton = null, ghAppSavedNotice = null, ghAppSavedNoticeTimer = 0, ghAppStatusPromise = null;
   function ghAppUpdateButtonLabel() {
     if (!ghAppConnectButton) return;
     var selectedCount = ghAppSelected.length;
@@ -155,7 +177,7 @@
     if (ghAppPanel) ghAppPanel.hidden = false;
     if (ghAppConnectButton) ghAppConnectButton.setAttribute("aria-expanded", "true");
     ghAppMessage("服务端状态：正在查询 GitHub App Installation…");
-    return api("/api/github/app/status", { cache: "no-store", rawUnauthorized: true }).then(function (r) {
+    var request = api("/api/github/app/status", { cache: "no-store", rawUnauthorized: true }).then(function (r) {
       return r.json().catch(function () { return { ok: false, msg: "GitHub 状态响应无法解析（HTTP " + r.status + "）" }; });
     }).then(function (j) {
       if (!j || !j.ok) throw new Error(j && j.msg || "GitHub 授权状态读取失败");
@@ -183,6 +205,8 @@
       if (!quiet) toast("GitHub Installation 状态查询失败");
       return null;
     });
+    ghAppStatusPromise = request;
+    return request;
   }
   function ghAppResumeAfterInstall() {
     // Installation 状态属于服务端持久状态；每次页面初始化/刷新都主动读取，
@@ -327,9 +351,22 @@
     bothBtn.addEventListener("click", startBoth);
     sel.addEventListener("change", function () { state.project = sel.value; ls(KEY_PROJ, state.project); currentPending = null; hide(); toast("代码模式：现在改「" + state.project + "」"); refreshPending(true); });
     box.addEventListener("click", function () {
-      state.on = !state.on; ls(KEY_ON, state.on ? "1" : "0"); syncToggle();
-      if (state.on) { toast("代码模式已开：之后每条消息都直接改「" + state.project + "」的代码"); check(); }
-      else { toast("代码模式已关：回到普通聊天"); hide(); }
+      if (state.on) {
+        state.on = false; ls(KEY_ON, "0"); syncToggle();
+        toast("代码模式已关：回到普通聊天"); hide();
+        return;
+      }
+      state.on = true; ls(KEY_ON, "1"); syncToggle();
+      loadProjects(true).then(function () {
+        if (!state.on) return;
+        if (!PROJECTS.length) {
+          state.on = false; ls(KEY_ON, "0"); syncToggle();
+          toast("当前没有同时通过 GitHub 授权与 Worker 代码访问门禁的仓库");
+          return;
+        }
+        toast("代码模式已开：之后每条消息都直接改「" + state.project + "」的代码");
+        check();
+      });
     });
     var toolbar = document.getElementById("composer-toolbar");
     var inner = document.getElementById("composer-inner");
