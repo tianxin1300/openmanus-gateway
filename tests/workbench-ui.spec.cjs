@@ -1121,7 +1121,8 @@ test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob res
       const probe = new Image();
       probe.src = "https://csp-probe.invalid/workbench-preview-csp-probe.png";
     });
-    return { origin: location.origin, token: readToken(window), parentToken: readToken(window.parent), api: api.status, pages: pages.status, css: [...document.styleSheets].filter(sheet => sheet.href).map(sheet => sheet.href), source: document.querySelector('meta[name="om-workbench-preview-source"]')?.content, csp, blockedExternalImage };
+    const stylesheets = [...document.querySelectorAll('link[rel~="stylesheet"]')];
+    return { origin: location.origin, token: readToken(window), parentToken: readToken(window.parent), api: api.status, pages: pages.status, css: stylesheets.map(link => link.href), cssLoaded: stylesheets.some(link => !!link.sheet), source: document.querySelector('meta[name="om-workbench-preview-source"]')?.content, csp, blockedExternalImage };
   });
   expect(result.origin).toBe("null");
   expect(result.token).toBe("SecurityError");
@@ -1134,6 +1135,7 @@ test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob res
   expect(result.blockedExternalImage).toBe(true);
   expect(result.css.length).toBeGreaterThan(0);
   expect(result.css.every(url => url.startsWith("blob:"))).toBe(true);
+  expect(result.cssLoaded).toBe(true);
   expect(requests).toEqual(requestsBeforeIframe);
   const previewFrameHosts = requestFrames.filter(item => item.frame === previewFrame).map(item => item.url.hostname);
   expect(previewFrameHosts.some(host => host === "my-github-mcp.tianxinyuan881.workers.dev")).toBe(false);
