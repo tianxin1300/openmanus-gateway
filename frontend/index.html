@@ -2516,6 +2516,7 @@ async function requestReply(c, am) {
   const taskUI = live.taskStatusUI;
   const refreshTaskUI = () => { if (taskUI) taskUI.refresh(); };
     const onTaskEvent = (type, e) => {
+    window.__omTaskStatusEventCallCount = (window.__omTaskStatusEventCallCount || 0) + 1;
     if (e && e.task_id && e.task_id !== chatTaskId) return;
     taskLastEventAt = Date.now(); taskStatus.warning = false;
     if (type === "task_done" || type === "task_failed") { taskTerminal = true; if (taskWatch) clearInterval(taskWatch); }
