@@ -165,7 +165,14 @@ try {
   const historyRequests = [];
   const historyResponses = [];
   page.on("request", request => {
-    if (request.url().includes("/api/history")) historyRequests.push({method:request.method(),url:request.url(),body:String(request.postData() || "")});
+    if (!request.url().includes("/api/history")) return;
+    const body = String(request.postData() || "");
+    const item = {method:request.method(),url:request.url(),body};
+    historyRequests.push(item);
+    if (request.method() === "POST") {
+      const file = path.join(evidenceDir, "history-post-request-" + historyRequests.length + ".json");
+      fs.writeFileSync(file, body);
+    }
   });
   page.on("response", async response => {
     if (!response.url().includes("/api/history")) return;
@@ -223,6 +230,7 @@ try {
   const done = events.findLast(x => x.type === "task_done");
   assert.ok(done, "real browser request must receive task_done");
   const outputChars = Array.from(output).length;
+  fs.writeFileSync(path.join(evidenceDir, "original-sse-output.txt"), output, "utf8");
   assert.ok(outputChars > 0, "real task must produce a non-empty response; actual characters=" + outputChars);
   assert.equal(Number(done.total_chars), outputChars, "task_done count must equal the actual streamed result character count");
   assert.equal(events[0]?.type, "task_created", "first real browser status must be task_created");
@@ -251,8 +259,10 @@ try {
   const postBody = JSON.parse(historyPost.body);
   assert.ok(Array.isArray(postBody.history), "real POST body must contain history[]");
   const findAssistant = history => (history || []).flatMap(c => (c.msgs || []).map(m => ({chat:c,message:m}))).find(x => x.message && x.message.role === "assistant" && x.message.text === output);
+  const assistantCandidates = (postBody.history || []).flatMap(chat => (chat.msgs || []).filter(m => m && m.role === "assistant").map(message => ({chat_id:chat.id,task_id:message.task_id,text_chars:Array.from(String(message.text || "")).length,text:String(message.text || "")})));
+  fs.writeFileSync(path.join(evidenceDir, "history-post-assistant-candidates.json"), JSON.stringify(assistantCandidates, null, 2) + "\\n");
   const postedAssistant = findAssistant(postBody.history);
-  assert.ok(postedAssistant, "real POST body must contain the complete streamed assistant response");
+  assert.ok(postedAssistant, "real POST body must contain the complete streamed assistant response; assistant candidates=" + JSON.stringify(assistantCandidates.map(x=>({chat_id:x.chat_id,task_id:x.task_id,text_chars:x.text_chars,text_start:x.text.slice(0,120)}))));
   assert.equal(postedAssistant.message.text, output, "POST body assistant text must exactly equal the raw streamed output");
   fs.writeFileSync(path.join(evidenceDir, "history-post-body.json"), JSON.stringify(postBody, null, 2) + "\n");
   const cloudGet = await page.evaluate(async token => { const r = await fetch("/api/history", {cache:"no-store", headers:{Authorization:"Bearer " + token}}); return {status:r.status, body:await r.json()}; }, historyToken);
