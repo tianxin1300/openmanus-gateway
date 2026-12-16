@@ -1,155 +1,91 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { generateKeyPairSync, createHash } = require('node:crypto');
+const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const appPrivateKey = privateKey.export({ type: 'pkcs8', format: 'pem' });
 
-test('TSP-050: actual Worker fetch enforces owner/default-deny/grant/revoke and ACL KV outage before GitHub I/O', async () => {
+function appEnv(env, kv, user = 'owner') {
+  const originalGet = kv.get.bind(kv);
+  const installationKey = 'github:app:installation:v1:' + createHash('sha256').update(String(user)).digest('hex');
+  const record = {
+    version: 1, user: String(user), installation_id: '9001',
+    account_id: '77', account_login: 'owner',
+    github_user_id: '77', github_user_login: 'owner',
+    selected_repository_ids: ['101'], authorized_repository_ids: ['101']
+  };
+  kv.get = async (key, type) => {
+    if (String(key) === installationKey) return record;
+    return originalGet(key, type);
+  };
+  return Object.assign(env, {
+    GITHUB_APP_ID: '12345', GITHUB_APP_SLUG: 'openmanus-gateway-app',
+    GITHUB_APP_CLIENT_ID: 'Iv1.test-client-id', GITHUB_APP_CLIENT_SECRET: 'test-client-secret',
+    GITHUB_APP_PRIVATE_KEY: appPrivateKey
+  });
+}
+function withAppFetch(fallback) {
+  return async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = String(init.method || 'GET').toUpperCase();
+    if (url.hostname === 'api.github.com' && url.pathname === '/app/installations/9001' && method === 'GET') {
+      return new Response(JSON.stringify({ id: 9001, account: { id: 77, login: 'owner' } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.hostname === 'api.github.com' && url.pathname === '/app/installations/9001/access_tokens' && method === 'POST') {
+      return new Response(JSON.stringify({ token: 'installation-token-test', expires_at: '2099-01-01T00:00:00Z' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.hostname === 'api.github.com' && url.pathname === '/installation/repositories') {
+      return new Response(JSON.stringify({ total_count: 1, repositories: [{ id: 101, full_name: 'owner/app', name: 'app', owner: { login: 'owner' }, private: true, default_branch: 'main' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return fallback(input, init);
+  };
+}
+
+
+test('TSP-050: actual Worker uses the current user's GitHub App Installation and selected repositories', async () => {
   const { default: worker } = await import('../worker.js');
   const data = new Map([
     ['token:owner-token', 'owner'],
     ['token:guest-token', 'guest']
   ]);
-  let failAclRead = false, kvPuts = 0, kvDeletes = 0;
-  const kvReads = [];
   const kv = {
     async get(key, type) {
-      kvReads.push(String(key));
-      if (failAclRead && String(key).startsWith('code:repo-acl:')) throw new Error('ACL KV unavailable');
       const value = data.get(String(key));
       if (value == null) return null;
       return type === 'json' ? JSON.parse(String(value)) : value;
     },
-    async put(key, value) { kvPuts++; data.set(String(key), String(value)); },
-    async delete(key) { kvDeletes++; data.delete(String(key)); },
-    async list({ prefix = '' } = {}) {
-      return { keys: [...data.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })) };
-    }
+    async put(key, value) { data.set(String(key), String(value)); },
+    async delete(key) { data.delete(String(key)); },
+    async list({ prefix = '' } = {}) { return { keys: [...data.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })) }; }
   };
-  const env = { KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'owner/app', GH_PAT: 'test-only' };
+  const env = appEnv({ KV: kv, CODE_REPOS: 'legacy/not-authoritative' }, kv);
   const originalFetch = globalThis.fetch;
-  let githubCalls = 0;
-  globalThis.fetch = async input => {
-    githubCalls++;
+  let contentReads = 0;
+  globalThis.fetch = withAppFetch(async input => {
     const url = String(input);
     if (url.includes('/contents/')) {
-      return new Response(JSON.stringify({
-        type: 'file', content: Buffer.from('hello').toString('base64'), sha: 'abc123', size: 5
-      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      contentReads++;
+      return new Response(JSON.stringify({ type: 'file', content: Buffer.from('hello').toString('base64'), sha: 'abc123', size: 5 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
-    if (url.includes('/git/trees/')) {
-      return new Response(JSON.stringify({ sha: 'tree-sha', tree: [] }), {
-        status: 200, headers: { 'Content-Type': 'application/json' }
-      });
-    }
-    return new Response(JSON.stringify({ message: 'unexpected GitHub request' }), {
-      status: 404, headers: { 'Content-Type': 'application/json' }
-    });
-  };
-  const request = (path, token, method = 'GET', body = null) => new Request('https://worker.test' + path, {
-    method,
-    headers: {
-      Authorization: 'Bearer ' + token,
-      ...(body ? { 'Content-Type': 'application/json' } : {})
-    },
-    ...(body ? { body: JSON.stringify(body) } : {})
+    return new Response(JSON.stringify({ message: 'unexpected GitHub request' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
   });
-  const call = async (path, token, method = 'GET', body = null) => worker.fetch(request(path, token, method, body), env, {});
+  const call = (path, token) => worker.fetch(new Request('https://worker.test' + path, { headers: { Authorization: 'Bearer ' + token } }), env, {});
   try {
-    const pendingDenied = await call('/api/code/pending?repo=owner%2Fapp', 'guest-token');
-    assert.equal(pendingDenied.status, 403);
-    assert.equal(kvReads.some(key => key.startsWith('code:pend:')), false, 'pending contents must not be loaded before ACL approval');
-    const guestDenied = await call('/api/code/file?repo=owner%2Fapp&path=README.md&ref=main', 'guest-token');
-    assert.equal(guestDenied.status, 403);
-    assert.equal(githubCalls, 0, 'default-denied user must be rejected before GitHub I/O');
-
     const ownerRead = await call('/api/code/file?repo=owner%2Fapp&path=README.md&ref=main', 'owner-token');
     assert.equal(ownerRead.status, 200);
     assert.equal((await ownerRead.json()).content, 'hello');
-    assert.equal(githubCalls, 1, 'CODE_OWNER may read the allowlisted repository');
+    assert.equal(contentReads, 1, 'Installation-selected repository is readable without GH_PAT or CODE_REPOS');
 
-    const grant = await call('/api/code/repo-acl', 'owner-token', 'PUT', {
-      user: 'guest', repo: 'owner/app', permission: 'read'
-    });
-    assert.equal(grant.status, 200);
+    const guestDenied = await call('/api/code/file?repo=owner%2Fapp&path=README.md&ref=main', 'guest-token');
+    assert.equal(guestDenied.status, 403, 'a different product user cannot borrow the connected user's Installation');
+    const outsideDenied = await call('/api/code/file?repo=owner%2Fother&path=README.md&ref=main', 'owner-token');
+    assert.equal(outsideDenied.status, 403, 'a repository outside the App Installation selection is denied');
+    assert.equal(contentReads, 1, 'denied requests never reach the repository contents endpoint');
 
-    const guestAllowed = await call('/api/code/file?repo=owner%2Fapp&path=README.md&ref=main', 'guest-token');
-    assert.equal(guestAllowed.status, 200);
-    assert.equal((await guestAllowed.json()).content, 'hello');
-    assert.equal(githubCalls, 2);
-
-    // Legacy branch metadata must not be auto-linked, deleted or preview-refreshed by read-only routes.
-    const legacyBranchKey = 'code:workbench-branch:guest:owner/app';
-    data.set(legacyBranchKey, JSON.stringify({
-      repo: 'owner/app', project: 'App', branch: 'code/legacy-guest',
-      baseBranch: 'main', baseCommit: 'a'.repeat(40), status: 'active',
-      preview_request_id: 'preview-pending-guest', preview_status: 'pending', preview_mode: 'pages'
-    }));
-    const putsBeforeLegacyRead = kvPuts, deletesBeforeLegacyRead = kvDeletes;
-    const guestBranchCurrent = await call('/api/code/branch/current?repo=owner%2Fapp', 'guest-token');
-    assert.equal(guestBranchCurrent.status, 409, 'legacy branch state without a task binding is not auto-repaired for read-only users');
-    const guestBranchDiff = await call('/api/code/branch/diff?repo=owner%2Fapp', 'guest-token');
-    assert.equal(guestBranchDiff.status, 409, 'branch diff does not trigger legacy branch repair');
-    assert.equal(kvPuts, putsBeforeLegacyRead, 'read-only branch inspection must not create task records or refresh preview state');
-    assert.equal(kvDeletes, deletesBeforeLegacyRead, 'read-only branch inspection must not delete stale branch metadata');
-    assert.equal(githubCalls, 2, 'legacy read-only branch inspection must not issue GitHub requests');
-
-    // A read-only ACL may inspect its own pending view, but the legacy KV fallback
-    // must not turn an expired read into a destructive GitHub branch deletion.
-    const expiredPendingKey = 'code:pend:guest:owner/app';
-    data.set(expiredPendingKey, JSON.stringify({
-      id: 'pending-expired-guest',
-      repo: 'owner/app',
-      branch: 'code/expired-guest-task',
-      baseBranch: 'main',
-      task_id: 'task-expired-guest',
-      created_at: Date.now() - 60 * 60 * 1000,
-      status: 'awaiting_approval',
-      edits: [{ path: 'README.md', old: 'old', new: 'new' }]
-    }));
-    const guestPending = await call('/api/code/pending?repo=owner%2Fapp', 'guest-token');
-    assert.equal(guestPending.status, 200);
-    assert.equal(data.has(expiredPendingKey), true, 'read-only status lookup must not delete expired KV pending records');
-    assert.equal(githubCalls, 2, 'read-only status lookup must not call GitHub to delete the expired branch');
-
-    const guestConfirm = await call('/api/code/confirm', 'guest-token', 'POST', {
-      yes: true, repo: 'owner/app', pending_id: 'pending-1', version: 1,
-      project: 'app', operation_id: 'guest-confirm-1', task_id: 'task-1'
-    });
-    assert.equal(guestConfirm.status, 403, 'read ACL does not authorize confirmation or writes');
-
-    const guestBranchCreate = await call('/api/code/branch/create', 'guest-token', 'POST', {
-      repo: 'owner/app', project: 'App', base: 'main',
-      task_objective: 'Update the README safely',
-      allowed_paths: ['README.md']
-    });
-    assert.equal(guestBranchCreate.status, 403, 'read ACL cannot create a Workbench branch');
-    assert.equal(githubCalls, 2, 'non-owner branch creation must be denied before GitHub I/O');
-    assert.equal([...data.keys()].some(key => key.startsWith('code:task:guest:')), false, 'non-owner branch creation must not create task records');
-
-    const guestGrantAttempt = await call('/api/code/repo-acl', 'guest-token', 'PUT', {
-      user: 'guest-2', repo: 'owner/app', permission: 'read'
-    });
-    assert.equal(guestGrantAttempt.status, 403, 'non-owner cannot grant access');
-
-    const revoke = await call('/api/code/repo-acl?user=guest&repo=owner%2Fapp', 'owner-token', 'DELETE');
-    assert.equal(revoke.status, 200);
-    const revokedRead = await call('/api/code/file?repo=owner%2Fapp&path=README.md&ref=main', 'guest-token');
-    assert.equal(revokedRead.status, 403);
-    assert.equal(githubCalls, 2, 'revoked user must not reach GitHub');
-
-    failAclRead = true;
-    const unavailable = await call('/api/code/file?repo=owner%2Fapp&path=README.md&ref=main', 'guest-token');
-    assert.equal(unavailable.status, 503, 'ACL KV read failure is not treated as an absent grant');
-    assert.equal(githubCalls, 2, 'ACL KV outage must fail closed before GitHub I/O');
-    const confirmUnavailable = await call('/api/code/confirm', 'guest-token', 'POST', {
-      yes: true, repo: 'owner/app', pending_id: 'pending-1', version: 1,
-      project: 'app', operation_id: 'guest-confirm-2', task_id: 'task-1'
-    });
-    assert.equal(confirmUnavailable.status, 503, 'confirm route must preserve ACL KV outage status');
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+    const legacyAcl = await worker.fetch(new Request('https://worker.test/api/code/repo-acl?repo=owner%2Fapp&user=guest', { method: 'DELETE', headers: { Authorization: 'Bearer owner-token' } }), env, {});
+    assert.equal(legacyAcl.status, 410, 'the second repository ACL system is retired');
+  } finally { globalThis.fetch = originalFetch; }
 });
-
 
 test('TSP-068: actual Worker branch-current route distinguishes task KV outage from missing task before mutations', async () => {
   const { default: worker } = await import('../worker.js');
@@ -170,12 +106,12 @@ test('TSP-068: actual Worker branch-current route distinguishes task KV outage f
     async delete(key) { deletes++; data.delete(String(key)); },
     async list({ prefix = '' } = {}) { return { keys: [...data.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })) }; }
   };
-  const env = { KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'owner/app', GH_PAT: 'test-only' };
+  const env = appEnv({ KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'legacy/not-authoritative' }, kv);
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => {
+  globalThis.fetch = withAppFetch(async () => {
     githubReads++;
     return new Response(JSON.stringify({ object: { sha: 'b'.repeat(40) } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-  };
+  });
   try {
     const request = () => new Request('https://worker.test/api/code/branch/current?repo=owner%2Fapp', { headers: { Authorization: 'Bearer owner-token' } });
     const outage = await worker.fetch(request(), env, {});
@@ -215,7 +151,7 @@ test('TSP-070: actual Worker verify route fails closed on configured task-store 
   };
   const env = { KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'owner/app', GH_PAT: 'test-only' };
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => { githubCalls++; return new Response('{}', { status: 204 }); };
+  globalThis.fetch = withAppFetch(async () => { githubCalls++; return new Response('{}', { status: 204 }); });
   const request = (body) => new Request('https://worker.test/api/code/verify', { method: 'POST', headers: { Authorization: 'Bearer owner-token', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   try {
     const outage = await worker.fetch(request({ repo: 'owner/app', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', confirm_command: true }), env, {});
@@ -258,10 +194,10 @@ test('TSP-071: actual Worker save/reject/merge routes fail closed on task-store 
       return { keys: [...data.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })) };
     }
   };
-  const env = { KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'owner/app', GH_PAT: 'test-only', CODE_CLAIMS: {} };
+  const env = appEnv({ KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'legacy/not-authoritative', CODE_CLAIMS: {} }, kv);
   const originalFetch = globalThis.fetch;
   const githubRequests = [];
-  globalThis.fetch = async (input, init = {}) => {
+  globalThis.fetch = withAppFetch(async (input, init = {}) => {
     const url = String(input), method = String(init.method || 'GET').toUpperCase();
     githubRequests.push({ url, method });
     if (method === 'GET' && url.includes('/git/ref/heads/')) {
@@ -272,7 +208,7 @@ test('TSP-071: actual Worker save/reject/merge routes fail closed on task-store 
     return new Response(JSON.stringify({ message: 'unexpected GitHub side effect' }), {
       status: 500, headers: { 'Content-Type': 'application/json' }
     });
-  };
+  });
   const call = (path, body) => worker.fetch(new Request('https://worker.test' + path, {
     method: 'POST',
     headers: { Authorization: 'Bearer owner-token', 'Content-Type': 'application/json' },
@@ -336,12 +272,12 @@ test('TSP-072: actual Worker pending route distinguishes pending KV outage from 
   };
   const env = { KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'owner/app', GH_PAT: 'test-only' };
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => {
+  globalThis.fetch = withAppFetch(async () => {
     githubCalls++;
     return new Response(JSON.stringify({ message: 'unexpected GitHub request' }), {
       status: 404, headers: { 'Content-Type': 'application/json' }
     });
-  };
+  });
   const request = () => new Request('https://worker.test/api/code/pending?repo=owner%2Fapp', {
     headers: { Authorization: 'Bearer owner-token' }
   });
@@ -429,10 +365,10 @@ test('TSP-073: actual Worker reject-file reports partial completion when task au
       async fetch() { return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
     })
   };
-  const env = {
-    KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'owner/app', GH_PAT: 'test-only',
+  const env = appEnv({
+    KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'legacy/not-authoritative',
     CODE_CLAIMS: lockNamespace, CODE_RUNNER: lockNamespace
-  };
+  }, kv);
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input), method = String(init.method || 'GET').toUpperCase();
