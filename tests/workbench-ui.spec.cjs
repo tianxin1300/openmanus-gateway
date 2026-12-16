@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { createHash } = require("node:crypto");
 
 const REPO = "tianxin1300/openmanus-gateway";
 const BRANCH = "code/playwright-ui-fixture";
@@ -207,7 +208,7 @@ async function installApiFixtures(page, state) {
     }
     if (path.endsWith("/branch/current")) {
       return json(state.active || state.discardRecovery
-        ? { ok: true, active: true, repo: REPO, branch: BRANCH, baseBranch: "main", baseCommit: "base-sha", project: "openmanus-gateway", status: state.discardRecovery ? "discard_history_failed" : state.branchStatus, discard_recovery: state.discardRecovery, branch_deleted: state.discardRecovery }
+        ? { ok: true, active: true, repo: REPO, branch: state.previewBranch || BRANCH, baseBranch: "main", baseCommit: "base-sha", project: "openmanus-gateway", status: state.discardRecovery ? "discard_history_failed" : state.branchStatus, discard_recovery: state.discardRecovery, branch_deleted: state.discardRecovery }
         : { ok: true, active: false });
     }
     if (path.endsWith("/branch/create") && method === "POST") {
@@ -216,7 +217,7 @@ async function installApiFixtures(page, state) {
       return json({ ok: true, active: true, repo: REPO, branch: BRANCH, baseBranch: "main", baseCommit: "base-sha", project: "openmanus-gateway" });
     }
     if (path.endsWith("/tree")) {
-      return json({
+      return json(state.previewTree || {
         ok: true,
         ref: url.searchParams.get("ref") || "main",
         commit_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -338,7 +339,7 @@ async function installApiFixtures(page, state) {
   });
 }
 
-async function openWorkbench(page) {
+async function openWorkbench(page, expectedBranchText = "code/") {
   // beforeEach seeds the fixture token with addInitScript before the first
   // navigation. Keep the normal path to one navigation; if Cloudflare briefly
   // serves its Pages placeholder after a reload, reuse the bounded readiness
@@ -368,7 +369,7 @@ async function openWorkbench(page) {
   await expect(page.locator("#wb")).toBeVisible();
   await page.locator('#wb-studio-tabs [data-wbpanel="code"]').click();
   await expect(page.locator('#wb-studio-tabs [data-wbpanel="code"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator("#wb-branch")).toContainText("code/");
+  await expect(page.locator("#wb-branch")).toContainText(expectedBranchText);
 }
 
 test.beforeEach(async ({ page }, testInfo) => {
@@ -1021,110 +1022,112 @@ test("workbench restores the shared GitHub App connection and keeps Agent chat m
 });
 
 
-test("Workbench srcdoc preview keeps an opaque origin, pins its resource base, and blocks production API egress", async ({ page }) => {
-  const state = fixtures();
-  state.fileContents["frontend/index.html"] = [
-    "<!doctype html>",
-    "<html><head><meta charset='utf-8'><title>Sandbox fixture</title>",
-    "<link rel='stylesheet' href='/visual-system.css'></head>",
-    "<body><div id='auth-mask'>fixture login overlay</div>",
-    "<p id='fixture-ready'>sandbox fixture</p></body></html>"
-  ].join("");
-  await installApiFixtures(page, state);
-
-  const previewAssetResponses = [];
-  await page.route("https://raw.githubusercontent.com/**", async route => {
-    const url = new URL(route.request().url());
-    const expectedBlob = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-    if (url.pathname.endsWith("/frontend/visual-system.css") && url.searchParams.get("v") === expectedBlob) {
-      previewAssetResponses.push({ url: url.href, status: 200 });
-      return route.fulfill({ status: 200, contentType: "text/css", body: "#fixture-ready { color: rgb(1, 2, 3); }" });
-    }
-    previewAssetResponses.push({ url: url.href, status: 404 });
-    return route.fulfill({ status: 404, body: "unexpected preview asset" });
+test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob responses in an opaque iframe", async ({ page }) => {
+  const commitSha = process.env.WORKBENCH_PREVIEW_TEST_REF;
+  const previewBranch = process.env.WORKBENCH_PREVIEW_TEST_BRANCH;
+  if (!/^[a-f0-9]{40}$/i.test(String(commitSha || ""))) throw new Error("WORKBENCH_PREVIEW_TEST_REF must be the exact PR head SHA.");
+  if (!previewBranch || previewBranch.includes("..") || previewBranch.startsWith("/") || previewBranch.endsWith("/")) throw new Error("WORKBENCH_PREVIEW_TEST_BRANCH must identify the active PR branch.");
+  const treeResponse = await fetch(`https://api.github.com/repos/${REPO}/git/trees/${commitSha}?recursive=1`, {
+    headers: { accept: "application/vnd.github+json", "user-agent": "openmanus-workbench-preview-l4" }
   });
+  if (!treeResponse.ok) throw new Error(`GitHub tree for exact PR head failed: HTTP ${treeResponse.status}`);
+  const tree = await treeResponse.json();
+  if (tree.truncated) throw new Error("Exact PR head tree is truncated; real L4 preview must fail closed.");
+  const fileShas = Object.fromEntries((tree.tree || []).filter(item => item.type === "blob" && /^[a-f0-9]{40}$/i.test(item.sha || "")).map(item => [item.path, item.sha]));
+  const htmlResponse = await fetch(`https://raw.githubusercontent.com/${REPO}/${commitSha}/frontend/index.html`, { cache: "no-store" });
+  if (!htmlResponse.ok) throw new Error(`Active-commit HTML fetch failed: HTTP ${htmlResponse.status}`);
+  const activeHtmlBytes = Buffer.from(await htmlResponse.arrayBuffer());
+  const activeHtmlSha = createHash("sha1").update(`blob ${activeHtmlBytes.length}\0`).update(activeHtmlBytes).digest("hex");
+  const activeHtml = new TextDecoder("utf-8", { fatal: true }).decode(activeHtmlBytes);
+  expect(fileShas["frontend/index.html"]).toBe(activeHtmlSha);
 
-  let codeFileRequests = 0;
-  let mcpRequests = 0;
-  let gatewayRequests = 0;
-  let productionPagesRequests = 0;
+  const state = fixtures();
+  state.active = true;
+  state.previewBranch = previewBranch;
+  state.fileContents["frontend/index.html"] = activeHtml;
+  state.fileSha = activeHtmlSha;
+  state.previewTree = { ok: true, ref: previewBranch, repo: REPO, commit_sha: commitSha, files: Object.keys(fileShas), file_shas: fileShas, truncated: false };
+  await installApiFixtures(page, state);
+  await page.setViewportSize({ width: 810, height: 1080 });
+
+  const rawResponseTasks = [];
+  const requests = { codeFile: 0, mcp: 0, gateway: 0, productionPages: 0 };
   page.on("request", request => {
     try {
       const url = new URL(request.url());
-      if (url.pathname === "/api/code/file") codeFileRequests++;
-      if (url.hostname === "my-github-mcp.tianxinyuan881.workers.dev") mcpRequests++;
-      if (url.hostname === "openmanus-gateway.tianxinyuan881.workers.dev") gatewayRequests++;
-      if (url.hostname === "zhineng-et5.pages.dev") productionPagesRequests++;
+      if (url.pathname === "/api/code/file") requests.codeFile++;
+      if (url.hostname === "my-github-mcp.tianxinyuan881.workers.dev") requests.mcp++;
+      if (url.hostname === "openmanus-gateway.tianxinyuan881.workers.dev") requests.gateway++;
+      if (url.hostname === "zhineng-et5.pages.dev") requests.productionPages++;
+    } catch {}
+  });
+  page.on("response", response => {
+    try {
+      const url = new URL(response.url());
+      if (url.hostname === "raw.githubusercontent.com" && url.pathname.startsWith(`/${REPO}/${commitSha}/`)) {
+        rawResponseTasks.push((async () => {
+          const path = decodeURIComponent(url.pathname.slice(`/${REPO}/${commitSha}/`.length));
+          const body = await response.body();
+          const digest = createHash("sha1").update(`blob ${body.length}\0`).update(body).digest("hex");
+          return { path, url: url.href, status: response.status(), expected: fileShas[path], actual: digest };
+        })());
+      }
     } catch {}
   });
 
-  await openWorkbench(page);
+  await openWorkbench(page, previewBranch);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("openmanus_token"))).toBe("playwright-ui-token");
   const iframe = page.locator("#wb-preview");
-  await expect(iframe).toHaveAttribute("sandbox", /allow-scripts/);
-  const sandbox = await iframe.getAttribute("sandbox");
-  expect(sandbox || "").not.toContain("allow-same-origin");
-
+  await expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
   const frame = page.frameLocator("#wb-preview");
-  await expect(frame.locator("#fixture-ready")).toHaveText("sandbox fixture");
-  const parentToken = await page.evaluate(() => localStorage.getItem("openmanus_token"));
-  expect(parentToken).toBe("playwright-ui-token");
-
-  const before = { codeFileRequests, mcpRequests, gatewayRequests };
+  await expect(frame.locator('meta[name="om-workbench-preview-source"]')).toHaveAttribute("content", `${REPO}@${previewBranch}#${commitSha}`);
+  await expect(frame.locator("body")).not.toHaveClass(/auth-locked/);
+  await expect.poll(() => rawResponseTasks.length).toBeGreaterThanOrEqual(3);
+  const rawResponses = await Promise.all(rawResponseTasks);
+  expect(rawResponses.length).toBeGreaterThanOrEqual(3);
+  for (const item of rawResponses) {
+    expect(item.status, item.url).toBe(200);
+    expect(item.url).toContain(`/${commitSha}/`);
+    expect(item.expected, item.path).toMatch(/^[a-f0-9]{40}$/);
+    expect(item.actual, item.path).toBe(item.expected);
+  }
+  expect(rawResponses.some(item => item.path.endsWith(".css"))).toBe(true);
+  expect(rawResponses.some(item => item.path.endsWith(".js"))).toBe(true);
+  const requestsBeforeIframe = { ...requests };
+  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  expect(viewport).toEqual({ width: 810, height: 1080 });
   const result = await frame.locator("body").evaluate(async () => {
-    const readToken = target => {
-      try { return target.localStorage.getItem("openmanus_token"); }
-      catch (error) { return error.name; }
-    };
-    const api = await fetch("/api/code/file");
-    const apiText = await api.text();
-    const mcp = await fetch("https://my-github-mcp.tianxinyuan881.workers.dev/mcp");
-    const mcpText = await mcp.text();
-    const gateway = await fetch("https://openmanus-gateway.tianxinyuan881.workers.dev/api/health");
-    const gatewayText = await gateway.text();
-    const pages = await fetch("https://zhineng-et5.pages.dev/");
-    const pagesText = await pages.text();
-    return {
-      preview: window.__OM_WORKBENCH_PREVIEW__ === true,
-      origin: location.origin,
-      base: document.querySelector("base")?.href || "",
-      baseOrigin: window.__OM_WORKBENCH_PREVIEW_BASE_ORIGIN__ || "",
-      sourceIdentity: document.querySelector('meta[name="om-workbench-preview-source"]')?.content || "",
-      csp: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content || "",
-      stylesheet: document.querySelector('link[rel="stylesheet"]')?.href || "",
-      fixtureColor: getComputedStyle(document.querySelector("#fixture-ready")).color,
-      localToken: readToken(window),
-      parentToken: readToken(window.parent),
-      authMaskExists: !!document.querySelector("#auth-mask"),
-      apiStatus: api.status,
-      apiText,
-      mcpStatus: mcp.status,
-      mcpText,
-      gatewayStatus: gateway.status,
-      gatewayText,
-      pagesStatus: pages.status,
-      pagesText
-    };
+    const readToken = target => { try { return target.localStorage.getItem("openmanus_token"); } catch (error) { return error.name; } };
+    const [api, pages] = await Promise.all([fetch("/api/code/file"), fetch("https://zhineng-et5.pages.dev/")]);
+    const csp = document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content || "";
+    const blockedExternalImage = await new Promise(resolve => {
+      const timer = setTimeout(() => { document.removeEventListener("securitypolicyviolation", onViolation); resolve(false); }, 3000);
+      const onViolation = event => {
+        if (event.violatedDirective.startsWith("img-src") && event.blockedURI.includes("zhineng-et5.pages.dev")) {
+          clearTimeout(timer);
+          document.removeEventListener("securitypolicyviolation", onViolation);
+          resolve(true);
+        }
+      };
+      document.addEventListener("securitypolicyviolation", onViolation);
+      const probe = new Image();
+      probe.src = "https://zhineng-et5.pages.dev/workbench-preview-csp-probe.png";
+    });
+    return { origin: location.origin, token: readToken(window), parentToken: readToken(window.parent), api: api.status, pages: pages.status, css: [...document.styleSheets].filter(sheet => sheet.href).map(sheet => sheet.href), source: document.querySelector('meta[name="om-workbench-preview-source"]')?.content, csp, blockedExternalImage };
   });
-
-  expect(result.preview).toBe(true);
   expect(result.origin).toBe("null");
-  expect(result.base).toBe("https://raw.githubusercontent.com/" + REPO + "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/frontend/");
-  expect(result.baseOrigin).toBe("https://raw.githubusercontent.com");
-  expect(result.sourceIdentity).toBe(REPO + "@" + BRANCH + "#" + "a".repeat(40));
-  expect(result.stylesheet).toBe(result.base + "visual-system.css?v=" + "b".repeat(40));
-  expect(result.fixtureColor).toBe("rgb(1, 2, 3)");
-  expect(previewAssetResponses).toEqual([{ url: result.stylesheet, status: 200 }]);
-  expect(result.csp).toContain("connect-src 'none'");
-  expect(result.localToken).toBe("SecurityError");
+  expect(result.token).toBe("SecurityError");
   expect(result.parentToken).toBe("SecurityError");
-  expect(result.authMaskExists).toBe(false);
-  expect(result.apiStatus).toBe(503);
-  expect(result.apiText).toContain('"preview_api_unavailable"');
-  expect(result.mcpStatus).toBe(503);
-  expect(result.mcpText).toContain('"preview_api_unavailable"');
-  expect(result.gatewayStatus).toBe(503);
-  expect(result.gatewayText).toContain('"preview_api_unavailable"');
-  expect(result.pagesStatus).toBe(503);
-  expect(result.pagesText).toContain('"preview_api_unavailable"');
-  expect({ codeFileRequests, mcpRequests, gatewayRequests, productionPagesRequests }).toEqual({ ...before, productionPagesRequests: 0 });
+  expect(result.api).toBe(503);
+  expect(result.pages).toBe(503);
+  expect(result.source).toBe(`${REPO}@${previewBranch}#${commitSha}`);
+  expect(result.csp).toContain("connect-src 'none'");
+  expect(result.csp).toContain("img-src data: blob:");
+  expect(result.blockedExternalImage).toBe(true);
+  expect(result.css.length).toBeGreaterThan(0);
+  expect(result.css.every(url => url.startsWith("blob:"))).toBe(true);
+  expect(requests).toEqual(requestsBeforeIframe);
+  expect(requests.mcp).toBe(0);
+  expect(requests.gateway).toBe(0);
+  expect(requests.productionPages).toBe(0);
 });

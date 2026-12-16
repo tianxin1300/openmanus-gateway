@@ -6808,7 +6808,7 @@ const bestPlace = (list, q) => {
         <span class="sp"></span>
         <button id="wb-prev-refresh" class="sec wb-mini" type="button" title="重新渲染当前编辑器内容的本地预览">刷新</button>
       </div>
-      <iframe id="wb-preview" class="wb-pane on" title="编辑器本地实时预览" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"></iframe>
+      <iframe id="wb-preview" class="wb-pane on" title="编辑器本地实时预览" sandbox="allow-scripts"></iframe>
       <div id="wb-res" class="wb-pane"></div>
       <div id="wb-trace" class="wb-pane" aria-label="Agent Trace 与工具策略面板"></div>
       <div id="wb-artifacts" class="wb-pane" aria-label="本次会话产物库"></div>
@@ -7538,14 +7538,18 @@ async function initEditor() {
 let workbenchPreviewSnapshot = null;
 let workbenchPreviewSnapshotKey = "";
 let workbenchPreviewSnapshotPromise = null;
+let workbenchPreviewSnapshotPromiseKey = "";
+let workbenchPreviewSnapshotLoadedAt = 0;
 let workbenchPreviewRenderSequence = 0;
 async function loadWorkbenchPreviewSnapshot() {
   const repo = workbenchRepoFull();
   const branch = String(REPO.branch || "main");
   const key = repo + "@" + branch;
-  if (workbenchPreviewSnapshot && workbenchPreviewSnapshotKey === key) return workbenchPreviewSnapshot;
-  if (workbenchPreviewSnapshotPromise) return workbenchPreviewSnapshotPromise;
-  workbenchPreviewSnapshotPromise = (async () => {
+  if (workbenchPreviewSnapshot && workbenchPreviewSnapshotKey === key && Date.now() - workbenchPreviewSnapshotLoadedAt < 5000) return workbenchPreviewSnapshot;
+  if (workbenchPreviewSnapshotPromise && workbenchPreviewSnapshotPromiseKey === key) return workbenchPreviewSnapshotPromise;
+  const pendingKey = key;
+  workbenchPreviewSnapshotPromiseKey = pendingKey;
+  const pending = (async () => {
     const query = "?repo=" + encodeURIComponent(repo) + "&ref=" + encodeURIComponent(branch);
     const tree = await wbApi("/api/code/tree" + query, { cache: "no-store" });
     if (!/^[a-f0-9]{40}$/i.test(String(tree.commit_sha || "")) || !tree.file_shas || typeof tree.file_shas !== "object" || tree.truncated) {
@@ -7553,10 +7557,12 @@ async function loadWorkbenchPreviewSnapshot() {
     }
     workbenchPreviewSnapshot = { repo, branch, commitSha: String(tree.commit_sha), fileShas: tree.file_shas };
     workbenchPreviewSnapshotKey = key;
+    workbenchPreviewSnapshotLoadedAt = Date.now();
     return workbenchPreviewSnapshot;
   })();
-  try { return await workbenchPreviewSnapshotPromise; }
-  finally { workbenchPreviewSnapshotPromise = null; }
+  workbenchPreviewSnapshotPromise = pending;
+  try { return await pending; }
+  finally { if (workbenchPreviewSnapshotPromise === pending) { workbenchPreviewSnapshotPromise = null; workbenchPreviewSnapshotPromiseKey = ""; } }
 }
 function workbenchPreviewAssetUrl(value, baseHref, snapshot) {
   const raw = String(value || "").trim();
@@ -7568,55 +7574,138 @@ function workbenchPreviewAssetUrl(value, baseHref, snapshot) {
     throw new Error("预览禁止加载生产 Pages、Gateway 或 GitHub MCP 资源：" + url.hostname);
   }
   const commitRoot = new URL("https://raw.githubusercontent.com/" + snapshot.repo + "/" + snapshot.commitSha + "/");
-  if (url.origin !== commitRoot.origin) return raw;
-  if (!url.pathname.startsWith(commitRoot.pathname)) throw new Error("预览资源不属于固定 Git commit：" + raw);
-  const repoPath = decodeURIComponent(url.pathname.slice(commitRoot.pathname.length));
+  if (url.origin !== commitRoot.origin || !url.pathname.startsWith(commitRoot.pathname)) {
+    throw new Error("预览只允许同一仓库、固定 Git commit 的资源：" + raw);
+  }
+  let repoPath;
+  try { repoPath = decodeURIComponent(url.pathname.slice(commitRoot.pathname.length)); }
+  catch { throw new Error("预览资源路径编码无效：" + raw); }
+  if (!repoPath || repoPath.split("/").some(part => !part || part === "." || part === "..")) throw new Error("预览资源路径不合法：" + raw);
   const blobSha = snapshot.fileShas[repoPath];
   if (!/^[a-f0-9]{40}$/i.test(String(blobSha || ""))) throw new Error("当前 Git commit 缺少资源 Blob SHA：" + repoPath);
   const requestedSha = url.searchParams.get("v");
-  if (requestedSha && requestedSha !== blobSha) throw new Error("预览资源版本不匹配：" + repoPath + "，HTML=" + requestedSha + "，Git=" + blobSha);
+  if (requestedSha && requestedSha.toLowerCase() !== blobSha.toLowerCase()) throw new Error("预览资源版本不匹配：" + repoPath + "，HTML=" + requestedSha + "，Git=" + blobSha);
   url.searchParams.set("v", blobSha);
+  url.hash = "";
   return url.href;
 }
-function srcdocOf(code) {
+let workbenchPreviewBlobUrls = [];
+async function workbenchPreviewGitBlobSha(bytes) {
+  const prefix = new TextEncoder().encode("blob " + bytes.byteLength + "\0");
+  const payload = new Uint8Array(prefix.length + bytes.byteLength);
+  payload.set(prefix);
+  payload.set(new Uint8Array(bytes), prefix.length);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-1", payload));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+function workbenchPreviewMime(path) {
+  const ext = String(path).split(".").pop().toLowerCase();
+  return ({ css:"text/css", js:"text/javascript", mjs:"text/javascript", html:"text/html", svg:"image/svg+xml", png:"image/png", jpg:"image/jpeg", jpeg:"image/jpeg", gif:"image/gif", webp:"image/webp", avif:"image/avif", ico:"image/x-icon", woff:"font/woff", woff2:"font/woff2", ttf:"font/ttf", otf:"font/otf", mp4:"video/mp4", webm:"video/webm", mp3:"audio/mpeg", wav:"audio/wav" })[ext] || "application/octet-stream";
+}
+async function workbenchPreviewReplaceAsync(text, regex, replacer) {
+  const matches = [...String(text).matchAll(regex)];
+  let output = "", cursor = 0;
+  for (const match of matches) {
+    output += text.slice(cursor, match.index) + await replacer(match);
+    cursor = match.index + match[0].length;
+  }
+  return output + text.slice(cursor);
+}
+async function workbenchPreviewVerifiedAsset(value, parentPath, snapshot, state, stack = []) {
+  const baseHref = "https://raw.githubusercontent.com/" + snapshot.repo + "/" + snapshot.commitSha + "/" + parentPath.replace(/[^/]*$/, "");
+  const pinnedUrl = workbenchPreviewAssetUrl(value, baseHref, snapshot);
+  if (/^(?:data:|blob:)/i.test(pinnedUrl)) return pinnedUrl;
+  const url = new URL(pinnedUrl);
+  if (url.origin !== "https://raw.githubusercontent.com") throw new Error("预览资源协议不受支持：" + pinnedUrl);
+  const commitPrefix = "/" + snapshot.repo + "/" + snapshot.commitSha + "/";
+  const repoPath = decodeURIComponent(url.pathname.slice(commitPrefix.length));
+  if (state.urls.has(repoPath)) return state.urls.get(repoPath);
+  if (stack.includes(repoPath)) throw new Error("预览资源存在循环依赖，已停止装配：" + repoPath);
+  const response = await fetch(pinnedUrl, { mode: "cors", credentials: "omit", cache: "no-store", redirect: "error" });
+  if (!response.ok || response.type === "opaque") throw new Error("固定 commit 资源读取失败：" + repoPath + "（HTTP " + response.status + "）");
+  const bytes = await response.arrayBuffer();
+  const actualSha = await workbenchPreviewGitBlobSha(bytes);
+  const expectedSha = String(snapshot.fileShas[repoPath] || "").toLowerCase();
+  if (actualSha !== expectedSha) throw new Error("资源响应体 Git Blob SHA 不匹配：" + repoPath + "（实际 " + actualSha + "，清单 " + expectedSha + "）");
+  let body = new Uint8Array(bytes);
+  const mime = workbenchPreviewMime(repoPath);
+  if (mime === "text/css") {
+    let css = new TextDecoder("utf-8", { fatal: true }).decode(body);
+    css = await workbenchPreviewRewriteCssText(css, repoPath, snapshot, state, [...stack, repoPath]);
+    body = new TextEncoder().encode(css);
+  } else if (mime === "text/javascript") {
+    const js = new TextDecoder("utf-8", { fatal: true }).decode(body);
+    body = new TextEncoder().encode(await workbenchPreviewRewriteModuleText(js, repoPath, snapshot, state, [...stack, repoPath]));
+  }
+  const objectUrl = URL.createObjectURL(new Blob([body], { type: mime }));
+  state.urls.set(repoPath, objectUrl);
+  workbenchPreviewBlobUrls.push(objectUrl);
+  return objectUrl;
+}
+async function workbenchPreviewRewriteModuleText(js, parentPath, snapshot, state, stack = []) {
+  if (/\bimport\s*\(/.test(js)) throw new Error("预览拒绝未静态可解析的动态 JS import：" + parentPath);
+  return workbenchPreviewReplaceAsync(String(js), /(^|[\n;])(\s*(?:import\s+(?:[^'";]*?\s+from\s+)?|export\s+[^'";]*?\s+from\s+))(["'])([^"']+)\3/gm, async match => {
+    const specifier = match[4];
+    if (!specifier.startsWith(".") && !specifier.startsWith("/")) throw new Error("预览拒绝未经授权的非仓库模块导入：" + specifier);
+    const dependency = await workbenchPreviewVerifiedAsset(specifier, parentPath, snapshot, state, stack);
+    return match[1] + match[2] + match[3] + dependency + match[3];
+  });
+}
+async function workbenchPreviewRewriteCssText(css, parentPath, snapshot, state, stack = []) {
+  let output = await workbenchPreviewReplaceAsync(String(css), /@import\s+(?:url\(\s*)?(?:(["'])([^"']+)\1|([^\s)]+))\s*\)?([^;]*);/gi, async match => {
+    const dependency = await workbenchPreviewVerifiedAsset(match[2] || match[3], parentPath, snapshot, state, stack);
+    return '@import url("' + dependency + '")' + (match[4] || "") + ";";
+  });
+  return workbenchPreviewReplaceAsync(output, /url\(\s*(["']?)([^"')]+)\1\s*\)/gi, async match => {
+    const target = match[2].trim();
+    if (/^(?:data:|blob:|#)/i.test(target)) return match[0];
+    const dependency = await workbenchPreviewVerifiedAsset(target, parentPath, snapshot, state, stack);
+    return 'url("' + dependency + '")';
+  });
+}
+async function srcdocOf(code) {
   const snapshot = workbenchPreviewSnapshot;
   if (!snapshot) throw new Error("当前 Git commit 尚未固定，无法装配预览资源。");
-  const baseHref = "https://raw.githubusercontent.com/" + snapshot.repo + "/" + snapshot.commitSha + "/frontend/";
   const doc = new DOMParser().parseFromString(String(code || ""), "text/html");
   const authMask = doc.querySelector("#auth-mask");
   if (authMask) authMask.remove();
   if (doc.body) doc.body.classList.remove("auth-locked");
-  doc.querySelectorAll("link[href],script[src],img[src],source[src],video[poster],audio[src],track[src],embed[src],object[data],input[src]").forEach(element => {
+  const assetState = { urls: new Map() };
+  const htmlPath = String(FILE || "frontend/index.html");
+  for (const element of doc.querySelectorAll("link[href],script[src],img[src],source[src],video[src],video[poster],audio[src],track[src],embed[src],object[data],input[src]")) {
     const attr = element.hasAttribute("href") ? "href" : element.hasAttribute("src") ? "src" : element.hasAttribute("poster") ? "poster" : "data";
     const original = element.getAttribute(attr);
-    if (!original || /^(?:data:|blob:|https?:|\/\/|#|javascript:|mailto:)/i.test(original.trim())) return;
-    element.setAttribute(attr, workbenchPreviewAssetUrl(original, baseHref, snapshot));
-  });
-  doc.querySelectorAll("[srcset]").forEach(element => {
-    const rewritten = element.getAttribute("srcset").split(",").map(candidate => {
+    if (!original || /^(?:#|javascript:|mailto:)/i.test(original.trim())) continue;
+    const verifiedUrl = await workbenchPreviewVerifiedAsset(original, htmlPath, snapshot, assetState);
+    element.setAttribute(attr, verifiedUrl);
+  }
+  for (const script of doc.querySelectorAll("script[type=module]:not([src])")) {
+    script.textContent = await workbenchPreviewRewriteModuleText(script.textContent, htmlPath, snapshot, assetState);
+  }
+  for (const element of doc.querySelectorAll("[srcset]")) {
+    const entries = element.getAttribute("srcset").split(",");
+    const rewritten = [];
+    for (const candidate of entries) {
       const parts = candidate.trim().split(/\s+/);
-      if (parts[0] && !/^data:/i.test(parts[0])) parts[0] = workbenchPreviewAssetUrl(parts[0], baseHref, snapshot);
-      return parts.join(" ");
-    }).join(", ");
-    element.setAttribute("srcset", rewritten);
-  });
-  doc.querySelectorAll("[style]").forEach(element => {
-    element.setAttribute("style", element.getAttribute("style").replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (whole, quote, url) => "url('" + workbenchPreviewAssetUrl(url, baseHref, snapshot) + "')"));
-  });
-  doc.querySelectorAll("style").forEach(style => {
-    style.textContent = style.textContent.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (whole, quote, url) => "url('" + workbenchPreviewAssetUrl(url, baseHref, snapshot) + "')");
-  });
-  const base = doc.createElement("base");
-  base.href = baseHref;
+      if (parts[0] && !/^(?:data:|blob:)/i.test(parts[0])) parts[0] = await workbenchPreviewVerifiedAsset(parts[0], htmlPath, snapshot, assetState);
+      rewritten.push(parts.join(" "));
+    }
+    element.setAttribute("srcset", rewritten.join(", "));
+  }
+  for (const element of doc.querySelectorAll("[style]")) {
+    element.setAttribute("style", await workbenchPreviewRewriteCssText(element.getAttribute("style"), htmlPath, snapshot, assetState));
+  }
+  for (const style of doc.querySelectorAll("style")) {
+    style.textContent = await workbenchPreviewRewriteCssText(style.textContent, htmlPath, snapshot, assetState);
+  }
   const head = doc.head || doc.documentElement.insertBefore(doc.createElement("head"), doc.documentElement.firstChild);
   const csp = doc.createElement("meta");
   csp.httpEquiv = "Content-Security-Policy";
-  csp.content = "default-src 'none'; script-src 'unsafe-inline' https://raw.githubusercontent.com; style-src 'unsafe-inline' https://raw.githubusercontent.com; img-src data: https://raw.githubusercontent.com; font-src data: https://raw.githubusercontent.com; media-src data: https://raw.githubusercontent.com; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri https://raw.githubusercontent.com";
+  csp.content = "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline' blob:; img-src data: blob:; font-src data: blob:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
   head.insertBefore(csp, head.firstChild);
-  head.insertBefore(base, csp.nextSibling);
   const previewMode = doc.createElement("script");
-  previewMode.textContent = 'window.__OM_WORKBENCH_PREVIEW__=true;window.__OM_WORKBENCH_PREVIEW_BASE_ORIGIN__="https://raw.githubusercontent.com";(function(){var nativeFetch=window.fetch.bind(window);window.fetch=function(input,init){var raw=typeof input==="string"?input:(input&&input.url)||String(input||"");var target;try{target=new URL(raw,document.baseURI);}catch(error){return Promise.reject(error);}var blockedHost=/^(?:openmanus-gateway|my-github-mcp)\\.tianxinyuan881\\.workers\\.dev$|^zhineng-et5\\.pages\\.dev$/i.test(target.hostname);var blockedPath=/^\\/(?:api(?:\\/|$)|agg(?:\\/|$)|v1(?:\\/|$)|health(?:\\/|$)|login(?:\\/|$)|register(?:\\/|$)|debug(?:\\/|$)|openmanus_tools\\.(?:yaml|yml)$)/.test(target.pathname);if(blockedHost||(target.origin==="https://raw.githubusercontent.com"&&blockedPath)){return Promise.resolve(new Response(JSON.stringify({ok:false,error:"preview_api_unavailable",message:"本地预览不连接生产 Gateway、Pages 或 GitHub MCP"}),{status:503,headers:{"Content-Type":"application/json"}}));}return nativeFetch(input,init);};})();';
-  head.insertBefore(previewMode, base.nextSibling);
+  previewMode.textContent = 'window.__OM_WORKBENCH_PREVIEW__=true;(function(){var nativeFetch=window.fetch.bind(window);window.fetch=function(input,init){var raw=typeof input==="string"?input:(input&&input.url)||String(input||"");var target;try{target=new URL(raw,document.baseURI);}catch(error){return Promise.reject(error);}var blockedHost=/^(?:openmanus-gateway|my-github-mcp)\\.tianxinyuan881\\.workers\\.dev$|^zhineng-et5\\.pages\\.dev$/i.test(target.hostname);var blockedPath=/^\\/(?:api(?:\\/|$)|agg(?:\\/|$)|v1(?:\\/|$)|health(?:\\/|$)|login(?:\\/|$)|register(?:\\/|$)|debug(?:\\/|$)|openmanus_tools\\.(?:yaml|yml)$)/.test(target.pathname);if(blockedHost||target.protocol!=="blob:"&&target.origin!=="null"||blockedPath){return Promise.resolve(new Response(JSON.stringify({ok:false,error:"preview_api_unavailable",message:"本地预览只使用已校验静态资源，不连接外部服务"}),{status:503,headers:{"Content-Type":"application/json"}}));}return nativeFetch(input,init);};})();';
+  head.insertBefore(previewMode, csp.nextSibling);
   const sourceMeta = doc.createElement("meta");
   sourceMeta.name = "om-workbench-preview-source";
   sourceMeta.content = snapshot.repo + "@" + snapshot.branch + "#" + snapshot.commitSha;
@@ -7650,7 +7739,9 @@ async function renderPreview() {
       if (renderId !== workbenchPreviewRenderSequence) return;
       const expectedHtmlSha = snapshot.fileShas[FILE];
       if (!expectedHtmlSha || expectedHtmlSha !== curSha) throw new Error("当前编辑 HTML 的 Blob SHA 与所选 Git commit 不一致；请重新读取该文件后再预览。");
-      g("wb-preview").srcdoc = srcdocOf(code);
+      const htmlBytes = new TextEncoder().encode(code);
+      if (await workbenchPreviewGitBlobSha(htmlBytes) !== String(expectedHtmlSha).toLowerCase()) throw new Error("当前编辑 HTML 响应体的 Git Blob SHA 校验失败；已停止预览。");
+      g("wb-preview").srcdoc = await srcdocOf(code);
       const meta = g("wb-preview-source");
       if (meta) {
         const label = "本地编辑器预览 · " + snapshot.repo + "@" + snapshot.branch + " · " + FILE + " · " + String(curSha || "").slice(0, 12) + " · Git commit " + snapshot.commitSha.slice(0, 12);

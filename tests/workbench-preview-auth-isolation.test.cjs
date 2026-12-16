@@ -60,10 +60,11 @@ test('Workbench srcdoc pins relative assets to the selected Git commit and block
   const end = html.indexOf('function updateWorkbenchPreviewSource()', start);
   assert.ok(start >= 0 && end > start);
   const source = html.slice(start, end);
-  assert.match(source, /base\.href = baseHref/);
-  assert.match(source, /raw\.githubusercontent\.com/);
+  assert.doesNotMatch(source, /base\.href\s*=/, 'preview must not allow unresolved relative URLs to escape the verified asset loader');
+  assert.match(source, /workbenchPreviewVerifiedAsset/);
   assert.match(source, /Content-Security-Policy/);
   assert.match(source, /connect-src 'none'/);
+  assert.match(source, /base-uri 'none'/);
   assert.match(source, /snapshot\.commitSha/);
   assert.match(source, /openmanus-gateway/);
   assert.match(source, /my-github-mcp/);
@@ -71,4 +72,6 @@ test('Workbench srcdoc pins relative assets to the selected Git commit and block
   assert.match(source, /preview_api_unavailable/);
   assert.match(source, /status:503/);
   assert.doesNotMatch(source, /allow-same-origin/);
+  assert.match(html, /async function workbenchPreviewVerifiedAsset[\s\S]*?workbenchPreviewGitBlobSha[\s\S]*?snapshot\.commitSha/);
+  assert.match(html, /credentials:\s*"omit"/);
 });
