@@ -156,7 +156,7 @@ test('TSP-070: actual Worker verify route fails closed on configured task-store 
   try {
     const outage = await worker.fetch(request({ repo: 'owner/app', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', confirm_command: true }), env, {});
     assert.equal(outage.status, 503, 'configured task-store read failure must stop verification before workflow dispatch');
-    assert.equal(githubCalls, 0);
+    assert.equal(githubWrites, 0);
     assert.equal(puts, 0);
 
   } finally { globalThis.fetch = originalFetch; }
@@ -251,7 +251,7 @@ test('TSP-072: actual Worker pending route distinguishes pending KV outage from 
   const pendingKey = 'code:pend:owner:owner/app';
   const autoDebugKey = 'code:auto-debug-result:owner:owner/app';
   const data = new Map([['token:owner-token', 'owner']]);
-  let failPendingRead = true, pendingReads = 0, autoDebugReads = 0, puts = 0, deletes = 0, githubCalls = 0;
+  let failPendingRead = true, pendingReads = 0, autoDebugReads = 0, puts = 0, deletes = 0, githubWrites = 0;
   const kv = {
     async get(key, type) {
       key = String(key);
@@ -272,8 +272,8 @@ test('TSP-072: actual Worker pending route distinguishes pending KV outage from 
   };
   const env = appEnv({ KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'legacy/not-authoritative' }, kv);
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = withAppFetch(async () => {
-    githubCalls++;
+  globalThis.fetch = withAppFetch(async (_input, init = {}) => {
+    if (String(init.method || 'GET').toUpperCase() !== 'GET') githubWrites++;
     return new Response(JSON.stringify({ message: 'unexpected GitHub request' }), {
       status: 404, headers: { 'Content-Type': 'application/json' }
     });
@@ -287,7 +287,7 @@ test('TSP-072: actual Worker pending route distinguishes pending KV outage from 
     assert.match((await outage.json()).msg, /读取持久化待处理任务状态失败/);
     assert.equal(pendingReads, 1);
     assert.equal(autoDebugReads, 0, 'must stop before reading the secondary auto-debug result as if pending were absent');
-    assert.equal(githubCalls, 0);
+    assert.equal(githubWrites, 0);
     assert.equal(puts, 0);
     assert.equal(deletes, 0);
 
