@@ -43,6 +43,10 @@ test('frontend/aggregator-studio.css avoids forced light mode and duplicate dark
 
 test('visual-system.css defines global light/dark tokens matching Settings and unifies chat, sheets, header menus and workbench', () => {
   assert.match(visualCss, /color-scheme:\s*light dark/);
+  assert.match(visualCss, /html, body \{[\s\S]*?color-scheme:\s*dark\s*!important/);
+  assert.match(visualCss, /#wb \{[\s\S]*?color-scheme:\s*dark\s*!important/);
+  assert.match(html, /--agg-canvas:#09090b!important/);
+  assert.match(html, /--agg-ink:#f4f4f5!important/);
   assert.match(visualCss, /@media\s*\(prefers-color-scheme:\s*dark\)/);
   for (const token of ['--om-bg:', '--om-surface:', '--om-surface-2:', '--om-ink:', '--om-muted:', '--om-link:', '--om-warn-bg:', '--om-err-bg:', '--om-ok-bg:']) {
     assert.ok(visualCss.includes(token), 'Missing CSS token ' + token);

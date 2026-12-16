@@ -116,7 +116,7 @@
 html, body {
   background: var(--om-bg) !important;
   color: var(--om-ink) !important;
-  color-scheme: light dark;
+  color-scheme: dark !important;
 }
 
 button:focus-visible,
@@ -1669,7 +1669,7 @@ a, .bub a, .art-md a {
 #wb {
   background: var(--om-bg) !important;
   color: var(--om-ink) !important;
-  color-scheme: light dark !important;
+  color-scheme: dark !important;
 }
 
 #wb-bar {
@@ -2069,8 +2069,8 @@ a, .bub a, .art-md a {
   color: var(--om-link) !important;
 }
 
-.auth-field {
-  background: var(--om-surface-2) !important;
+#auth-card .auth-field {
+  background: #242428 !important;
   border: 1px solid var(--om-border-strong) !important;
   color: var(--om-ink) !important;
 }
