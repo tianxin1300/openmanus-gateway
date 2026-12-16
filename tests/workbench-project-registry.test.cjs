@@ -118,7 +118,7 @@ test('P2-PROJECT-010: Workbench shares the GitHub App status and shows selected 
   assert.match(studio, /if \(typeof window !== "undefined"\) window\.refreshGitHubAppStatus = function \(\) \{ return ghAppRefresh\(true, false\); \}/);
   assert.match(loader, /selected_repository_ids/);
   assert.match(loader, /githubNames\.has/);
-  assert.match(loader, /GitHub App Installation authorization is authoritative/);
+  assert.match(frontend, /GitHub App Installation is the authoritative repository source/);
   assert.match(frontend, /id="wb-github-state"/);
   assert.match(frontend, /GitHub 已连接 · @/);
   assert.match(frontend, /github_app_only/);
