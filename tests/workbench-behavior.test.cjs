@@ -977,7 +977,7 @@ test("WB-PREVIEW-03: Pages preview success accepts only the generated branch-sco
       id: 124, html_url: "https://github.com/owner/project/actions/runs/124",
       status: "completed", conclusion: "success", name: "preview-request"
     }] } }),
-    codeTempPreview: () => "https://code-preview.zhineng-et5.pages.dev",
+    codeTempPreview: () => "https://preview-code-preview.zhineng-et5.pages.dev",
     Date
   });
   const record = {
