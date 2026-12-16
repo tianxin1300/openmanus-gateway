@@ -42,11 +42,14 @@ test("chat history and code history remain separate APIs", () => {
   assert.match(html, /\/v1\/chat\/completions/);
 });
 
-test("pending changes distinguish temporary branch preview from main Pages preview", () => {
+test("pending changes expose one canonical same-origin preview instead of stale branch aliases", () => {
   const studio = read("frontend/studio.js");
-  assert.match(studio, /临时预览 · 当前分支/);
-  assert.match(studio, /正式预览 · main/);
-  assert.match(studio, /https:\/\/zhineng-et5\.pages\.dev/);
+  const worker = read("worker.js");
+  assert.match(studio, /当前线上预览 · 共用登录/);
+  assert.doesNotMatch(studio, /临时预览 · 当前分支/);
+  assert.doesNotMatch(studio, /正式预览 · main/);
+  assert.match(worker, /p\.preview_mode === "pages" \? codeTempPreview\(p\.branch, p\.repo\) : ""/);
+  assert.match(worker, /preview_url: sameOriginPreview \|\| p\.preview_url \|\| ""/);
 });
 
 test("shared interface styles are forced to black, white and gray regardless of device theme", () => {
