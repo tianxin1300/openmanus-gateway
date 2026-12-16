@@ -1,6 +1,26 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { generateKeyPairSync, createHash } = require('node:crypto');
+const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const appPrivateKey = privateKey.export({ type: 'pkcs8', format: 'pem' });
+
+function appEnv(kv) {
+  const originalGet = kv.get.bind(kv);
+  const key = 'github:app:installation:v1:' + createHash('sha256').update('owner').digest('hex');
+  const record = { version: 1, user: 'owner', installation_id: '9001', account_id: '77', account_login: 'owner', github_user_id: '77', github_user_login: 'owner', selected_repository_ids: ['101'], authorized_repository_ids: ['101'] };
+  kv.get = async (name, type) => String(name) === key ? record : originalGet(name, type);
+  return { KV: kv, GITHUB_APP_ID: '12345', GITHUB_APP_SLUG: 'openmanus-gateway-app', GITHUB_APP_CLIENT_ID: 'Iv1.test-client-id', GITHUB_APP_CLIENT_SECRET: 'test-client-secret', GITHUB_APP_PRIVATE_KEY: appPrivateKey, CODE_OWNER: 'owner', AGENT_USER: 'owner', CODE_REPOS: 'legacy/ignored' };
+}
+function withAppFetch(fallback) {
+  return async (input, init = {}) => {
+    const url = new URL(String(input)), method = String(init.method || 'GET').toUpperCase();
+    if (url.hostname === 'api.github.com' && url.pathname === '/app/installations/9001' && method === 'GET') return new Response(JSON.stringify({ id: 9001, account: { id: 77, login: 'owner' } }), { status: 200 });
+    if (url.hostname === 'api.github.com' && url.pathname === '/app/installations/9001/access_tokens' && method === 'POST') return new Response(JSON.stringify({ token: 'installation-token-test', expires_at: '2099-01-01T00:00:00Z' }), { status: 200 });
+    if (url.hostname === 'api.github.com' && url.pathname === '/installation/repositories') return new Response(JSON.stringify({ total_count: 1, repositories: [{ id: 101, full_name: 'owner/app', name: 'app', owner: { login: 'owner' }, private: true, default_branch: 'main' }] }), { status: 200 });
+    return fallback(input, init);
+  };
+}
 
 async function loadWorker() {
   return (await import('../worker.js')).default;
@@ -30,13 +50,13 @@ test('MEMORY-RUNTIME-001: /api/code does not replace project memory when KV read
   };
   const originalFetch = globalThis.fetch;
   let upstreamCalls = 0;
-  globalThis.fetch = async () => { upstreamCalls++; throw new Error('unexpected external call'); };
+  globalThis.fetch = withAppFetch(async () => { upstreamCalls++; throw new Error('unexpected external call'); });
   try {
     const response = await worker.fetch(new Request('https://worker.test/api/code', {
       method: 'POST',
       headers: { Authorization: 'Bearer owner-token', 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: '请用一句话说明项目状态' })
-    }), { KV: kv, CODE_OWNER: 'owner', AGENT_USER: 'owner', CODE_REPOS: 'owner/app' }, {});
+    }), appEnv(kv), {});
     await response.text();
     assert.equal(response.status, 502, 'code assistant should report that no model is available in this fixture');
     assert.equal(upstreamCalls, 0, 'the fixture must not call a real model or external service');
