@@ -72,7 +72,9 @@ test('P2-PROJECT-005: authenticated project-list endpoint returns only CODE_REPO
 
 test('P2-PROJECT-006: Workbench builds its project selector from the authenticated Worker response', () => {
   assert.match(frontend, /id="wb-project" aria-label="选择项目" disabled/);
-  assert.match(frontend, /wbApi\("\/api\/github\/app\/status"/);
+  assert.match(frontend, /window\.refreshGitHubAppStatus\(\)/);
+  assert.match(studio, /window\.refreshGitHubAppStatus = function \(\) \{ return ghAppRefresh\(true\); \}/);
+  assert.match(studio, /api\("\/api\/github\/app\/status"/);
   assert.match(frontend, /function loadGitHubAppWorkbenchStatus\(\)/);
   assert.match(frontend, /githubNames\.has\(String\(project\.repo \|\| ""\)\.toLowerCase\(\)\)/);
   assert.match(frontend, /wbApi\("\/api\/code\/projects"/);
@@ -109,7 +111,8 @@ test('P2-PROJECT-009: no hard-coded fallback allowlist remains in Worker authori
 
 test('P2-PROJECT-010: Workbench shares the GitHub App status and shows selected repositories without bypassing code ACL', () => {
   const loader = between(frontend, 'async function loadGitHubAppWorkbenchStatus()', 'function updateWorkbenchBranchUI()');
-  assert.match(loader, /\/api\/github\/app\/status/);
+  assert.match(loader, /window\.refreshGitHubAppStatus\(\)/);
+  assert.match(studio, /window\.refreshGitHubAppStatus = function \(\) \{ return ghAppRefresh\(true\); \}/);
   assert.match(loader, /selected_repository_ids/);
   assert.match(loader, /githubNames\.has/);
   assert.match(loader, /CODE_REPOS\/ACL remains an additional/);
