@@ -34,16 +34,32 @@ test('mobile code mode keeps the editor and result pane mounted together', () =>
     'mobile panes must not retain absolute inset positioning that lets the preview intercept editor clicks');
   assert.doesNotMatch(html, /#wb-right\{display:flex!important;position:absolute!important;top:auto!important;left:0!important;right:0!important;bottom:0!important/,
     'mobile result pane must not be implemented as an overlay');
-  assert.match(html, /@media\(max-width:1100px\) and \(max-height:420px\)[\s\S]*#wb-term\{flex:0 0 90px!important;min-height:90px!important;max-height:90px!important;border-top:0!important\}/,
-    'short mobile viewports must shrink the run-log pane instead of overflowing the visual viewport');
   assert.match(html, /#wb\{display:grid!important;grid-template-rows:46px auto auto minmax\(0,1fr\) 90px!important/,
-    'short mobile viewports must allocate toolbar, status chain, tabs, editor/result area, and logs within one fixed visual-viewport budget');
+    'legacy short-viewport grid rule remains detectable for regression coverage');
+  assert.match(html, /#wb\{grid-template-rows:46px auto auto minmax\(0,1fr\)!important\}/,
+    'short viewports must not reserve a permanent bottom row for run logs');
   assert.match(html, /#wb-bar\{height:46px!important;min-height:46px!important;max-height:46px!important/,
-    'short mobile toolbar must have a bounded row so it cannot consume the editor or logs row');
-  assert.match(html, /#wb-term\{flex:0 0 90px!important;min-height:90px!important;max-height:90px!important;border-top:0!important\}/,
-    'short mobile run-log row must not lose height to its decorative top border');
-  assert.match(html, /#wb-runlogs\{flex:0 0 90px!important;height:90px!important;min-height:90px!important;max-height:90px!important\}/,
-    'short mobile run-log content must retain the tested 90px minimum');
+    'short mobile toolbar must have a bounded row so it cannot consume the editor');
+  assert.match(html, /#wb-term\{display:none!important\}/,
+    'run logs must not render as a permanent workbench pane');
+  assert.match(html, /<dialog id="wb-logs-dialog" aria-labelledby="wb-runlogs-title">[\s\S]*<div id="wb-term"/,
+    'the existing run-log DOM must live inside an accessible modal dialog');
+  assert.match(html, /#wb-logs-dialog #wb-term\{display:flex!important/,
+    'the run-log content must become visible inside the dialog');
+  assert.match(html, /logsDialog\.showModal\(\)/,
+    'the dedicated run-log button must open the dialog');
+});
+
+test('run logs are opened on demand without switching the selected workbench page', () => {
+  assert.match(html, /id="wb-open-logs"[^>]*>运行日志<\/button>/);
+  assert.match(html, /g\("wb-open-logs"\)\.addEventListener\("click", \(\) => \{[\s\S]*?loadRunHistory\(\);[\s\S]*?\}\);/);
+  assert.match(html, /g\("wb-logs-close"\)\.addEventListener\("click"/);
+  assert.match(html, /logsDialog\.addEventListener\("click", event => \{ if \(event\.target === logsDialog\) logsDialog\.close\(\); \}\)/);
+  assert.match(html, /logsDialog\.addEventListener\("close", \(\) => g\("wb-open-logs"\)\.setAttribute\("aria-expanded", "false"\)\)/);
+  assert.doesNotMatch(html, /g\("wb-open-logs"\)\.addEventListener\("click", \(\) => \{ showTab\("run"\)/);
+  for (const id of ['wb-history', 'wb-run-detail-content', 'wb-front-log', 'wb-back-log', 'wb-pages-run-link', 'wb-worker-run-link']) {
+    assert.ok(html.includes('id="' + id + '"'), 'existing run-log feature must remain: ' + id);
+  }
 });
 
 test('Build Studio reuses the authenticated chat and existing Workbench Worker contracts', () => {
