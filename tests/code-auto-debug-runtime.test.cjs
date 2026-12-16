@@ -222,7 +222,8 @@ test('P2-AUTO-RUNTIME-002: successful verification opens approval only after dis
       codeGhApi, codePendingUpdate, codeAutoDebugRepair: async () => { throw new Error('repair must not run on success'); },
       codePendingDiscard: async () => { throw new Error('discard must not run on success'); },
       codeVerifyErrorLines: String, CODE_VERIFY_WORKFLOW: 'verify-project.yml',
-      codeTempPreview: () => 'https://preview-code-task.zhineng-et5.pages.dev'
+      codeTempPreview: () => 'https://preview-code-task.zhineng-et5.pages.dev',
+      codeTempPreviewBranch: () => 'preview-code-task'
     }
   );
   const result = await invoke({}, 'user-1', pending.repo, pending);
@@ -539,7 +540,8 @@ test('P2-AUTO-RUNTIME-015: a failed Pages preview dispatch is persisted as a war
       codeAutoDebugRepair: async () => { throw new Error('repair must not run on success'); },
       codePendingDiscard: async () => { throw new Error('discard must not run on success'); },
       codeVerifyErrorLines: String, CODE_VERIFY_WORKFLOW: 'verify-project.yml',
-      codeTempPreview: () => 'https://preview-code-task.zhineng-et5.pages.dev'
+      codeTempPreview: () => 'https://preview-code-task.zhineng-et5.pages.dev',
+      codeTempPreviewBranch: () => 'preview-code-task'
     }
   );
   const result = await invoke({}, 'user-1', pending.repo, pending);
