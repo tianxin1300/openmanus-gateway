@@ -215,7 +215,7 @@
   }
   // One shared GitHub App status reader for the main chat, code mode and Workbench.
   // Workbench forces a fresh read without opening or otherwise changing the main-chat panel.
-  window.refreshGitHubAppStatus = function () { return ghAppRefresh(true, false); };
+  if (typeof window !== "undefined") window.refreshGitHubAppStatus = function () { return ghAppRefresh(true, false); };
   function ghAppResumeAfterInstall() {
     // Installation 状态属于服务端持久状态；每次页面初始化/刷新都主动读取，
     // 不依赖 GitHub 是否把浏览器自动带回并附加 query 参数。
