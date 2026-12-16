@@ -1,0 +1,52 @@
+name: test-ipad-chat-scroll
+run-name: portrait iPad chat scroll · ${{ github.event.inputs.request_id || 'manual' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: "Unique portrait iPad scroll test request id"
+        required: false
+        type: string
+      base_url:
+        description: "Immutable Pages preview URL for the tested commit"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  portrait-ipad-chat-scroll:
+    name: Portrait 810x1080 touch scroll E2E
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.56.1-noble@sha256:f1e7e01021efd65dd1a2c56064be399f3e4de00fd021ac561325f2bfbb2b837a
+      options: --ipc=host
+    timeout-minutes: 8
+    steps:
+      - name: Checkout tested main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Restore prepared Playwright tooling without installation
+        uses: ./.github/actions/installation-cache
+        with:
+          wrangler: false
+          playwright: true
+          container_runtime: true
+      - name: Validate test harness
+        run: node --check tests/ipad-chat-scroll-e2e.mjs
+      - name: Run portrait 810x1080 touch scroll E2E
+        env:
+          PLAYWRIGHT_BASE_URL: ${{ github.event.inputs.base_url }}
+          PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+        run: node tests/ipad-chat-scroll-e2e.mjs
+      - name: Upload scroll evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipad-chat-scroll-evidence-${{ github.run_id }}
+          path: artifacts/ipad-chat-scroll/
+          if-no-files-found: warn
+          retention-days: 7
