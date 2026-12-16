@@ -4553,6 +4553,9 @@ async function codeConfirm(env, user, yes, input = {}) {
 }
 
 async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, reply}；返回 null 表示这句话不归代码助手管，走原来的聊天。o 也可以直接传 true/false（= inCode，旧写法）
+  const appRepos = await codeRepoReadableList(env, user);
+  if (!appRepos.ok) return { ok: false, status: appRepos.status || 503, reply: appRepos.msg || "GitHub App Installation 无法验证，已拒绝代码操作。" };
+  env = { ...env, __codeGithubUser: String(user), __codeGithubRepos: appRepos.repos };
   o = o && typeof o === "object" ? o : { inCode: !!o };
   if (o.task_id && !codeTaskId(o.task_id)) return { ok: false, reply: "任务 ID 不合法，已停止代码任务。" };
   const taskId = codeTaskId(o.task_id) || codeNewTaskId();
@@ -13773,11 +13776,7 @@ async function handle(request, env, ctx) {
       return json(result, result.ok ? 200 : (result.status || 400));
     }
     if (path === "/api/code/repo-acl" && (request.method === "PUT" || request.method === "DELETE")) {
-      const body = request.method === "PUT" ? await request.json().catch(() => ({})) : Object.fromEntries(url.searchParams.entries());
-      const user = await userFromReq(request, env, url, String(body.token || ""));
-      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const result = await codeRepoAclManage(env, user, body, request.method);
-      return json(result, result.ok ? 200 : (result.status || 400));
+      return json({ ok: false, code: "GITHUB_APP_MANAGED", msg: "仓库授权已统一由当前用户的 GitHub App Installation 管理，请在 GitHub App 中调整仓库访问范围。" }, 410);
     }
     if (path === "/api/code/preferences" && (request.method === "GET" || request.method === "PUT")) {
       const body = request.method === "PUT" ? await request.json().catch(() => ({})) : {};
