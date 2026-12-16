@@ -94,7 +94,7 @@ test('P2-PROJECT-007: Workbench file reads go through the allowlisted Worker API
 
 test('P2-PROJECT-008: Agent projects use the shared GitHub App status and retain the Worker code ACL gate', () => {
   assert.match(studio, /function loadProjects\(refreshStatus\)/);
-  assert.match(studio, /ghAppStatusPromise \|\| ghAppRefresh\(true\)/);
+  assert.match(studio, /ghAppStatusPromise \|\| ghAppRefresh\(true, false\)/);
   assert.match(studio, /var selected = new Set\(\(Array\.isArray\(status\.selected_repository_ids\)/);
   assert.match(studio, /githubRepos\.filter\(function \(repo\) \{ return codeByName\.has/);
   assert.match(studio, /代码访问未启用/);
