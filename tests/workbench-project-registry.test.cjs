@@ -108,7 +108,8 @@ test('P2-PROJECT-008: Agent projects use the shared GitHub App status and retain
 test('P2-PROJECT-009: no hard-coded fallback allowlist remains in Worker authorization', () => {
   const guard = between(worker, 'const codeRepoList =', 'const codePathOk');
   assert.doesNotMatch(guard, /CODE_REPOS\s*\|\|\s*[\"'][^\"']+[\"']/);
-  assert.match(guard, /env && env\\.__codeGithubRepos/);\n  assert.doesNotMatch(guard, /CODE_REPOS/);
+  assert.match(guard, /env && env\.__codeGithubRepos/);
+  assert.doesNotMatch(guard, /CODE_REPOS/);
 });
 
 test('P2-PROJECT-010: Workbench shares the GitHub App status and shows selected repositories without bypassing code ACL', () => {
