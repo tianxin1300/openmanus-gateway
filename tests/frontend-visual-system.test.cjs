@@ -64,3 +64,17 @@ test('studio-components.css preserves code diff, warning and link semantic accen
   }
   assert.match(studioComponentsCss, /@media\s*\(max-width:\s*640px\)[\s\S]*?\.om-layout\s*\{\s*flex-direction:\s*column/);
 });
+
+
+test('add-to-conversation sheet uses scoped modern styles without leaking into other components', () => {
+  const start = visualCss.indexOf('/* 「添加到对话」内容区：只作用于此弹窗');
+  const end = visualCss.indexOf('/* 设置面板内部细节 */', start);
+  assert.ok(start !== -1 && end > start, 'the dedicated add-to-conversation style section must exist');
+  const attachCss = visualCss.slice(start, end);
+  assert.ok(attachCss.includes('#attach-sheet .media-tile'), 'media actions must be scoped to the attach sheet');
+  assert.ok(attachCss.includes('#attach-sheet .sheet-list button'), 'menu rows must be scoped to the attach sheet');
+  assert.ok(attachCss.includes('#attach-sheet .create-grid button'), 'creation actions must be scoped to the attach sheet');
+  assert.match(attachCss, /@media \\(max-width: 560px\\)[\\s\\S]*?#attach-sheet \\.create-grid/);
+  assert.equal(/(^|\\n)\\.media-tile\\s*\\{/.test(attachCss), false, 'no unscoped media-tile override');
+  assert.equal(/(^|\\n)\\.sheet-list button\\s*\\{/.test(attachCss), false, 'no unscoped sheet-list override');
+});
