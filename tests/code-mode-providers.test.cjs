@@ -2196,7 +2196,7 @@ test('Cron Issue Agent: codeLLM rotates existing providers with 60-second per-mo
 
 test('codeLLM: a model timeout is cut at 60 seconds and advances to the next existing provider', async () => {
   const start = workerSource.indexOf('async function codeLLM(');
-  const end = workerSource.indexOf('// GitHub 读写：', start);
+  const end = workerSource.indexOf('\nconst codeGhHeaders =', start);
   assert.ok(start >= 0 && end > start, 'codeLLM source must exist');
   const source = extract(workerSource, 'const MODEL_PROVIDER_HOSTS =', '\nasync function getGroqModel(') + '\n' + extract(workerSource, 'async function modelProviderFetch(', '\nasync function getGroqModel(') + '\n' + workerSource.slice(start, end);
   const calls = [], timeouts = [];
@@ -2235,7 +2235,7 @@ test('codeLLM: a model timeout is cut at 60 seconds and advances to the next exi
 
 test('codeLLM: exhausted model pool ends after one pass without retrying candidates', async () => {
   const start = workerSource.indexOf('async function codeLLM(');
-  const end = workerSource.indexOf('// GitHub 读写：', start);
+  const end = workerSource.indexOf('\nconst codeGhHeaders =', start);
   const source = extract(workerSource, 'const MODEL_PROVIDER_HOSTS =', '\nasync function getGroqModel(') + '\n' + extract(workerSource, 'async function modelProviderFetch(', '\nasync function getGroqModel(') + '\n' + workerSource.slice(start, end);
   const calls = [];
   const sandbox = {
