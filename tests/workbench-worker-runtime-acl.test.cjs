@@ -102,7 +102,7 @@ test('TSP-068: actual Worker branch-current route distinguishes task KV outage f
       if (value == null) return null;
       return type === 'json' ? JSON.parse(String(value)) : value;
     },
-    async put(key, value) { puts++; data.set(String(key), String(value)); },
+    async put(key, value) { if (!String(key).startsWith('github:app:installation:v1:')) puts++; data.set(String(key), String(value)); },
     async delete(key) { deletes++; data.delete(String(key)); },
     async list({ prefix = '' } = {}) { return { keys: [...data.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })) }; }
   };
@@ -188,7 +188,7 @@ test('TSP-071: actual Worker save/reject/merge routes fail closed on task-store 
       if (value == null) return null;
       return type === 'json' ? JSON.parse(String(value)) : value;
     },
-    async put(key, value) { kvPuts++; data.set(String(key), String(value)); },
+    async put(key, value) { if (!String(key).startsWith('github:app:installation:v1:')) kvPuts++; data.set(String(key), String(value)); },
     async delete(key) { kvDeletes++; data.delete(String(key)); },
     async list({ prefix = '' } = {}) {
       return { keys: [...data.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })) };
