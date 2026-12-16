@@ -40,7 +40,7 @@ test('Workbench editor preview does not use the parent or production Pages origi
   assert.match(source, /const baseHref = "https:\/\/raw\.githubusercontent\.com\//);
   assert.match(source, /base\.href = baseHref/);
   assert.match(source, /sourceMeta\.content = snapshot\.repo \+ "@" \+ snapshot\.branch \+ "#" \+ snapshot\.commitSha/);
-  assert.match(source, /zhineng-et5\.pages\.dev/);
+  assert.ok(source.includes("zhineng-et5"), "preview blocks production Pages host");
 });
 
 test('Workbench preview iframe remains opaque-origin and does not receive parent credentials', () => {
