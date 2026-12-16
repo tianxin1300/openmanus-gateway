@@ -24,7 +24,7 @@ const repoRows = [
   { id: 101, full_name: 'alice/alpha', name: 'alpha', owner: { login: 'alice' }, private: true, default_branch: 'main' },
   { id: 202, full_name: 'alice/beta', name: 'beta', owner: { login: 'alice' }, private: false, default_branch: 'trunk' }
 ];
-function githubMock({ repositories = repoRows, failInstall = false, oauthError = null, appIdentity = { id: 12345, client_id: 'Iv1.test-client-id', slug: 'openmanus-gateway-app' }, authorizedInstallations = [{ id: 9001, app_id: 12345, account: { id: 77, login: 'alice' } }] } = {}) {
+function githubMock({ repositories = repoRows, failInstall = false, oauthError = null, installationToken = 'installation-token-test', appIdentity = { id: 12345, client_id: 'Iv1.test-client-id', slug: 'openmanus-gateway-app' }, authorizedInstallations = [{ id: 9001, app_id: 12345, account: { id: 77, login: 'alice' } }] } = {}) {
   const calls = [];
   const fetchMock = async (input, init = {}) => {
     const url = new URL(String(input));
@@ -48,7 +48,7 @@ function githubMock({ repositories = repoRows, failInstall = false, oauthError =
       if (failInstall) return new Response(JSON.stringify({ message: 'installation revoked' }), { status: 404 });
       return ok({ id: 9001, account: { id: 77, login: 'alice' } });
     }
-    if (url.pathname === '/app/installations/9001/access_tokens' && method === 'POST') return ok({ token: 'installation-token-test', expires_at: '2099-01-01T00:00:00Z' });
+    if (url.pathname === '/app/installations/9001/access_tokens' && method === 'POST') return ok({ token: installationToken, expires_at: '2099-01-01T00:00:00Z' });
     if (url.pathname === '/installation/repositories') return ok({ total_count: repositories.length, repositories });
     if (url.pathname.endsWith('/contents/.github/workflows/controlled-workflow-dispatch-relay.yml')) return ok({ sha: 'a5e874c776c5a66084166403b812dd1f11d868bc' });
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml')) return ok({ id: 1, path: '.github/workflows/controlled-workflow-dispatch-relay.yml', state: 'active' });
@@ -411,6 +411,38 @@ test('removed installation repositories are removed from saved selection before 
     assert.equal(denied.status, 403);
     const stored = [...kv.values.entries()].find(([key]) => key.startsWith('github:app:installation:v1:'));
     assert.deepEqual(JSON.parse(stored[1]).selected_repository_ids, []);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+
+test('stateless 520-character GitHub App installation tokens pass through unchanged and are never persisted', async () => {
+  const { githubAppRoute } = await githubAppModule;
+  const statelessToken = 'ghs_1234567890_' + 'a'.repeat(160) + '.' + 'b'.repeat(160) + '.' + 'c'.repeat(183);
+  assert.equal(statelessToken.length, 520);
+  assert.equal((statelessToken.match(/\\./g) || []).length, 2);
+  const kv = memoryKV(), e = env(kv), mock = githubMock({ installationToken: statelessToken });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = mock.fetchMock;
+  try {
+    const started = await startConnect(githubAppRoute, e, 'product-user-stateless-token');
+    const installUrl = await getAuthorizationUrl(githubAppRoute, e, started);
+    const callback = await githubAppRoute(new Request(
+      'https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + installUrl.searchParams.get('state')
+    ), e, null);
+    assert.equal(callback.status, 302);
+
+    const status = await githubAppRoute(request('/api/github/app/status'), e, 'product-user-stateless-token');
+    assert.equal(status.status, 200);
+    const data = await status.json();
+    assert.equal(data.connected, true);
+    assert.deepEqual(data.repositories.map(repo => repo.full_name), ['alice/alpha', 'alice/beta']);
+
+    const dispatch = await githubAppRoute(request('/api/github/app/dispatch', 'POST', { repository_id: '101', target_ref: 'main' }), e, 'product-user-stateless-token');
+    assert.equal(dispatch.status, 202);
+    const installationCalls = mock.calls.filter(call => call.host === 'api.github.com' && call.authorization === 'Bearer ' + statelessToken);
+    assert.ok(installationCalls.length >= 3, 'repository listing and dispatch must receive the complete stateless token');
+    assert.ok([...kv.values.values()].every(value => !String(value).includes(statelessToken)),
+      'Installation tokens must never be persisted in KV');
   } finally { globalThis.fetch = originalFetch; }
 });
 
