@@ -1857,18 +1857,18 @@ function bubble(m) {
   (m.notes || []).filter(n => /^(?:⚠|❌|⏹)/.test(String(n).trim()) || /失败|错误|超时|没取到|没找到|无法/.test(String(n))).forEach(n => { const d = document.createElement("div"); d.className = "note"; d.textContent = n; b.appendChild(d); });
   if (m.role === "assistant" && (m.failed || m.stopped) && !busy) {
     const tl = document.createElement("div"); tl.className = "tools";
-    const x = document.createElement("button"); x.className = "retry"; x.textContent = "🔄 重试"; x.title = "重新生成这条回复";
+    const x = document.createElement("button"); x.className = "retry"; x.textContent = "重试"; x.title = "重新生成这条回复";
     x.onclick = () => retry(m); tl.appendChild(x); b.appendChild(tl);
   }
   if (m.role === "assistant" && m.text && !m.failed) {
     const tl = document.createElement("div"); tl.className = "tools";
     const mk = (label, fn) => { const x = document.createElement("button"); x.textContent = label; x.onclick = () => fn(x); tl.appendChild(x); };
-    mk("📋 复制", () => copy(m.text));
-    mk("🔊 朗读", x => speak(m.text, x));
-    mk("🌐 翻译", x => translateMsg(m, x));
+    mk("复制", () => copy(m.text));
+    mk("朗读", x => speak(m.text, x));
+    mk("翻译", x => translateMsg(m, x));
     if (typeof fbButtons === "function") fbButtons(m, tl);
     if (typeof kbSaveBtn === "function") kbSaveBtn(m, tl);
-    const cc = getChat(); if (!busy && cc && cc.msgs[cc.msgs.length - 1] === m) mk("🔁 重新生成", () => retry(m));
+    const cc = getChat(); if (!busy && cc && cc.msgs[cc.msgs.length - 1] === m) mk("重新生成", () => retry(m));
     if (cc && !busy && cc.msgs[cc.msgs.length - 1] === m) { const rs = typeof hardResumeBtn === "function" ? hardResumeBtn(cc) : null; if (rs) mk("▶ 继续写作（第 " + (cc.hard.idx + 1) + " 部分）", rs); }
     b.appendChild(tl);
     if (typeof expMsgRow === "function") { const er = expMsgRow(m); if (er) b.appendChild(er); }
@@ -2660,7 +2660,7 @@ function chatAsText(c) {
 }
 
 let speakBtn = null;
-function resetSpeak() { stopCloud(); if (speakBtn) { speakBtn.textContent = "🔊 朗读"; speakBtn = null; } }
+function resetSpeak() { stopCloud(); if (speakBtn) { speakBtn.textContent = "朗读"; speakBtn = null; } }
 // 默认女声：按常见中文女声名字挑（iOS 婷婷/美嘉/善怡，Edge 晓晓/晓伊，Windows Huihui/Yaoyao，Chrome Google 普通话），挑不到就用系统默认
 function pickFemaleVoice(lang) {
   const vs = speechSynthesis.getVoices().filter(v => /^(zh|cmn|yue)/i.test(v.lang)); if (!vs.length) return null;
@@ -4056,7 +4056,7 @@ function plainReply(m) { const res = parseFor(m.text, m); return res.arts.length
 async function translateMsg(m, btn) {
   if (m.trans) { m.trans.open = !m.trans.open; save(); render(); return; }
   const text = plainReply(m).trim(); if (!text) { toast("这条回复里没有可翻译的文字"); return; }
-  btn.disabled = true; btn.textContent = "🌐 翻译中…";
+  btn.disabled = true; btn.textContent = "翻译中…";
   try {
     const r = await authFetch(GATEWAY + "/api/translate", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text})});
     const d = await r.json().catch(() => ({}));
@@ -4751,7 +4751,7 @@ function splitParts(md, lim = EXP_PART_CP) {
       b.onclick = () => { row.classList.remove("open"); const md = getMd(); run(fmt, md, getTitle(md)); };
       list.appendChild(b);
     };
-    const tg = document.createElement("button"); tg.type = "button"; tg.className = "exp-toggle"; tg.textContent = "💾 导出"; tg.title = "选择导出格式";
+    const tg = document.createElement("button"); tg.type = "button"; tg.className = "exp-toggle"; tg.textContent = "导出"; tg.title = "选择导出格式";
     const list = document.createElement("div"); list.className = "exp-list";
     tg.onclick = e => { e.stopPropagation(); document.querySelectorAll(".exp-row.open").forEach(x => x !== row && x.classList.remove("open")); row.classList.toggle("open"); };
     lab.remove(); row.append(tg, list);
@@ -5142,7 +5142,7 @@ document.addEventListener('DOMContentLoaded',()=>run(document));run(document);
 /* v37：第三步“我的资料”（个人知识库，存 KV，不存浏览器）+ 第四步 每条回答“对 / 错”反馈 */
 (() => {
   const css = document.createElement("style");
-  css.textContent = ".fb-btn.on.ok{background:#e1f3e4!important;color:#1f6b36!important}.fb-btn.on.bad{background:#fde8e6!important;color:#b3261e!important}" +
+  css.textContent = "" +
     "#kb-mask{position:fixed;inset:0;z-index:330;background:#0007;display:none;align-items:center;justify-content:center}#kb-mask.on{display:flex}" +
     "#kb-card{background:#fff;width:min(680px,100vw);height:min(86vh,100dvh);border-radius:16px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 10px 40px #0004}" +
     "@media(max-width:700px){#kb-card{height:100dvh;border-radius:0}}" +
@@ -5163,7 +5163,7 @@ document.addEventListener('DOMContentLoaded',()=>run(document));run(document);
   /* ---------- 第四步：对 / 错 ---------- */
   window.fbButtons = (m, tl) => {
     const mk = (label, title) => { const x = document.createElement("button"); x.type = "button"; x.className = "fb-btn"; x.textContent = label; x.title = title; tl.appendChild(x); return x; };
-    const ok = mk("👍 对", "这条回答是对的"), bad = mk("👎 错", "这条回答是错的：它会记住，下次不再这样回");
+    const ok = mk("对", "这条回答是对的"), bad = mk("错", "这条回答是错的：它会记住，下次不再这样回");
     const paint = () => { ok.className = "fb-btn" + (m.fb === "ok" ? " on ok" : ""); bad.className = "fb-btn" + (m.fb === "bad" ? " on bad" : ""); };
     async function setFb(verdict) {
       const c = getChat(); if (!c) return;
@@ -5187,7 +5187,7 @@ document.addEventListener('DOMContentLoaded',()=>run(document));run(document);
   const kbPost = (path, body) => kbCall(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   window.kbSaveText = (title, text) => kbPost("/api/kb", { type: "note", title, text });
   window.kbSaveBtn = (m, tl) => {
-    const x = document.createElement("button"); x.type = "button"; x.textContent = "📚 存资料"; x.title = "把这条回答存进“我的资料”";
+    const x = document.createElement("button"); x.type = "button"; x.className = "fb-btn"; x.textContent = "存资料"; x.title = "把这条回答存进“我的资料”";
     x.onclick = async () => {
       const first = String(m.text || "").replace(/[#*`>\s]+/g, " ").trim().slice(0, 30) || "回答";
       const t = prompt("存到「我的资料」，标题：", first); if (t === null) return;
@@ -8404,6 +8404,6 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 </script>
 <script src="studio.js?v=20261209-4"></script>
 <link rel="stylesheet" href="/aggregator-studio.css?v=20261209-buildstudio-1&rev=4">
-<link rel="stylesheet" href="/visual-system.css?v=20261209-1">
-<link rel="stylesheet" href="/studio-components.css?v=20261209-1">
+<link rel="stylesheet" href="/visual-system.css?v=20261216-minimal1">
+<link rel="stylesheet" href="/studio-components.css?v=20261216-minimal1">
 </body></html>

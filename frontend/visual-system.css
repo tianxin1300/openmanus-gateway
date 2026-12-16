@@ -1948,3 +1948,53 @@ a, .bub a, .art-md a {
   color: var(--om-ink) !important;
   border: 1px solid var(--om-border-strong) !important;
 }
+
+
+/* Minimalist assistant message action row: consistent neutral controls, including feedback and save. */
+#msgs .assistant .tools button,
+#msgs .assistant .exp-row .exp-toggle {
+  box-sizing: border-box !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  height: 30px !important;
+  min-height: 30px !important;
+  max-height: 30px !important;
+  padding: 0 10px !important;
+  border: 1px solid #e5e7eb !important;
+  border-radius: 8px !important;
+  background: #f3f4f6 !important;
+  background-image: none !important;
+  color: #6b7280 !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  line-height: 1 !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  transition: none !important;
+  white-space: nowrap !important;
+}
+#msgs .assistant .tools button:hover,
+#msgs .assistant .exp-row .exp-toggle:hover {
+  border-color: #e5e7eb !important;
+  background: #e5e7eb !important;
+  color: #4b5563 !important;
+}
+#msgs .assistant .tools button:active,
+#msgs .assistant .tools button.fb-btn.on,
+#msgs .assistant .tools button.fb-btn.on.ok,
+#msgs .assistant .tools button.fb-btn.on.bad {
+  border-color: #d1d5db !important;
+  background: #d1d5db !important;
+  background-image: none !important;
+  color: #374151 !important;
+  box-shadow: none !important;
+}
+#msgs .assistant .tools button:focus-visible,
+#msgs .assistant .exp-row .exp-toggle:focus-visible {
+  outline: 2px solid #9ca3af !important;
+  outline-offset: 2px !important;
+}
+#msgs .assistant .exp-row .exp-toggle::after {
+  color: #6b7280 !important;
+}

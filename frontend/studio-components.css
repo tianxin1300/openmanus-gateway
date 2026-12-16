@@ -598,3 +598,105 @@
   outline: 3px solid var(--om-focus, #2563eb);
   outline-offset: 2px;
 }
+
+
+/* One neutral visual system for every composer toolbar control, including active/recording states. */
+.composer-toolbar button,
+.composer-toolbar select {
+  box-sizing: border-box !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  height: 30px !important;
+  min-height: 30px !important;
+  max-height: 30px !important;
+  padding: 0 9px !important;
+  border: 1px solid #e5e7eb !important;
+  border-radius: 9px !important;
+  background: #f3f4f6 !important;
+  background-image: none !important;
+  color: #6b7280 !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  line-height: 1 !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  flex: 0 1 auto !important;
+  transition: none !important;
+}
+.composer-toolbar button:hover,
+.composer-toolbar select:hover,
+.composer-toolbar button:active,
+.composer-toolbar button.om-on,
+.composer-toolbar button.on,
+.composer-toolbar button.rec,
+.composer-toolbar .loc-t.on {
+  border-color: #d1d5db !important;
+  background: #e5e7eb !important;
+  background-image: none !important;
+  color: #4b5563 !important;
+  box-shadow: none !important;
+  filter: none !important;
+  transform: none !important;
+}
+.composer-toolbar button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-toolbar button i,
+.composer-toolbar .loc-t i,
+.composer-toolbar .om-chip.om-on i {
+  background: #9ca3af !important;
+  border-color: #9ca3af !important;
+}
+#om-github-connect .om-github-button-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#om-github-connect .om-github-count-badge {
+  flex: 0 0 16px !important;
+  width: 16px !important;
+  min-width: 16px !important;
+  height: 16px !important;
+  margin-left: 3px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: #d1d5db !important;
+  color: #4b5563 !important;
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  line-height: 16px !important;
+}
+/* Preserve the native 44px vertical hit target while keeping the visible control at 30px. */
+#om-github-connect.om-github-connect-button {
+  height: 30px !important;
+  min-height: 30px !important;
+  max-height: 30px !important;
+  overflow: visible !important;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+#om-github-connect.om-github-connect-button::before {
+  inset: -7px 0;
+}
+#om-github-connect.om-github-connect-button:active {
+  transform: none !important;
+  filter: none !important;
+}
+#om-github-connect.om-github-connect-button:focus-visible {
+  outline: 2px solid #9ca3af !important;
+  outline-offset: 2px !important;
+}
