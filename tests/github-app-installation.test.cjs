@@ -419,7 +419,7 @@ test('stateless 520-character GitHub App installation tokens pass through unchan
   const { githubAppRoute } = await githubAppModule;
   const statelessToken = 'ghs_1234567890_' + 'a'.repeat(160) + '.' + 'b'.repeat(160) + '.' + 'c'.repeat(183);
   assert.equal(statelessToken.length, 520);
-  assert.equal((statelessToken.match(/\\./g) || []).length, 2);
+  assert.equal(statelessToken.split('.').length - 1, 2);
   const kv = memoryKV(), e = env(kv), mock = githubMock({ installationToken: statelessToken });
   const originalFetch = globalThis.fetch;
   globalThis.fetch = mock.fetchMock;
