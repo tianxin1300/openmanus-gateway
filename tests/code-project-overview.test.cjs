@@ -73,7 +73,7 @@ test('P2-OVERVIEW-007: incomplete GitHub trees fail closed before any documentat
   const api = loadOverview();
   let reads = 0;
   const result = await api.codeProjectOverview(
-    { CODE_OWNER: 'owner', CODE_REPOS: 'owner/app' }, 'owner/app', 'main', { ok: true, files: ['README.md'], truncated: true },
+    { installationRepositories: ['owner/app'] }, 'owner/app', 'main', { ok: true, files: ['README.md'], truncated: true },
     async () => { reads++; return { ok: true, exists: true, text: 'not complete' }; }, 'owner'
   );
   assert.equal(result.ok, false);
