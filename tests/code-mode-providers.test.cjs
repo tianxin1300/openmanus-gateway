@@ -256,7 +256,9 @@ test('temporary branch preview is built from the staged branch and uses the Page
   assert.match(previewMiddleware, /branchAlias \+ "\.zhineng\.pages\.dev"/);
   assert.match(previewMiddleware, /context\.next\(\)/);
   const deployWorkflow = fs.readFileSync(path.join(root, '.github/workflows/deploy-branch-preview.yml'), 'utf8');
-  assert.match(deployWorkflow, /--branch "\$DEPLOY_REF"/);
+  assert.match(deployWorkflow, /ref: \$\{\{ env\.DEPLOY_REF \}\}/);
+  assert.match(deployWorkflow, /--branch "\$DEPLOY_BRANCH"/);
+  assert.match(deployWorkflow, /preview-\[a-z0-9-\]/);
   const frozenDeployWorkflow = fs.readFileSync(path.join(root, '.github/workflows/deploy-project.yml'), 'utf8');
   assert.match(frozenDeployWorkflow, /--branch main/);
   assert.doesNotMatch(deployWorkflow, /--branch main/);
