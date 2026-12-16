@@ -109,7 +109,7 @@ function loadCodeRunnerDO(fetchImpl) {
       } finally { release(); }
     }
   };
-  const sandbox = { URL, Response, Request, Date, structuredClone, fetch: fetchImpl || (async () => { throw new Error("unexpected fetch"); }), codeRunLogKey: (id, user, repo) => "log:run:" + user + ":" + String(repo || "").toLowerCase() + ":" + id, codeRunIndexKey: (user, repo) => "code:runs:" + user + ":" + String(repo || "").toLowerCase(), codeRunIndexSave: async (env, user, record) => { const key = "code:runs:" + user + ":" + String(record.repo || "").toLowerCase(); const rows = await env.KV.get(key, "json") || []; const summary = { run_id: record.run_id || record.request_id, request_id: record.request_id, repo: record.repo, project: record.project || record.repo, branch: record.branch || record.ref || "", task_id: record.task_id || record.request_id, head_sha: record.head_sha || "", actions_run_ids: (record.runs || []).map(run => String(run.run_id || "")).filter(id => /^\d+$/.test(id)), head_shas: (record.runs || []).map(run => run.head_sha || "").filter(Boolean), log_key: record.log_key }; await env.KV.put(key, JSON.stringify([summary, ...rows])); return true; }, codeVerifyKey: user => "code:verify:" + user, codeVerifyErrorLines: value => String(value).split(/\r?\n/).filter(Boolean) };
+  const sandbox = { URL, Response, Request, Date, structuredClone, fetch: fetchImpl || (async () => { throw new Error("unexpected fetch"); }), githubAppAccess: async (_env, user, repo) => user && repo ? { ok: true, token: "installation-token-test" } : { ok: false, status: 403 }, codeGhHeaders: token => ({ Authorization: "Bearer " + token }), codeRunLogKey: (id, user, repo) => "log:run:" + user + ":" + String(repo || "").toLowerCase() + ":" + id, codeRunIndexKey: (user, repo) => "code:runs:" + user + ":" + String(repo || "").toLowerCase(), codeRunIndexSave: async (env, user, record) => { const key = "code:runs:" + user + ":" + String(record.repo || "").toLowerCase(); const rows = await env.KV.get(key, "json") || []; const summary = { run_id: record.run_id || record.request_id, request_id: record.request_id, repo: record.repo, project: record.project || record.repo, branch: record.branch || record.ref || "", task_id: record.task_id || record.request_id, head_sha: record.head_sha || "", actions_run_ids: (record.runs || []).map(run => String(run.run_id || "")).filter(id => /^\d+$/.test(id)), head_shas: (record.runs || []).map(run => run.head_sha || "").filter(Boolean), log_key: record.log_key }; await env.KV.put(key, JSON.stringify([summary, ...rows])); return true; }, codeVerifyKey: user => "code:verify:" + user, codeVerifyErrorLines: value => String(value).split(/\r?\n/).filter(Boolean) };
   vm.runInNewContext(phaseSource + '\n' + classSource + '\n' + 'globalThis.TestCodeRunnerDO = CodeRunnerDO;', sandbox);
   return { Runner: sandbox.TestCodeRunnerDO, storage };
 }
@@ -1838,7 +1838,7 @@ test('workbench history loads on tab open and exposes full both Runner state', (
   assert.ok(script.includes('历史记录加载失败'));
 });
 
-test('dynamic workbench repository registry is sourced only from CODE_REPOS and fails closed', () => {
+test('dynamic workbench repository syntax guard does not treat CODE_REPOS as authorization', () => {
   const start = workerSource.indexOf('const codeRepoList = (env) =>');
   const end = workerSource.indexOf('const codePathOk =', start);
   assert.ok(start >= 0 && end > start, 'CODE_REPOS registry guard exists');
@@ -1846,11 +1846,11 @@ test('dynamic workbench repository registry is sourced only from CODE_REPOS and 
   const sandbox = { getKeys: value => String(value || '').split(',').map(x => x.trim()).filter(Boolean) };
   vm.runInNewContext(source + '\nglobalThis.testRepoList = codeRepoList; globalThis.testRepoOk = codeRepoOk;', sandbox);
   assert.deepEqual(Array.from(sandbox.testRepoList({})), [], 'missing CODE_REPOS returns no authorized repositories');
-  assert.equal(sandbox.testRepoOk({}, 'tianxin1300/openmanus-gateway'), false, 'missing CODE_REPOS denies access');
+  assert.equal(sandbox.testRepoOk({}, 'tianxin1300/openmanus-gateway'), true, 'valid repository syntax does not depend on CODE_REPOS');
   const env = { CODE_REPOS: 'tianxin1300/openmanus-gateway, other/second-repo, tianxin1300/openmanus-gateway, invalid' };
   assert.deepEqual(Array.from(sandbox.testRepoList(env)), ['tianxin1300/openmanus-gateway', 'other/second-repo']);
   assert.equal(sandbox.testRepoOk(env, 'OTHER/SECOND-REPO'), true, 'repository matching is case-insensitive');
-  assert.equal(sandbox.testRepoOk(env, 'other/not-authorized'), false, 'unlisted repository is denied');
+  assert.equal(sandbox.testRepoOk(env, 'other/not-authorized'), true, 'GitHub App Installation performs the authorization decision');
   assert.match(workerSource, /path === "\/api\/code\/projects"/, 'authenticated project-list endpoint exists');
   assert.match(frontendSource, /wbApi\("\/api\/code\/projects"/, 'Workbench loads its project list from the Worker');
   assert.match(frontendSource, /const WORKBENCH_PROJECTS = Object\.create\(null\)/, 'Workbench does not maintain a second hard-coded allowlist');
@@ -1942,12 +1942,13 @@ test('chat-to-work: homepage code toggle adds selected project to the actual cha
   assert.equal(JSON.parse(calls[1].init.body).code_mode, undefined, 'normal chat stays on the original path');
 });
 
-test('chat-to-work: Worker routes forced chat messages to the selected CODE_REPOS project without keyword guessing', async () => {
+test('chat-to-work: Worker routes forced chat messages to the selected GitHub App Installation project without keyword guessing', async () => {
   const start = workerSource.indexOf('async function codeChatEntry(');
   const end = workerSource.indexOf('// 前端带 stream:true', start);
   assert.ok(start >= 0 && end > start, 'codeChatEntry implementation must exist');
   const calls = [];
   const sandbox = {
+    codeRepoReadableList: async (_env, user) => user === 'authorized-user' ? { ok: true, repos: ['tianxin1300/openmanus-gateway'] } : { ok: false, status: 403, msg: 'GitHub App Installation 未授权' },
     codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || "")) ? String(value) : "",
     codeNewTaskId: () => "task-test-generated-12345678",
     codeShortcutKind: () => null,
@@ -1976,7 +1977,7 @@ test('chat-to-work: Worker routes forced chat messages to the selected CODE_REPO
     inCode: true, forced: true, project: 'not-allowed/repo', ui: true
   });
   assert.equal(denied.ok, false);
-  assert.match(denied.reply, /CODE_REPOS/);
+  assert.match(denied.reply, /仓库|Installation|项目/);
   assert.equal(calls.length, 1, 'unauthorized project must never reach the editing Agent');
 });
 
