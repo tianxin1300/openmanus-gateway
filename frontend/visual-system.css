@@ -2100,3 +2100,17 @@ a, .bub a, .art-md a {
   color: var(--om-muted) !important;
   font-size: 11px !important;
 }
+
+
+/* The local editor preview identity stays visible without widening the canvas toolbar. */
+#wb-preview-source {
+  min-width: 0;
+  max-width: min(46vw, 480px);
+  flex: 1 1 180px;
+  overflow: hidden;
+  color: var(--om-muted) !important;
+  font-size: 10px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

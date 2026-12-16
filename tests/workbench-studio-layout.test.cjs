@@ -16,7 +16,7 @@ test('Build Studio composes the existing Agent chat, project editor and live pre
   assert.match(html, /function restoreWorkbenchChat\(\)/);
   assert.match(html, /mountWorkbenchChat\(\); setWorkbenchPanel\("chat"\)/);
   assert.match(html, /restoreWorkbenchChat\(\)/);
-  assert.match(html, /aggregator-studio\.css\?v=20261209-buildstudio-1/);
+  assert.match(html, /aggregator-studio\.css\?v=[a-f0-9]{40}/);
   assert.match(css, /grid-template-columns:\s*minmax\(270px,\s*30fr\) minmax\(390px,\s*40fr\) minmax\(300px,\s*30fr\)/);
   assert.match(css, /#wb-main\[data-panel="chat"\] #wb-chat/);
   assert.match(css, /#wb-studio-tabs button\[aria-pressed="true"\]/);

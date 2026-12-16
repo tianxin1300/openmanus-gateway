@@ -218,3 +218,71 @@ test('WB3-MOBILE-020: close control remains reachable after opening workbench', 
     expect(rect.x+rect.width).toBeLessThanOrEqual(await page.evaluate(()=>window.innerWidth)+1);
   });
 });
+
+
+test('WB3-P0-810x1080: production login shell and current static assets render in a real browser', async ({ page }) => {
+  const baseUrl = process.env.PLAYWRIGHT_BASE_URL;
+  if (!baseUrl) throw new Error('PLAYWRIGHT_BASE_URL is required for P0 production rendering checks.');
+  await page.setViewportSize({ width: 810, height: 1080 });
+  const base = new URL(baseUrl);
+  const responses = [];
+  page.on('response', response => {
+    try {
+      if (new URL(response.url()).origin === base.origin) responses.push(response);
+    } catch {}
+  });
+  await gotoReadyPreview(page);
+  await page.waitForFunction(() => {
+    const link = Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
+      .find(item => item.href.includes('visual-system.css'));
+    return !!(link && link.sheet);
+  }, null, { timeout: 15000 });
+
+  const viewport = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+  expect(viewport).toEqual({ width: 810, height: 1080 });
+
+  const visual = await page.evaluate(() => {
+    const style = selector => {
+      const element = document.querySelector(selector);
+      if (!element) return null;
+      const computed = getComputedStyle(element);
+      return {
+        display: computed.display,
+        background: computed.backgroundColor,
+        backgroundImage: computed.backgroundImage,
+        color: computed.color
+      };
+    };
+    return {
+      mask: style('#auth-mask'),
+      card: style('#auth-card'),
+      title: style('.auth-title'),
+      subtitle: style('.auth-sub'),
+      field: style('.auth-field')
+    };
+  });
+  expect(visual.mask).not.toBeNull();
+  expect(visual.mask.display).not.toBe('none');
+  expect(visual.mask.background).toBe('rgb(9, 9, 11)');
+  expect(visual.mask.backgroundImage).toBe('none');
+  expect(visual.card.background).toBe('rgb(24, 24, 27)');
+  expect(visual.title.color).toBe('rgb(244, 244, 245)');
+  expect(visual.subtitle.color).toBe('rgb(161, 161, 170)');
+  expect(visual.field.background).toBe('rgb(36, 36, 40)');
+
+  const rootResponse = responses.find(response => new URL(response.url()).pathname === '/');
+  expect(rootResponse, 'production root HTML response must be observable').toBeTruthy();
+  const rootHeaders = await rootResponse.allHeaders();
+  expect(rootHeaders['cache-control'] || '').toContain('no-cache');
+  expect(rootHeaders['cache-control'] || '').toContain('must-revalidate');
+
+  const assetResponses = responses.filter(response => /\.(?:css|js)$/i.test(new URL(response.url()).pathname));
+  expect(assetResponses.length).toBeGreaterThanOrEqual(9);
+  for (const response of assetResponses) {
+    expect(response.status(), response.url()).toBe(200);
+    const url = new URL(response.url());
+    expect(url.searchParams.get('v') || '', response.url()).toMatch(/^[a-f0-9]{40}$/);
+    const headers = await response.allHeaders();
+    expect(headers['cache-control'] || '', response.url()).toContain('immutable');
+  }
+});

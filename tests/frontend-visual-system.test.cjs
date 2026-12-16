@@ -13,7 +13,7 @@ const tasksJs = fs.readFileSync(path.join(root, 'frontend/tasks.js'), 'utf8');
 const devrunJs = fs.readFileSync(path.join(root, 'frontend/devrun.js'), 'utf8');
 
 test('frontend/index.html loads unified visual-system.css and studio-components.css after aggregator-studio.css', () => {
-  const studioCssIdx = html.indexOf('/aggregator-studio.css?v=20261209-buildstudio-1');
+  const studioCssIdx = html.indexOf('/aggregator-studio.css?v=');
   const visualIdx = html.indexOf('/visual-system.css');
   const compIdx = html.indexOf('/studio-components.css');
   assert.ok(studioCssIdx !== -1, 'aggregator-studio.css link must exist');

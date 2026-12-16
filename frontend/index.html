@@ -738,7 +738,7 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
   #wb-bar button{flex:0 0 auto!important;min-height:32px!important;padding:0 10px!important;font-size:12px!important}
 }
 </style>
-<link rel="stylesheet" href="/aggregator-workspace.css?v=20261209-4">
+<link rel="stylesheet" href="/aggregator-workspace.css?v=3c3e011bd233453a96b71f000eb050bec57c4078">
 
 <style id="om-task-bubble-status-style">
 .assistant .bub .task-live{display:block;margin:12px 0 2px;border:1px solid var(--line,#e5e7eb);border-radius:11px;background:var(--panel,#fff);color:var(--ink,#1f2937);font-size:12px;line-height:1.45;overflow:hidden}
@@ -929,10 +929,10 @@ a,.om-project-dot,.om-current-model{color:#d4d4d8!important}
 <div id="connector-mask" aria-hidden="true"><div id="connector-card" role="dialog" aria-label="连接器"><div class="attach-head"><strong>连接器</strong><button id="connector-x" class="sheet-close" type="button" aria-label="关闭连接器">×</button></div><p class="connector-copy">连接外部服务后，可以把资料库、任务和工具带入对话。</p><div id="connector-items" class="connector-items"><button type="button" data-connector="资料库">▥ <span>资料库</span><em>未连接</em></button><button type="button" data-connector="任务服务">☷ <span>任务服务</span><em>未连接</em></button><button type="button" data-connector="创作工具">✣ <span>创作工具</span><em>未连接</em></button></div></div></div>
 
 <div id="auth-mask" role="dialog" aria-modal="true" aria-label="登录聚合体"><div id="auth-card"><div class="auth-brand"><div class="auth-mark">M</div><div><h1 class="auth-title">登录聚合体</h1><p class="auth-sub">登录后才能使用聊天、历史记录和文件上传</p></div></div><form id="auth-form"><input id="auth-user" class="auth-field" autocomplete="username" placeholder="手机号或邮箱" required><input id="auth-pw" class="auth-field" type="password" autocomplete="current-password" placeholder="密码（至少 6 位）" required><div id="auth-error" class="auth-error" role="alert"></div><div class="auth-actions"><button id="auth-submit" type="submit">登录</button><button id="auth-register" class="sec" type="button">注册账号</button></div></form><div class="auth-switch">账号由聚合体网关管理，Token 仅保存在当前浏览器</div></div></div>
-<script src="/deploy-config.js"></script>
-<script src="/gateway-client.js?v=20261209-1"></script>
-<script src="/workspace-stores.js?v=20261209-4"></script>
-<script src="/workspace-home.js?v=20261216-shared-agent-registry-1"></script>
+<script src="/deploy-config.js?v=d4060b994466c273428d1b6ef1b5c4afa09adb3a"></script>
+<script src="/gateway-client.js?v=45b3fca6f9a74e655f031370f2ea36de60856dbe"></script>
+<script src="/workspace-stores.js?v=861111528a49ce86bfa3b744e90e2e3a43d67055"></script>
+<script src="/workspace-home.js?v=383021a7d0ee51920a93f0439d9ba20ff26b9d94"></script>
 <script>
 const GATEWAY = (typeof window !== "undefined" && window.__OM_WORKBENCH_PREVIEW__ !== true && window.GatewayClient && typeof window.GatewayClient.getBaseUrl === "function")
   ? window.GatewayClient.getBaseUrl()
@@ -6768,7 +6768,7 @@ const bestPlace = (list, q) => {
     <button id="wb-push" class="sec" type="button" title="把已接受文件合并到 main">推</button>
     <button id="wb-discard" class="sec" type="button" title="删除当前项目临时分支，不改 main">丢弃</button>
     <button id="wb-new-branch" class="sec" type="button" title="为当前项目创建新的临时分支" hidden>新建分支</button>
-    <button id="wb-branch-preview" class="sec" type="button" title="构建当前临时分支的独立 Pages 预览">临时预览</button>
+    <button id="wb-branch-preview" class="sec" type="button" title="检查 main 正式来源并打开生产站点；不代表活动分支部署">生产预览</button>
     <button id="wb-both" class="sec" type="button" title="触发 GitHub Actions：前端 build 与 Worker deploy 并行执行，日志收纳在统一运行日志">同时启动</button>
     <button id="wb-local-preview" class="sec" type="button" title="在独立页面打开当前编辑器内容">独立预览</button>
     <button id="wb-open-logs" class="sec" type="button" title="打开 Pages / Worker 运行日志弹窗">运行日志</button>
@@ -6804,10 +6804,11 @@ const bestPlace = (list, q) => {
         <button class="wb-tab" type="button" data-wbtab="run" role="tab" aria-selected="false">Sandbox</button>
         <button class="wb-tab" type="button" data-wbtab="trace" role="tab" aria-selected="false">Trace</button>
         <button class="wb-tab" type="button" data-wbtab="artifacts" role="tab" aria-selected="false">Artifacts</button>
+        <span id="wb-preview-source" class="wb-preview-source" aria-live="polite" title="本地编辑器预览">本地编辑器预览</span>
         <span class="sp"></span>
-        <button id="wb-prev-refresh" class="sec wb-mini" type="button" title="刷新当前画布视图">刷新</button>
+        <button id="wb-prev-refresh" class="sec wb-mini" type="button" title="重新渲染当前编辑器内容的本地预览">刷新</button>
       </div>
-      <iframe id="wb-preview" class="wb-pane on" title="实时预览" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"></iframe>
+      <iframe id="wb-preview" class="wb-pane on" title="编辑器本地实时预览" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"></iframe>
       <div id="wb-res" class="wb-pane"></div>
       <div id="wb-trace" class="wb-pane" aria-label="Agent Trace 与工具策略面板"></div>
       <div id="wb-artifacts" class="wb-pane" aria-label="本次会话产物库"></div>
@@ -7133,8 +7134,8 @@ function updateWorkbenchBranchUI() {
     const supported = !!(activeBranchRecord && (activeBranchRecord.preview_supported || activeBranchRecord.preview_url));
     const previewPending = !!(activeBranchRecord && activeBranchRecord.preview_status === "pending");
     g("wb-branch-preview").disabled = !active || discardRecovery || !supported;
-    g("wb-branch-preview").textContent = previewPending && !activeBranchRecord.preview_url ? "预览部署中…" : (activeBranchRecord && activeBranchRecord.preview_url ? "打开预览" : "临时预览");
-    g("wb-branch-preview").title = discardRecovery ? "当前只允许重试丢弃审计清理" : (previewPending ? "正在等待 Pages Preview 部署与 HTTP 200 验证" : (supported ? "构建或打开当前项目临时分支的 Pages Preview" : "当前仓库尚未配置可验证的预览能力"));
+    g("wb-branch-preview").textContent = previewPending && !activeBranchRecord.preview_url ? "生产预览检查中…" : (activeBranchRecord && activeBranchRecord.preview_url ? "打开生产站点" : "生产预览");
+    g("wb-branch-preview").title = discardRecovery ? "当前只允许重试丢弃审计清理" : (previewPending ? "正在等待 main 正式来源的 Pages 预览部署与 HTTP 200 验证" : (supported ? "检查 main 正式来源并打开生产站点；不代表活动分支部署" : "当前仓库尚未配置可验证的预览能力"));
   }
   if (g("wb-new-branch")) g("wb-new-branch").hidden = active;
 }
@@ -7345,7 +7346,7 @@ async function waitForWorkbenchPreview() {
     activeBranchRecord = current;
     updateWorkbenchBranchUI();
     if (current.preview_status === "ready" && current.preview_url) {
-      say("主站预览已就绪；打开后与聊天页共用登录状态。");
+      say("生产预览已就绪；打开后按生产站点正常认证。");
       return true;
     }
     if (current.preview_status === "failed") {
@@ -7366,7 +7367,7 @@ async function previewWorkbenchBranch() {
     return say("已打开当前主站预览（与聊天页共用登录）。");
   }
   if (activeBranchRecord.preview_status === "pending") {
-    say("预览部署中，正在等待真实部署和验证结果…");
+    say("main 正式来源预览部署中，正在等待真实部署和验证结果…");
     try { await waitForWorkbenchPreview(); }
     catch (error) { say("预览状态检查失败：" + (error.message || String(error)), true); }
     return;
@@ -7374,14 +7375,14 @@ async function previewWorkbenchBranch() {
   try {
     const result = await wbApi("/api/code/branch/preview", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), task_id: activeBranchRecord.task_id || "" }) });
     if (result.preview_url) {
-      say("主站预览检查已触发，已返回同源地址：" + result.preview_url);
+      say("main 正式来源检查已完成，生产站点地址：" + result.preview_url);
       window.open(result.preview_url, "_blank", "noopener");
       return;
     }
     if (result.preview_status === "pending") {
       activeBranchRecord = { ...activeBranchRecord, preview_status: "pending", preview_request_id: result.request_id, preview_url: "" };
       updateWorkbenchBranchUI();
-      say("主站预览检查已启动，等待部署完成与 HTTP 200 验证…");
+      say("main 正式来源检查已启动，等待部署完成与 HTTP 200 验证…");
       await waitForWorkbenchPreview();
       return;
     }
@@ -7535,27 +7536,45 @@ async function initEditor() {
 
 /* ---------------- 实时预览 ---------------- */
 function srcdocOf(code) {
-  // Preview mode is deliberately unauthenticated: never copy the parent token into the sandbox.
-  const previewMode = '<script>window.__OM_WORKBENCH_PREVIEW__=true;<\/script><style id="om-workbench-preview-mode">#auth-mask{display:none!important}</style>';
+  // Local preview uses the same Pages deployment origin for relative CSS/JS/images/fonts.
+  // The sandbox remains opaque-origin and receives no parent token or same-origin permission.
+  const previewBaseOrigin = /^https?:$/.test(location.protocol) && location.origin !== "null"
+    ? location.origin
+    : "https://zhineng-et5.pages.dev";
+  const previewBaseHref = previewBaseOrigin.replace(/[&"<>]/g, "");
+  const baseTag = '<base href="' + previewBaseHref + '/">';
+  const previewMode = '<script>window.__OM_WORKBENCH_PREVIEW__=true;window.__OM_WORKBENCH_PREVIEW_BASE_ORIGIN__=' + JSON.stringify(previewBaseOrigin) + ';(function(){var nativeFetch=window.fetch.bind(window);window.fetch=function(input,init){var raw=typeof input==="string"?input:(input&&input.url)||String(input||"");var target;try{target=new URL(raw,window.__OM_WORKBENCH_PREVIEW_BASE_ORIGIN__+"/");}catch(error){return Promise.reject(error);}var blockedHost=/^(?:openmanus-gateway|my-github-mcp)\.tianxinyuan881\.workers\.dev$/i.test(target.hostname);var blockedPath=/^\/(?:api(?:\/|$)|agg(?:\/|$)|v1(?:\/|$)|health(?:\/|$)|login(?:\/|$)|register(?:\/|$)|debug(?:\/|$)|openmanus_tools\.(?:yaml|yml)$)/.test(target.pathname);if(blockedHost||(target.origin===window.__OM_WORKBENCH_PREVIEW_BASE_ORIGIN__&&blockedPath)){return Promise.resolve(new Response(JSON.stringify({ok:false,error:"preview_api_unavailable",message:"本地预览不连接生产 Gateway 或 GitHub MCP"}),{status:503,headers:{"Content-Type":"application/json"}}));}return nativeFetch(input,init);};})();<\/script><style id="om-workbench-preview-mode">#auth-mask{display:none!important}</style>';
   const probe = (typeof ART_PROBE === "string") ? ART_PROBE : "";
-  const injected = previewMode + probe;
+  const injected = baseTag + previewMode + probe;
   const m = /<head[^>]*>/i.exec(code);
   if (!m) return injected + code;
   const at = m.index + m[0].length;
   return code.slice(0, at) + injected + code.slice(at);
 }
+function updateWorkbenchPreviewSource() {
+  const meta = g("wb-preview-source");
+  if (!meta) return;
+  const repo = typeof workbenchRepoFull === "function" ? workbenchRepoFull() : (REPO.owner + "/" + REPO.repo);
+  const branch = String(REPO.branch || "main");
+  const shortSha = curSha ? String(curSha).slice(0, 12) : "无 SHA";
+  const state = dirty ? "未保存 · 基于 " : "已读取 · ";
+  const label = "本地编辑器预览 · " + repo + "@" + branch + " · " + FILE + " · " + state + shortSha;
+  meta.textContent = label;
+  meta.title = label + (curSha ? " · 完整 Blob SHA: " + curSha : "");
+}
 function renderPreview() {
   if (!ed) return;
+  updateWorkbenchPreviewSource();
   const code = String(ed.get() || "");
   if (!code.trim()) {
-    g("wb-preview").srcdoc = "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{height:100%;margin:0}body{display:grid;place-items:center;background:#f8f9fc;color:#98a2b3;font:13px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}</style><body>暂无预览</body></html>";
+    g("wb-preview").srcdoc = "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{height:100%;margin:0}body{display:grid;place-items:center;background:#09090b;color:#a1a1aa;font:13px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}</style><body>暂无预览</body></html>";
     syncLocalTaskPreview();
     return;
   }
   if (/\.html?$/i.test(FILE)) g("wb-preview").srcdoc = srcdocOf(code);
   else {
     const escaped = code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-    g("wb-preview").srcdoc = "<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{margin:0;padding:14px;background:#171c25;color:#e5eaf2}pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font:12px/1.6 ui-monospace,monospace}</style><pre>" + escaped + "</pre>";
+    g("wb-preview").srcdoc = "<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{margin:0;padding:14px;background:#09090b;color:#f4f4f5}pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font:12px/1.6 ui-monospace,monospace}</style><pre>" + escaped + "</pre>";
   }
   syncLocalTaskPreview();
 }
@@ -8575,8 +8594,8 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 })();
 })();
 </script>
-<script src="studio.js?v=20261216-shared-main-preview-1"></script>
-<link rel="stylesheet" href="/aggregator-studio.css?v=20261209-buildstudio-1&rev=5">
-<link rel="stylesheet" href="/visual-system.css?v=20261216-workbench-github1">
-<link rel="stylesheet" href="/studio-components.css?v=20261216-unified-dark-1">
+<script src="/studio.js?v=8400ddc31b249d721990cb7e9ccb7db5204159bb"></script>
+<link rel="stylesheet" href="/aggregator-studio.css?v=4500f6e2470459b181d81bfc0f55c2a1ca7439fd">
+<link rel="stylesheet" href="/visual-system.css?v=4c3f30756098d41eb3f92d8b812d86bd1d61a829">
+<link rel="stylesheet" href="/studio-components.css?v=380df67ef67d930e3039bac7897d98e109cb1b3c">
 </body></html>

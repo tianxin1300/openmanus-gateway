@@ -15,7 +15,7 @@ test('Workbench srcdoc preview is explicitly unauthenticated and hides the login
   assert.ok(start >= 0 && end > start);
   const source = html.slice(start, end);
   assert.match(source, /__OM_WORKBENCH_PREVIEW__=true/);
-  assert.ok(source.includes("true;<\\/script>"), "preview bootstrap must close its injected script tag");
+  assert.ok(source.includes("<\\/script>"), "preview bootstrap must close its injected script tag");
   assert.match(source, /#auth-mask\{display:none!important\}/);
   const iframe = html.match(/<iframe[^>]*id="wb-preview"[^>]*>/)?.[0] || '';
   assert.match(iframe, /sandbox=/);
@@ -51,4 +51,20 @@ test('Build Studio labels the canonical preview accurately and does not expose a
   assert.match(studio, /当前线上预览 · 共用登录/);
   assert.doesNotMatch(studio, /临时预览 · 当前分支/);
   assert.doesNotMatch(studio, /正式预览 · main/);
+});
+
+
+test('Workbench srcdoc pins relative assets to the current Pages deployment and blocks API egress', () => {
+  const start = html.indexOf('function srcdocOf(code)');
+  const end = html.indexOf('function updateWorkbenchPreviewSource()', start);
+  assert.ok(start >= 0 && end > start);
+  const source = html.slice(start, end);
+  assert.match(source, /<base href=/);
+  assert.match(source, /location\.origin/);
+  assert.match(source, /__OM_WORKBENCH_PREVIEW_BASE_ORIGIN__/);
+  assert.match(source, /openmanus-gateway/);
+  assert.match(source, /my-github-mcp/);
+  assert.match(source, /preview_api_unavailable/);
+  assert.match(source, /status:503/);
+  assert.doesNotMatch(source, /allow-same-origin/);
 });

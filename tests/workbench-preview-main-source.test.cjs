@@ -24,3 +24,10 @@ test('Workbench Pages preview always checks out latest main source, never the te
   assert.match(current, /record\.preview_status === "pending"[\s\S]*?codeWorkbenchPagesPreviewRefresh\(env, record\)/);
   assert.doesNotMatch(current, /!options\.readOnly && record\.preview_request_id/);
 });
+
+
+test('Workbench labels the main-only Pages check as production preview, not active-branch preview', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'index.html'), 'utf8');
+  assert.match(html, /id="wb-branch-preview"[^>]*>生产预览/);
+  assert.match(html, /检查 main 正式来源并打开生产站点；不代表活动分支部署/);
+});
