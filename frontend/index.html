@@ -762,7 +762,7 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 .assistant .bub .task-live-detail{min-width:0;overflow-wrap:anywhere}
 .assistant .bub .task-live-detail small{display:block;color:var(--muted,#6b7280);margin-top:2px}
 .assistant .bub .task-live-warning{padding:7px 0;color:#a16207}
-@media(prefers-color-scheme:dark){.assistant .bub .task-live[data-state="warning"]{background:#422006;color:#fde68a;border-color:#a16207}.assistant .bub .task-live[data-state="warning"] .task-live-detail small{color:#fcd34d}}
+@media(prefers-color-scheme:dark){.assistant .bub .task-live[data-state="warning"]{background:#422006;color:#fde68a;border-color:#a16207}.assistant .bub .task-live[data-state="warning"] .task-live-text{color:#fde68a!important}.assistant .bub .task-live[data-state="warning"] .task-live-detail small{color:#fcd34d}}
 @media(max-width:600px){.assistant .bub .task-live{margin-top:10px}.assistant .bub .task-live-trigger{min-height:44px;padding:9px 10px}.assistant .bub .task-live-panel{max-height:38vh}}
 </style>
 </head>
@@ -2480,7 +2480,7 @@ async function readSSE(r, onDelta, extra = {}, onTaskEvent = () => {}) {
 }
 async function requestReply(c, am) {
   const taskMessage = c.msgs[c.msgs.indexOf(am) - 1] || {};
-  const targetMatch = String(taskMessage.text || "").match(/(?:不少于|至少|目标|约|大约|写到|写一篇|写出|完成)?\s*(\d{3,5})\s*(?:字|汉字|字符)/);
+  const targetMatch = String(taskMessage.text || "").match(/(?:不少于|至少|目标|约|大约|写到|写一篇|写出|完成)?\s*(\d{3,5})\s*(?:个)?\s*(?:字|汉字|字符)/);
   const targetChars = targetMatch ? Number(targetMatch[1]) : 0;
   am.taskStatus = {state:"running",summary:"任务已提交，等待服务器状态…",events:[],expanded:false,warning:false,chars:0,provider:"",model:""};
   const messages = buildMessages(c, am);
