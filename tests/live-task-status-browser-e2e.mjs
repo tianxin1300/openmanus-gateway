@@ -19,7 +19,7 @@ if (!testToken || !historyToken) {
   process.exit(78);
 }
 
-const prompt = "请用中文写一篇完整文章，主题是“普通人如何建立可靠的数字工作系统”。正文尽可能完整，建议约3500字，必须包含目标管理、知识整理、任务执行、自动化边界、隐私安全、风险控制、实践步骤和结论。只输出正文，不要说明字数，不要输出额外说明。不要为了达到字数重复、补写或拼接内容。";
+const prompt = "请直接在聊天对话正文中，用中文详细交流：普通人如何建立可靠的数字工作系统。请给出充分解释、具体场景和可执行步骤，内容尽可能完整，建议约3500字。必须覆盖目标管理、知识整理、任务执行、自动化边界、隐私安全、风险控制和日常实践。注意：这是普通聊天回答，不是文件、报告、论文或其他可交付文档；不要创建文件，不要输出任何 artifact 块、文件名或文件类型标记，不要使用代码围栏。直接把完整回答显示在当前聊天气泡中。不要为了达到字数重复、补写或拼接内容。";
 // Forward the browser's real authenticated request to the production Worker. Pause only the
 // transport after the first real task_created event so the 30-second idle indicator is observable;
 // no SSE event is fabricated or altered.
