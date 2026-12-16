@@ -1806,6 +1806,7 @@ function createTaskStatusUI(m) {
     const events = Array.isArray(state.events) ? state.events : [];
     events.forEach((item, index) => {
       const row = document.createElement("div"); row.className = "task-live-event";
+      if (item.serverTime) row.dataset.serverTime = item.serverTime;
       const check = document.createElement("span"); check.className = "task-live-check";
       const failed = /^(model_error|model_timeout|task_failed)$/.test(item.status || "");
       const completed = index < events.length - 1 || state.state === "done";
@@ -1816,6 +1817,7 @@ function createTaskStatusUI(m) {
       detail.appendChild(small); row.append(check, tm, detail); panel.appendChild(row);
     });
     if (state.warning) { const warning = document.createElement("div"); warning.className = "task-live-warning"; warning.textContent = "超过 30 秒无进展，任务可能已卡住；仍在等待服务器事件。"; panel.appendChild(warning); }
+    if (state.expanded) requestAnimationFrame(() => { panel.scrollTop = panel.scrollHeight; });
   };
   trigger.addEventListener("click", () => { state.expanded = !state.expanded; refresh(); });
   root.append(trigger, panel); refresh();
@@ -2517,17 +2519,21 @@ async function requestReply(c, am) {
     if (e && e.task_id && e.task_id !== chatTaskId) return;
     taskLastEventAt = Date.now(); taskStatus.warning = false;
     if (type === "task_done" || type === "task_failed") { taskTerminal = true; if (taskWatch) clearInterval(taskWatch); }
+    if (type === "task_done") taskStatus.expanded = true;
     const label = taskEventLabel(type, e || {});
     if (type === "model_retry" || type === "model_timeout" || type === "model_error") taskState = "retry";
     else if (type === "task_failed") taskState = "failed";
     else if (type === "task_done") taskState = "done";
     else taskState = "running";
-    const stamp = e && e.server_time ? new Date(e.server_time) : new Date();
+    const serverTime = e && typeof e.server_time === "string" && Number.isFinite(Date.parse(e.server_time)) ? e.server_time : "";
+    const stamp = serverTime ? new Date(serverTime) : null;
+    const eventTime = stamp ? stamp.toLocaleTimeString("zh-CN",{hour12:false}) : "服务器时间缺失";
+    if (type === "task_done") taskStatus.completedServerTime = serverTime || null;
     const chars = Number(e && (e.chars_written || e.total_chars || e.chars) || taskStatus.chars || 0);
     if (type === "model_start") { taskStatus.provider = e.provider || ""; taskStatus.model = e.model || ""; }
     if (chars) taskStatus.chars = chars;
     taskStatus.state = taskState; taskStatus.summary = label;
-    taskStatus.events.push({time:stamp.toLocaleTimeString("zh-CN",{hour12:false}),label,provider:e.provider||"",model:e.model||"",status:type,chars});
+    taskStatus.events.push({time:eventTime,serverTime:serverTime || null,label,provider:e.provider||"",model:e.model||"",status:type,chars});
     if (taskStatus.events.length > 200) taskStatus.events.shift();
     refreshTaskUI();
   };
@@ -2627,7 +2633,11 @@ async function requestReply(c, am) {
     const finalChars = Array.from(String(am.text || "")).length;
     taskStatus.state = "done"; taskStatus.warning = false; taskStatus.chars = finalChars;
     taskStatus.summary = "任务完成，共 " + finalChars + (targetChars ? " / " + targetChars : "") + " 字";
-    if (!taskStatus.events.some(item => item.status === "task_done")) taskStatus.events.push({time:new Date().toLocaleTimeString("zh-CN",{hour12:false}),label:taskStatus.summary,status:"task_done",chars:finalChars});
+    if (!taskStatus.events.some(item => item.status === "task_done")) {
+      taskStatus.expanded = true;
+      taskStatus.completedServerTime = null;
+      taskStatus.events.push({time:"服务器完成时间缺失",serverTime:null,label:taskStatus.summary,status:"task_done",chars:finalChars});
+    }
   } else {
     taskStatus.state = "failed"; taskStatus.summary = am.stopped ? "任务已停止，已保留 " + Array.from(String(am.text || "")).length + " 字" : "任务失败：" + String(am.text || "").slice(-100);
   }
