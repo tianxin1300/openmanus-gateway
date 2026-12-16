@@ -5923,7 +5923,7 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
 
 // ================= v34 连接器（权威组 / 官方接口 / 参考组）=================
 // 原则：每条结果必须带链接，没有链接就丢掉（= 没查到）；不编数据；网页搜索只给标题+链接+摘要，不抄全文。
-// 不碰：登录、GH_PAT / HF_TOKEN / BAIDU_MAP_AK 的值（只读取，不改）。
+// 不碰：登录、HF_TOKEN / BAIDU_MAP_AK 的值（只读取，不改）。
 const C_UA = "Mozilla/5.0 (compatible; OpenManusGateway/1.0; +https://github.com)";
 const cEu = encodeURIComponent;
 const cCl = (s, n = 200) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
@@ -12998,7 +12998,8 @@ async function handle(request, env, ctx) {
     if (path === "/api/connectors" && request.method === "GET") {
       const user = await userFromReq(request, env, url);
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      return json({ ok: true, connectors: [{id:"search", name:"搜索 DuckDuckGo", status:"connected"}, {id:"wiki", name:"百科 Wikipedia", status:"connected"}, {id:"fetch", name:"抓链接", status:"connected"}, {id:"github", name:"GitHub 仓库搜索", status: String(env.GH_PAT||"").trim() ? "connected" : "not_configured"}, {id:"figma", name:"Figma 设计稿", status: String(env.FIGMA_TOKEN||"").trim() ? "connected" : "not_configured"}, {id:"screenshot", name:"网页截图", status:"connected"}, {id:"feishu", name:"飞书文档", status: feishuHasEnv(env) ? "connected" : "not_configured", note: "仅检查变量是否配置，不代表 token 能拿到、文档能读；真实状态看 /debug 里的 feishu"}, ...Object.entries(CONNECTORS).map(([id, c]) => ({ id, name: c.name, group: c.group, status: id === "tencentmap" ? (String(env.TENCENT_MAP_KEY || "").trim() && String(env.TENCENT_MAP_SK || "").trim() ? "connected" : "not_configured") : c.env ? (String(env[c.env] || "").trim() ? "connected" : "not_configured") : "connected", ...(c.remind ? { remind: c.remind } : {}), ...(c.label ? { label: c.label } : c.group === "reference" ? { label: "网页搜索，非官方数据" } : c.web ? { label: "网页搜索，仅限官方域名" } : {}) }))], groups: CONN_GROUPS });
+      const githubStatus = await githubAppAccess(env, user);
+      return json({ ok: true, connectors: [{id:"search", name:"搜索 DuckDuckGo", status:"connected"}, {id:"wiki", name:"百科 Wikipedia", status:"connected"}, {id:"fetch", name:"抓链接", status:"connected"}, {id:"github", name:"GitHub 仓库搜索", status: githubStatus.ok ? "connected" : "not_configured", ...(githubStatus.ok ? { account: githubStatus.account.login, repositories: githubStatus.repositories.length } : {}) }, {id:"figma", name:"Figma 设计稿", status: String(env.FIGMA_TOKEN||"").trim() ? "connected" : "not_configured"}, {id:"screenshot", name:"网页截图", status:"connected"}, {id:"feishu", name:"飞书文档", status: feishuHasEnv(env) ? "connected" : "not_configured", note: "仅检查变量是否配置，不代表 token 能拿到、文档能读；真实状态看 /debug 里的 feishu"}, ...Object.entries(CONNECTORS).map(([id, c]) => ({ id, name: c.name, group: c.group, status: id === "github" ? (githubStatus.ok ? "connected" : "not_configured") : id === "tencentmap" ? (String(env.TENCENT_MAP_KEY || "").trim() && String(env.TENCENT_MAP_SK || "").trim() ? "connected" : "not_configured") : c.env ? (String(env[c.env] || "").trim() ? "connected" : "not_configured") : "connected", ...(c.remind ? { remind: c.remind } : {}), ...(c.label ? { label: c.label } : c.group === "reference" ? { label: "网页搜索，非官方数据" } : c.web ? { label: "网页搜索，仅限官方域名" } : {}) }))], groups: CONN_GROUPS });
     }
 
 
@@ -13373,33 +13374,23 @@ async function handle(request, env, ctx) {
 
     // ---- GitHub 连接器：真调 GitHub API，不编数据 ----
     if (path === "/api/connectors/github/execute" && request.method === "POST") {
-      const b = await request.json().catch(()=>({}));
-      const user = await userFromReq(request, env, url, String(b.token||""));
+      const b = await request.json().catch(() => ({}));
+      const user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const q = String(b.q||b.query||"openmanus");
-      const pat = String(env.GH_PAT||"").trim();
-      if (!pat) return json({ ok: false, msg: "GH_PAT 没有配置，GitHub 连接器没调通" }, 500);
-      try {
-        const r = await fetch(`https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&per_page=5`, { headers: { Authorization: "Bearer "+pat, Accept: "application/vnd.github+json", "User-Agent": "OpenManus" }, redirect: "error", signal: T(10000) });
-        if (!r.ok) return json({ ok: false, msg: "GitHub API 返回 "+r.status+"，GitHub 连接器没调通" }, 502);
-        const j = await r.json();
-        const results = (j.items||[]).map(x=>({ full_name: x.full_name, description: x.description, stars: x.stargazers_count, forks: x.forks_count, language: x.language, url: x.html_url }));
-        return json({ ok: true, query: q, total: j.total_count, results, source: "github-api" });
-      } catch(e) { return json({ ok: false, msg: "GitHub 连接器没调通："+e.message }, 502); }
+      const access = await githubAppAccess(env, user);
+      if (!access.ok) return json({ ok: false, msg: access.msg || "GitHub App 尚未连接" }, access.status || 403);
+      const q = String(b.q || b.query || "openmanus").slice(0, 200);
+      const found = githubRepoSearchResults(access.repositories, q);
+      return json({ ok: true, query: q, total: found.total, results: found.results, source: "github_app_installation", account: access.account.login });
     }
     if (path === "/api/connectors/github/execute" && request.method === "GET") {
       const user = await userFromReq(request, env, url);
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const q = String(url.searchParams.get("q")||"openmanus");
-      const pat = String(env.GH_PAT||"").trim();
-      if (!pat) return json({ ok: false, msg: "GH_PAT 没有配置，GitHub 连接器没调通" }, 500);
-      try {
-        const r = await fetch(`https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&per_page=5`, { headers: { Authorization: "Bearer "+pat, Accept: "application/vnd.github+json", "User-Agent": "OpenManus" }, redirect: "error", signal: T(10000) });
-        if (!r.ok) return json({ ok: false, msg: "GitHub API 返回 "+r.status } , 502);
-        const j = await r.json();
-        const results = (j.items||[]).map(x=>({ full_name: x.full_name, description: x.description, stars: x.stargazers_count, forks: x.forks_count, language: x.language, url: x.html_url }));
-        return json({ ok: true, query: q, total: j.total_count, results, source: "github-api" });
-      } catch(e) { return json({ ok: false, msg: "GitHub 连接器没调通："+e.message }, 502); }
+      const access = await githubAppAccess(env, user);
+      if (!access.ok) return json({ ok: false, msg: access.msg || "GitHub App 尚未连接" }, access.status || 403);
+      const q = String(url.searchParams.get("q") || "openmanus").slice(0, 200);
+      const found = githubRepoSearchResults(access.repositories, q);
+      return json({ ok: true, query: q, total: found.total, results: found.results, source: "github_app_installation", account: access.account.login });
     }
 
     // ---- v24 Figma 连接器：读文件结构和文字（不是截图）----
@@ -14339,23 +14330,17 @@ async function handle(request, env, ctx) {
           // v23：只拦“短消息、没带附件”的搜索意图。前端会把附件全文拼进消息，长文档里提到 GitHub 不该被劫持。
           const isGithubQ = lastText.length <= 200 && !/【文件[:：]/.test(lastText) && /github/i.test(lastText) && /(搜|查|找|仓库|repo)/i.test(lastText);
           if (isGithubQ) {
-            const pat = String(env.GH_PAT||"").trim();
-            if (!pat) { await emit("GitHub 连接器没调通：GH_PAT 没有配置，请先在 Cloudflare 里配 GH_PAT"); }
+            const access = await githubAppAccess(env, lmUser);
+            if (!access.ok) await emit("GitHub 未连接：请先在聊天页连接 GitHub App；开发台与聊天页共用这一个授权。");
             else {
               try {
-                const m = lastText.match(/(?:openmanus|[a-zA-Z0-9_\-\.\/]+)/i);
-                // 取 openmanus 或用户说的关键词，默认 openmanus
-                const q = /openmanus/i.test(lastText) ? "openmanus" : (lastText.split(/\s+/).filter(w=>w.length>2 && !/github|搜|查|找|仓库|帮我|一下/i.test(w))[0]||"openmanus");
-                const r = await fetch(`https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&per_page=5`, { headers: { Authorization: "Bearer "+pat, Accept: "application/vnd.github+json", "User-Agent": "OpenManus" }, redirect: "error", signal: T(10000) });
-                if (!r.ok) { await emit(`GitHub 连接器没调通：GitHub API 返回 ${r.status}`); }
-                else {
-                  const j = await r.json();
-                  const lines = (j.items||[]).map((x,i)=>`${i+1}. ${x.full_name} ★${x.stargazers_count} | ${x.language||""} | ${x.description||""}\n   ${x.html_url}`).join("\n\n");
-                  await emit(`在 GitHub 上搜 “${q}”，共找到 ${j.total_count} 个，取前 5 个（真调 GitHub API，不是编的）：\n\n${lines||"没找到"}`);
-                }
-              } catch(e) { await emit("GitHub 连接器没调通："+e.message); }
+                const q = /openmanus/i.test(lastText) ? "openmanus" : (lastText.split(/\\s+/).filter(w => w.length > 2 && !/github|搜|查|找|仓库|帮我|一下/i.test(w))[0] || "openmanus");
+                const found = githubRepoSearchResults(access.repositories, q);
+                const lines = found.results.map((x,i) => `${i+1}. ${x.full_name} ★${x.stars} | ${x.language || ""} | ${x.description || ""}\\n   ${x.url}`).join("\\n\\n");
+                await emit(`在 GitHub 已授权仓库中搜索“${q}”（账号 @${access.account.login}），找到 ${found.total} 个，取前 5 个：\\n\\n${lines || "当前 Installation 授权仓库中没有匹配项"}`);
+              } catch (e) { await emit("GitHub 连接器没调通：" + e.message); }
             }
-            if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
+            if (wantStream) await write("data: [DONE]\\n\\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
             clearInterval(ping); return;
           }
           // v90：选了“Dify Agent”：整句话交给 Dify 主 Agent（它自己决定用搜索 / 待办 / 收藏 / 翻译 / 地图），对话上下文由 Dify 按会话保存
