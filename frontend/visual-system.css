@@ -1207,82 +1207,213 @@ a, .bub a, .art-md a {
   color: var(--om-ink) !important;
 }
 
-/* 「+ 添加到对话」内部卡片与列表完全统一 */
-.media-tile {
+/* 「添加到对话」内容区：只作用于此弹窗，不污染其他页面组件 */
+#attach-sheet {
+  width: min(620px, 100%) !important;
+  max-height: min(84dvh, 780px) !important;
+  padding: 14px 20px calc(18px + env(safe-area-inset-bottom)) !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+
+#attach-sheet .attach-head {
+  min-height: 44px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--om-border);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+#attach-sheet .media-row {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+
+#attach-sheet .media-tile {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 2px 11px;
+  min-height: 68px;
+  padding: 12px;
+  border: 1px solid var(--om-border);
+  border-radius: 14px;
+  background: var(--om-surface-2);
+  color: var(--om-ink);
+  text-align: left;
+  box-shadow: none;
+  transition: background .16s ease, border-color .16s ease;
+}
+
+#attach-sheet .media-tile:hover {
+  background: var(--om-surface-3);
+  border-color: var(--om-border-strong);
+  box-shadow: none;
+}
+
+#attach-sheet .media-tile > span {
+  grid-row: 1 / 3;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--om-surface-3);
+  color: var(--om-ink);
+  font-size: 16px;
+}
+
+#attach-sheet .media-tile b {
+  align-self: end;
+  color: var(--om-ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+#attach-sheet .media-tile small {
+  align-self: start;
+  width: auto;
+  padding: 0;
+  color: var(--om-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+#attach-sheet .sheet-list {
+  display: grid;
+  gap: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--om-border);
+}
+
+#attach-sheet .sheet-list button {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  align-items: center;
+  min-height: 54px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--om-ink);
+  text-align: left;
+  box-shadow: none;
+  transition: background .16s ease;
+}
+
+#attach-sheet .sheet-list button:hover {
+  background: var(--om-surface-2);
+  color: var(--om-ink);
+  box-shadow: none;
+}
+
+#attach-sheet .sheet-list button > span {
+  grid-row: 1 / 3;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--om-surface-2);
+  color: var(--om-muted);
+  font-size: 15px;
+}
+
+#attach-sheet .sheet-list button b {
+  align-self: end;
+  color: var(--om-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#attach-sheet .sheet-list button small {
+  align-self: start;
+  margin-top: 2px;
+  color: var(--om-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+#attach-sheet .create-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--om-border);
+}
+
+#attach-sheet .create-grid button {
+  display: flex;
+  min-width: 0;
+  min-height: 66px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 5px;
+  border: 1px solid var(--om-border);
+  border-radius: 11px;
+  background: var(--om-surface-2);
+  color: var(--om-ink);
+  font-size: 11px;
+  font-weight: 550;
+  box-shadow: none;
+  transition: background .16s ease, border-color .16s ease;
+}
+
+#attach-sheet .create-grid button:hover {
+  background: var(--om-surface-3);
+  border-color: var(--om-border-strong);
+  color: var(--om-ink);
+  box-shadow: none;
+}
+
+#attach-sheet .create-grid button > span {
+  color: var(--om-muted);
+  font-size: 17px;
+  line-height: 1;
+}
+
+#attach-sheet .create-grid.flash {
+  outline: 2px solid var(--om-border-strong);
+}
+
+@media (max-width: 560px) {
+  #attach-sheet {
+    padding: 12px 14px calc(16px + env(safe-area-inset-bottom)) !important;
+  }
+
+  #attach-sheet .create-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+#connector-items button {
   background: var(--om-surface-2) !important;
   border: 1px solid var(--om-border-strong) !important;
   color: var(--om-ink) !important;
   box-shadow: none !important;
 }
 
-.media-tile:hover {
-  background: var(--om-surface-3) !important;
-  border-color: var(--om-muted) !important;
-}
-
-.media-tile span {
-  background: var(--om-surface-3) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border) !important;
-}
-
-.media-tile b,
-.sheet-list button b {
-  color: var(--om-ink) !important;
-}
-
-.media-tile small,
-.sheet-list button small,
-.connector-copy,
-.connector-items em,
-.connector-items .conn-group small {
-  color: var(--om-muted) !important;
-}
-
-.sheet-list,
-.create-grid,
-#atg-opts {
-  border-top: 1px solid var(--om-border) !important;
-}
-
-.sheet-list button {
-  background: transparent !important;
-  color: var(--om-ink) !important;
-}
-
-.sheet-list button:hover {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
-}
-
-.sheet-list button > span {
-  background: var(--om-surface-2) !important;
-  color: var(--om-muted) !important;
-  border: 1px solid var(--om-border) !important;
-}
-
-.create-grid button,
-.connector-items button {
-  background: var(--om-surface-2) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
-  box-shadow: none !important;
-}
-
-.create-grid button:hover,
-.connector-items button:hover {
+#connector-items button:hover {
   background: var(--om-surface-3) !important;
   border-color: var(--om-muted) !important;
   color: var(--om-ink) !important;
-}
-
-.create-grid.flash {
-  outline: 2px solid var(--om-border-strong) !important;
 }
 
 .connector-items .conn-group,
 #atg-opts label {
   color: var(--om-ink) !important;
+}
+
+#atg-opts {
+  border-top: 1px solid var(--om-border) !important;
 }
 
 #atg-opts input {
