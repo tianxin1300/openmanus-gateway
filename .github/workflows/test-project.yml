@@ -12,7 +12,7 @@ on:
       ref:
         description: "Authorized same-repository branch to validate"
         required: true
-        default: fix/p0-agent-execution-chain
+        default: fix/p0-workbench-preview-cache-20261217
         type: string
       authorize_l4:
         description: "Explicitly authorize isolated Pages/browser L4 for this run"
