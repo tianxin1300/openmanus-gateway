@@ -53,6 +53,7 @@ test("the collapsed GitHub repository label toggles the picker open and closed",
 test("composer toolbar controls share a fixed visual height and truncate long labels", () => {
   assert.match(styles, /\.composer-toolbar > button[\s\S]*?height:\s*30px/);
   assert.match(styles, /\.composer-actions > button[\s\S]*?text-overflow:\s*ellipsis/);
+  assert.match(styles, /\.composer-toolbar \.intent-router-controls > button[\s\S]*?#intent-mode-switch > button/);
   assert.match(styles, /white-space:\s*nowrap/);
   assert.match(styles, /#om-github-connect \.om-github-count-badge[\s\S]*?border-radius:\s*50%/);
   assert.match(studio, /el\("span", "om-github-button-text", ghAppConnected \? "GitHub 仓库"/);
