@@ -795,7 +795,7 @@
   color-scheme: dark !important;
   --canvas:#121214 !important; --panel:#1c1c1e !important; --ink:#f4f4f5 !important;
   --muted:#a1a1aa !important; --line:#27272a !important; --nav:#18181b !important;
-  --om-bg:#121214 !important; --om-surface:#1c1c1e !important; --om-surface-2:#242428 !important;
+  --om-bg:#09090b !important; --om-surface:#1c1c1e !important; --om-surface-2:#242428 !important;
   --om-surface-3:#2c2c2e !important; --om-ink:#f4f4f5 !important; --om-muted:#a1a1aa !important;
   --om-border:#27272a !important; --om-border-strong:#3a3a3c !important;
   --om-btn-primary-bg:#2c2c2e !important; --om-btn-primary-ink:#ffffff !important;
