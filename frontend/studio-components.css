@@ -702,64 +702,37 @@
 }
 
 
-/* Final iPad toolbar contract: hidden empty project selector must not render;
-   Direct/Plan active state stays neutral, never white. */
+/* Final iPad toolbar contract: hidden empty project selector must not render. */
 #om-code-project[hidden] {
   display: none !important;
 }
 
-.composer-toolbar #intent-mode-switch {
-  border-radius: 9px !important;
+/* Direct/Plan share the neutral composer-control surface; only aria-pressed marks selection. */
+#composer-toolbar #intent-mode-switch {
+  border: 1px solid var(--om-border-strong) !important;
+  border-radius: 10px !important;
+  padding: 2px !important;
+  background: var(--om-surface-2) !important;
 }
 
-.composer-toolbar #intent-mode-switch > button {
+#composer-toolbar #intent-mode-switch > button {
+  box-sizing: border-box !important;
   height: 30px !important;
   min-height: 30px !important;
   max-height: 30px !important;
-  border-radius: 9px !important;
-  background: #f3f4f6 !important;
-  border: 1px solid #e5e7eb !important;
-  color: #6b7280 !important;
-  font-size: 12px !important;
+  padding: 0 10px !important;
+  border: 1px solid var(--om-border-strong) !important;
+  border-radius: 8px !important;
+  background: var(--om-surface-2) !important;
+  color: var(--om-ink) !important;
   box-shadow: none !important;
 }
 
-.composer-toolbar #intent-mode-switch > button[aria-pressed="true"],
-.composer-toolbar #intent-mode-switch > button:hover,
-.composer-toolbar #intent-mode-switch > button:active {
-  background: #e5e7eb !important;
-  border-color: #d1d5db !important;
-  color: #4b5563 !important;
-  box-shadow: none !important;
+#composer-toolbar #intent-mode-switch > button[aria-pressed="true"] {
+  background: var(--om-surface-3) !important;
+  border-color: var(--om-muted) !important;
+  color: var(--om-ink) !important;
 }
-
-
-
-.composer-toolbar #intent-mode-switch {
-  border-radius: 9px !important;
-}
-
-.composer-toolbar #intent-mode-switch > button {
-  height: 30px !important;
-  min-height: 30px !important;
-  max-height: 30px !important;
-  border-radius: 9px !important;
-  background: #f3f4f6 !important;
-  border: 1px solid #e5e7eb !important;
-  color: #6b7280 !important;
-  font-size: 12px !important;
-  box-shadow: none !important;
-}
-
-.composer-toolbar #intent-mode-switch > button[aria-pressed="true"],
-.composer-toolbar #intent-mode-switch > button:hover,
-.composer-toolbar #intent-mode-switch > button:active {
-  background: #e5e7eb !important;
-  border-color: #d1d5db !important;
-  color: #4b5563 !important;
-  box-shadow: none !important;
-}
-
 
 /* iPad composer toolbar: keep controls intact and make the row swipe horizontally. */
 #composer-toolbar.composer-toolbar {
@@ -814,26 +787,4 @@
 }
 #composer-toolbar .om-hint {
   display: none !important;
-}
-/* Direct / Plan are plain black controls, not pale bordered cards. */
-#composer-toolbar #intent-mode-switch {
-  border: 0 !important;
-  border-radius: 0 !important;
-  padding: 0 !important;
-  background: transparent !important;
-}
-#composer-toolbar #intent-mode-switch > button,
-#composer-toolbar #intent-mode-switch > button:hover,
-#composer-toolbar #intent-mode-switch > button:active,
-#composer-toolbar #intent-mode-switch > button[aria-pressed="true"] {
-  height: 30px !important;
-  min-height: 30px !important;
-  max-height: 30px !important;
-  padding: 0 10px !important;
-  border: 0 !important;
-  border-radius: 8px !important;
-  background: #000 !important;
-  color: #fff !important;
-  box-shadow: none !important;
-  outline: 0 !important;
 }
