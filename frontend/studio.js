@@ -173,10 +173,11 @@
       ghAppStatus.appendChild(link);
     }
   }
-  function ghAppRefresh(quiet) {
-    if (ghAppPanel) ghAppPanel.hidden = false;
-    if (ghAppConnectButton) ghAppConnectButton.setAttribute("aria-expanded", "true");
-    ghAppMessage("服务端状态：正在查询 GitHub App Installation…");
+  function ghAppRefresh(quiet, updatePanel) {
+    var updateUi = updatePanel !== false;
+    if (updateUi && ghAppPanel) ghAppPanel.hidden = false;
+    if (updateUi && ghAppConnectButton) ghAppConnectButton.setAttribute("aria-expanded", "true");
+    if (updateUi) ghAppMessage("服务端状态：正在查询 GitHub App Installation…");
     var request = api("/api/github/app/status", { cache: "no-store", rawUnauthorized: true }).then(function (r) {
       return r.json().catch(function () { return { ok: false, msg: "GitHub 状态响应无法解析（HTTP " + r.status + "）" }; });
     }).then(function (j) {
@@ -184,33 +185,37 @@
       ghAppConnected = !!j.connected;
       ghAppRepos = Array.isArray(j.repositories) ? j.repositories : [];
       ghAppSelected = Array.isArray(j.selected_repository_ids) ? j.selected_repository_ids.map(String) : [];
-      if (ghAppConnectButton) {
+      if (updateUi && ghAppConnectButton) {
         ghAppUpdateButtonLabel();
         ghAppConnectButton.setAttribute("aria-expanded", "true");
       }
-      if (ghAppPanel) {
+      if (updateUi && ghAppPanel) {
         ghAppPanel.hidden = false;
         ghAppRender(j);
       }
-      var names = ghAppRepos.map(function (repo) { return repo.full_name; }).filter(Boolean);
-      ghAppMessage(ghAppConnected
-        ? "服务端状态：已安装 · GitHub 账号 @" + (j.account && j.account.login || "unknown") +
-          " · Installation 授权仓库 " + ghAppRepos.length + " 个 · 聚合体已选 " + ghAppSelected.length +
-          " 个" + (names.length ? "：" + names.join("、") : "")
-        : "服务端状态：未安装（当前聚合体账号没有可用的 GitHub App Installation）");
+      if (updateUi) {
+        var names = ghAppRepos.map(function (repo) { return repo.full_name; }).filter(Boolean);
+        ghAppMessage(ghAppConnected
+          ? "服务端状态：已安装 · GitHub 账号 @" + (j.account && j.account.login || "unknown") +
+            " · Installation 授权仓库 " + ghAppRepos.length + " 个 · 聚合体已选 " + ghAppSelected.length +
+            " 个" + (names.length ? "：" + names.join("、") : "")
+          : "服务端状态：未安装（当前聚合体账号没有可用的 GitHub App Installation）");
+      }
       return j;
     }).catch(function (e) {
-      if (ghAppPanel) ghAppPanel.hidden = false;
-      ghAppMessage("服务端状态：查询失败 · " + (e && e.message || e));
-      if (!quiet) toast("GitHub Installation 状态查询失败");
+      if (updateUi) {
+        if (ghAppPanel) ghAppPanel.hidden = false;
+        ghAppMessage("服务端状态：查询失败 · " + (e && e.message || e));
+        if (!quiet) toast("GitHub Installation 状态查询失败");
+      }
       return null;
     });
     ghAppStatusPromise = request;
     return request;
   }
   // One shared GitHub App status reader for the main chat, code mode and Workbench.
-  // Workbench calls this with refresh on every open; no parallel connection cache.
-  window.refreshGitHubAppStatus = function () { return ghAppRefresh(true); };
+  // Workbench forces a fresh read without opening or otherwise changing the main-chat panel.
+  window.refreshGitHubAppStatus = function () { return ghAppRefresh(true, false); };
   function ghAppResumeAfterInstall() {
     // Installation 状态属于服务端持久状态；每次页面初始化/刷新都主动读取，
     // 不依赖 GitHub 是否把浏览器自动带回并附加 query 参数。
