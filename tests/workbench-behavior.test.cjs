@@ -175,7 +175,7 @@ function standardGuardDeps() {
 test("WB-PERM-01: Workbench writes no longer depend on a separate GH_PAT", () => {
   const policy = loadRepoPolicy();
   assert.equal(policy.codePushGuard({ CODE_OWNER: user }, user, repo, "src/app.js"), "");
-  assert.match(workerSource, /githubAppAccess\\(env, user, repoMatch\\[1\\]\\)/);
+  assert.ok(workerSource.includes('githubAppAccess(env, user, repoMatch[1])'));
 });
 
 test("WB-PERM-02: push is denied when no owner identity is configured", () => {
