@@ -574,6 +574,7 @@
   position: relative;
   min-height: 30px;
   padding: 0 11px;
+  overflow: visible;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
