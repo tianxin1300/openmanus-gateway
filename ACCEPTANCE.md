@@ -2585,3 +2585,15 @@ The Connector → Relay → cleanup workflow path is proven for preview. Actual 
 - **Worker 部署：** Relay Run [49691796869](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49691796869) success；Deploy Run [49691817879](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49691817879) success；Worker Version ID `65518128-ccdd-4fd2-8570-8a1c11fe4879`，Cloudflare Worker Deployment ID `b0994d0e-7f7d-4cb8-8978-e93df83217d3`，100% traffic。
 - **Pages 部署：** Relay Run [49691849688](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49691849688) success；Deploy Run [49691867158](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49691867158) success；Pages Production Deployment ID `d46a9195-6b9f-4cdb-87f9-c095835c1215`，Production stage success；[部署预览](https://d46a9195.zhineng-et5.pages.dev)，稳定地址仍为 [zhineng-et5.pages.dev](https://zhineng-et5.pages.dev)。
 - **待用户实测：** iPad 打开生产地址，检查已选 1 个时按钮折叠文案；保存成功后面板自动收起、提示显示约 2 秒后消失；再次点击“GitHub 仓库 · 已选 1 个”可展开，再点可收起。自动化测试通过不替代 iPad 实机验收。
+
+
+## 2026-12-16 — iPad composer toolbar visual alignment (deployed; physical iPad check pending)
+
+- **Scope:** `frontend/studio.js`, `frontend/studio-components.css`, `tests/github-app-touch-target.test.cjs`; mainline code SHA `c0a912929883b014ace07c1109b99ad56942dc90`.
+- **Behavior:** all bottom composer controls (code mode, simultaneous start, history, GitHub repository, location, voice, Tool Hub, Direct, Plan) share 30px visual height, common vertical padding/radius/font sizing, and one-line ellipsis. GitHub label is `GitHub 仓库` plus a numeric circular badge.
+- **Touch:** 44px vertical hit target retained using an unclipped transparent pseudo-element; `touch-action: manipulation`, `user-select: none`, and existing touchend/click de-duplication retained. Expand/collapse handler unchanged.
+- **Scope exclusions:** no save API, CORS PUT, GitHub App binding, Token, chat SSE/live status, Worker business logic, or API_BASE changes.
+- **Automated verification:** Run [49693810556](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693810556) success; 1202 passed / 0 failed; build success. Relay [49693849223](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693849223) and target Verify [49693869134](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693869134) success.
+- **Worker production:** Relay [49693954877](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693954877); deploy [49693971196](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693971196); Version `c5ef1e47-ab09-4f1f-8ee8-9aeffb1c6f00`; Deployment `bc7076a9-fa82-4da0-81ba-c1e63b8a0621`; 100% traffic.
+- **Pages production:** Relay [49693962878](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693962878); deploy [49693975631](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693975631); Deployment `74cd8dac-3c4d-4280-b794-c84871e24cc4`; production deploy stage success.
+- **Manual acceptance:** iPad visual equality, truncation, badge rendering, touch activation and absence of text-selection handles remain pending user confirmation.

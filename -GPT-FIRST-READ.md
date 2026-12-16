@@ -38,7 +38,19 @@
 
 > 本节是最近一次已核实的交接快照，不得当作永久状态。开始新任务时，先读取当前 main SHA、相关 workflow 最新 Run 和下列权威记录，再更新本节；不得沿用过期 Run 状态。
 
-### 最新交付：GitHub App 仓库选择保存后自动收起（2026-12-16）
+### 最新交付：iPad 底部工具栏统一尺寸与 GitHub 仓库数字徽章（2026-12-16）
+
+- **代码部署 SHA：** `c0a912929883b014ace07c1109b99ad56942dc90`（main；后续文档同步不改变前端部署内容）。
+- **修复范围：** `frontend/studio.js`、`frontend/studio-components.css`、`tests/github-app-touch-target.test.cjs`。底部工具栏代码模式、同时启动、历史版本、GitHub 仓库、定位、语音、工具集、Direct、Plan 统一 30px 视觉高度、内边距、13px 圆角、12px 字号；长标签单行省略。GitHub 按钮显示“GitHub 仓库”+数字圆徽章，不再将“已选 N 个”写入文字。
+- **触摸边界：** GitHub 按钮仍使用原生 touchend/click 防重复激活与 user-select:none；透明伪元素在按钮外延伸 7px，上下总触摸高度 44px，且 overflow:visible 防止触摸区域被裁切。按钮展开/收起逻辑未改。
+- **禁止触碰项核对：** 未修改保存 API、CORS PUT、GitHub App 安装/绑定、Token、聊天 SSE 实时状态、Worker 业务逻辑或 API_BASE。Worker 仅按用户要求重新部署以提供新 Version ID。
+- **回归测试：** `tests/github-app-touch-target.test.cjs`；Verify Run [49693810556](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693810556) success，1202 passed / 0 failed；`npm run build` success。受控 Relay Run [49693849223](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693849223) success；目标 Verify Run [49693869134](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693869134) success。
+- **Worker 生产部署：** Relay Run [49693954877](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693954877) success；Deploy Run [49693971196](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693971196) success；Worker Version ID `c5ef1e47-ab09-4f1f-8ee8-9aeffb1c6f00`；Cloudflare Deployment ID `bc7076a9-fa82-4da0-81ba-c1e63b8a0621`，Cloudflare API 确认 100% traffic。
+- **Pages 生产部署：** Relay Run [49693962878](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693962878) success；Deploy Run [49693975631](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693975631) success；Pages Production Deployment ID `74cd8dac-3c4d-4280-b794-c84871e24cc4`，deploy stage success；[部署预览](https://74cd8dac.zhineng-et5.pages.dev)，稳定地址 [zhineng-et5.pages.dev](https://zhineng-et5.pages.dev)。
+- **分支/PR核对：** 已读取远端分支分页（132 个分支）与全部当前开放 PR（20 个）；未发现标题指向本次工具栏对齐的候选，未创建新分支或 PR。
+- **待用户验收：** iPad 刷新生产页面，核对整排九个控件高度一致、长文字不换行、GitHub 数字徽章显示、触摸区域可正常展开/收起且无蓝色文字选择点。自动化测试通过不替代 iPad 实机验收。
+
+### 历史交付：GitHub App 仓库选择保存后自动收起（2026-12-16）
 
 - 当前主线实现 SHA：`7f10a582fac0d27409710025091e6cd49495c2be`；当前 main 最新文档 SHA：`c5f9e9dd83654efc3540c591e2715a48ee2280a9`。
 - 已修复 `frontend/studio.js` 保存成功后调用 `ghAppRefresh(true)` 强制重新展开的问题；现在成功保存后按钮显示“GitHub 仓库 · 已选 N 个”，面板自动收起，同一工具栏显示“已保存 N 个仓库”2 秒后消失，标签继续双向切换。

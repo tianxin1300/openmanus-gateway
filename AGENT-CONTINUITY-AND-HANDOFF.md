@@ -7,7 +7,7 @@
 - Branch consolidation, PR-level integration, merging to `main`, and production release are separate actions. Mainline merge and production release each require separate explicit user authorization; neither authorization gate blocks code recovery, branch integration, testing or PR preparation.
 
 
-**Snapshot:** 2026-12-06  
+**Snapshot:** 2026-12-16  
 **Repository:** tianxin1300/openmanus-gateway  
 **Main SHA checked:** 3cd5adc96314b7090d05c47539213338ee278361
 
@@ -373,3 +373,15 @@ Actions 总开关已启用，允许所有 Actions，未要求 SHA pinning。运�
 - **Worker 部署：** Relay Run [49691796869](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49691796869) success；Deploy Run [49691817879](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49691817879) success；Worker Version ID `65518128-ccdd-4fd2-8570-8a1c11fe4879`，Cloudflare Worker Deployment ID `b0994d0e-7f7d-4cb8-8978-e93df83217d3`，100% traffic。
 - **Pages 部署：** Relay Run [49691849688](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49691849688) success；Deploy Run [49691867158](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49691867158) success；Pages Production Deployment ID `d46a9195-6b9f-4cdb-87f9-c095835c1215`，Production stage success；[部署预览](https://d46a9195.zhineng-et5.pages.dev)，稳定地址仍为 [zhineng-et5.pages.dev](https://zhineng-et5.pages.dev)。
 - **待用户实测：** iPad 打开生产地址，检查已选 1 个时按钮折叠文案；保存成功后面板自动收起、提示显示约 2 秒后消失；再次点击“GitHub 仓库 · 已选 1 个”可展开，再点可收起。自动化测试通过不替代 iPad 实机验收。
+
+
+## 2026-12-16 latest handoff — iPad composer toolbar alignment deployed
+
+- **Integration line:** `main`; deployed frontend code SHA `c0a912929883b014ace07c1109b99ad56942dc90`. No new branch or PR; branch inventory 132 and open PR inventory 20 were checked, with no title-level candidate for this toolbar slice.
+- **Files:** `frontend/studio.js`, `frontend/studio-components.css`, `tests/github-app-touch-target.test.cjs`.
+- **UI:** nine composer controls aligned to 30px visual height, common padding/radius/font and nowrap ellipsis. GitHub shows `GitHub 仓库` + numeric circular badge. The 44px touch target remains via an unclipped transparent pseudo-element; touchend/click de-duplication and selection suppression remain.
+- **Unchanged:** save API, CORS PUT, GitHub App binding, Token, chat SSE/live status, Worker business logic, API_BASE.
+- **Verification:** [49693810556](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693810556) success, 1202 passed / 0 failed, build success; Relay [49693849223](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693849223) and target [49693869134](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693869134) success.
+- **Worker:** Run [49693971196](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693971196), Version `c5ef1e47-ab09-4f1f-8ee8-9aeffb1c6f00`, Deployment `bc7076a9-fa82-4da0-81ba-c1e63b8a0621`, 100% traffic.
+- **Pages:** Run [49693975631](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49693975631), Deployment `74cd8dac-3c4d-4280-b794-c84871e24cc4`, production stage success.
+- **Pending:** user iPad confirmation of row alignment, ellipsis, badge, tap toggle and no blue text-selection handles. Do not mark physical-device acceptance complete before user confirms.

@@ -15,6 +15,16 @@
 
 This summary is a navigation/continuity aid. It does not override the linked normative sources and does not claim implementation or acceptance.
 
+## 2026-12-16 latest delivery — composer toolbar alignment
+
+- Mainline code SHA deployed: `c0a912929883b014ace07c1109b99ad56942dc90`; implementation paths: `frontend/studio.js`, `frontend/studio-components.css`, `tests/github-app-touch-target.test.cjs`.
+- Composer toolbar controls share a 30px visual height, 11px horizontal padding, 13px radius, 12px type, and single-line ellipsis. GitHub control is `GitHub 仓库` plus a numeric circular badge. The 44px vertical touch target remains via an unclipped transparent pseudo-element; native touchend/click and text-selection suppression remain intact.
+- No save API, CORS PUT, GitHub App binding, Token, chat SSE, Worker business logic, or API_BASE changes. No new branch or PR.
+- Verification: Run `49693810556`, 1202 passed / 0 failed; build passed. Relay/target verification Runs `49693849223` / `49693869134` passed.
+- Worker Run `49693971196` passed; Version `c5ef1e47-ab09-4f1f-8ee8-9aeffb1c6f00`; Deployment `bc7076a9-fa82-4da0-81ba-c1e63b8a0621` at 100% traffic. Pages Run `49693975631` passed; Deployment `74cd8dac-3c4d-4280-b794-c84871e24cc4` production stage success.
+- iPad visual/touch acceptance remains pending user confirmation; automated tests are not a substitute.
+
+
 ---
 
 # 🚨 永久协作规则：GitHub Connector 与受控 Workflow Relay（必须遵守）
