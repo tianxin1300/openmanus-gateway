@@ -1,4 +1,4 @@
-import { githubAppRoute } from "./github-app.js";
+import { githubAppRoute, githubAppAccess } from "./github-app.js";
 // openmanus-gateway v99y：一个脑子。飞书消息不再自己猜意图，直接调前端同一个 runWorkChat（同一份 WORK_SYSTEM_PROMPT / 同一个模型轮换 / 同一张 FS_TOOLS）。选哪个工具完全由模型自己定：代码里没有关键词分流、没有白名单、没有预调工具，只给任务结构（工具表 + 会话态 + 多轮循环 + 最终自由文本）。删掉飞书先猜意图那层 / 关键词 if-else / 写文档先搜一遍 / 待办提醒与待办表混用。
 // v100：新增「代码助手」（CODE_SYSTEM_PROMPT / codeLLM / codeAssist，OpenRouter 免费代码模型 → Groq llama-3.3-70b 兜底；可经 GitHub REST 读写文件）。其余代码一行没改。
 // v105：代码模式改成“前端开关 + 对话记忆”：请求带 code_mode:true 就一定进代码模式（不再猜措辞），追问只问一个问题并留在代码模式里；新增 /api/code/pending、/api/code/confirm 给前端 studio.js 的预览面板（推 / 不推按钮）用。
@@ -458,39 +458,25 @@ async function codeLLM(env, msgs, budgetMs) {
   }
   return { text: "", tried };
 }
-// GitHub 读写：用 REST（Worker 里不能用 MCP），等价于 MCP 的 get_file / update_file，用你已有的 GH_PAT（要有 Contents 写权限才能推送）
-const codeGhHeaders = (env) => ({ Authorization: "Bearer " + env.GH_PAT, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "openmanus-gateway" });
+// Workbench GitHub REST uses the current product user's GitHub App Installation Token only.
+const codeGhHeaders = (token) => ({ Authorization: "Bearer " + token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "openmanus-gateway" });
 const codeGhUrl = (repo, path) => "https://api.github.com/repos/" + repo + "/contents/" + path.split("/").map(encodeURIComponent).join("/");
 const codeRepoList = (env) => { const seen = new Set(); return String(env && env.CODE_REPOS || "").split(",").map((x) => x.trim()).filter((x) => /^[A-Za-z0-9_.\-]+\/[A-Za-z0-9_.\-]+$/.test(x)).filter((x) => { const key = x.toLowerCase(); if (seen.has(key)) return false; seen.add(key); return true; }); };
-const codeRepoOk = (env, repo) => /^[A-Za-z0-9_.\-]+\/[A-Za-z0-9_.\-]+$/.test(String(repo)) && codeRepoList(env).some((allowed) => allowed.toLowerCase() === String(repo).toLowerCase());
+const codeRepoOk = (_env, repo) => /^[A-Za-z0-9_.\-]+\/[A-Za-z0-9_.\-]+$/.test(String(repo)); // syntax only; Installation authorization is checked separately
 
 const codeRepoAclKey = async (user, repo) => "code:repo-acl:v1:" + String(repo || "").trim().toLowerCase() + ":" + await sha256Hex(String(user || ""));
 async function codeRepoReadAccess(env, user, repo) {
   const scope = String(repo || "").trim().toLowerCase(), principal = String(user || "").trim();
   if (!principal || !codeRepoOk(env, scope)) return { ok: false, status: 403, reason: "repository_not_allowlisted" };
-  const owner = String(env && (env.CODE_OWNER || env.AGENT_USER) || "").trim();
-  if (!owner) return { ok: false, status: 503, reason: "repository_owner_not_configured" };
-  if (sameStr(principal, owner)) return { ok: true, owner: true, repo: scope, user: principal };
-  if (!env || !env.KV) return { ok: false, status: 503, reason: "repository_acl_store_unavailable" };
-  let record;
-  try { record = await env.KV.get(await codeRepoAclKey(principal, scope), "json"); }
-  catch { return { ok: false, status: 503, reason: "repository_acl_read_failed" }; }
-  if (record == null) return { ok: false, status: 403, reason: "repository_read_not_granted" };
-  if (!record || typeof record !== "object" || Array.isArray(record) || record.version !== 1 ||
-      String(record.repo || "").trim().toLowerCase() !== scope || String(record.user || "") !== principal ||
-      record.permission !== "read" || String(record.granted_by || "") !== owner || !String(record.granted_at || "")) {
-    return { ok: false, status: 503, reason: "repository_acl_record_invalid" };
-  }
-  return { ok: true, owner: false, repo: scope, user: principal };
+  const access = await githubAppAccess(env, principal, scope);
+  if (!access.ok) return { ok: false, status: access.status || 503, reason: "github_app_installation_denied", msg: access.msg || "GitHub App Installation 未授权此仓库" };
+  return { ok: true, owner: true, repo: scope, user: principal, account: access.account, repository: access.repository };
 }
 async function codeRepoReadableList(env, user) {
-  const readable = [];
-  for (const repo of codeRepoList(env)) {
-    const access = await codeRepoReadAccess(env, user, repo);
-    if (access.status === 503) return { ok: false, status: 503, repos: [] };
-    if (access.ok) readable.push(repo);
-  }
-  return { ok: true, repos: readable };
+  const access = await githubAppAccess(env, user);
+  if (!access.ok) return { ok: false, status: access.status || 503, repos: [], msg: access.msg };
+  const repos = [...new Set(access.repositories.map(repo => String(repo.full_name || "").trim().toLowerCase()).filter(Boolean))];
+  return { ok: true, repos };
 }
 async function codeRepoAclManage(env, actor, body = {}, method = "PUT") {
   const owner = String(env && (env.CODE_OWNER || env.AGENT_USER) || "").trim();
@@ -527,19 +513,21 @@ function codeVerifyPreview(env, runId) {
 }
 const codeWorkbenchLocalLockControllers = new Map();
 async function codeGhApi(env, api, options = {}) {
-  if (!env.GH_PAT) return { ok: false, status: 503, msg: "GH_PAT 没有配置" };
   let target;
   try { target = new URL(String(api)); } catch { return { ok: false, status: 400, msg: "GitHub API URL 不合法" }; }
   if (target.protocol !== "https:" || target.hostname !== "api.github.com" || target.username || target.password || target.port) {
     return { ok: false, status: 403, msg: "工作台 GitHub 请求只允许 HTTPS api.github.com，已拒绝其他网络目标" };
   }
   const repoMatch = target.pathname.match(/^\/repos\/([^/]+\/[^/]+)(?:\/|$)/);
-  if (!repoMatch || !codeRepoOk(env, repoMatch[1])) return { ok: false, status: 403, msg: "GitHub API 仓库不在 CODE_REPOS 授权名单内" };
+  const user = String(env && env.__codeGithubUser || "").trim();
+  if (!repoMatch || !codeRepoOk(env, repoMatch[1]) || !user) return { ok: false, status: 403, msg: "GitHub API 请求缺少有效的用户或仓库作用域，Default Deny" };
+  const access = await githubAppAccess(env, user, repoMatch[1]);
+  if (!access.ok || !access.token) return { ok: false, status: access.status || 503, msg: access.msg || "GitHub App Installation Token 不可用" };
   const lockController = codeWorkbenchLocalLockControllers.get("workbench:" + repoMatch[1].toLowerCase());
   if (lockController && lockController.signal.aborted) return { ok: false, status: 409, msg: "工作台锁已失效，已阻止后续 GitHub 请求" };
   const timeoutSignal = T(20000);
   const signal = lockController ? AbortSignal.any([timeoutSignal, lockController.signal]) : timeoutSignal;
-  const r = await fetch(target.toString(), { ...options, redirect: "error", headers: { ...codeGhHeaders(env), ...(options.headers || {}) }, signal });
+  const r = await fetch(target.toString(), { ...options, redirect: "error", headers: { ...codeGhHeaders(access.token), ...(options.headers || {}) }, signal });
   const text = await r.text().catch(() => ""), data = (() => { try { return JSON.parse(text); } catch { return null; } })();
   if (!r.ok) return { ok: false, status: r.status, msg: String((data && (data.message || data.error)) || text || ("GitHub HTTP " + r.status)).slice(0, 500), data };
   return { ok: true, status: r.status, data, text };
@@ -2995,7 +2983,6 @@ async function codeRetryRun(env, user, body = {}) {
   }
 }
 async function codeGetFile(env, repo, path, ref, user) {   // = MCP get_file
-  if (!env.GH_PAT) return { ok: false, msg: "GH_PAT 没有配置" };
   const access = await codeRepoReadAccess(env, user, repo);
   if (!access.ok) return { ok: false, status: access.status, msg: access.status === 503 ? "仓库读取 ACL 无法验证，已拒绝读取。" : "当前用户没有该仓库的读取权限。" };
   if (!codePathOk(path)) return { ok: false, msg: "文件路径不合法" };
@@ -3192,7 +3179,6 @@ function codePathProtected(path) {
 }
 function codePushGuard(env, user, repo, path) {   // 返回空串 = 允许；否则是不能推的原因
   const owner = String(env.CODE_OWNER || env.AGENT_USER || "").trim();
-  if (!env.GH_PAT) return "GH_PAT 没有配置";
   if (!owner) return "没配置 CODE_OWNER（或 AGENT_USER），为安全起见不开放推送";
   if (String(user) !== owner) return "只有主人账号能推送";
   if (!codeRepoOk(env, repo)) return "仓库 " + repo + " 不在允许名单里（Worker 变量 CODE_REPOS，逗号分隔）";
@@ -3211,7 +3197,7 @@ function codeBlocks(text) { const out = [], re = /```[^\n`]*\n([\s\S]*?)```/g; l
 async function codeAssist(env, user, raw, history, budgetMs) {
   const d = codeParse(raw), notes = [], branch = String(env.CODE_PUSH_BRANCH || "main");
   if (!d.text) return { ok: false, reply: "请告诉我要写什么代码。" };
-  const memRepo = d.repo || String(env.CODE_REPOS || "").split(",").map((s) => s.trim()).filter(Boolean)[0] || "";
+  const memRepo = d.repo || (Array.isArray(env.__codeGithubRepos) ? env.__codeGithubRepos[0] : "") || "";
   if (CODE_CONFIRM_RE.test(d.text)) await codeMemoryAppend(env, user, memRepo, { action: "用户", text: /不推|别推|取消/.test(d.text) ? "用户拒绝了推送（含删 worker.js 的改动）" : "用户接受了推送" }).catch(() => {});
   const cognitive = await agentContextBuild(env, {
     user, repo: memRepo, history, currentText: d.text, channel: "code_assist",
@@ -3253,16 +3239,17 @@ const CODE_PROJECTS = [
   { names: ["就医伴侣"], repo: "tianxin1300/jiuyibanlv", files: ["frontend/index.html", "worker.js"] },
   { names: ["聚合体"], repo: "tianxin1300/openmanus-gateway", files: ["frontend/index.html", "worker.js"] }
 ];
-function codeProjectRegistry(env) {
-  return codeRepoList(env).map((repo) => {
+function codeProjectRegistry(env, repositories) {
+  const source = Array.isArray(repositories) ? repositories : (Array.isArray(env && env.__codeGithubRepos) ? env.__codeGithubRepos : codeRepoList(env));
+  return source.map((repo) => {
     const known = CODE_PROJECTS.find((item) => item.repo.toLowerCase() === repo.toLowerCase());
     const parts = repo.split("/");
     const names = [...new Set([...(known ? known.names : []), repo])];
     return { names, repo, owner: parts[0], name: parts[1], files: known ? known.files : ["frontend/index.html", "worker.js"] };
   });
 }
-function codeWorkbenchProjectList(env) {
-  return codeProjectRegistry(env).map((project) => ({ repo: project.repo, owner: project.owner, name: project.name, label: project.names[0] }));
+function codeWorkbenchProjectList(env, repositories) {
+  return codeProjectRegistry(env, repositories).map((project) => ({ repo: project.repo, owner: project.owner, name: project.name, label: project.names[0] }));
 }
 const CODE_EDIT_RE = /(?:修改|改一下|改)\s*(就医伴侣|聚合体)/;   // v105：消息里任何位置出现都算，不再要求在句首
 const CODE_TRIGGER_RE = /(?:请|帮我|麻烦你?)?\s*(?:修改|改一下|改)\s*(?:就医伴侣|聚合体)\s*[,，:：、]?\s*/g;
@@ -12588,6 +12575,15 @@ async function agentRegistryRoute(request, env, url) {
 async function handle(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
+    if (path === "/api/code" || path.startsWith("/api/code/")) {
+      let bodyToken = "";
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        const body = await request.clone().json().catch(() => ({}));
+        bodyToken = String(body && body.token || "");
+      }
+      const codeUser = await userFromReq(request, env, url, bodyToken).catch(() => null);
+      if (codeUser) env = { ...env, __codeGithubUser: String(codeUser) };
+    }
     if (request.method === "OPTIONS") {
       if (url.pathname === "/api/github/app/repositories") {
         console.info("github_app_repository_selection_preflight", {
@@ -13758,15 +13754,15 @@ async function handle(request, env, ctx) {
         const previewConfig = codePreviewConfig(full_name);
         return { full_name, owner: parts[0], repo: parts[1], label: parts[1], preview_mode: previewConfig ? previewConfig.mode : "none", preview_supported: !!previewConfig };
       });
-      return json({ ok: true, items, source: "CODE_REPOS" });
+      return json({ ok: true, items, source: "github_app_installation" });
     }
     if (path === "/api/code/projects" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const readable = await codeRepoReadableList(env, user);
       if (!readable.ok) return json({ ok: false, msg: "仓库读取 ACL 无法验证，拒绝返回项目列表。" }, 503);
-      const projects = codeWorkbenchProjectList(env).filter(project => readable.repos.includes(project.repo));
-      return json({ ok: true, source: "CODE_REPOS", projects }, 200);
+      const projects = codeWorkbenchProjectList(env, readable.repos);
+      return json({ ok: true, source: "github_app_installation", projects }, 200);
     }
     if (path === "/api/code/complete" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
@@ -13833,7 +13829,10 @@ async function handle(request, env, ctx) {
       const b = await request.json().catch(() => ({}));
       const user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const r = await codeChatEntry(env, user, String(b.text == null ? (b.prompt || "") : b.text), b.history, { inCode: true, forced: b.code_mode === true, project: String(b.code_project || ""), ui: b.code_mode === true, task_id: b.task_id, parent_task_id: b.parent_task_id });
+      const readable = await codeRepoReadableList(env, user);
+      if (!readable.ok) return json({ ok: false, msg: readable.msg || "GitHub App 仓库授权无法验证，已拒绝开发台操作。" }, readable.status || 503);
+      const scopedEnv = { ...env, __codeGithubUser: String(user), __codeGithubRepos: readable.repos };
+      const r = await codeChatEntry(scopedEnv, user, String(b.text == null ? (b.prompt || "") : b.text), b.history, { inCode: true, forced: b.code_mode === true, project: String(b.code_project || ""), ui: b.code_mode === true, task_id: b.task_id, parent_task_id: b.parent_task_id });
       return json(r, r.ok ? 200 : (r.status || 502));
     }
     if (path === "/api/code/file" && request.method === "GET") {
