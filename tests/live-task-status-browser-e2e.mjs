@@ -265,7 +265,7 @@ try {
   assert.ok(postedAssistant, "real POST body must contain the complete streamed assistant response; assistant candidates=" + JSON.stringify(assistantCandidates.map(x=>({chat_id:x.chat_id,task_id:x.task_id,text_chars:x.text_chars,text_start:x.text.slice(0,120)}))));
   assert.equal(postedAssistant.message.text, output, "POST body assistant text must exactly equal the raw streamed output");
   fs.writeFileSync(path.join(evidenceDir, "history-post-body.json"), JSON.stringify(postBody, null, 2) + "\n");
-  const cloudGet = await page.evaluate(async token => { const r = await fetch("/api/history", {cache:"no-store", headers:{Authorization:"Bearer " + token}}); return {status:r.status, body:await r.json()}; }, historyToken);
+  const cloudGet = await page.evaluate(async ({token, workerUrl}) => { const r = await fetch(workerUrl + "/api/history", {cache:"no-store", headers:{Authorization:"Bearer " + token}}); const text = await r.text(); let body; try { body = JSON.parse(text); } catch { body = {raw:text.slice(0,1000)}; } return {status:r.status, body}; }, {token:historyToken,workerUrl});
   assert.equal(cloudGet.status, 200, "independent real cloud GET must return HTTP 200");
   const independentlyFetched = findAssistant(cloudGet.body.history);
   assert.ok(independentlyFetched, "independent real cloud GET must return the complete streamed response");
