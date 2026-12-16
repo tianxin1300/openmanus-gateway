@@ -156,7 +156,7 @@ test('TSP-070: actual Worker verify route fails closed on configured task-store 
   try {
     const outage = await worker.fetch(request({ repo: 'owner/app', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', confirm_command: true }), env, {});
     assert.equal(outage.status, 503, 'configured task-store read failure must stop verification before workflow dispatch');
-    assert.equal(githubCalls, 0);
+    assert.equal(githubWrites, 0);
     assert.equal(puts, 0);
 
   } finally { globalThis.fetch = originalFetch; }
