@@ -48,7 +48,8 @@ test("the collapsed GitHub repository label toggles the picker open and closed",
   assert.match(studio, /ghAppPanel\.hidden = !ghAppPanel\.hidden/);
   assert.match(studio, /ghAppConnectButton\.setAttribute\("aria-expanded", ghAppPanel\.hidden \? "false" : "true"\)/);
   assert.match(studio, /ghAppUpdateButtonLabel\(\)/);
-  assert.match(studio, /function ghAppUpdateButtonLabel\(\)[\s\S]*?"GitHub 仓库"[\s\S]*?om-github-count-badge/);
+  assert.match(studio, /function ghAppUpdateButtonLabel\(\)[\s\S]*?"GitHub 仓库 " \+ selectedCount/);
+  assert.doesNotMatch(studio, /om-github-count-badge/);
 });
 
 test("composer toolbar is a swipeable single row and keeps each control at its full width", () => {
