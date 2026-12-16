@@ -196,4 +196,5 @@ function workspaceInitAgentRegistry() {
 if (typeof document !== "undefined" && typeof window !== "undefined") {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", workspaceInitAgentRegistry, { once: true });
   else workspaceInitAgentRegistry();
+  window.addEventListener("load", workspaceInitAgentRegistry, { once: true });
 }
