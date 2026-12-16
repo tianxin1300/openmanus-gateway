@@ -50,3 +50,11 @@ test("iPad composer toolbar hides the empty code-project selector and keeps Dire
   assert.match(composerStyles, /\\.composer-toolbar #intent-mode-switch > button\\s*\\{[\\s\\S]*?height: 30px !important;[\\s\\S]*?border-radius: 9px !important;[\\s\\S]*?background: #f3f4f6 !important;[\\s\\S]*?font-size: 12px !important;/);
   assert.match(composerStyles, /\\.composer-toolbar #intent-mode-switch > button\\[aria-pressed="true"\\][\\s\\S]*?background: #e5e7eb !important;[\\s\\S]*?color: #4b5563 !important;/);
 });
+
+test("iPad composer toolbar hides the empty code-project selector and keeps Direct/Plan active state neutral", () => {
+  assert.ok(composerStyles.includes("#om-code-project[hidden] {\n  display: none !important;"));
+  assert.ok(composerStyles.includes(".composer-toolbar #intent-mode-switch > button {"));
+  assert.ok(composerStyles.includes("border-radius: 9px !important;"));
+  assert.ok(composerStyles.includes(".composer-toolbar #intent-mode-switch > button[aria-pressed=\"true\"]"));
+  assert.ok(composerStyles.includes("background: #e5e7eb !important;"));
+});
