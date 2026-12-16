@@ -4592,7 +4592,7 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
 // 备用模型：Coze 与火山豆包使用各自环境变量配置。
 const CORS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS",
+  "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type,Authorization",
   "Access-Control-Max-Age": "86400"
 };
@@ -12584,7 +12584,19 @@ async function agentRegistryRoute(request, env, url) {
 async function handle(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
-    if (request.method === "OPTIONS") return new Response("", { headers: CORS });
+    if (request.method === "OPTIONS") {
+      if (url.pathname === "/api/github/app/repositories") {
+        console.info("github_app_repository_selection_preflight", {
+          method: "OPTIONS",
+          requested_method: request.headers.get("Access-Control-Request-Method") || "",
+          requested_headers: request.headers.get("Access-Control-Request-Headers") || "",
+          origin: request.headers.get("Origin") || "",
+          allow_methods: CORS["Access-Control-Allow-Methods"],
+          status: 204
+        });
+      }
+      return new Response("", { status: 204, headers: CORS });
+    }
     if (path === "/healthz" && (request.method === "GET" || request.method === "HEAD")) {
       const body = request.method === "HEAD" ? null : JSON.stringify({
         ok: true,
