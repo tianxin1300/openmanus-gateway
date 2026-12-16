@@ -10,7 +10,7 @@ const worker = fs.readFileSync(path.join(root, 'worker.js'), 'utf8');
 const studio = fs.readFileSync(path.join(root, 'frontend/studio.js'), 'utf8');
 
 test('Workbench srcdoc preview removes production login UI without CSS-based authorization bypass', () => {
-  const start = html.indexOf('function srcdocOf(code, snapshot)');
+  const start = html.indexOf('function srcdocOf(code)');
   const end = html.indexOf('function updateWorkbenchPreviewSource()', start);
   assert.ok(start >= 0 && end > start);
   const source = html.slice(start, end);
@@ -56,7 +56,7 @@ test('Build Studio labels the canonical preview accurately and does not expose a
 });
 
 test('Workbench srcdoc pins relative assets to the selected Git commit and blocks production egress', () => {
-  const start = html.indexOf('function srcdocOf(code, snapshot)');
+  const start = html.indexOf('function srcdocOf(code)');
   const end = html.indexOf('function updateWorkbenchPreviewSource()', start);
   assert.ok(start >= 0 && end > start);
   const source = html.slice(start, end);
