@@ -316,8 +316,8 @@ try {
   await page.locator("#preview-pane").waitFor({state:"visible",timeout:10000});
   const previewDocument = page.locator("#preview-body .art-md");
   await previewDocument.waitFor({state:"visible",timeout:10000});
-  const previewText = (await previewDocument.evaluate(el => el.textContent)).replace(/\\s+/g, " ");
-  const normalizedLastBodyLine = lastBodyLine.replace(/[\\*_~`]/g, "").replace(/^\\s*(?:[-*]\\s+|\\d+[.)]\\s+)/, "").replace(/\\s+/g, " ").trim();
+  const previewText = (await previewDocument.evaluate(el => el.textContent)).replace(/\s+/g, " ");
+  const normalizedLastBodyLine = lastBodyLine.replace(/[\*_~`]/g, "").replace(/^\s*(?:[-*]\s+|\d+[.)]\s+)/, "").replace(/\s+/g, " ").trim();
   assert.ok(previewText.includes(firstBodyLine.slice(0, Math.min(60, firstBodyLine.length))), "preview pane must render the beginning of the full document");
   assert.ok(previewText.includes(normalizedLastBodyLine.slice(-Math.min(60, normalizedLastBodyLine.length))), "preview pane must render the ending of the full document");
   assert.ok(await page.locator("#preview-body").evaluate(el => el.scrollHeight > el.clientHeight), "long-form preview must remain scrollable on the iPad viewport");
