@@ -1982,7 +1982,14 @@ function render() {
   const c = getChat();
   $("title").textContent = c ? c.title : "聚合体工作空间";
   if (!c || !c.msgs.length) {
-    box.innerHTML = workspaceHomeHTML();
+    try {
+      box.innerHTML = typeof workspaceHomeHTML === "function"
+        ? workspaceHomeHTML()
+        : '<div id="empty" class="workspace-home workspace-minimal-empty"></div>';
+    } catch (homeError) {
+      console.error("workspaceHomeHTML render failed:", homeError);
+      box.innerHTML = '<div id="empty" class="workspace-home workspace-minimal-empty"></div>';
+    }
     const workspaceModel = document.getElementById("workspace-current-model");
     const currentModel = document.getElementById("current-model");
     if (workspaceModel && currentModel) workspaceModel.textContent = currentModel.textContent || "自动选择";
