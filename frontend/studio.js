@@ -58,8 +58,8 @@
     return f(gw() + path, opt || {});
   }
   function loadProjects(refreshStatus) {
-    if (!loggedIn()) return;
-    var statusRequest = refreshStatus ? ghAppRefresh(true) : (ghAppStatusPromise || ghAppRefresh(true));
+    if (!loggedIn()) return Promise.resolve();
+    var statusRequest = refreshStatus ? ghAppRefresh(true, false) : (ghAppStatusPromise || ghAppRefresh(true, false));
     var githubRepos = [];
     return Promise.resolve(statusRequest).then(function (status) {
       if (!status || status.ok !== true || !status.connected) throw new Error("GitHub App 未连接；请先在主聊天页连接 GitHub。");
