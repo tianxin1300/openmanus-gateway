@@ -163,7 +163,7 @@ try {
   await page.locator("#inp").fill(prompt);
   const sentAt = Date.now();
   await page.locator("#send").click();
-  const historyWrite = page.waitForResponse(response => response.url().includes("/api/history") && response.request().method() === "POST", { timeout: 30000 });
+  const historyWrite = page.waitForResponse(response => response.url().includes("/api/history") && response.request().method() === "POST" && String(response.request().postData() || "").includes(prompt), { timeout: 30000 });
 
   await taskLive.waitFor({ state: "visible", timeout: 5000 });
   assert.ok(await taskLive.evaluate(el => !!el.closest(".row.assistant .bub")), "task status must belong to its own assistant answer bubble");
