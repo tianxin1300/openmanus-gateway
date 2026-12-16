@@ -81,6 +81,12 @@ async function githubRequest(path, token, options = {}) {
   if (!response.ok) {
     const error = new Error("GitHub API request failed (HTTP " + response.status + "): " + String(data.message || "request rejected").slice(0, 240));
     error.status = response.status;
+    error.github = {
+      http_status: response.status,
+      message: String(data.message || "request rejected").slice(0, 500),
+      documentation_url: String(data.documentation_url || "").slice(0, 500),
+      errors: Array.isArray(data.errors) ? data.errors.slice(0, 10) : []
+    };
     throw error;
   }
   return { status: response.status, data };
@@ -389,23 +395,45 @@ async function status(env, user) {
   }
 }
 async function saveSelection(env, user, request) {
+  const requestId = request.headers.get("cf-ray") || crypto.randomUUID();
+  const origin = request.headers.get("Origin") || "";
   let body;
-  try { body = await request.json(); } catch { return json({ ok: false, msg: "请求内容不是有效 JSON" }, 400); }
-  if (!Array.isArray(body.selected_repository_ids) || body.selected_repository_ids.length > 500) return json({ ok: false, msg: "selected_repository_ids 必须是最多 500 个仓库 ID 的数组" }, 400);
+  try { body = await request.json(); } catch {
+    console.warn("github_app_repository_selection_invalid_json", { request_id: requestId, origin });
+    return json({ ok: false, code: "INVALID_JSON", request_id: requestId, msg: "请求内容不是有效 JSON" }, 400);
+  }
+  if (!Array.isArray(body.selected_repository_ids) || body.selected_repository_ids.length > 500) return json({ ok: false, code: "INVALID_SELECTION", request_id: requestId, msg: "selected_repository_ids 必须是最多 500 个仓库 ID 的数组" }, 400);
   const ids = body.selected_repository_ids.map(String);
-  if (ids.some(id => !/^\d+$/.test(id)) || new Set(ids).size !== ids.length) return json({ ok: false, msg: "仓库 ID 无效或重复" }, 400);
+  if (ids.some(id => !/^\d+$/.test(id)) || new Set(ids).size !== ids.length) return json({ ok: false, code: "INVALID_SELECTION", request_id: requestId, msg: "仓库 ID 无效或重复" }, 400);
+  console.info("github_app_repository_selection_received", {
+    request_id: requestId, method: "PUT", path: "/api/github/app/repositories",
+    origin, selected_count: ids.length
+  });
   try {
     const live = await getLiveConnection(env, user);
-    if (!live.record) return json({ ok: false, msg: "请先连接 GitHub App" }, 403);
+    if (!live.record) return json({ ok: false, code: "INSTALLATION_NOT_CONNECTED", request_id: requestId, msg: "请先连接 GitHub App" }, 403);
     const available = new Set(live.repositories.map(repo => repo.id));
-    if (ids.some(id => !available.has(id))) return json({ ok: false, msg: "所选仓库不在 GitHub 当前 Installation 授权范围内" }, 403);
+    if (ids.some(id => !available.has(id))) return json({ ok: false, code: "REPOSITORY_OUTSIDE_INSTALLATION", request_id: requestId, msg: "所选仓库不在 GitHub 当前 Installation 授权范围内" }, 403);
     live.record.selected_repository_ids = ids;
     live.record.authorized_repository_ids = live.repositories.map(repo => String(repo.id));
     live.record.repository_count_at_connect = live.record.authorized_repository_ids.length;
     await env.KV.put(await userKey(user), JSON.stringify(live.record), { expirationTtl: INSTALLATION_TTL });
-    return json({ ok: true, selected_repository_ids: ids });
+    console.info("github_app_repository_selection_saved", { request_id: requestId, selected_count: ids.length, status: 200 });
+    return json({ ok: true, request_id: requestId, selected_repository_ids: ids });
   } catch (error) {
-    return json({ ok: false, msg: "GitHub 授权范围无法验证，未保存仓库选择。" }, error.status || 503);
+    const github = error.github || null;
+    const message = String(error.message || "request failed").slice(0, 500);
+    console.error("github_app_repository_selection_failed", {
+      request_id: requestId, status: error.status || 503, message, github
+    });
+    const detail = github
+      ? "GitHub API HTTP " + github.http_status + ": " + github.message
+      : message;
+    return json({
+      ok: false, code: "GITHUB_REPOSITORY_SELECTION_FAILED", request_id: requestId,
+      msg: "GitHub 授权范围验证或保存失败：" + detail,
+      upstream: github
+    }, error.status || 503);
   }
 }
 async function dispatch(env, user, request) {
