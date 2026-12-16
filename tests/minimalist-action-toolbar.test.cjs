@@ -13,9 +13,19 @@ test("restore the previous chat action row and remove emoji only from feedback/s
   for (const label of ['mk("📋 复制"', 'mk("🔊 朗读"', 'mk("🌐 翻译"', 'mk("🔁 重新生成"']) {
     assert.ok(html.includes(label), `missing restored historical action: ${label}`);
   }
-  assert.ok(html.includes('mk("对", "这条回答是对的")'));
-  assert.ok(html.includes('mk("错", "这条回答是错的：它会记住，下次不再这样回")'));
-  assert.ok(html.includes('x.className = "fb-btn"; x.textContent = "存资料"'));
+  // 三个按钮分别使用对勾、叉号、书签 SVG；前两者共用 fbButtons 生成器。
+  assert.ok(html.includes('"M2.5 8.2 6.1 11.5 13.5 4.5"'), "对：细线对勾");
+  assert.ok(html.includes('"M3.5 3.5 12.5 12.5 M12.5 3.5 3.5 12.5"'), "错：细线叉号");
+  assert.ok(html.includes('"M3.5 2.5h9v11l-4.5-3-4.5 3z"'), "存资料：细线书签");
+
+  const fbGenerator = html.slice(html.indexOf("window.fbButtons ="), html.indexOf("window.kbSaveText ="));
+  const kbGenerator = html.slice(html.indexOf("window.kbSaveBtn ="), html.indexOf("x.onclick = async () => {", html.indexOf("window.kbSaveBtn =")));
+  for (const [name, source] of [["对/错", fbGenerator], ["存资料", kbGenerator]]) {
+    assert.ok(source.includes('setProperty("color", "#fff", "important")'), `${name} 图标颜色应为白色`);
+    assert.ok(source.includes('setAttribute("width", "14")'), `${name} 图标宽度应为 14px`);
+    assert.ok(source.includes('setAttribute("height", "14")'), `${name} 图标高度应为 14px`);
+    assert.ok(source.includes('setAttribute("stroke-width", "1.6")'), `${name} 图标线宽应为 1.6px`);
+  }
   assert.ok(html.includes('const paint = () => { ok.className = "fb-btn"; bad.className = "fb-btn"; };'));
   assert.doesNotMatch(html, /mk\("👍 对"|mk\("👎 错"|textContent = "📚 存资料"/);
   assert.ok(html.includes('tg.textContent = "💾 导出"'));
