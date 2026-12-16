@@ -123,6 +123,7 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
       codeTaskRecord: async (_env, _user, _repo, taskId, patch) => { calls.push(['task.record', taskId, patch.status, patch.stage]); return { task_id: taskId, ...patch }; },
       codeWorkbenchWithLock: async (_env, _user, _repo, operation, run) => { calls.push(['workbench.lock', operation]); return workbenchLockResult || await run(); },
       codeTempPreview: () => 'https://code-task.zhineng-et5.pages.dev',
+      codeTempPreviewBranch: () => 'preview-code-task',
       rand: () => 'abc123'
     }
   );
