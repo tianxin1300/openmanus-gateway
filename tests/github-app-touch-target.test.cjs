@@ -27,7 +27,8 @@ test("GitHub connect touch target disables selection and uses manipulation touch
   assert.match(styles, /user-select:\s*none/);
   assert.match(styles, /touch-action:\s*manipulation/);
   assert.match(styles, /#om-github-connect\.om-github-connect-button:active/);
-  assert.match(styles, /min-height:\s*44px/);
+  assert.match(styles, /min-height:\s*30px/);
+  assert.match(styles, /#om-github-connect\.om-github-connect-button::before[\s\S]*?inset:\s*-7px 0/);
 });
 
 
@@ -46,7 +47,7 @@ test("the collapsed GitHub repository label toggles the picker open and closed",
   assert.match(studio, /ghAppPanel\.hidden = !ghAppPanel\.hidden/);
   assert.match(studio, /ghAppConnectButton\.setAttribute\("aria-expanded", ghAppPanel\.hidden \? "false" : "true"\)/);
   assert.match(studio, /ghAppUpdateButtonLabel\(\)/);
-  assert.match(studio, /function ghAppButtonLabel\(\)[\s\S]*?return "GitHub 仓库 · 已选 " \+ ghAppSelected\.length \+ " 个"/);
+  assert.match(studio, /function ghAppUpdateButtonLabel\(\)[\s\S]*?"GitHub 仓库"[\s\S]*?om-github-count-badge/);
 });
 
 test("composer toolbar controls share a fixed visual height and truncate long labels", () => {
