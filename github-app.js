@@ -271,7 +271,8 @@ async function callback(request, env, url) {
       const detail = {
         http_status: tokenResponse.status,
         error: String(oauth.error || "missing_access_token"),
-        error_description: String(oauth.error_description || tokenRaw || "GitHub returned no access token").slice(0, 500),
+        error_description: String(oauth.error_description || tokenRaw || "GitHub returned no access token")
+          .replaceAll(config.clientSecret, "[redacted]").slice(0, 500),
         error_uri: String(oauth.error_uri || "").slice(0, 300),
         client_id: config.clientId,
         callback_url: callbackUrl
