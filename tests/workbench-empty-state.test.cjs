@@ -6,6 +6,7 @@ const path = require("node:path");
 const root = path.resolve(__dirname, "..");
 const html = fs.readFileSync(path.join(root, "frontend/index.html"), "utf8");
 const css = fs.readFileSync(path.join(root, "frontend/aggregator-studio.css"), "utf8");
+const visual = fs.readFileSync(path.join(root, "frontend/visual-system.css"), "utf8");
 
 test("Workbench initialization keeps the UI available when repository authorization is unavailable", () => {
   const start = html.indexOf("async function openWb()");
@@ -30,5 +31,7 @@ test("Workbench preview shows a deliberate empty state when no source is loaded"
 
 test("Workbench delivery error strips are hidden and status stays compact", () => {
   assert.match(css, /#wb-chain\s*\{\s*display:none!important;\s*\}/);
-  assert.match(css, /#wb-state[\s\S]*max-width:min\(28vw,220px\)/);
+  assert.match(css, /#wb-state[\s\S]*max-width:none/);
+  assert.match(visual, /#wb-bar #wb-branch,[\s\S]*#wb-bar #wb-github-state,[\s\S]*#wb-bar #wb-state/);
+  assert.match(visual, /text-overflow:\s*clip\s*!important/);
 });
