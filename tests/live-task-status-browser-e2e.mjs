@@ -119,13 +119,20 @@ page.on("response", response => {
     contentType: "application/json",
     body: JSON.stringify({ history: [] })
   }));
-  await page.route("**/v1/chat/completions", route => route.continue({ url: proxyUrl }));
 
 try {
   // Seed the same-origin session before the first document script reads localStorage.
-  await page.addInitScript(token => {
+  await page.addInitScript(({ token, proxyUrl, workerUrl }) => {
     if (window.top !== window) return;
     localStorage.setItem("openmanus_token", token);
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = function(input, init) {
+      const requestUrl = typeof input === "string" ? input : (input && input.url) || "";
+      if (requestUrl.startsWith(workerUrl) && requestUrl.includes("/v1/chat/completions")) {
+        return originalFetch(proxyUrl, init);
+      }
+      return originalFetch(input, init);
+    };
     let callback = null;
     Object.defineProperty(window, "__omTaskStatusEvent", {
       configurable: true,
@@ -138,7 +145,7 @@ try {
       }
     });
     window.__omTaskStatusEventCallCount = 0;
-  }, testToken);
+  }, { token: testToken, proxyUrl, workerUrl });
   await page.goto(baseUrl, { waitUntil: "domcontentloaded", timeout: 45000 });
   await page.locator("#inp").waitFor({ state: "visible", timeout: 30000 });
   assert.equal(await page.locator("#auth-mask").isVisible().catch(() => false), false, "existing scoped test token must authenticate the real Pages browser session");
