@@ -26,6 +26,8 @@ test('Agent Registry events are scoped to its dialog and do not intercept chat o
   assert.doesNotMatch(home, /document\.addEventListener\(["']submit/);
   assert.match(html, /id="new" class="om-new-chat"/);
   assert.match(html, /id="header-new" class="sec header-action"/);
+  assert.match(html, /\$\("new"\)\.onclick = newChat;/);
+  assert.match(html, /\$\("header-new"\)\.onclick = \(\) => newChat\(\);/);
 });
 
 test('Registry records remain explicitly unverified and non-dispatchable in the UI', () => {
