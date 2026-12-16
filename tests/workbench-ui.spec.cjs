@@ -1052,6 +1052,7 @@ test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob res
 
   const rawResponseTasks = [];
   const requests = { codeFile: 0, mcp: 0, gateway: 0, productionPages: 0 };
+  const networkResponses = { productionPages: 0, cspProbe: 0 };
   page.on("request", request => {
     try {
       const url = new URL(request.url());
@@ -1064,6 +1065,8 @@ test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob res
   page.on("response", response => {
     try {
       const url = new URL(response.url());
+      if (url.hostname === "zhineng-et5.pages.dev") networkResponses.productionPages++;
+      if (url.hostname === "csp-probe.invalid") networkResponses.cspProbe++;
       if (url.hostname === "raw.githubusercontent.com" && url.pathname.startsWith(`/${REPO}/${commitSha}/`)) {
         rawResponseTasks.push((async () => {
           const path = decodeURIComponent(url.pathname.slice(`/${REPO}/${commitSha}/`.length));
@@ -1103,7 +1106,7 @@ test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob res
     const blockedExternalImage = await new Promise(resolve => {
       const timer = setTimeout(() => { document.removeEventListener("securitypolicyviolation", onViolation); resolve(false); }, 3000);
       const onViolation = event => {
-        if (event.violatedDirective.startsWith("img-src") && event.blockedURI.includes("zhineng-et5.pages.dev")) {
+        if (event.violatedDirective.startsWith("img-src") && event.blockedURI.includes("csp-probe.invalid")) {
           clearTimeout(timer);
           document.removeEventListener("securitypolicyviolation", onViolation);
           resolve(true);
@@ -1111,7 +1114,7 @@ test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob res
       };
       document.addEventListener("securitypolicyviolation", onViolation);
       const probe = new Image();
-      probe.src = "https://zhineng-et5.pages.dev/workbench-preview-csp-probe.png";
+      probe.src = "https://csp-probe.invalid/workbench-preview-csp-probe.png";
     });
     return { origin: location.origin, token: readToken(window), parentToken: readToken(window.parent), api: api.status, pages: pages.status, css: [...document.styleSheets].filter(sheet => sheet.href).map(sheet => sheet.href), source: document.querySelector('meta[name="om-workbench-preview-source"]')?.content, csp, blockedExternalImage };
   });
@@ -1130,4 +1133,6 @@ test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob res
   expect(requests.mcp).toBe(0);
   expect(requests.gateway).toBe(0);
   expect(requests.productionPages).toBe(0);
+  expect(networkResponses.productionPages).toBe(0);
+  expect(networkResponses.cspProbe).toBe(0);
 });
