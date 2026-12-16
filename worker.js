@@ -414,7 +414,7 @@ const WORK_MODELS = {
 // ===== v100：代码助手（只加不改）=====
 // 不动 WORK_SYSTEM_PROMPT（飞书 / 待办 / 地图 / 文件解读都靠它）和原来的聊天模型轮换。
 // 入口 1：前端「模型」选 OpenRouter → 子模型选「代码助手」；入口 2：POST /api/code。两个入口都要登录。
-// 只用已有的 OPENROUTER_KEYS / GROQ_KEYS / GH_PAT，不需要任何新 API。
+// 模型调用只用已有的 OPENROUTER_KEYS / GROQ_KEYS；GitHub 统一使用 App Installation。
 // v101：直接说“改就医伴侣 …” / “改聚合体 …”就自动读该项目的前端 + 后端（只挑相关片段给模型，模型只回修改块），改完问“要推上去吗？”，回“推”才推、回“不推”就丢弃。
 // 推送相关变量（Worker 环境变量，都可选）：CODE_OWNER=能推送的登录账号（默认 AGENT_USER）；CODE_REPOS=允许读写的仓库，逗号分隔（默认 tianxin1300/openmanus-gateway）；
 //   CODE_PUSH_BRANCH=推到哪个分支（默认 main）；CODE_PROTECT=1 才保护 worker.js 不被推（wrangler.toml / .github 永远不推）；CODE_MODELS=想优先用的 OpenRouter 模型名，逗号分隔。
