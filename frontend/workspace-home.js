@@ -121,10 +121,13 @@ async function workspaceLoadAgentRegistry(dialog) {
 }
 
 function workspaceInitAgentRegistry() {
-  const openButton = document.getElementById("wb-agent-registry-open");
-  if (!openButton || openButton.dataset.registryBound === "true") return;
-  openButton.dataset.registryBound = "true";
-  document.body.insertAdjacentHTML("beforeend", workspaceAgentRegistryDialogHTML());
+  const openButtons = Array.from(document.querySelectorAll("#wb-agent-registry-open, #chat-agent-registry-open"));
+  const unboundButtons = openButtons.filter(button => button.dataset.registryBound !== "true");
+  if (!unboundButtons.length) return;
+  unboundButtons.forEach(button => { button.dataset.registryBound = "true"; });
+  if (!document.getElementById("workspace-agent-dialog")) {
+    document.body.insertAdjacentHTML("beforeend", workspaceAgentRegistryDialogHTML());
+  }
   const dialog = document.getElementById("workspace-agent-dialog");
   if (!dialog) return;
   const closeButton = dialog.querySelector("#workspace-agent-dialog-close");
@@ -132,13 +135,15 @@ function workspaceInitAgentRegistry() {
     if (dialog.open) dialog.close();
     openButton.setAttribute("aria-expanded", "false");
   };
-  openButton.addEventListener("click", () => {
-    if (!dialog.open) dialog.showModal();
-    openButton.setAttribute("aria-expanded", "true");
-    workspaceLoadAgentRegistry(dialog);
+  unboundButtons.forEach(openButton => {
+    openButton.addEventListener("click", () => {
+      if (!dialog.open) dialog.showModal();
+      openButtons.forEach(button => button.setAttribute("aria-expanded", "true"));
+      workspaceLoadAgentRegistry(dialog);
+    });
   });
   closeButton.addEventListener("click", close);
-  dialog.addEventListener("close", () => openButton.setAttribute("aria-expanded", "false"));
+  dialog.addEventListener("close", () => openButtons.forEach(button => button.setAttribute("aria-expanded", "false")));
   dialog.addEventListener("click", async event => {
     if (event.target === dialog) { close(); return; }
     const target = event.target && event.target.closest ? event.target : null;
