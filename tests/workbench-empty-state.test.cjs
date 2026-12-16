@@ -15,7 +15,11 @@ test("Workbench initialization keeps the UI available when repository authorizat
   const source = html.slice(start, end);
   assert.match(source, /let projectError = null/);
   assert.match(source, /await initEditor\(\)/);
+  assert.match(source, /mountWorkbenchChat\(\); setWorkbenchPanel\("chat"\)/);
+  assert.match(source, /githubAppWorkbenchStatus && githubAppWorkbenchStatus\.connected/);
+  assert.match(source, /GitHub 已连接；授权仓库列表已恢复/);
   assert.match(source, /GitHub 尚未连接；工作台仍可浏览/);
+  assert.doesNotMatch(source, /仓库暂未连接；工作台仍可浏览/);
   assert.doesNotMatch(source, /开发台初始化失败：/);
 });
 
