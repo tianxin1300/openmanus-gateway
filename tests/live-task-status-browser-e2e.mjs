@@ -171,7 +171,7 @@ try {
 
   await page.waitForFunction(() => {
     const panel = document.querySelector(".row.assistant .bub .task-live .task-live-panel");
-    return panel && /任务完成，共\s*\d+\s*字/.test(document.querySelectorAll(".row.assistant .bub .task-live .task-live-text").item(document.querySelectorAll(".row.assistant .bub .task-live .task-live-text").length - 1)?.textContent || "");
+    return panel && /任务完成，共\s*\d+(?:\s*\/\s*\d+)?\s*字/.test(document.querySelectorAll(".row.assistant .bub .task-live .task-live-text").item(document.querySelectorAll(".row.assistant .bub .task-live .task-live-text").length - 1)?.textContent || "");
   }, null, { timeout: 300000 });
   await page.screenshot({ path: path.join(evidenceDir, "03-task-done.png"), fullPage: false });
 
