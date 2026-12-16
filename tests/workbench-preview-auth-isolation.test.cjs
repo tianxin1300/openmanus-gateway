@@ -25,7 +25,7 @@ test('Workbench preview mode never reads the production Gateway base or sends au
   assert.match(html, /window\.__OM_WORKBENCH_PREVIEW__ !== true && window\.GatewayClient/);
   assert.match(html, /window\.__OM_WORKBENCH_PREVIEW__ === true\) return ""/);
   const authStart = html.indexOf('async function authFetch(url, options = {})');
-  const authEnd = html.indexOf('\nfunction loadCloudHistory()', authStart);
+  const authEnd = html.indexOf('\nasync function loadCloudHistory()', authStart);
   assert.ok(authStart >= 0 && authEnd > authStart);
   assert.match(html.slice(authStart, authEnd), /__OM_WORKBENCH_PREVIEW__[\s\S]*?new Response[\s\S]*?status: 503/);
 });
