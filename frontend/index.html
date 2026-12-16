@@ -6692,8 +6692,8 @@ const bestPlace = (list, q) => {
 <div id="wb" role="dialog" aria-hidden="true" aria-label="开发台">
   <div id="wb-bar">
     <strong>开发台</strong>
-    <select id="wb-project" aria-label="选择项目" disabled><option value="">正在读取 CODE_REPOS 授权仓库…</option></select>
-    <span id="wb-file">frontend/index.html</span><span id="wb-branch">尚未创建临时分支</span><span id="wb-state"></span>
+    <select id="wb-project" aria-label="选择项目" disabled><option value="">正在读取 GitHub 授权仓库…</option></select>
+    <span id="wb-file">frontend/index.html</span><span id="wb-branch">尚未创建临时分支</span><span id="wb-github-state" role="status" aria-live="polite">GitHub 连接状态待读取</span><span id="wb-state"></span>
     <span class="sp"></span>
     <button id="wb-reload" class="sec" type="button" title="重新从 GitHub 读取 index.html（会丢掉未保存的修改）">重新读取</button>
     <button id="wb-save" type="button" title="只保存到当前项目临时分支（Ctrl/Cmd+S）">保存到临时分支</button>
@@ -6956,10 +6956,37 @@ async function wbApi(path, options = {}) {
   }
   return data;
 }
+let githubAppWorkbenchStatus = null;
+async function loadGitHubAppWorkbenchStatus() {
+  const data = await wbApi("/api/github/app/status", { cache: "no-store" });
+  if (!data.connected) {
+    githubAppWorkbenchStatus = { connected: false, repositories: [], selected_repository_ids: [] };
+    const status = g("wb-github-state");
+    if (status) { status.textContent = "GitHub 未连接"; status.title = "开发台读取主聊天页共用的 GitHub App 状态"; }
+    throw new Error("GitHub App 未连接；请先在主聊天页连接 GitHub。");
+  }
+  const repositories = Array.isArray(data.repositories) ? data.repositories : [];
+  const selectedIds = new Set((Array.isArray(data.selected_repository_ids) ? data.selected_repository_ids : []).map(String));
+  const selectedRepositories = repositories.filter(repo => repo && selectedIds.has(String(repo.id)) && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(repo.full_name || "")));
+  githubAppWorkbenchStatus = { connected: true, account: data.account || null, repositories: selectedRepositories, selected_repository_ids: [...selectedIds] };
+  const status = g("wb-github-state");
+  if (status) {
+    status.textContent = "GitHub 已连接 · 授权仓库 " + selectedRepositories.length + " 个";
+    status.title = "账号 @" + String(data.account && data.account.login || "unknown") + "；" + selectedRepositories.map(repo => repo.full_name).join("、");
+  }
+  if (!selectedRepositories.length) throw new Error("GitHub 已连接，但尚未选择授权仓库；请在主聊天页的 GitHub 仓库面板勾选仓库。");
+  return selectedRepositories;
+}
 async function loadWorkbenchProjects() {
+  // Connection identity and repository selection come from the same server-owned
+  // GitHub App status used by the main chat; CODE_REPOS/ACL remains an additional
+  // server-side code-execution gate and is never bypassed by this UI.
+  const githubRepositories = await loadGitHubAppWorkbenchStatus();
   const data = await wbApi("/api/code/projects", { cache: "no-store" });
+  const githubNames = new Set(githubRepositories.map(repo => String(repo.full_name).toLowerCase()));
   const items = (Array.isArray(data.projects) ? data.projects : []).filter(project =>
-    project && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(project.repo || ""))
+    project && githubNames.has(String(project.repo || "").toLowerCase()) &&
+    /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(project.repo || ""))
   );
   const select = g("wb-project");
   Object.keys(WORKBENCH_PROJECTS).forEach(key => delete WORKBENCH_PROJECTS[key]);
@@ -6981,7 +7008,7 @@ async function loadWorkbenchProjects() {
       option.value = ""; option.textContent = "没有授权仓库";
       select.appendChild(option);
     }
-    throw new Error("Worker 的 CODE_REPOS 当前没有可用仓库；已按 fail-closed 规则禁止项目写入。");
+    throw new Error("GitHub 已连接并已返回授权仓库，但没有仓库同时通过 Worker CODE_REPOS/ACL 代码访问门禁；已按 fail-closed 规则禁止项目读写。");
   }
   const currentName = workbenchRepoFull();
   let selected = items.find(item => String(item.repo).toLowerCase() === currentName.toLowerCase());
