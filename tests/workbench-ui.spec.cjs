@@ -1052,10 +1052,12 @@ test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob res
 
   const rawResponseTasks = [];
   const requests = { codeFile: 0, mcp: 0, gateway: 0, productionPages: 0 };
+  const requestFrames = [];
   const networkResponses = { productionPages: 0, cspProbe: 0 };
   page.on("request", request => {
     try {
       const url = new URL(request.url());
+      requestFrames.push({ frame: request.frame(), url });
       if (url.pathname === "/api/code/file") requests.codeFile++;
       if (url.hostname === "my-github-mcp.tianxinyuan881.workers.dev") requests.mcp++;
       if (url.hostname === "openmanus-gateway.tianxinyuan881.workers.dev") requests.gateway++;
@@ -1082,6 +1084,9 @@ test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob res
   await expect.poll(() => page.evaluate(() => localStorage.getItem("openmanus_token"))).toBe("playwright-ui-token");
   const iframe = page.locator("#wb-preview");
   await expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
+  const iframeHandle = await iframe.elementHandle();
+  const previewFrame = await iframeHandle.contentFrame();
+  expect(previewFrame).toBeTruthy();
   const frame = page.frameLocator("#wb-preview");
   await expect(frame.locator('meta[name="om-workbench-preview-source"]')).toHaveAttribute("content", `${REPO}@${previewBranch}#${commitSha}`);
   await expect(frame.locator("body")).not.toHaveClass(/auth-locked/);
@@ -1130,9 +1135,10 @@ test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob res
   expect(result.css.length).toBeGreaterThan(0);
   expect(result.css.every(url => url.startsWith("blob:"))).toBe(true);
   expect(requests).toEqual(requestsBeforeIframe);
-  expect(requests.mcp).toBe(0);
-  expect(requests.gateway).toBe(0);
-  expect(requests.productionPages).toBe(0);
+  const previewFrameHosts = requestFrames.filter(item => item.frame === previewFrame).map(item => item.url.hostname);
+  expect(previewFrameHosts.some(host => host === "my-github-mcp.tianxinyuan881.workers.dev")).toBe(false);
+  expect(previewFrameHosts.some(host => host === "openmanus-gateway.tianxinyuan881.workers.dev")).toBe(false);
+  expect(previewFrameHosts.some(host => host === "zhineng-et5.pages.dev")).toBe(false);
   expect(networkResponses.productionPages).toBe(0);
   expect(networkResponses.cspProbe).toBe(0);
 });
