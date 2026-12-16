@@ -162,11 +162,16 @@ try {
   const panel = taskLive.locator(".task-live-panel");
   await page.locator("#inp").fill(prompt);
   let output = "";
-  const historyPosts = [];
-  page.on("response", response => {
-    if (response.url().includes("/api/history") && response.request().method() === "POST") {
-      historyPosts.push({status:response.status(), url:response.url(), body:String(response.request().postData() || "")});
-    }
+  const historyRequests = [];
+  const historyResponses = [];
+  page.on("request", request => {
+    if (request.url().includes("/api/history")) historyRequests.push({method:request.method(),url:request.url(),body:String(request.postData() || "")});
+  });
+  page.on("response", async response => {
+    if (!response.url().includes("/api/history")) return;
+    let body = "";
+    try { body = (await response.text()).slice(0, 200000); } catch {}
+    historyResponses.push({status:response.status(),url:response.url(),method:response.request().method(),body});
   });
   const sentAt = Date.now();
   await page.locator("#send").click();
@@ -235,10 +240,14 @@ try {
 
 
   await page.waitForTimeout(700); // allow the application's real 350ms cloud-history debounce to finish
-  const historyPost = historyPosts.find(item => { try { const body=JSON.parse(item.body || "{}"); return (body.history || []).some(c => (c.msgs || []).some(m => m && m.role === "assistant" && m.text === output)); } catch { return false; } });
-  assert.ok(historyPost, "browser must POST the complete streamed assistant response to real /api/history");
-  assert.equal(historyPost.status, 200, "completed task cloud-history POST must return HTTP 200");
-  const historyWriteResponse = {status:()=>historyPost.status};
+  const historyPostRequest = historyRequests.find(item => item.method === "POST");
+  const historyPostResponse = historyResponses.find(item => item.method === "POST");
+  diagnostics.history_requests = historyRequests.map(item => ({method:item.method,url:item.url,body:item.method==="POST"?item.body.slice(0,200000):""}));
+  diagnostics.history_responses = historyResponses;
+  assert.ok(historyPostRequest, "browser must issue a real POST to /api/history; observed=" + historyRequests.map(x=>x.method+":"+x.url).join(","));
+  assert.ok(historyPostResponse, "browser must receive the real /api/history POST response");
+  assert.equal(historyPostResponse.status, 200, "completed task cloud-history POST must return HTTP 200; response=" + historyPostResponse.body.slice(0,1000));
+  const historyPost = {status:historyPostResponse.status,body:historyPostRequest.body};
   const postBody = JSON.parse(historyPost.body);
   assert.ok(Array.isArray(postBody.history), "real POST body must contain history[]");
   const findAssistant = history => (history || []).flatMap(c => (c.msgs || []).map(m => ({chat:c,message:m}))).find(x => x.message && x.message.role === "assistant" && x.message.text === output);
