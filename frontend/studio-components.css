@@ -759,3 +759,81 @@
   color: #4b5563 !important;
   box-shadow: none !important;
 }
+
+
+/* iPad composer toolbar: keep controls intact and make the row swipe horizontally. */
+#composer-toolbar.composer-toolbar {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 6px !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  padding: 7px 2px 8px !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+  scrollbar-width: none;
+}
+#composer-toolbar.composer-toolbar::-webkit-scrollbar {
+  display: none;
+}
+#composer-toolbar #om-code-bar > *,
+#composer-toolbar > #composer-actions,
+#composer-toolbar > .intent-router-controls {
+  flex: 0 0 auto !important;
+  min-width: max-content !important;
+  max-width: none !important;
+}
+#composer-toolbar #om-code-bar > button,
+#composer-toolbar #om-code-bar > select,
+#composer-toolbar #composer-actions > button,
+#composer-toolbar .intent-router-controls > button,
+#composer-toolbar #intent-mode-switch > button {
+  flex: 0 0 auto !important;
+  min-width: max-content !important;
+  max-width: none !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+}
+#composer-toolbar #om-code-project {
+  width: max-content !important;
+  max-width: none !important;
+}
+#composer-toolbar #composer-actions,
+#composer-toolbar .intent-router-controls,
+#composer-toolbar #intent-mode-switch {
+  display: inline-flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 6px !important;
+  white-space: nowrap !important;
+}
+#composer-toolbar .om-hint {
+  display: none !important;
+}
+/* Direct / Plan are plain black controls, not pale bordered cards. */
+#composer-toolbar #intent-mode-switch {
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+#composer-toolbar #intent-mode-switch > button,
+#composer-toolbar #intent-mode-switch > button:hover,
+#composer-toolbar #intent-mode-switch > button:active,
+#composer-toolbar #intent-mode-switch > button[aria-pressed="true"] {
+  height: 30px !important;
+  min-height: 30px !important;
+  max-height: 30px !important;
+  padding: 0 10px !important;
+  border: 0 !important;
+  border-radius: 8px !important;
+  background: #000 !important;
+  color: #fff !important;
+  box-shadow: none !important;
+  outline: 0 !important;
+}
