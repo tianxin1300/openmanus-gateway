@@ -62,6 +62,8 @@ test('Workbench srcdoc pins relative assets to the selected Git commit and block
   const source = html.slice(start, end);
   assert.match(source, /base\.href = baseHref/);
   assert.match(source, /raw\.githubusercontent\.com/);
+  assert.match(source, /Content-Security-Policy/);
+  assert.match(source, /connect-src 'none'/);
   assert.match(source, /snapshot\.commitSha/);
   assert.match(source, /openmanus-gateway/);
   assert.match(source, /my-github-mcp/);
