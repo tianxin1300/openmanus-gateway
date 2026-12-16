@@ -19,7 +19,7 @@ if (!testToken || !historyToken) {
   process.exit(78);
 }
 
-const prompt = "请直接在聊天对话正文中，用中文详细交流：普通人如何建立可靠的数字工作系统。请给出充分解释、具体场景和可执行步骤，内容尽可能完整，建议约3500字。必须覆盖目标管理、知识整理、任务执行、自动化边界、隐私安全、风险控制和日常实践。注意：这是普通聊天回答，不是文件、报告、论文或其他可交付文档；不要创建文件，不要输出任何 artifact 块、文件名或文件类型标记，不要使用代码围栏。直接把完整回答显示在当前聊天气泡中。必须只用纯文本自然段落，不使用任何 Markdown 标记（包括 # 标题、粗体、斜体、列表符号、引用、表格或代码围栏），以保证页面渲染后的文字与原始回答逐字一致。不要为了达到字数重复、补写或拼接内容。";
+const prompt = "请用中文撰写一篇约3500字的完整 Markdown 文档《普通人的数字工作系统》，覆盖目标管理、知识整理、任务执行、自动化边界、隐私安全、风险控制和日常实践，给出充分解释、具体场景和可执行步骤。必须严格按系统要求将完整文档放入一个独立的 markdown artifact（filename: 数字工作系统.md，type: markdown），聊天气泡只写1-2句简短说明，不要在气泡中重复文档正文。不要创建其他文件，不要截断、拼接或重复内容。";
 // Forward the browser's real authenticated request to the production Worker. Pause only the
 // transport after the first real task_created event so the 30-second idle indicator is observable;
 // no SSE event is fabricated or altered.
@@ -94,12 +94,12 @@ await new Promise(resolve => proxyServer.listen(0, "127.0.0.1", resolve));
 const proxyUrl = "https://127.0.0.1:" + proxyServer.address().port + "/v1/chat/completions";
 const browser = await chromium.launch({ headless: true, args: ["--disable-web-security", "--allow-insecure-localhost"] });
 const context = await browser.newContext({
-  viewport: { width: 390, height: 844 },
-  deviceScaleFactor: 3,
+  viewport: { width: 810, height: 1080 },
+  deviceScaleFactor: 2,
   isMobile: true,
   hasTouch: true,
   ignoreHTTPSErrors: true,
-  userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+  userAgent: "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 });
 const page = await context.newPage();
 page.on("console", message => { if (message.type() === "error") diagnostics.console_errors.push(message.text().slice(0, 2000)); });
@@ -291,11 +291,35 @@ try {
   const restoredAssistant = findAssistant(restored.history);
   assert.ok(restoredAssistant, "reload GET must include the complete assistant response");
   assert.equal(restoredAssistant.message.text, output, "reload cloud GET text must exactly equal the original streamed output");
-  const visibleAssistant = page.locator(".row.assistant .bub").filter({hasText: output.slice(0,120)}).last();
+  const artifactOpen = /^\\s*(`{4,})\\s*artifact\\b/im.exec(output);
+  assert.ok(artifactOpen, "long-form response must be emitted as a markdown artifact, not a chat-bubble essay");
+  const artifactLines = output.split(/\\r?\\n/);
+  const artifactStart = artifactLines.findIndex(line => /^\\s*`{4,}\\s*artifact\\b/i.test(line));
+  const fenceMatch = /^\\s*(`{4,})\\s*artifact\\b/i.exec(artifactLines[artifactStart]);
+  const fenceClose = new RegExp("^\\\\s*`{" + fenceMatch[1].length + ",}\\\\s*$");
+  let artifactBodyStart = artifactStart + 1;
+  while (artifactBodyStart < artifactLines.length && /^\\s*(filename|file|name|type|title|language|lang)\\s*[:：]/i.test(artifactLines[artifactBodyStart])) artifactBodyStart++;
+  if (artifactBodyStart < artifactLines.length && !artifactLines[artifactBodyStart].trim()) artifactBodyStart++;
+  let artifactBodyEnd = artifactLines.findIndex((line, index) => index >= artifactBodyStart && fenceClose.test(line));
+  if (artifactBodyEnd < 0) artifactBodyEnd = artifactLines.length;
+  const artifactBody = artifactLines.slice(artifactBodyStart, artifactBodyEnd).join("\\n").replace(/^\\n+|\\s+$/g, "");
+  const firstBodyLine = artifactBody.split(/\\r?\\n/).find(line => line.trim() && !/^\\s*#{1,6}\\s/.test(line)) || artifactBody.split(/\\r?\\n/).find(line => line.trim()) || "";
+  const lastBodyLine = [...artifactBody.split(/\\r?\\n/)].reverse().find(line => line.trim()) || "";
+  assert.ok(artifactBody.length > 3000, "markdown artifact must contain the complete long-form document");
+  const visibleAssistant = page.locator(".row.assistant .bub").last();
   await visibleAssistant.waitFor({state:"visible",timeout:15000});
-  const renderedAfterReload = await visibleAssistant.evaluate(el => el.innerText);
-  assert.ok(renderedAfterReload.includes(output), "rendered post-reload assistant bubble must contain the exact full response");
-  assert.equal(renderedAfterReload.slice(renderedAfterReload.indexOf(output.slice(0,80)), renderedAfterReload.indexOf(output.slice(0,80)) + output.length), output, "rendered post-reload text must preserve every original character in order");
+  const renderedBubble = await visibleAssistant.innerText();
+  assert.ok(await visibleAssistant.locator(".art-card").count(), "assistant bubble must show a compact artifact card");
+  assert.ok(firstBodyLine.length > 20 && !renderedBubble.includes(firstBodyLine.slice(0,80)), "long-form document body must not be duplicated into the chat bubble");
+  const artifactCard = visibleAssistant.locator(".art-card").last();
+  await artifactCard.click();
+  await page.locator("#preview-pane").waitFor({state:"visible",timeout:10000});
+  const previewDocument = page.locator("#preview-body .art-md");
+  await previewDocument.waitFor({state:"visible",timeout:10000});
+  const previewText = await previewDocument.innerText();
+  assert.ok(previewText.includes(firstBodyLine.slice(0, Math.min(60, firstBodyLine.length))), "preview pane must render the beginning of the full document");
+  assert.ok(previewText.includes(lastBodyLine.slice(-Math.min(60, lastBodyLine.length))), "preview pane must render the ending of the full document");
+  assert.ok(await page.locator("#preview-body").evaluate(el => el.scrollHeight > el.clientHeight), "long-form preview must remain scrollable on the iPad viewport");
   fs.writeFileSync(path.join(evidenceDir, "history-reload-get.json"), JSON.stringify(restored, null, 2) + "\n");
   const persistedTask = page.locator(".row.assistant .bub .task-live").last();
   await persistedTask.waitFor({ state: "visible", timeout: 15000 });
@@ -343,7 +367,7 @@ try {
   const evidence = {
     result: "PASS",
     page: baseUrl,
-    viewport: "iPhone-sized 390x844",
+    viewport: "iPad-sized 810x1080",
     task_id: realTaskId,
     task_created_server_time: events[0].server_time,
     task_done_server_time: done.server_time,
