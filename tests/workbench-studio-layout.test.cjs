@@ -77,6 +77,7 @@ test('Build Studio toolbar is a horizontally scrollable navigation row and never
   assert.match(html, /#wb-bar\{[^}]*flex-wrap:nowrap/);
   assert.match(css, /#wb-bar\{[^}]*overflow-x:auto!important/);
   assert.match(css, /#wb-bar>\*\{flex:0 0 auto!important\}/);
-  assert.match(css, /#wb-bar #wb-branch,#wb-bar #wb-github-state\{[^}]*text-overflow:clip!important;white-space:nowrap!important/);
+  assert.match(css, /#wb-bar #wb-branch\{[^}]*text-overflow:ellipsis!important;white-space:nowrap!important/);
+  assert.match(css, /#wb-bar #wb-github-state\{[^}]*text-overflow:clip!important;white-space:nowrap!important/);
   assert.match(css, /#wb-state\{[^}]*text-overflow:clip/);
 });
