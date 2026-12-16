@@ -44,3 +44,9 @@ test("composer toolbar buttons share neutral dimensions and neutralize active/re
   assert.match(html, /visual-system\.css\?v=20261216-minimal1/);
   assert.match(html, /studio-components\.css\?v=20261216-minimal1/);
 });
+
+test("iPad composer toolbar hides the empty code-project selector and keeps Direct/Plan active state neutral", () => {
+  assert.match(composerStyles, /#om-code-project\\[hidden\\]\\s*\\{\\s*display:\\s*none\\s*!important;/);
+  assert.match(composerStyles, /\\.composer-toolbar #intent-mode-switch > button\\s*\\{[\\s\\S]*?height: 30px !important;[\\s\\S]*?border-radius: 9px !important;[\\s\\S]*?background: #f3f4f6 !important;[\\s\\S]*?font-size: 12px !important;/);
+  assert.match(composerStyles, /\\.composer-toolbar #intent-mode-switch > button\\[aria-pressed="true"\\][\\s\\S]*?background: #e5e7eb !important;[\\s\\S]*?color: #4b5563 !important;/);
+});
