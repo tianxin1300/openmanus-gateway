@@ -172,9 +172,10 @@ function standardGuardDeps() {
   };
 }
 
-test("WB-PERM-01: push is denied when the GitHub token is missing", () => {
+test("WB-PERM-01: Workbench writes no longer depend on a separate GH_PAT", () => {
   const policy = loadRepoPolicy();
-  assert.match(policy.codePushGuard({ CODE_OWNER: user, CODE_REPOS: repo }, user, repo, "src/app.js"), /GH_PAT/);
+  assert.equal(policy.codePushGuard({ CODE_OWNER: user }, user, repo, "src/app.js"), "");
+  assert.match(workerSource, /githubAppAccess\\(env, user, repoMatch\\[1\\]\\)/);
 });
 
 test("WB-PERM-02: push is denied when no owner identity is configured", () => {
@@ -188,10 +189,11 @@ test("WB-PERM-03: an automation or other user cannot push as the owner", () => {
   assert.match(policy.codePushGuard(env, "automation-bot", repo, "src/app.js"), /只有主人账号/);
 });
 
-test("WB-PERM-04: repositories outside CODE_REPOS fail closed", () => {
+test("WB-PERM-04: repository authorization comes from the GitHub App Installation, not CODE_REPOS", () => {
   const policy = loadRepoPolicy();
-  const env = { GH_PAT: "token", CODE_OWNER: user, CODE_REPOS: repo };
-  assert.match(policy.codePushGuard(env, user, "other/project", "src/app.js"), /不在允许名单/);
+  const env = { CODE_OWNER: user };
+  assert.equal(policy.codePushGuard(env, user, "other/project", "src/app.js"), "");
+  assert.match(workerSource, /githubAppAccess\\(env, user, repoMatch\\[1\\]\\)/);
 });
 
 test("WB-PERM-05: traversal paths and protected secret files cannot be pushed", () => {
