@@ -110,7 +110,15 @@ page.on("response", response => {
     status: response.status(), url: response.url(), headers: safeHeaders(response.headers())
   };
 });
-await page.route("**/v1/chat/completions", route => route.continue({ url: proxyUrl }));
+// The scoped live-task token authorizes the real chat endpoint, not cloud-history reads.
+  // Start with an empty isolated chat history; the browser's POST /v1/chat/completions
+  // and its SSE response still go to the production Worker without event fabrication.
+  await page.route("**/api/history", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ history: [] })
+  }));
+  await page.route("**/v1/chat/completions", route => route.continue({ url: proxyUrl }));
 
 try {
   // Seed the same-origin session before the first document script reads localStorage.
