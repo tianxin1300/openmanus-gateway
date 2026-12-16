@@ -14,6 +14,6 @@ test('Workbench Pages preview always checks out latest main source, never the te
   assert.match(worker, /actions\/runs\?branch=main&event=workflow_dispatch/);
   assert.match(worker, /ref: "main", inputs: \{ request_id: requestId, ref: "main", preview_branch: codeTempPreviewBranch\(current\.branch\) \}/);
   assert.match(worker, /ref: "main", inputs: \{ request_id: previewRequestId, ref: "main", preview_branch: codeTempPreviewBranch\(pending\.branch\) \}/);
-  assert.match(worker, /function codeTempPreview\\(branch, repo\\)[\\s\\S]*?return "https:\\/\\/zhineng-et5\\.pages\\.dev"/);
-  assert.match(worker, /candidate !== "https:\\/\\/zhineng-et5\\.pages\\.dev"/);
-});
+  assert.ok(worker.includes('function codeTempPreview(branch, repo) {'));
+  assert.ok(worker.includes('return "https://zhineng-et5.pages.dev";'));
+  assert.ok(worker.includes('candidate !== "https://zhineng-et5.pages.dev"'));
