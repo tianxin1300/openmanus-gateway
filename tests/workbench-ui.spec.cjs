@@ -54,7 +54,8 @@ function fixtures() {
     memorySavePayload: null,
     memoryDeletePayload: null,
     memoryClearCount: 0,
-    loginCount: 0
+    loginCount: 0,
+    githubStatusCalls: 0
   };
 }
 
@@ -86,6 +87,18 @@ async function installApiFixtures(page, state) {
   await page.route("**/api/feishu/bind", route => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, bound: false })
   }));
+
+  await page.route("**/api/github/app/status", async route => {
+    state.githubStatusCalls++;
+    return route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({
+        ok: true, connected: true, account: { login: "playwright-user", id: "123" },
+        repositories: [{ id: "repo-1", full_name: REPO, owner: "tianxin1300", name: "openmanus-gateway", default_branch: "main", selected: true }],
+        selected_repository_ids: ["repo-1"]
+      })
+    });
+  });
 
   await page.route("**/api/code/**", async route => {
     const req = route.request();
@@ -979,4 +992,18 @@ test("mobile run verification stops when saving is cancelled", async ({ page }) 
   await expect(editor).toHaveValue(edited);
   await expect(page.locator("#wb-state")).toContainText("当前编辑内容未保存，已取消验证");
   await expect(page.locator("#wb-ci")).toBeEnabled();
+});
+
+test("workbench restores the shared GitHub App connection and keeps Agent chat mounted", async ({ page }) => {
+  const state = fixtures();
+  await installApiFixtures(page, state);
+  await openWorkbench(page);
+  await expect(page.locator("#wb-github-state")).toContainText("GitHub 已连接");
+  await expect(page.locator("#wb-github-state")).toContainText("tianxin1300/openmanus-gateway");
+  await expect(page.locator("#wb-project")).toHaveValue(REPO);
+  expect(state.githubStatusCalls).toBeGreaterThan(0);
+  await page.locator('#wb-studio-tabs [data-wbpanel="chat"]').click();
+  await expect(page.locator("#wb-chat")).toBeVisible();
+  await expect(page.locator("#wb-chat #msgs")).toBeAttached();
+  await expect(page.locator("#wb-chat #comp")).toBeAttached();
 });
