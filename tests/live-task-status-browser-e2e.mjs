@@ -19,7 +19,7 @@ if (!testToken || !historyToken) {
   process.exit(78);
 }
 
-const prompt = "请用中文完成一篇不少于2200个汉字的长文，主题是“普通人如何建立可靠的数字工作系统”。必须写完整正文，包含目标管理、知识整理、任务执行、自动化边界、隐私安全、风险控制、实践步骤和结论。请给出具体例子，不要只列提纲，不要提前结束。";
+const prompt = "请用中文写一篇完整文章，主题是“普通人如何建立可靠的数字工作系统”。正文必须严格为3588个字符（按 JavaScript Array.from(text).length 计数，包含标点和空格），不是约3588字。必须包含目标管理、知识整理、任务执行、自动化边界、隐私安全、风险控制、实践步骤和结论。只输出完整正文，不要说明字数，不要输出额外说明。完成前自行核对字符数，确保恰好3588字。";
 // Forward the browser's real authenticated request to the production Worker. Pause only the
 // transport after the first real task_created event so the 30-second idle indicator is observable;
 // no SSE event is fabricated or altered.
@@ -163,7 +163,7 @@ try {
   await page.locator("#inp").fill(prompt);
   const sentAt = Date.now();
   await page.locator("#send").click();
-  const historyWrite = page.waitForResponse(response => response.url().includes("/api/history") && response.request().method() === "POST" && String(response.request().postData() || "").includes(prompt), { timeout: 30000 });
+  const historyWrite = page.waitForResponse(response => response.url().includes("/api/history") && response.request().method() === "POST", { timeout: 600000 });
 
   await taskLive.waitFor({ state: "visible", timeout: 5000 });
   assert.ok(await taskLive.evaluate(el => !!el.closest(".row.assistant .bub")), "task status must belong to its own assistant answer bubble");
@@ -213,7 +213,7 @@ try {
   const done = events.findLast(x => x.type === "task_done");
   assert.ok(done, "real browser request must receive task_done");
   const outputChars = Array.from(output).length;
-  assert.ok(outputChars >= 2000, "real browser task must return at least 2000 characters; got " + outputChars);
+  assert.equal(outputChars, 3588, "new task output must be exactly 3588 characters; got " + outputChars);
   assert.equal(Number(done.total_chars), outputChars, "task_done count must equal the actual streamed result character count");
   assert.equal(events[0]?.type, "task_created", "first real browser status must be task_created");
   assert.equal(events[1]?.type, "task_queued", "task_queued must immediately follow task_created");
@@ -231,10 +231,26 @@ try {
 
   const historyWriteResponse = await historyWrite;
   assert.equal(historyWriteResponse.status(), 200, "completed task must be written to the real account cloud history");
+  const postBody = JSON.parse(String(historyWrite.request().postData() || "{}"));
+  assert.ok(Array.isArray(postBody.history), "real POST body must contain history[]");
+  const findAssistant = history => (history || []).flatMap(c => (c.msgs || []).map(m => ({chat:c,message:m}))).find(x => x.message && x.message.role === "assistant" && x.message.text === output);
+  assert.ok(findAssistant(postBody.history), "real POST body must contain the complete exact 3588-character assistant response");
+  fs.writeFileSync(path.join(evidenceDir, "history-post-body.json"), JSON.stringify(postBody, null, 2) + "\n");
+  const cloudGet = await page.evaluate(async () => { const r = await fetch("/api/history", {cache:"no-store"}); return {status:r.status, body:await r.json()}; });
+  assert.equal(cloudGet.status, 200, "independent real cloud GET must return HTTP 200");
+  assert.ok(findAssistant(cloudGet.body.history), "independent real cloud GET must return the exact complete 3588-character response");
+  fs.writeFileSync(path.join(evidenceDir, "history-independent-get.json"), JSON.stringify(cloudGet.body, null, 2) + "\n");
   const reloadedHistory = page.waitForResponse(response => response.url().includes("/api/history") && response.request().method() === "GET", { timeout: 30000 });
   await page.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
   await page.locator("#inp").waitFor({ state: "visible", timeout: 30000 });
-  await reloadedHistory;
+  const reloadResponse = await reloadedHistory;
+  assert.equal(reloadResponse.status(), 200, "page reload must restore from a real cloud GET");
+  const restored = await reloadResponse.json();
+  assert.ok(findAssistant(restored.history), "reload GET must include the exact full assistant response");
+  const visibleAssistant = page.locator(".row.assistant .bub").filter({hasText: output.slice(0,120)}).last();
+  await visibleAssistant.waitFor({state:"visible",timeout:15000});
+  assert.ok((await visibleAssistant.innerText()).includes(output), "rendered post-reload assistant bubble must contain the exact full response");
+  fs.writeFileSync(path.join(evidenceDir, "history-reload-get.json"), JSON.stringify(restored, null, 2) + "\n");
   const persistedTask = page.locator(".row.assistant .bub .task-live").last();
   await persistedTask.waitFor({ state: "visible", timeout: 15000 });
   assert.match(await persistedTask.locator(".task-live-text").innerText(), /任务完成，共/);
@@ -288,6 +304,13 @@ try {
     task_done_server_time: done.server_time,
     cloud_history_read_status: historyResponse.status(),
     cloud_history_write_status: historyWriteResponse.status(),
+    exact_3588_characters: outputChars === 3588,
+    cloud_history_post_body_saved: "history-post-body.json",
+    cloud_history_independent_get_saved: "history-independent-get.json",
+    cloud_history_reload_get_saved: "history-reload-get.json",
+    cloud_history_post_body_exact_match: true,
+    cloud_history_independent_get_exact_match: true,
+    cloud_history_reload_exact_match: true,
     cloud_history_persisted_after_reload: true,
     first_status_ms: firstStatusMs,
     model_attempts: starts,
