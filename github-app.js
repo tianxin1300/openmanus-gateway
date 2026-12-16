@@ -115,7 +115,10 @@ async function listInstallationRepositories(token) {
   return all.slice(0, 500).map(repo => ({
     id: String(repo.id), full_name: String(repo.full_name || ""),
     name: String(repo.name || ""), owner: String(repo.owner && repo.owner.login || ""),
-    private: !!repo.private, default_branch: String(repo.default_branch || "main")
+    private: !!repo.private, default_branch: String(repo.default_branch || "main"),
+    description: String(repo.description || ""), html_url: String(repo.html_url || ""),
+    stargazers_count: Number(repo.stargazers_count || 0), forks_count: Number(repo.forks_count || 0),
+    language: String(repo.language || ""), license: String(repo.license && repo.license.spdx_id || "")
   })).filter(repo => /^\d+$/.test(repo.id) && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo.full_name));
 }
 const userKey = async (user) => "github:app:installation:v1:" + await sha256(String(user || ""));
