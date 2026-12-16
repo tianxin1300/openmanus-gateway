@@ -3158,8 +3158,9 @@ async function codeMemoryManage(env, user, repo, method, body = {}) {
   } catch { return { ok: false, status: 503, msg: "保存项目记忆失败" }; }
 }
 async function codeUpdateFile(env, repo, path, text, message, branch, sha) {   // = MCP update_file（文件不存在就新建）
-  if (!env.GH_PAT) return { ok: false, msg: "GH_PAT 没有配置" };
-  if (!codeRepoOk(env, repo)) return { ok: false, msg: "仓库 " + repo + " 不在允许名单里（Worker 变量 CODE_REPOS，逗号分隔）" };
+  const access = await codeRepoReadAccess(env, env.__codeGithubUser, repo);
+  if (!access.ok) return { ok: false, status: access.status || 403, msg: access.msg || "GitHub App 未授权此仓库" };
+  if (!codeRepoOk(env, repo)) return { ok: false, msg: "仓库标识不合法" };
   if (!codePathOk(path) || codePathProtected(path)) return { ok: false, status: 403, msg: "文件路径不合法或属于受保护文件" };
   const safeBranch = codeVerifyRef(branch);
   if (!safeBranch) return { ok: false, msg: "GitHub 文件写入分支不合法" };
@@ -14758,15 +14759,15 @@ export class CodeRunnerDO {
     if (!record || record.kind !== "both" || !record.owner_user || !record.repo || !Array.isArray(record.runs)) return;
     if (record.dispatching && Date.now() - Date.parse(record.started_at || 0) < 60000) { await this.scheduleWatch(); return; }
     record.dispatching = false;
-    const token = this.env.GH_PAT;
-    if (!token) {
-      record.watch_error = "GH_PAT 未配置，后台状态监控无法查询 GitHub";
+    const appAccess = await githubAppAccess(this.env, record.owner_user, record.repo);
+    if (!appAccess.ok || !appAccess.token) {
+      record.watch_error = appAccess.msg || "GitHub App Installation 未授权，后台状态监控已拒绝请求";
       await this.storage.put("runner", record);
       await this.scheduleWatch();
       return;
     }
     const base = "https://api.github.com/repos/" + record.repo;
-    const headers = { Authorization: "Bearer " + token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
+    const headers = codeGhHeaders(appAccess.token);
     for (const run of record.runs) {
       if (run.dispatch_error) { run.state = "failure"; continue; }
       try {
