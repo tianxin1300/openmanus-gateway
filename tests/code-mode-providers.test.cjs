@@ -249,19 +249,23 @@ test('temporary branch preview is built from the staged branch and uses the Page
   assert.match(workerSource, /claim\.pending\.staged_on_branch/);
   assert.match(workerSource, /OpenManus: reject/);
   assert.match(workerSource, /codeTempPreview\(branch, repo\)/);
-  assert.match(workerSource, /return slug \? "https:\/\/" \+ slug \+ "\.zhineng-et5\.pages\.dev" : ""/);
+  assert.match(workerSource, /function codeTempPreviewBranch\(branch\)/);
+  assert.match(workerSource, /return slug \? "preview-" \+ slug\.slice\(0, 32\) : ""/);
+  assert.match(workerSource, /return alias \? "https:\/\/" \+ alias \+ "\.zhineng-et5\.pages\.dev" : ""/);
   assert.match(workerSource, /slice\(0, 28\)/);
   const previewMiddleware = fs.readFileSync(path.join(root, "frontend/functions/_middleware.js"), "utf8");
   assert.ok(previewMiddleware.includes("branch-(code-[a-z0-9-]+)"));
   assert.match(previewMiddleware, /branchAlias \+ "\.zhineng\.pages\.dev"/);
   assert.match(previewMiddleware, /context\.next\(\)/);
   const deployWorkflow = fs.readFileSync(path.join(root, '.github/workflows/deploy-branch-preview.yml'), 'utf8');
-  assert.match(deployWorkflow, /ref: \$\{\{ env\.DEPLOY_REF \}\}/);
+  assert.match(deployWorkflow, /DEPLOY_REF: main/);
+  assert.match(deployWorkflow, /name: Checkout latest main source[\\s\\S]*?ref: main/);
   assert.match(deployWorkflow, /--branch "\$DEPLOY_BRANCH"/);
   assert.match(deployWorkflow, /preview-\[a-z0-9-\]/);
   const frozenDeployWorkflow = fs.readFileSync(path.join(root, '.github/workflows/deploy-project.yml'), 'utf8');
   assert.match(frozenDeployWorkflow, /--branch main/);
-  assert.doesNotMatch(deployWorkflow, /--branch main/);
+  assert.match(deployWorkflow, /--branch "\$DEPLOY_BRANCH"/);
+  assert.match(deployWorkflow, /preview_branch/);
 });
 
 test('developer workbench edits only isolated project branches and cannot save directly to main', () => {
