@@ -215,7 +215,6 @@
   }
   // One shared GitHub App status reader for the main chat, code mode and Workbench.
   // Workbench forces a fresh read without opening or otherwise changing the main-chat panel.
-  if (typeof window !== "undefined") window.refreshGitHubAppStatus = function () { return ghAppRefresh(true, false); };
   function ghAppResumeAfterInstall() {
     // Installation 状态属于服务端持久状态；每次页面初始化/刷新都主动读取，
     // 不依赖 GitHub 是否把浏览器自动带回并附加 query 参数。
@@ -700,5 +699,8 @@
   function init() { mountToggle(); var ready = loadProjects(); if (typeof document.getElementById === "function") { bothButton = document.getElementById("om-both-start"); bothStatusNode = document.getElementById("om-both-status"); if (bothStatusNode) refreshBothStatus(true); } Promise.resolve(ready).then(function () { if (state.on && PROJECTS.length) setTimeout(check, 800); }); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 
+  // One shared GitHub App status reader for the main chat, code mode and Workbench.
+  // Workbench forces a fresh read without opening or otherwise changing the main-chat panel.
+  if (typeof window !== "undefined") window.refreshGitHubAppStatus = function () { return ghAppRefresh(true, false); };
   window.omStudio = { state: state, check: check, hide: hide, enable: function () { if (!state.on && box) box.click(); }, disable: function () { if (state.on && box) box.click(); } };
 })();
