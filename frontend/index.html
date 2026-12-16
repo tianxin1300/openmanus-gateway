@@ -7560,12 +7560,16 @@ async function loadWorkbenchPreviewSnapshot() {
 }
 function workbenchPreviewAssetUrl(value, baseHref, snapshot) {
   const raw = String(value || "").trim();
-  if (!raw || /^(?:data:|blob:|https?:|\/\/|#|javascript:|mailto:)/i.test(raw)) return raw;
-  const normalized = raw.startsWith("/") ? raw.slice(1) : raw;
+  if (!raw || /^(?:data:|blob:|#|javascript:|mailto:)/i.test(raw)) return raw;
+  const absolute = /^https?:/i.test(raw) || raw.startsWith("//");
+  const normalized = absolute ? raw : (raw.startsWith("/") ? raw.slice(1) : raw);
   const url = new URL(normalized, baseHref);
+  if (/^(?:zhineng-et5\.pages\.dev|openmanus-gateway\.tianxinyuan881\.workers\.dev|my-github-mcp\.tianxinyuan881\.workers\.dev)$/i.test(url.hostname)) {
+    throw new Error("预览禁止加载生产 Pages、Gateway 或 GitHub MCP 资源：" + url.hostname);
+  }
   const commitRoot = new URL("https://raw.githubusercontent.com/" + snapshot.repo + "/" + snapshot.commitSha + "/");
   if (url.origin !== commitRoot.origin) return raw;
-  if (!url.pathname.startsWith(commitRoot.pathname)) throw new Error("预览资源越过固定 Git commit 根目录：" + raw);
+  if (!url.pathname.startsWith(commitRoot.pathname)) throw new Error("预览资源不属于固定 Git commit：" + raw);
   const repoPath = decodeURIComponent(url.pathname.slice(commitRoot.pathname.length));
   const blobSha = snapshot.fileShas[repoPath];
   if (!/^[a-f0-9]{40}$/i.test(String(blobSha || ""))) throw new Error("当前 Git commit 缺少资源 Blob SHA：" + repoPath);
