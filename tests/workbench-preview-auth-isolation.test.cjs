@@ -15,6 +15,7 @@ test('Workbench srcdoc preview is explicitly unauthenticated and hides the login
   assert.ok(start >= 0 && end > start);
   const source = html.slice(start, end);
   assert.match(source, /__OM_WORKBENCH_PREVIEW__=true/);
+  assert.ok(source.includes("true;<\\/script>"), "preview bootstrap must close its injected script tag");
   assert.match(source, /#auth-mask\{display:none!important\}/);
   const iframe = html.match(/<iframe[^>]*id="wb-preview"[^>]*>/)?.[0] || '';
   assert.match(iframe, /sandbox=/);

@@ -7536,7 +7536,7 @@ async function initEditor() {
 /* ---------------- 实时预览 ---------------- */
 function srcdocOf(code) {
   // Preview mode is deliberately unauthenticated: never copy the parent token into the sandbox.
-  const previewMode = '<script>window.__OM_WORKBENCH_PREVIEW__=true;<\\/script><style id="om-workbench-preview-mode">#auth-mask{display:none!important}</style>';
+  const previewMode = '<script>window.__OM_WORKBENCH_PREVIEW__=true;<\/script><style id="om-workbench-preview-mode">#auth-mask{display:none!important}</style>';
   const probe = (typeof ART_PROBE === "string") ? ART_PROBE : "";
   const injected = previewMode + probe;
   const m = /<head[^>]*>/i.exec(code);
