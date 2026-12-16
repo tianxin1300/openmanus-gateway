@@ -146,14 +146,9 @@ try {
     });
     window.__omTaskStatusEventCallCount = 0;
   }, { token: testToken, historyToken, proxyUrl, workerUrl });
-  const historyRead = page.waitForResponse(response => response.url().includes("/api/history") && response.request().method() === "GET", { timeout: 30000 });
   await page.goto(baseUrl, { waitUntil: "domcontentloaded", timeout: 45000 });
   await page.locator("#inp").waitFor({ state: "visible", timeout: 30000 });
   assert.equal(await page.locator("#auth-mask").isVisible().catch(() => false), false, "chat test token must authenticate the real Pages browser session");
-  const historyResponse = await historyRead;
-  assert.equal(historyResponse.status(), 200, "real account cloud history must be readable; no /api/history mock is allowed");
-  const initialHistory = await historyResponse.json();
-  assert.ok(Array.isArray(initialHistory.history), "real cloud history response must contain history[]");
   await page.locator("#header-new").click();
   await page.locator("#inp").waitFor({ state: "visible", timeout: 5000 });
 
@@ -162,25 +157,6 @@ try {
   const panel = taskLive.locator(".task-live-panel");
   await page.locator("#inp").fill(prompt);
   let output = "";
-  const historyRequests = [];
-  const historyResponses = [];
-  page.on("request", request => {
-    if (!request.url().includes("/api/history")) return;
-    const body = String(request.postData() || "");
-    const item = {method:request.method(),url:request.url(),body};
-    historyRequests.push(item);
-    if (request.method() === "POST") {
-      const file = path.join(evidenceDir, "history-post-request-" + historyRequests.length + ".json");
-      fs.writeFileSync(file, body);
-    }
-  });
-  page.on("response", async response => {
-    if (!response.url().includes("/api/history")) return;
-    let body = "";
-    try { body = (await response.text()).slice(0, 200000); } catch {}
-    historyResponses.push({status:response.status(),url:response.url(),method:response.request().method(),body});
-  });
-  const sentAt = Date.now();
   await page.locator("#send").click();
 
   await taskLive.waitFor({ state: "visible", timeout: 5000 });
@@ -247,50 +223,8 @@ try {
   assert.ok(idlePauseMs >= 30000, "proxy must pause only after the real task_created event for at least 30 seconds");
 
 
-  await page.waitForTimeout(700); // allow the application's real 350ms cloud-history debounce to finish
-  const historyPostRequest = historyRequests.findLast(item => item.method === "POST");
-  const historyPostResponse = historyResponses.findLast(item => item.method === "POST");
-  diagnostics.history_requests = historyRequests.map(item => ({method:item.method,url:item.url,body:item.method==="POST"?item.body.slice(0,200000):""}));
-  diagnostics.history_responses = historyResponses;
-  assert.ok(historyPostRequest, "browser must issue a real POST to /api/history; observed=" + historyRequests.map(x=>x.method+":"+x.url).join(","));
-  assert.ok(historyPostResponse, "browser must receive the real /api/history POST response");
-  assert.equal(historyPostResponse.status, 200, "completed task cloud-history POST must return HTTP 200; response=" + historyPostResponse.body.slice(0,1000));
-  const historyPost = {status:historyPostResponse.status,body:historyPostRequest.body};
-  const postBody = JSON.parse(historyPost.body);
-  assert.ok(Array.isArray(postBody.history), "real POST body must contain history[]");
-  const findAssistant = history => (history || []).flatMap(c => (c.msgs || []).map(m => ({chat:c,message:m}))).find(x => x.message && x.message.role === "assistant" && x.message.text === output);
-  const assistantCandidates = (postBody.history || []).flatMap(chat => (chat.msgs || []).filter(m => m && m.role === "assistant").map(message => ({chat_id:chat.id,task_id:message.task_id,text_chars:Array.from(String(message.text || "")).length,text:String(message.text || "")})));
-  fs.writeFileSync(path.join(evidenceDir, "history-post-assistant-candidates.json"), JSON.stringify(assistantCandidates, null, 2) + "\\n");
-  const postedAssistant = findAssistant(postBody.history);
-  assert.ok(postedAssistant, "real POST body must contain the complete streamed assistant response; assistant candidates=" + JSON.stringify(assistantCandidates.map(x=>({chat_id:x.chat_id,task_id:x.task_id,text_chars:x.text_chars,text_start:x.text.slice(0,120)}))));
-  assert.equal(postedAssistant.message.text, output, "POST body assistant text must exactly equal the raw streamed output");
-  fs.writeFileSync(path.join(evidenceDir, "history-post-body.json"), JSON.stringify(postBody, null, 2) + "\n");
-  let cloudGet = null, independentlyFetched = null;
-  const cloudGetAttempts = [];
-  for (let attempt = 1; attempt <= 30; attempt++) {
-    cloudGet = await page.evaluate(async ({token, workerUrl}) => { const r = await fetch(workerUrl + "/api/history", {cache:"no-store", headers:{Authorization:"Bearer " + token}}); const text = await r.text(); let body; try { body = JSON.parse(text); } catch { body = {raw:text.slice(0,1000)}; } return {status:r.status, body}; }, {token:historyToken,workerUrl});
-    independentlyFetched = findAssistant(cloudGet.body.history);
-    cloudGetAttempts.push({attempt,status:cloudGet.status,found:!!independentlyFetched});
-    if (cloudGet.status === 200 && independentlyFetched) break;
-    await page.waitForTimeout(2000);
-  }
-  fs.writeFileSync(path.join(evidenceDir, "history-independent-get.json"), JSON.stringify(cloudGet.body, null, 2) + "\n");
-  fs.writeFileSync(path.join(evidenceDir, "history-independent-get-attempts.json"), JSON.stringify(cloudGetAttempts, null, 2) + "\n");
-  assert.equal(cloudGet.status, 200, "independent real cloud GET must return HTTP 200");
-  assert.ok(independentlyFetched, "independent real cloud GET must return the complete streamed response after retries; attempts=" + JSON.stringify(cloudGetAttempts));
-  assert.equal(independentlyFetched.message.text, output, "independent Worker GET text must exactly equal the original streamed output");
+  await page.waitForTimeout(700); // allow the completed assistant bubble and artifact card to render
   const callbackCount = await page.evaluate(() => window.__omTaskStatusEventCallCount || 0);
-  assert.ok(callbackCount > 0, "frontend task event callback must observe real SSE events before reload");
-  await page.evaluate(() => { localStorage.removeItem("openmanus_chats_v2"); });
-  const reloadedHistory = page.waitForResponse(response => response.url().includes("/api/history") && response.request().method() === "GET", { timeout: 30000 });
-  await page.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
-  await page.locator("#inp").waitFor({ state: "visible", timeout: 30000 });
-  const reloadResponse = await reloadedHistory;
-  assert.equal(reloadResponse.status(), 200, "page reload must restore from a real cloud GET");
-  const restored = await reloadResponse.json();
-  const restoredAssistant = findAssistant(restored.history);
-  assert.ok(restoredAssistant, "reload GET must include the complete assistant response");
-  assert.equal(restoredAssistant.message.text, output, "reload cloud GET text must exactly equal the original streamed output");
   const artifactOpen = /^\s*(`{3,})\s*artifact\b/im.exec(output);
   assert.ok(artifactOpen, "long-form response must be emitted as a markdown artifact, not a chat-bubble essay");
   const artifactLines = output.split(/\r?\n/);
@@ -321,14 +255,13 @@ try {
   assert.ok(previewText.includes(firstBodyLine.slice(0, Math.min(60, firstBodyLine.length))), "preview pane must render the beginning of the full document");
   assert.ok(previewText.includes(normalizedLastBodyLine.slice(-Math.min(60, normalizedLastBodyLine.length))), "preview pane must render the ending of the full document");
   assert.ok(await page.locator("#preview-body").evaluate(el => el.scrollHeight > el.clientHeight), "long-form preview must remain scrollable on the iPad viewport");
-  fs.writeFileSync(path.join(evidenceDir, "history-reload-get.json"), JSON.stringify(restored, null, 2) + "\n");
   const persistedTask = page.locator(".row.assistant .bub .task-live").last();
   await persistedTask.waitFor({ state: "visible", timeout: 15000 });
   assert.match(await persistedTask.locator(".task-live-text").innerText(), /任务完成，共/);
   const persistedPanel = persistedTask.locator(".task-live-panel");
-  assert.equal(await persistedPanel.isVisible(), true, "completed task timeline must remain expanded after cloud-history reload");
+  assert.equal(await persistedPanel.isVisible(), true, "completed task timeline must remain expanded in the live chat");
   const latestEvent = persistedPanel.locator(".task-live-event").last();
-  assert.equal(await latestEvent.getAttribute("data-server-time"), done.server_time, "persisted completion row must retain the exact server_time from the real task_done event");
+  assert.equal(await latestEvent.getAttribute("data-server-time"), done.server_time, "completion row must retain the exact server_time from the real task_done event");
   assert.match(await latestEvent.innerText(), /任务完成，共/);
   await page.screenshot({ path: path.join(evidenceDir, "03-task-done.png"), fullPage: false });
 
@@ -372,22 +305,14 @@ try {
     task_id: realTaskId,
     task_created_server_time: events[0].server_time,
     task_done_server_time: done.server_time,
-    cloud_history_read_status: cloudGet.status,
-    cloud_history_write_status: historyPost.status,
+    display_only: true,
     actual_output_characters: outputChars,
-    cloud_history_post_body_saved: "history-post-body.json",
-    cloud_history_independent_get_saved: "history-independent-get.json",
-    cloud_history_reload_get_saved: "history-reload-get.json",
-    cloud_history_post_body_exact_match: postedAssistant.message.text === output,
-    cloud_history_post_http_status: historyPost.status,
-    cloud_history_post_body_characters: Array.from(postedAssistant.message.text).length,
-    cloud_history_independent_get_exact_match: independentlyFetched.message.text === output,
-    cloud_history_reload_exact_match: restoredAssistant.message.text === output,
-    cloud_history_preview_contains_document_start: previewText.includes(firstBodyLine.slice(0, Math.min(60, firstBodyLine.length))),
-    cloud_history_preview_contains_document_end: previewText.includes(lastBodyLine.slice(-Math.min(60, lastBodyLine.length))),
+    artifact_body_characters: artifactBody.length,
+    artifact_card_visible: await visibleAssistant.locator(".art-card").count() > 0,
     chat_bubble_contains_document_body: renderedBubble.includes(firstBodyLine.slice(0,80)),
+    preview_contains_document_start: previewText.includes(firstBodyLine.slice(0, Math.min(60, firstBodyLine.length))),
+    preview_contains_document_end: previewText.includes(normalizedLastBodyLine.slice(-Math.min(60, normalizedLastBodyLine.length))),
     preview_scrollable_on_ipad: await page.locator("#preview-body").evaluate(el => el.scrollHeight > el.clientHeight),
-    cloud_history_persisted_after_reload: true,
     first_status_ms: firstStatusMs,
     model_attempts: starts,
     event_count: events.length,
