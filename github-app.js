@@ -92,6 +92,8 @@ async function githubRequest(path, token, options = {}) {
   return { status: response.status, data };
 }
 async function installationToken(env, installationId) {
+  // Installation tokens are opaque credentials: pass the complete string through unchanged.
+  // Do not inspect JWT segments, impose a length limit, or persist the short-lived token.
   const jwt = await appJwt(env);
   const created = await githubRequest("/app/installations/" + encodeURIComponent(installationId) + "/access_tokens", jwt, {
     method: "POST", body: { permissions: { actions: "write", contents: "read" } }
