@@ -3528,7 +3528,7 @@ async function codePendingSweep(env) {
     }
     if (!policy || !policy.ok) { failed++; continue; }
     let removed;
-    try { removed = await codeDeleteBranch(env, scopeRepo, branchName); }
+    try { removed = await codeDeleteBranch({ ...env, __codeGithubUser: user }, scopeRepo, branchName); }
     catch (error) { removed = { ok: false, msg: error && error.message || String(error) }; }
     if (!removed.ok && removed.status !== 404) { failed++; continue; }
     try { await env.KV.delete(name); count++; }
@@ -13752,7 +13752,7 @@ async function handle(request, env, ctx) {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const readable = await codeRepoReadableList(env, user);
-      if (!readable.ok) return json({ ok: false, msg: "仓库读取 ACL 无法验证，拒绝返回项目列表。" }, 503);
+      if (!readable.ok) return json({ ok: false, msg: readable.msg || "GitHub App Installation 无法验证，拒绝返回项目列表。" }, readable.status || 503);
       const items = readable.repos.map((full_name) => {
         const parts = full_name.split("/");
         const previewConfig = codePreviewConfig(full_name);
@@ -13829,10 +13829,7 @@ async function handle(request, env, ctx) {
       const b = await request.json().catch(() => ({}));
       const user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const readable = await codeRepoReadableList(env, user);
-      if (!readable.ok) return json({ ok: false, msg: readable.msg || "GitHub App 仓库授权无法验证，已拒绝开发台操作。" }, readable.status || 503);
-      const scopedEnv = { ...env, __codeGithubUser: String(user), __codeGithubRepos: readable.repos };
-      const r = await codeChatEntry(scopedEnv, user, String(b.text == null ? (b.prompt || "") : b.text), b.history, { inCode: true, forced: b.code_mode === true, project: String(b.code_project || ""), ui: b.code_mode === true, task_id: b.task_id, parent_task_id: b.parent_task_id });
+      const r = await codeChatEntry(env, user, String(b.text == null ? (b.prompt || "") : b.text), b.history, { inCode: true, forced: b.code_mode === true, project: String(b.code_project || ""), ui: b.code_mode === true, task_id: b.task_id, parent_task_id: b.parent_task_id });
       return json(r, r.ok ? 200 : (r.status || 502));
     }
     if (path === "/api/code/file" && request.method === "GET") {
