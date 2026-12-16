@@ -67,9 +67,9 @@ test('relay permits only the exact authorized P0 test-project input schema and m
   const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
   const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/test-project.yml'), 'utf8');
   assert.match(relay, /set\(inputs\) != \{"ref", "authorize_l4"\}/);
-  assert.match(relay, /inputs\.get\("ref"\) != ref or ref != "fix\/p0-agent-execution-chain"/);
+  assert.match(relay, /inputs\.get\("ref"\) != ref or not ref\.startswith\("fix\/p0-"\)/);
   assert.match(relay, /inputs\.get\("authorize_l4"\) not in \{"no", "yes"\}/);
-  assert.match(workflow, /inputs\.ref == 'fix\/p0-agent-execution-chain'.*inputs\.authorize_l4 == 'yes'/);
+  assert.match(workflow, /inputs\.ref != ''.*github\.ref == format\('refs\/heads\/\{0\}', inputs\.ref\).*inputs\.authorize_l4 == 'yes'/);
   assert.match(workflow, /github\.ref == format\('refs\/heads\/\{0\}', inputs\.ref\)/);
 });
 
