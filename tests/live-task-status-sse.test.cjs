@@ -55,15 +55,20 @@ test('LIVE-TASK-003: streamed output emits progress every 200 characters and fin
   assert.match(worker, /const written = await rawWrite\(output\);\s*if \(visibleDelta\) await emitProgressForText\(visibleDelta\)/);
 });
 
-test('LIVE-TASK-004: chat frontend parses named SSE events and displays a mobile-safe timeline above the composer', () => {
+test('LIVE-TASK-004: task status is rendered inside its own assistant bubble, never in the composer', () => {
   assert.match(frontend, /async function readSSE\(r, onDelta, extra = \{\}, onTaskEvent = \(\) => \{\}\)/);
   assert.match(frontend, /line\.startsWith\("event:"\)/);
   assert.match(frontend, /line\.startsWith\("data:"\)/);
-  assert.match(frontend, /id="task-live"/);
-  assert.match(frontend, /id="task-live-trigger"/);
-  assert.match(frontend, /id="task-live-panel"/);
+  assert.match(frontend, /function createTaskStatusUI\(m\)/);
+  assert.match(frontend, /const taskStatusUI = m\.role === "assistant" \? createTaskStatusUI\(m\) : null/);
+  assert.match(frontend, /am\.taskStatus = \{state:"running"/);
+  assert.match(frontend, /const taskStatus = am\.taskStatus/);
+  assert.match(frontend, /e\.task_id !== chatTaskId/);
+  assert.doesNotMatch(frontend, /id="task-live"/);
+  assert.doesNotMatch(frontend, /#comp[^\\n]*task-live/);
   assert.match(frontend, /超过 30 秒无进展，正在检查/);
   assert.match(frontend, /max-height:min\(42vh,340px\)/);
+  assert.match(frontend, /-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent/);
   assert.match(frontend, /@media\(max-width:600px\)/);
 });
 
