@@ -17,7 +17,10 @@ function gitBlobSha(buffer) {
 }
 
 test('every local script and stylesheet URL is content-addressed by its exact Git blob SHA', () => {
-  const tags = [...html.matchAll(/<(?:script|link)\b[^>]*>/gi)].map(match => match[0]);
+  const markup = html
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<script\b(?![^>]*\bsrc\s*=)[^>]*>[\s\S]*?<\/script\s*>/gi, '');
+  const tags = [...markup.matchAll(/<(?:script|link)\b[^>]*>/gi)].map(match => match[0]);
   const assets = [];
   for (const tag of tags) {
     const attr = /(?:src|href)=["']([^"']+)["']/i.exec(tag);
