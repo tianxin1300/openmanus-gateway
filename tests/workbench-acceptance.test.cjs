@@ -310,7 +310,7 @@ test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-01: Pages preview is pending until its 
         status: 'completed', conclusion: 'success', html_url: 'https://github.com/tianxin1300/openmanus-gateway/actions/runs/8801'
       }] } };
     },
-    codeTempPreview: () => 'https://code-pages-preview.zhineng-et5.pages.dev'
+    codeTempPreview: () => 'https://preview-code-pages-preview.zhineng-et5.pages.dev'
   });
   const result = await refresh({}, record);
   assert.equal(result.ok, true);
@@ -1589,7 +1589,7 @@ test('ACCEPTANCE WORKBENCH-LOCK-HEARTBEAT-FAIL-01: failed lease renewal aborts s
   assert.equal(result.ok, false);
   assert.equal(result.lock_renewal_failed, true);
   assert.equal(result.operation_aborted, true);
-  assert.equal(result.operation_result.merged, true);
+  assert.equal(result.operation_result, null, 'after lease loss the merge result is not trusted');
   assert.equal(aborted, true);
   assert.equal(apiCalls, 0, 'no subsequent GitHub request may be issued after the lease is lost');
   assert.equal(localLocks.size, 0, 'the local abort controller is removed after release');
