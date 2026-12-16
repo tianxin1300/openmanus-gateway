@@ -1,6 +1,8 @@
 /* 聚合体 Build Studio：结构布局与三栏响应规则（配色统一由 /visual-system.css 的 --om-* 令牌驱动） */
 #wb{background:var(--om-bg,#f7f8fb);color:var(--om-ink,#18181b);color-scheme:light dark;overflow:hidden}
-#wb-bar{min-height:48px;padding:0 12px;gap:6px;background:var(--om-surface,#fff);color:var(--om-ink,#18181b);border-bottom:1px solid var(--om-border,#e4e8ef)}
+#wb-bar{min-height:48px;padding:0 12px;gap:6px;flex-wrap:nowrap;overflow-x:auto!important;overflow-y:hidden!important;scrollbar-width:thin;background:var(--om-surface,#fff);color:var(--om-ink,#18181b);border-bottom:1px solid var(--om-border,#e4e8ef)}
+#wb-bar>*{flex:0 0 auto!important}
+#wb-bar .sp{flex:0 0 8px!important;width:8px!important;min-width:8px!important}
 #wb-bar strong{color:var(--om-ink,#18181b);font-size:13px}
 #wb-bar #wb-file,#wb-bar #wb-branch{color:var(--om-muted,#52525b)}
 #wb-state{color:var(--om-muted,#52525b);max-width:none;overflow:visible;text-overflow:clip;white-space:nowrap;flex:0 0 auto}
