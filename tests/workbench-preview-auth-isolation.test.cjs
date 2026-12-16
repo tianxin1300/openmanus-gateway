@@ -10,13 +10,14 @@ const worker = fs.readFileSync(path.join(root, 'worker.js'), 'utf8');
 const studio = fs.readFileSync(path.join(root, 'frontend/studio.js'), 'utf8');
 
 test('Workbench srcdoc preview removes production login UI without CSS-based authorization bypass', () => {
-  const start = html.indexOf('function srcdocOf(code)');
-  const end = html.indexOf('\nfunction renderPreview()', start);
+  const start = html.indexOf('function srcdocOf(code, snapshot)');
+  const end = html.indexOf('function updateWorkbenchPreviewSource()', start);
   assert.ok(start >= 0 && end > start);
   const source = html.slice(start, end);
   assert.match(source, /__OM_WORKBENCH_PREVIEW__=true/);
-  assert.match(source, /doc\\.createElement\\("script"\\)/, "preview bootstrap must execute before application scripts");
-  assert.match(source, /#auth-mask\{display:none!important\}/);
+  assert.match(source, /doc\.createElement\("script"\)/, 'preview bootstrap must execute before application scripts');
+  assert.match(source, /doc\.querySelector\("#auth-mask"\)[\s\S]*?authMask\.remove\(\)/);
+  assert.doesNotMatch(source, /#auth-mask\{display:none!important\}/);
   const iframe = html.match(/<iframe[^>]*id="wb-preview"[^>]*>/)?.[0] || '';
   assert.match(iframe, /sandbox=/);
   assert.doesNotMatch(iframe, /allow-same-origin/);
@@ -35,7 +36,8 @@ test('Workbench preview mode cannot show the unauthenticated login overlay', () 
   const start = html.indexOf('function showAuth(message = "")');
   const end = html.indexOf('\nfunction hideAuth()', start);
   assert.ok(start >= 0 && end > start);
-  assert.match(html.slice(start, end), /__OM_WORKBENCH_PREVIEW__[\s\S]*?hideAuth\(\); return/);
+  assert.match(html.slice(start, end), /__OM_WORKBENCH_PREVIEW__[\s\S]*?return;/);
+  assert.doesNotMatch(html.slice(start, end), /hideAuth\(\)/);
 });
 
 test('stale pending Pages preview URLs are normalized to the authenticated same-origin site', () => {
@@ -53,17 +55,17 @@ test('Build Studio labels the canonical preview accurately and does not expose a
   assert.doesNotMatch(studio, /正式预览 · main/);
 });
 
-
-test('Workbench srcdoc pins relative assets to the current Pages deployment and blocks API egress', () => {
-  const start = html.indexOf('function srcdocOf(code)');
+test('Workbench srcdoc pins relative assets to the selected Git commit and blocks production egress', () => {
+  const start = html.indexOf('function srcdocOf(code, snapshot)');
   const end = html.indexOf('function updateWorkbenchPreviewSource()', start);
   assert.ok(start >= 0 && end > start);
   const source = html.slice(start, end);
-  assert.match(source, /<base href=/);
-  assert.match(source, /location\.origin/);
-  assert.match(source, /__OM_WORKBENCH_PREVIEW_BASE_ORIGIN__/);
+  assert.match(source, /base\.href = baseHref/);
+  assert.match(source, /raw\.githubusercontent\.com/);
+  assert.match(source, /snapshot\.commitSha/);
   assert.match(source, /openmanus-gateway/);
   assert.match(source, /my-github-mcp/);
+  assert.match(source, /zhineng-et5\.pages\.dev/);
   assert.match(source, /preview_api_unavailable/);
   assert.match(source, /status:503/);
   assert.doesNotMatch(source, /allow-same-origin/);
