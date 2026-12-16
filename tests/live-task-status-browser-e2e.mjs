@@ -48,7 +48,9 @@ const proxyServer = https.createServer({ key: fs.readFileSync(tlsKeyPath), cert:
     diagnostics.proxy_post = { emitted: true, proxy_url: req.url, method: req.method, headers: safeHeaders(req.headers), body: requestBody.slice(0, 12000) };
     const headers = { "Content-Type": req.headers["content-type"] || "application/json", "Accept": req.headers.accept || "text/event-stream", "Origin": origin };
     for (const key of ["authorization", "cookie", "x-request-id"]) if (req.headers[key]) headers[key] = req.headers[key];
-    const upstream = await fetch(workerUrl + "/v1/chat/completions", { method: "POST", headers, body: Buffer.concat(chunks) });
+    const upstreamUrl = workerUrl + "/v1/chat/completions";
+    diagnostics.upstream_request = { emitted: true, url: upstreamUrl, method: "POST", headers: safeHeaders(headers), body: requestBody.slice(0, 12000) };
+    const upstream = await fetch(upstreamUrl, { method: "POST", headers, body: Buffer.concat(chunks) });
     diagnostics.response = { status: upstream.status, headers: safeHeaders(Object.fromEntries(upstream.headers.entries())), body_first_500: "" };
     res.writeHead(upstream.status, { ...corsHeaders, "Content-Type": upstream.headers.get("content-type") || "application/json", "Cache-Control": "no-cache, no-transform" });
     if (!upstream.body) { res.end(); return; }
@@ -290,7 +292,11 @@ try {
   if (!diagnostics.failure) {
     try { diagnostics.frontend_event_callback_count = await page.evaluate(() => window.__omTaskStatusEventCallCount || 0); } catch {}
   }
-  if (diagnostics.browser_post || diagnostics.proxy_post || diagnostics.response) fs.writeFileSync(path.join(evidenceDir, "network-sse-diagnostics.json"), JSON.stringify(diagnostics, null, 2) + "\n");
+  if (diagnostics.browser_post || diagnostics.proxy_post || diagnostics.upstream_request || diagnostics.response) fs.writeFileSync(path.join(evidenceDir, "network-sse-diagnostics.json"), JSON.stringify(diagnostics, null, 2) + "\n");
+  if (diagnostics.failure) {
+    diagnostics.failure_screenshot_path = fs.existsSync(path.join(evidenceDir, "failure-page.png")) ? "artifacts/failure-page.png" : null;
+    fs.writeFileSync(path.join(evidenceDir, "failure-diagnostics.json"), JSON.stringify(diagnostics, null, 2) + "\n");
+  }
   await context.close();
   await browser.close();
   await new Promise(resolve => proxyServer.close(resolve));
