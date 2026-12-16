@@ -1009,3 +1009,84 @@ test("workbench restores the shared GitHub App connection and keeps Agent chat m
   await expect(page.locator("#wb-chat #msgs")).toBeAttached();
   await expect(page.locator("#wb-chat #comp")).toBeAttached();
 });
+
+
+test("Workbench srcdoc preview keeps an opaque origin, pins its resource base, and blocks production API egress", async ({ page }) => {
+  const state = fixtures();
+  state.fileContents["frontend/index.html"] = [
+    "<!doctype html>",
+    "<html><head><meta charset='utf-8'><title>Sandbox fixture</title>",
+    "<link rel='stylesheet' href='/visual-system.css'></head>",
+    "<body><div id='auth-mask'>fixture login overlay</div>",
+    "<p id='fixture-ready'>sandbox fixture</p></body></html>"
+  ].join("");
+  await installApiFixtures(page, state);
+
+  let codeFileRequests = 0;
+  let mcpRequests = 0;
+  let gatewayRequests = 0;
+  page.on("request", request => {
+    try {
+      const url = new URL(request.url());
+      if (url.pathname === "/api/code/file") codeFileRequests++;
+      if (url.hostname === "my-github-mcp.tianxinyuan881.workers.dev") mcpRequests++;
+      if (url.hostname === "openmanus-gateway.tianxinyuan881.workers.dev") gatewayRequests++;
+    } catch {}
+  });
+
+  await openWorkbench(page);
+  const iframe = page.locator("#wb-preview");
+  await expect(iframe).toHaveAttribute("sandbox", /allow-scripts/);
+  const sandbox = await iframe.getAttribute("sandbox");
+  expect(sandbox || "").not.toContain("allow-same-origin");
+
+  const frame = page.frameLocator("#wb-preview");
+  await expect(frame.locator("#fixture-ready")).toHaveText("sandbox fixture");
+  const parentOrigin = new URL(page.url()).origin;
+  const parentToken = await page.evaluate(() => localStorage.getItem("openmanus_token"));
+  expect(parentToken).toBe("playwright-ui-token");
+
+  const before = { codeFileRequests, mcpRequests, gatewayRequests };
+  const result = await frame.locator("body").evaluate(async () => {
+    const readToken = target => {
+      try { return target.localStorage.getItem("openmanus_token"); }
+      catch (error) { return error.name; }
+    };
+    const api = await fetch("/api/code/file");
+    const apiBody = await api.json();
+    const mcp = await fetch("https://my-github-mcp.tianxinyuan881.workers.dev/mcp");
+    const mcpBody = await mcp.json();
+    const gateway = await fetch("https://openmanus-gateway.tianxinyuan881.workers.dev/api/health");
+    const gatewayBody = await gateway.json();
+    return {
+      preview: window.__OM_WORKBENCH_PREVIEW__ === true,
+      origin: location.origin,
+      base: document.querySelector("base")?.href || "",
+      baseOrigin: window.__OM_WORKBENCH_PREVIEW_BASE_ORIGIN__ || "",
+      localToken: readToken(window),
+      parentToken: readToken(window.parent),
+      authMaskDisplay: getComputedStyle(document.querySelector("#auth-mask")).display,
+      apiStatus: api.status,
+      apiBody,
+      mcpStatus: mcp.status,
+      mcpBody,
+      gatewayStatus: gateway.status,
+      gatewayBody
+    };
+  });
+
+  expect(result.preview).toBe(true);
+  expect(result.origin).toBe("null");
+  expect(result.base).toBe(parentOrigin + "/");
+  expect(result.baseOrigin).toBe(parentOrigin);
+  expect(result.localToken).toBe("SecurityError");
+  expect(result.parentToken).toBe("SecurityError");
+  expect(result.authMaskDisplay).toBe("none");
+  expect(result.apiStatus).toBe(503);
+  expect(result.apiBody.error).toBe("preview_api_unavailable");
+  expect(result.mcpStatus).toBe(503);
+  expect(result.mcpBody.error).toBe("preview_api_unavailable");
+  expect(result.gatewayStatus).toBe(503);
+  expect(result.gatewayBody.error).toBe("preview_api_unavailable");
+  expect({ codeFileRequests, mcpRequests, gatewayRequests }).toEqual(before);
+});

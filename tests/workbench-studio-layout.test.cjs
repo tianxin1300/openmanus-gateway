@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const html = fs.readFileSync(path.join(__dirname, '../frontend/index.html'), 'utf8');
 const css = fs.readFileSync(path.join(__dirname, '../frontend/aggregator-studio.css'), 'utf8');
+const visualCss = fs.readFileSync(path.join(__dirname, '../frontend/visual-system.css'), 'utf8');
 const worker = fs.readFileSync(path.join(__dirname, '../worker.js'), 'utf8');
 
 test('Build Studio composes the existing Agent chat, project editor and live preview as three real panes', () => {
@@ -77,7 +78,7 @@ test('Build Studio toolbar is a horizontally scrollable navigation row and never
   assert.match(html, /#wb-bar\{[^}]*flex-wrap:nowrap/);
   assert.match(css, /#wb-bar\{[^}]*overflow-x:auto!important/);
   assert.match(css, /#wb-bar>\*\{flex:0 0 auto!important\}/);
-  assert.match(css, /#wb-bar #wb-branch\{[^}]*text-overflow:ellipsis!important;white-space:nowrap!important/);
+  assert.match(visualCss, /@media \(max-width: 820px\)[\s\S]*#wb-bar #wb-branch[\s\S]*text-overflow: ellipsis !important/);
   assert.match(css, /#wb-bar #wb-github-state\{[^}]*text-overflow:clip!important;white-space:nowrap!important/);
   assert.match(css, /#wb-state\{[^}]*text-overflow:clip/);
 });
