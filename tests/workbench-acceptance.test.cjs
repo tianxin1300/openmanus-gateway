@@ -310,12 +310,12 @@ test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-01: Pages preview is pending until its 
         status: 'completed', conclusion: 'success', html_url: 'https://github.com/tianxin1300/openmanus-gateway/actions/runs/8801'
       }] } };
     },
-    codeTempPreview: () => 'https://preview-code-pages-preview.zhineng-et5.pages.dev'
+    codeTempPreview: () => 'https://zhineng-et5.pages.dev'
   });
   const result = await refresh({}, record);
   assert.equal(result.ok, true);
   assert.equal(record.preview_status, 'ready');
-  assert.equal(record.preview_url, 'https://preview-code-pages-preview.zhineng-et5.pages.dev');
+  assert.equal(record.preview_url, 'https://zhineng-et5.pages.dev');
   assert.equal(record.preview_run_id, '8801');
 });
 

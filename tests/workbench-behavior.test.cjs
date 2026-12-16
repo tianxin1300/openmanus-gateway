@@ -973,13 +973,13 @@ test("WB-PREVIEW-02: Pages preview failure clears the URL and preserves an expli
   assert.match(record.preview_error, /workflow 失败/);
 });
 
-test("WB-PREVIEW-03: Pages preview success accepts only the generated branch-scoped host", async () => {
+test("WB-PREVIEW-03: Pages preview success accepts only the authenticated same-origin host", async () => {
   const refresh = loadFunction("codeWorkbenchPagesPreviewRefresh", {
     codeGhApi: async () => ({ ok: true, data: { workflow_runs: [{
       id: 124, html_url: "https://github.com/owner/project/actions/runs/124",
       status: "completed", conclusion: "success", name: "preview-request"
     }] } }),
-    codeTempPreview: () => "https://preview-code-preview.zhineng-et5.pages.dev",
+    codeTempPreview: () => "https://zhineng-et5.pages.dev",
     Date
   });
   const record = {
@@ -989,7 +989,7 @@ test("WB-PREVIEW-03: Pages preview success accepts only the generated branch-sco
   const result = await refresh({}, record);
   assert.equal(result.ok, true);
   assert.equal(record.preview_status, "ready");
-  assert.equal(record.preview_url, "https://preview-code-preview.zhineng-et5.pages.dev");
+  assert.equal(record.preview_url, "https://zhineng-et5.pages.dev");
 });
 
 test("WB-PREVIEW-04: malformed preview hosts are rejected even when the workflow reports success", async () => {

@@ -240,7 +240,7 @@ test('failed Actions retry re-runs failed jobs on the same run instead of dispat
   assert.match(frontendSource, /retry\.onclick = \(\) => runRemoteVerify\(d\)/);
 });
 
-test('temporary branch preview is built from the staged branch and uses the Pages branch alias', () => {
+test('temporary branch preview is built from the staged branch and opens the same-origin Pages app', () => {
   assert.match(workerSource, /staged_on_branch: true/);
   assert.match(workerSource, /codeUpdateFile\(env, proj\.repo, path, final\.out\[path\]/);
   assert.match(workerSource, /actions\/workflows\/" \+ CODE_VERIFY_WORKFLOW \+ "\/dispatches/);
@@ -251,7 +251,7 @@ test('temporary branch preview is built from the staged branch and uses the Page
   assert.match(workerSource, /codeTempPreview\(branch, repo\)/);
   assert.match(workerSource, /function codeTempPreviewBranch\(branch\)/);
   assert.match(workerSource, /return slug \? "preview-" \+ slug\.slice\(0, 32\) : ""/);
-  assert.match(workerSource, /return alias \? "https:\/\/" \+ alias \+ "\.zhineng-et5\.pages\.dev" : ""/);
+  assert.ok(workerSource.includes('return "https://zhineng-et5.pages.dev";'));
   assert.match(workerSource, /slice\(0, 28\)/);
   const previewMiddleware = fs.readFileSync(path.join(root, "frontend/functions/_middleware.js"), "utf8");
   assert.ok(previewMiddleware.includes("branch-(code-[a-z0-9-]+)"));
