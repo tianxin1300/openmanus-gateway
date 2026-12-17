@@ -46,7 +46,7 @@ function githubMock({ repositories = repoRows, failInstall = false, oauthError =
     if (url.pathname === '/user/installations') return ok({ total_count: authorizedInstallations.length, installations: authorizedInstallations });
     if (url.pathname === '/app/installations/9001' && method === 'GET') {
       if (failInstall) return new Response(JSON.stringify({ message: 'installation revoked' }), { status: 404 });
-      return ok({ id: 9001, account: { id: 77, login: 'alice' } });
+      return ok({ id: 9001, account: { id: 77, login: 'alice' }, permissions: { contents: 'read', actions: 'write', metadata: 'read' } });
     }
     if (url.pathname === '/app/installations/9001/access_tokens' && method === 'POST') return ok({ token: installationToken, expires_at: '2099-01-01T00:00:00Z' });
     if (url.pathname === '/installation/repositories') return ok({ total_count: repositories.length, repositories });
@@ -385,6 +385,12 @@ test('repository selection is a server-side subset of the live installation and 
     assert.equal(status.connected, true);
     assert.deepEqual(status.repositories.map(item => item.id), ['101', '202']);
     assert.deepEqual(status.selected_repository_ids, ['101', '202']);
+    assert.deepEqual(status.permissions, { contents: 'read', actions: 'write', metadata: 'read' });
+    assert.equal(status.capabilities.contents_read, true);
+    assert.equal(status.capabilities.actions_dispatch, true);
+    assert.equal(status.capabilities.direct_contents_write, false);
+    assert.equal(status.capabilities.direct_git_ref_write, false);
+    assert.equal(status.capabilities.write_via_relay, true);
     const outsideInstallation = await githubAppRoute(request('/api/github/app/dispatch', 'POST', { repository_id: '999' }), e, 'product-user-3');
     assert.equal(outsideInstallation.status, 403);
     const saved = await githubAppRoute(request('/api/github/app/repositories', 'PUT', { selected_repository_ids: ['101'] }), e, 'product-user-3');
