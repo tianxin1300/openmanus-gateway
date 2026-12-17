@@ -159,7 +159,7 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
   let relayRun = await findRun(context.installation_token, repo, RELAY, context.request_id, "main");
   let targetRun = null;
   if (!relayRun) {
-    const dispatched = await gh("/repos/" + REPO + "/actions/workflows/" + RELAY + "/dispatches", context.installation_token, {
+    const dispatched = await gh("/repos/" + repo + "/actions/workflows/" + RELAY + "/dispatches", context.installation_token, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -176,7 +176,7 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
       throw new Error("relay_dispatch_rejected_http_" + dispatched.response.status);
     }
     for (let i = 0; i < 8; i++) {
-      relayRun = await findRun(context.installation_token, RELAY, context.request_id, "main");
+      relayRun = await findRun(context.installation_token, repo, RELAY, context.request_id, "main");
       if (relayRun) break;
       await new Promise(resolve => setTimeout(resolve, 750));
     }
@@ -189,7 +189,7 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
     }
     for (let i = 0; i < 8 && targetRun && targetRun.status !== "completed"; i++) {
       await new Promise(resolve => setTimeout(resolve, 750));
-      targetRun = await findRun(context.installation_token, targetWorkflow, context.request_id, targetRef);
+      targetRun = await findRun(context.installation_token, repo, targetWorkflow, context.request_id, targetRef);
     }
   }
   let artifact = null;
