@@ -1043,3 +1043,32 @@ test("WB-MERGE-10: retrying merged task-state persistence does not merge a secon
   assert.equal(h.calls.taskRecords.length, 1);
   assert.equal(h.kv.values.has(branchKey), false, 'recovery record is removed only after task state is saved');
 });
+
+test("MCP idempotency replays terminal results and never dispatches the same request twice", () => {
+  const replay = loadFunction("codeMcpClaimReplay");
+  const requestId = "mcp-review-idempotency-0001";
+  const completed = replay({
+    ok: true, duplicate: true,
+    runner: { request_id: requestId, status: "completed", text: "Update committed: " + "a".repeat(40) }
+  }, requestId);
+  assert.equal(completed.ok, true);
+  assert.equal(completed.status, 200);
+  assert.equal(completed.replayed, true);
+  assert.match(completed.text, /^Update committed:/);
+
+  const failed = replay({
+    ok: true, duplicate: true,
+    runner: { request_id: requestId, status: "failed", error: "relay failed" }
+  }, requestId);
+  assert.equal(failed.ok, false);
+  assert.equal(failed.status, 502);
+  assert.equal(failed.replayed, true);
+  assert.equal(failed.msg, "relay failed");
+
+  const running = replay({ ok: true, duplicate: true, dispatching: true }, requestId);
+  assert.equal(running.ok, true);
+  assert.equal(running.status, 202);
+  assert.equal(running.pending, true);
+  assert.equal(running.replayed, true);
+});
+
