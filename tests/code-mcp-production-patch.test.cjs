@@ -99,7 +99,7 @@ test("running patch_file requests can be rechecked only through the authenticate
   assert.match(route, /codeTaskLoad\(env, user, repo, taskId, \{ strictRead: true \}\)/);
   assert.match(route, /saved\.request_id/);
   assert.match(route, /internalWorkbench: tool === "dispatch_workflow", requestId: saved\.request_id, reconcile: true/);
-  assert.match(route, /manifest\\.allowed_paths\\.includes\\(pathValue\\)/);
+  assert.match(route, /manifest\.allowed_paths\.includes\(pathValue\)/);
 });
 
 test("Workbench Studio rechecks a pending patch_file request for the active authenticated task", () => {
