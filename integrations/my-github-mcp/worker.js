@@ -106,7 +106,9 @@ function workbenchSourceContractValid(source, validator, runnerScript) {
     /ACTIONS_ID_TOKEN_REQUEST_TOKEN/,
     /openmanus-runner-log-v1/,
     /source_sequence/,
+    /source_attempt/,
     /GITHUB_RUN_ID/,
+    /GITHUB_RUN_ATTEMPT/,
     /GITHUB_SHA/
   ];
   const checkoutIndex = String(source || "").indexOf("Checkout trusted repository scripts");

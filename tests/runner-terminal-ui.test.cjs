@@ -32,6 +32,13 @@ test("Workbench terminal consumes authenticated SSE with sequence replay and no 
   assert.match(studio, /type === "gap"/);
 });
 
+test("terminal keeps a closed stream sentinel after a done event to prevent polling reconnect loops", () => {
+  const done = studio.match(/else if \(type === "done"\) \{([\s\S]*?)\n    \} else if \(type === "error"\)/);
+  assert.ok(done, "terminal done handler must exist");
+  assert.match(done[1], /runnerEventController\.abort\(\)/);
+  assert.doesNotMatch(done[1], /runnerEventController = null/);
+});
+
 test("Runner log uploader uses GitHub OIDC and the target job grants only id-token permission", () => {
   assert.match(workflow, /id-token:\s*write/);
   assert.match(workflow, /python3 scripts\/runner-log-stream\.py/);
@@ -40,5 +47,7 @@ test("Runner log uploader uses GitHub OIDC and the target job grants only id-tok
   assert.match(streamScript, /openmanus-runner-log-v1/);
   assert.match(worker, /claims\.workflow_ref !== repo \+ "\/\.github\/workflows\/" \+ workflow \+ "@refs\/heads\/main"/);
   assert.match(worker, /claims\.run_id/);
+  assert.match(worker, /claims\.run_attempt/);
+  assert.match(worker, /body\.source_attempt/);
   assert.match(worker, /claims\.sha/);
 });

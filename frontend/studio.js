@@ -720,8 +720,9 @@
       runnerTerminalStatus("日志回放窗口存在序号缺口：从 " + String(data.oldest_sequence || 0) + " 起补齐可用记录；当前序号 " + String(data.current_sequence || 0));
     } else if (type === "done") {
       runnerTerminalStatus("终态：" + String(data.conclusion || data.status || "completed"));
+      // Keep the aborted controller as a same-task terminal sentinel so polling
+      // cannot reconnect to an already completed Runner stream.
       if (runnerEventController) runnerEventController.abort();
-      runnerEventController = null;
     } else if (type === "error") {
       runnerTerminalStatus("日志读取失败：" + String(data.message || "unknown"));
     }
