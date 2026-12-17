@@ -177,3 +177,13 @@ test("legacy merge and rollback helpers cannot mutate main outside the MCP workf
   const rollback = worker.slice(rollbackStart, rollbackEnd);
   assert.match(rollback, /base === "main"[\s\S]{0,180}direct_main_write_denied/);
 });
+
+test("Relay and Actions require and independently compare expected_blob_sha for patch_file", () => {
+  const relay = fs.readFileSync(path.resolve(__dirname, "../.github/workflows/controlled-workflow-dispatch-relay.yml"), "utf8");
+  const action = fs.readFileSync(path.resolve(__dirname, "../.github/workflows/workbench-github-write.yml"), "utf8");
+  assert.match(relay, /"patch_file"/);
+  assert.match(relay, /patch_file requires bounded patch_b64 and expected_blob_sha/);
+  assert.match(action, /patch_file requires bounded patch_b64 and expected_blob_sha/);
+  assert.match(action, /ACTUAL_BLOB=.*git rev-parse/);
+  assert.match(action, /test "\\$ACTUAL_BLOB" = "\\$EXPECTED_BLOB_SHA"/);
+});
