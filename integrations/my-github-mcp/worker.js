@@ -1,0 +1,218 @@
+const REPO = "tianxin1300/openmanus-gateway";
+const RELAY = "controlled-workflow-dispatch-relay.yml";
+const API = "https://api.github.com";
+const enc = new TextEncoder();
+const out = (id, result) => new Response(JSON.stringify({ jsonrpc: "2.0", id, result }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+const err = (id, code, message) => new Response(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+const eq = (a, b) => {
+  if (typeof a !== "string" || typeof b !== "string" || !a || !b) return false;
+  let diff = a.length ^ b.length;
+  const n = Math.max(a.length, b.length);
+  for (let i = 0; i < n; i++) diff |= (a.charCodeAt(i % a.length) || 0) ^ (b.charCodeAt(i % b.length) || 0);
+  return diff === 0;
+};
+const decode64url = value => {
+  const s = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+  const padded = s + "=".repeat((4 - s.length % 4) % 4);
+  return Uint8Array.from(atob(padded), c => c.charCodeAt(0));
+};
+const encodeB64 = bytes => {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+};
+const validRef = s => typeof s === "string" && s.length > 0 && s.length <= 255 && !s.startsWith("-") && !s.includes("..") && !s.includes("//") && /^[A-Za-z0-9._/-]+$/.test(s);
+const validPath = p => typeof p === "string" && p.length > 0 && p.length <= 500 && !p.startsWith("/") && !p.split("/").some(x => !x || x === "." || x === "..") &&
+  !/(^|\/)\.git(\/|$)|(^|\/)\.env($|[./])|(^|\/)(?:secrets?|credentials?|private|certs?|keys?|tokens?)(\/|$)|\.(?:pem|p12|pfx|key|keystore|jks)$/i.test(p);
+async function gh(path, token, options = {}) {
+  const response = await fetch(API + path, {
+    ...options,
+    headers: {
+      Authorization: "Bearer " + token,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "my-github-mcp",
+      ...(options.headers || {})
+    }
+  });
+  const raw = await response.text();
+  let data = null;
+  try { data = raw ? JSON.parse(raw) : null; } catch {}
+  return { response, data, raw };
+}
+async function verifyContext(request, env) {
+  const payload = request.headers.get("X-Openmanus-Context") || "";
+  const signature = request.headers.get("X-Openmanus-Signature") || "";
+  if (!payload || !signature || !env.MCP_DISPATCH_TOKEN) throw new Error("signed_gateway_context_required");
+  let key;
+  try {
+    key = await crypto.subtle.importKey("raw", enc.encode(env.MCP_DISPATCH_TOKEN), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    const valid = await crypto.subtle.verify("HMAC", key, decode64url(signature), enc.encode(payload));
+    if (!valid) throw new Error("signature_invalid");
+    const context = JSON.parse(new TextDecoder().decode(decode64url(payload)));
+    const now = Math.floor(Date.now() / 1000);
+    if (context.aud !== "my-github-mcp" || !Number.isInteger(context.exp) || context.exp < now || context.exp > now + 120 ||
+        !Number.isInteger(context.iat) || context.iat > now + 10 || now - context.iat > 120 ||
+        context.repo !== REPO || typeof context.user !== "string" || !context.user ||
+        typeof context.installation_id !== "string" || !context.installation_id ||
+        typeof context.installation_token !== "string" || !context.installation_token ||
+        typeof context.task_id !== "string" || !context.task_id ||
+        typeof context.request_id !== "string" || !/^[A-Za-z0-9._:-]{8,160}$/.test(context.request_id) ||
+        !Array.isArray(context.allowed_paths) || context.allowed_paths.length > 500) {
+      throw new Error("gateway_context_invalid");
+    }
+    return context;
+  } catch {
+    throw new Error("signed_gateway_context_invalid");
+  }
+}
+async function findRun(token, workflow, requestId, branch = "main") {
+  const path = "/repos/" + REPO + "/actions/workflows/" + encodeURIComponent(workflow) +
+    "/runs?event=workflow_dispatch&branch=" + encodeURIComponent(branch) + "&per_page=100";
+  const result = await gh(path, token);
+  if (!result.response.ok) return null;
+  return (result.data?.workflow_runs || []).find(run => String(run.display_title || "").includes(requestId)) || null;
+}
+async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetInputs) {
+  if (!/^[A-Za-z0-9._-]+\.ya?ml$/i.test(targetWorkflow) || !validRef(targetRef) ||
+      !targetInputs || typeof targetInputs !== "object" || Array.isArray(targetInputs)) {
+    throw new Error("invalid_dispatch_arguments");
+  }
+  const inputs = { ...targetInputs };
+  if (targetWorkflow === "workbench-github-write.yml") {
+    if (inputs.request_id && inputs.request_id !== context.request_id) throw new Error("request_id_mismatch");
+    inputs.request_id = context.request_id;
+    if (["merge_branch", "rollback"].includes(String(inputs.operation || "")) && context.confirmed !== true) {
+      throw new Error("explicit_main_write_confirmation_required");
+    }
+  }
+  const serialized = JSON.stringify(inputs);
+  if (serialized.length > 64000) throw new Error("target_inputs_exceed_workflow_dispatch_limit");
+  const dispatched = await gh("/repos/" + REPO + "/actions/workflows/" + RELAY + "/dispatches", context.installation_token, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      ref: "main",
+      inputs: {
+        target_workflow: targetWorkflow,
+        target_ref: targetRef,
+        target_inputs: serialized,
+        request_id: context.request_id
+      }
+    })
+  });
+  if (dispatched.response.status !== 204 && dispatched.response.status !== 200) {
+    throw new Error("relay_dispatch_rejected_http_" + dispatched.response.status);
+  }
+  let relayRun = null, targetRun = null;
+  for (let i = 0; i < 8; i++) {
+    relayRun = await findRun(context.installation_token, RELAY, context.request_id, "main");
+    if (relayRun) break;
+    await new Promise(resolve => setTimeout(resolve, 750));
+  }
+  if (targetWorkflow === "workbench-github-write.yml") {
+    for (let i = 0; i < 8; i++) {
+      targetRun = await findRun(context.installation_token, targetWorkflow, context.request_id, targetRef);
+      if (targetRun) break;
+      await new Promise(resolve => setTimeout(resolve, 750));
+    }
+  }
+  return {
+    accepted: true,
+    repository: REPO,
+    workflow: RELAY,
+    dispatch_ref: "main",
+    target_workflow: targetWorkflow,
+    target_ref: targetRef,
+    request_id: context.request_id,
+    relay_run_id: relayRun?.id || null,
+    relay_run_url: relayRun?.html_url || null,
+    run_id: targetRun?.id || null,
+    run_url: targetRun?.html_url || null,
+    status: targetRun?.status || relayRun?.status || "running",
+    conclusion: targetRun?.conclusion || null,
+    head_sha: targetRun?.head_sha || null
+  };
+}
+async function callTool(name, args, context) {
+  const token = context.installation_token;
+  if (name === "dispatch_workflow") {
+    const result = await dispatchThroughRelay(context, args.target_workflow, args.target_ref, args.target_inputs);
+    return { content: [{ type: "text", text: JSON.stringify(result) }] };
+  }
+  if (name === "get_file") {
+    if (args.repo !== REPO || !validPath(args.path)) throw new Error("repository_or_path_not_allowed");
+    const branch = args.branch || context.branch || "main";
+    if (!validRef(branch)) throw new Error("invalid_branch");
+    if (context.branch && branch !== context.branch && branch !== (context.base_ref || "main")) throw new Error("branch_outside_task_scope");
+    if (context.allowed_paths.length && !context.allowed_paths.includes(args.path)) throw new Error("path_outside_task_manifest");
+    const path = "/repos/" + REPO + "/contents/" + args.path.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
+    const result = await gh(path, token);
+    if (!result.response.ok || result.data?.encoding !== "base64") throw new Error("github_read_failed_http_" + result.response.status);
+    const bytes = decode64url(btoa(atob(result.data.content.replace(/\s/g, ""))));
+    return { content: [{ type: "text", text: new TextDecoder().decode(bytes) }] };
+  }
+  if (name === "update_file") {
+    if (args.repo !== REPO || !validPath(args.path) || typeof args.content !== "string" || args.content.length > 1000000) {
+      throw new Error("repository_path_or_content_invalid");
+    }
+    if (!context.task_id || !context.branch || !context.expected_head_sha || !/^[0-9a-f]{40}$/.test(context.expected_head_sha) ||
+        !context.allowed_paths.includes(args.path) || (args.branch && args.branch !== context.branch)) {
+      throw new Error("task_manifest_or_expected_sha_missing");
+    }
+    if (context.expected_blob_sha && !/^[0-9a-f]{40}$/.test(context.expected_blob_sha)) throw new Error("expected_blob_sha_invalid");
+    const contentBytes = enc.encode(args.content);
+    const targetInputs = {
+      operation: "update_file",
+      repo: REPO,
+      branch: context.branch,
+      base_ref: context.base_ref || "main",
+      path: args.path,
+      content_b64: encodeB64(contentBytes),
+      message: typeof args.message === "string" && args.message.trim() ? args.message.slice(0, 500) : "Workbench MCP update",
+      expected_head_sha: context.expected_head_sha,
+      expected_blob_sha: context.expected_blob_sha || "",
+      allowed_paths_json: JSON.stringify(context.allowed_paths)
+    };
+    const result = await dispatchThroughRelay(context, "workbench-github-write.yml", "main", targetInputs);
+    return { content: [{ type: "text", text: JSON.stringify({ accepted: result.accepted, request_id: result.request_id, relay_run_id: result.relay_run_id, run_id: result.run_id, run_url: result.run_url, status: result.status, conclusion: result.conclusion, commit_sha: result.head_sha }) }] };
+  }
+  throw new Error("tool_not_allowlisted");
+}
+const TOOLS = [
+  { name: "dispatch_workflow", description: "Dispatch only controlled-workflow-dispatch-relay.yml in tianxin1300/openmanus-gateway.", inputSchema: { type: "object", properties: { target_workflow: { type: "string" }, target_ref: { type: "string" }, target_inputs: { type: "object" } }, required: ["target_workflow", "target_ref", "target_inputs"], additionalProperties: false } },
+  { name: "get_file", description: "Read a file from the allowlisted repository.", inputSchema: { type: "object", properties: { repo: { type: "string", enum: [REPO] }, path: { type: "string" }, branch: { type: "string" } }, required: ["repo", "path"], additionalProperties: false } },
+  { name: "update_file", description: "Update a file in the allowlisted repository.", inputSchema: { type: "object", properties: { repo: { type: "string", enum: [REPO] }, path: { type: "string" }, branch: { type: "string" }, content: { type: "string" }, message: { type: "string" } }, required: ["repo", "path", "content"], additionalProperties: false } }
+];
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname !== "/mcp") return new Response("Not found", { status: 404 });
+    if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+    if (!env.MCP_DISPATCH_TOKEN) return new Response("Service unavailable", { status: 503 });
+    const authorization = request.headers.get("Authorization");
+    const headerToken = authorization === null ? null : (authorization.startsWith("Bearer ") ? authorization.slice(7) : "");
+    const queryToken = url.searchParams.get("access_token") || url.searchParams.get("token") || "";
+    const supplied = headerToken !== null ? headerToken : queryToken;
+    if (!eq(supplied, env.MCP_DISPATCH_TOKEN)) return new Response("Unauthorized", { status: 401, headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+    let body;
+    try { body = await request.json(); } catch { return new Response("Invalid JSON", { status: 400 }); }
+    if (!body || body.jsonrpc !== "2.0" || typeof body.method !== "string") return err(body?.id ?? null, -32600, "Invalid Request");
+    const id = body.id ?? null;
+    if (body.method === "initialize") return out(id, { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "my-github-mcp", version: "2.1.0" } });
+    if (body.method === "notifications/initialized") return new Response(null, { status: 202, headers: { "Cache-Control": "no-store" } });
+    if (body.method === "tools/list") return out(id, { tools: TOOLS });
+    if (body.method !== "tools/call") return err(id, -32601, "Method not allowed");
+    const params = body.params || {}, name = params.name, args = params.arguments || {};
+    if (!args || typeof args !== "object" || Array.isArray(args)) return err(id, -32602, "Invalid arguments");
+    let context;
+    try { context = await verifyContext(request, env); }
+    catch (error) { return err(id, -32001, "Gateway authorization context required"); }
+    try {
+      const result = await callTool(name, args, context);
+      return out(id, result);
+    } catch (error) {
+      return err(id, -32000, String(error?.message || "Tool execution failed").slice(0, 300));
+    }
+  }
+};
