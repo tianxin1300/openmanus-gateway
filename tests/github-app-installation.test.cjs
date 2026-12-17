@@ -382,7 +382,11 @@ test('callback refuses to guess when the GitHub user has multiple App installati
 
 test('repository selection is a server-side subset of the live installation and dispatch defaults to deny', async () => {
   const { githubAppRoute } = await githubAppModule;
-  const kv = memoryKV(), e = env(kv), mock = githubMock();
+  const kv = memoryKV(), e = env(kv), mock = githubMock(), mcpCalls = [];
+  e.__codeMcpCall = async (...args) => {
+    mcpCalls.push(args);
+    return { ok: true, request_id: "mcp-github-app-test-0001", text: JSON.stringify({ run_id: "555", run_url: "https://github.com/alice/alpha/actions/runs/555", status: "running" }) };
+  };
   const originalFetch = globalThis.fetch; globalThis.fetch = mock.fetchMock;
   try {
     const start = await startConnect(githubAppRoute, e, 'product-user-3');
