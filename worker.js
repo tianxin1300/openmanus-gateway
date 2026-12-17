@@ -794,7 +794,7 @@ async function codeDeleteBranch(env, repo, branch, userValue, taskIdValue) {
 async function codeMergeTempBranch(env, repo, branch, base, message, expectedBaseSha, expectedHeadSha) {
   if (!/^code\/[A-Za-z0-9._\/-]+$/.test(String(branch || ""))) return { ok: false, msg: "临时分支名不合法" };
   const safeBase = codeVerifyRef(base);
-  if (String(repo || "").trim().toLowerCase() === "tianxin1300/openmanus-gateway") return { ok: false, status: 403, direct_main_write_denied: true, pr_required: true, msg: "Gateway Git merge 仅允许通过 PR 审批生命周期完成；禁止任何 Git Data API 直写合并。" };
+  if (safeBase === "main" || String(repo || "").trim().toLowerCase() === "tianxin1300/openmanus-gateway") return { ok: false, status: 403, direct_main_write_denied: true, pr_required: true, msg: "Gateway Git merge 仅允许通过 PR 审批生命周期完成；禁止任何 Git Data API 直写合并。" };
   if (!safeBase || !/^[0-9a-f]{40}$/i.test(String(expectedBaseSha || "")) || !/^[0-9a-f]{40}$/i.test(String(expectedHeadSha || ""))) {
     return { ok: false, msg: "目标分支或预期 base/head SHA 不合法，拒绝无基线合并" };
   }
