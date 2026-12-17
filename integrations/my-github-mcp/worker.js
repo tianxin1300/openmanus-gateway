@@ -283,7 +283,7 @@ async function callTool(name, args, context) {
     if (result.status === "completed" && result.conclusion === "success" && result.commit_sha) {
       return { content: [
         { type: "text", text: "Update committed: " + result.commit_sha },
-        ...(result.artifact_log ? [{ type: "text", text: "Run logs (tail):\\n" + result.artifact_log }] : [])
+        ...(result.artifact_log ? [{ type: "text", text: "Run logs (tail):\\n" + result.artifact_log }] : []),
         { type: "text", text: "Run evidence: " + JSON.stringify({ relay_run_id: result.relay_run_id, target_run_id: result.target_run_id, head_sha: result.head_sha, commit_sha: result.commit_sha, jobs: result.jobs || [] }) }
       ] };
     }
