@@ -29,17 +29,17 @@ test('mobile code mode keeps the editor and result pane mounted together', () =>
   assert.match(css, /#wb-main\[data-panel="code"\] #wb-right,#wb-main\[data-panel="preview"\] #wb-right\{display:flex!important\}/,
     'mobile code mode must not hide the result pane while the editor is selected');
   assert.match(css, /#wb-chat,#wb-left,#wb-right\{display:none!important/);
-  assert.match(html, /#wb-main\{position:relative!important;display:grid!important;grid-template-rows:minmax\(0,1fr\) minmax\(120px,25%\)!important/,
+  assert.match(visualCss, /#wb-main\{position:relative!important;display:grid!important;grid-template-rows:minmax\(0,1fr\) minmax\(120px,25%\)!important/,
     'mobile workbench must use non-overlapping editor and result rows');
-  assert.match(html, /#wb-chat,#wb-left,#wb-right\{position:static!important;inset:auto!important/,
+  assert.match(visualCss, /#wb-chat,#wb-left,#wb-right\{position:static!important;inset:auto!important/,
     'mobile panes must not retain absolute inset positioning that lets the preview intercept editor clicks');
   assert.doesNotMatch(html, /#wb-right\{display:flex!important;position:absolute!important;top:auto!important;left:0!important;right:0!important;bottom:0!important/,
     'mobile result pane must not be implemented as an overlay');
-  assert.match(html, /#wb\{display:grid!important;grid-template-rows:46px auto auto minmax\(0,1fr\) 90px!important/,
+  assert.match(visualCss, /#wb\{display:grid!important;grid-template-rows:46px auto auto minmax\(0,1fr\) 90px!important/,
     'legacy short-viewport grid rule remains detectable for regression coverage');
   assert.match(html, /#wb\{grid-template-rows:46px auto auto minmax\(0,1fr\)!important\}/,
     'short viewports must not reserve a permanent bottom row for run logs');
-  assert.match(html, /#wb-bar\{height:46px!important;min-height:46px!important;max-height:46px!important/,
+  assert.match(visualCss, /#wb-bar\{height:46px!important;min-height:46px!important;max-height:46px!important/,
     'short mobile toolbar must have a bounded row so it cannot consume the editor');
   assert.match(html, /#wb-term\{display:none!important\}/,
     'run logs must not render as a permanent workbench pane');
