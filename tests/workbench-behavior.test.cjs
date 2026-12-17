@@ -58,17 +58,16 @@ function loadFunction(name, deps = {}) {
     ...scopedDeps,
     codeMcpRequestId: scopedDeps.codeMcpRequestId || (async () => "mcp-" + "c".repeat(48)),
     codeGitRefUrl: scopedDeps.codeGitRefUrl || ((repo, ref) => "https://api.github.com/repos/" + repo + "/git/ref/" + String(ref).split("/").map(encodeURIComponent).join("/")),
-    codeMcpCall: async (env, owner, repository, id, name, args, options = {}) => {
-      if (name !== "update_file" || typeof scopedDeps.codeUpdateFile !== "function") {
-        return { ok: false, status: 501, msg: "unexpected MCP test call" };
+    codeMcpCall: scopedDeps.codeMcpCall || (async (env, owner, repository, id, name, args, options = {}) => {
+      if (name === "dispatch_workflow") {
+        const inputs = args && args.target_inputs || {};
+        const sha = String(inputs.expected_head_sha || inputs.expected_base_sha || headSha);
+        return { ok: true, status: 200, text: JSON.stringify({ status: "completed", conclusion: "success", commit_sha: sha, pr_number: 1, pr_url: "https://github.com/tianxin1300/openmanus-gateway/pull/1" }), request_id: "mcp-review-test-0001" };
       }
+      if (name !== "update_file" || typeof scopedDeps.codeUpdateFile !== "function") return { ok: false, status: 501, msg: "unexpected MCP test call" };
       const saved = await scopedDeps.codeUpdateFile(env, repository, args.path, args.content, args.message, args.branch, options.expectedBlobSha);
-      return {
-        ok: !!saved.ok, status: saved.status || 200,
-        text: saved.ok ? "Update committed: " + headSha : String(saved.msg || "MCP update failed"),
-        request_id: "mcp-review-test-0001"
-      };
-    },
+      return { ok: !!saved.ok, status: saved.status || 200, text: saved.ok ? "Update committed: " + headSha : String(saved.msg || "MCP update failed"), request_id: "mcp-review-test-0001" };
+    }),
   };
   vm.runInNewContext(helpers + "\n" + sourceFor(name) + "\nglobalThis.subject = " + name + ";", sandbox, {
     filename: "worker-" + name + ".vm.js",

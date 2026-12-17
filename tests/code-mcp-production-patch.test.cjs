@@ -54,8 +54,8 @@ test("generated unified patch applies cleanly and produces the exact AI result",
 
 test("unified patch preserves multiple separated hunks from the earlier patch builder contract", () => {
   const makePatch = loadPatchBuilder();
-  const before = "line 1\\nline 2\\nline 3\\nline 4\\nline 5\\nline 6\\nline 7\\nline 8\\nline 9\\nline 10\\nline 11\\n";
-  const after = "LINE 1\\nline 2\\nline 3\\nline 4\\nline 5\\nline 6\\nline 7\\nline 8\\nline 9\\nline 10\\nLINE 11\\n";
+  const before = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\n";
+  const after = "LINE 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nLINE 11\n";
   const patch = makePatch("src/app.js", before, after);
   assert.equal((patch.match(/^@@ /gm) || []).length, 2);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "workbench-patch-multihunk-"));
@@ -74,8 +74,8 @@ test("unified patch preserves multiple separated hunks from the earlier patch bu
 
 test("unified patch supports UTF-8 content plus insertion and deletion", () => {
   const makePatch = loadPatchBuilder();
-  const before = "标题\\n保留这一行\\n删除这行\\n结尾\\n";
-  const after = "标题\\n新增：你好，世界 🌍\\n保留这一行\\n结尾\\n";
+  const before = "标题\n保留这一行\n删除这行\n结尾\n";
+  const after = "标题\n新增：你好，世界 🌍\n保留这一行\n结尾\n";
   const patch = makePatch("src/app.js", before, after);
   assert.ok(patch);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "workbench-patch-utf8-"));
@@ -94,7 +94,7 @@ test("unified patch supports UTF-8 content plus insertion and deletion", () => {
 
 test("unchanged files produce an empty patch without mutating content", () => {
   const makePatch = loadPatchBuilder();
-  assert.equal(makePatch("src/app.js", "保持原样\\n", "保持原样\\n"), "");
+  assert.equal(makePatch("src/app.js", "保持原样\n", "保持原样\n"), "");
 });
 
 test("patch builder fails closed for CRLF and missing final newline", () => {
