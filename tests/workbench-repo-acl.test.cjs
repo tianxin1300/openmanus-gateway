@@ -64,6 +64,10 @@ test('Workbench GitHub API calls use the user-scoped Installation Token and neve
   assert.match(source, /env\.__codeGithubUser/);
   assert.match(source, /githubAppAccess\(env, user, repoMatch\[1\]\)/);
   assert.match(source, /codeGhHeaders\(access\.token\)/);
+  assert.match(source, /DIRECT_GITHUB_WRITE_DISABLED/);
+  assert.match(source, /GitHub Contents\\/Git Data 直写已禁用/);
+  assert.match(source, /\/contents\(\?:\\/\|\$\)/);
+  assert.match(source, /git\\\/\(\?:refs\|blobs\|trees\|commits\)/);
   assert.doesNotMatch(source, /GH_PAT|CODE_REPOS/);
   const readStart = worker.indexOf('async function codeGetFile(');
   const readEnd = worker.indexOf('const CODE_PROJECT_CONTEXT_PATH', readStart);
