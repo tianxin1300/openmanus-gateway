@@ -25,6 +25,7 @@
   var state = { on: false, project: window.OM_CODE_PROJECT || "聚合体" };
   var panelState = "";   // "" | "pending"（等你点推/不推）| "result"（已出结果，等你关掉）
   var autoDebugTimer = null, mcpPollTimer = 0, mcpLastNotice = "";
+  var runnerEventController = null, runnerEventKey = "", runnerLastSeq = 0;
 
   function ls(k, v) {
     try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {}
@@ -686,15 +687,134 @@
     }).catch(function (e) { busy(false); say("清空失败：" + (e && e.message || e), "om-errc"); });
   }
 
+  function closeRunnerTerminal() {
+    if (runnerEventController) {
+      try { runnerEventController.abort(); } catch (e) {}
+    }
+    runnerEventController = null;
+    runnerEventKey = "";
+  }
+  function runnerTerminalStatus(value) {
+    var node = document.getElementById("wb-terminal-status");
+    if (node) node.textContent = String(value || "");
+  }
+  function appendRunnerTerminalEntry(entry, eventId) {
+    var output = document.getElementById("wb-terminal-output");
+    if (!output || !entry) return;
+    var sequence = Number(entry.sequence || eventId || 0);
+    if (!Number.isSafeInteger(sequence) || sequence <= runnerLastSeq) return;
+    runnerLastSeq = sequence;
+    var prefix = [entry.job_id, entry.step].filter(Boolean).join(" / ");
+    var line = (prefix ? "[" + prefix + "] " : "") + String(entry.line || "");
+    output.textContent = (output.textContent ? output.textContent + "\n" : "") + line;
+    if (output.textContent.length > 60000) output.textContent = output.textContent.slice(-60000);
+    output.scrollTop = output.scrollHeight;
+  }
+  function applyRunnerTerminalEvent(type, data, eventId) {
+    if (type === "log") appendRunnerTerminalEntry(data, eventId);
+    else if (type === "status") {
+      var relay = data.relay_run_id ? "Relay #" + data.relay_run_id : "Relay 等待关联";
+      var target = data.target_run_id ? "Target #" + data.target_run_id : "Target 等待关联";
+      runnerTerminalStatus(relay + " · " + target + " · " + String(data.status || "queued") + (data.conclusion ? " / " + data.conclusion : ""));
+    } else if (type === "done") {
+      runnerTerminalStatus("终态：" + String(data.conclusion || data.status || "completed"));
+      if (runnerEventController) runnerEventController.abort();
+      runnerEventController = null;
+    } else if (type === "error") {
+      runnerTerminalStatus("日志读取失败：" + String(data.message || "unknown"));
+    }
+  }
+  function parseRunnerSseBlock(block) {
+    var event = "message", id = "", data = [];
+    String(block || "").split(/\r?\n/).forEach(function (line) {
+      if (line.indexOf("event:") === 0) event = line.slice(6).trim();
+      else if (line.indexOf("id:") === 0) id = line.slice(3).trim();
+      else if (line.indexOf("data:") === 0) data.push(line.slice(5).replace(/^ /, ""));
+    });
+    if (!data.length) return;
+    try { applyRunnerTerminalEvent(event, JSON.parse(data.join("\n")), id); } catch (e) {}
+  }
+  function initRunnerTerminalTabs() {
+    var root = document.getElementById("wb-term");
+    var tabs = document.getElementById("wb-term-tabs");
+    if (!root || !tabs || tabs.__runnerTabsBound) return;
+    tabs.__runnerTabsBound = true;
+    tabs.addEventListener("click", function (event) {
+      var button = event.target && event.target.closest ? event.target.closest("button[data-panel]") : null;
+      if (!button) return;
+      var panel = button.getAttribute("data-panel");
+      if (panel !== "terminal" && panel !== "logs") return;
+      root.setAttribute("data-panel", panel);
+      Array.prototype.forEach.call(tabs.querySelectorAll("button[data-panel]"), function (item) {
+        item.setAttribute("aria-selected", item === button ? "true" : "false");
+      });
+    });
+  }
+  function connectRunnerTerminal(requestId, taskId, repo) {
+    if (!requestId || !taskId || !repo || !loggedIn() || !state.on) return;
+    var panel = document.getElementById("wb-terminal");
+    var output = document.getElementById("wb-terminal-output");
+    if (!panel || !output || typeof AbortController !== "function" || typeof ReadableStream === "undefined") return;
+    var key = String(repo) + "|" + String(taskId) + "|" + String(requestId);
+    if (runnerEventKey === key && runnerEventController) return;
+    closeRunnerTerminal();
+    runnerEventKey = key;
+    runnerLastSeq = 0;
+    output.textContent = "正在连接真实 GitHub Actions Runner 日志…";
+    runnerTerminalStatus("OIDC 认证 · 等待 Runner 事件");
+    var root = document.getElementById("wb-term");
+    if (root) root.setAttribute("data-panel", "terminal");
+    var tabs = document.getElementById("wb-term-tabs");
+    if (tabs) Array.prototype.forEach.call(tabs.querySelectorAll("button[data-panel]"), function (item) {
+      item.setAttribute("aria-selected", item.getAttribute("data-panel") === "terminal" ? "true" : "false");
+    });
+    var controller = new AbortController();
+    runnerEventController = controller;
+    var query = "?repo=" + encodeURIComponent(repo) + "&task_id=" + encodeURIComponent(taskId) + "&request_id=" + encodeURIComponent(requestId);
+    (async function () {
+      while (!controller.signal.aborted) {
+        try {
+          var response = await api("/api/code/runner/events" + query + "&after=" + encodeURIComponent(String(runnerLastSeq)), {
+            cache: "no-store",
+            signal: controller.signal,
+            headers: { "Accept": "text/event-stream", "Last-Event-ID": String(runnerLastSeq) }
+          });
+          if (!response.ok || !response.body || typeof response.body.getReader !== "function") {
+            throw new Error("Runner SSE HTTP " + response.status);
+          }
+          var reader = response.body.getReader();
+          var decoder = new TextDecoder();
+          var buffer = "";
+          while (!controller.signal.aborted) {
+            var part = await reader.read();
+            if (part.done) break;
+            buffer += decoder.decode(part.value, { stream: true });
+            var split;
+            while ((split = buffer.indexOf("\n\n")) >= 0) {
+              var block = buffer.slice(0, split);
+              buffer = buffer.slice(split + 2);
+              parseRunnerSseBlock(block);
+            }
+          }
+        } catch (error) {
+          if (controller.signal.aborted) break;
+          runnerTerminalStatus("连接中断，正在按 sequence 续传…");
+        }
+        if (!controller.signal.aborted) await new Promise(function (resolve) { setTimeout(resolve, 800); });
+      }
+    })();
+  }
+
   /* ---------- 读取待推送的修改 ---------- */
   function refreshMcpStatus() {
-    if (!state.on || !loggedIn()) { if (mcpPollTimer) clearTimeout(mcpPollTimer); mcpPollTimer = 0; return Promise.resolve(null); }
+    if (!state.on || !loggedIn()) { if (mcpPollTimer) clearTimeout(mcpPollTimer); mcpPollTimer = 0; closeRunnerTerminal(); return Promise.resolve(null); }
     var taskId = String(window.__omActiveTaskId || "");
     if (!taskId || !state.project) return Promise.resolve(null);
     return api("/api/code/mcp/status?repo=" + encodeURIComponent(state.project) + "&task_id=" + encodeURIComponent(taskId), { cache: "no-store" })
       .then(function (r) { return r.json().catch(function () { return { ok: false }; }); })
       .then(function (j) {
         if (!j || j.ok !== true || j.found !== true) return null;
+        if (j.request_id) connectRunnerTerminal(j.request_id, taskId, state.project);
         if (j.status === "running") {
           if (!mcpPollTimer) mcpPollTimer = setTimeout(function () { mcpPollTimer = 0; refreshMcpStatus(); }, 2500);
           return j;
@@ -716,7 +836,7 @@
     refreshMcpStatus();
   }
 
-  function init() { mountToggle(); var ready = loadProjects(); if (typeof document.getElementById === "function") { bothButton = document.getElementById("om-both-start"); bothStatusNode = document.getElementById("om-both-status"); if (bothStatusNode) refreshBothStatus(true); } Promise.resolve(ready).then(function () { if (state.on && PROJECTS.length) setTimeout(check, 800); }); }
+  function init() { initRunnerTerminalTabs(); mountToggle(); var ready = loadProjects(); if (typeof document.getElementById === "function") { bothButton = document.getElementById("om-both-start"); bothStatusNode = document.getElementById("om-both-status"); if (bothStatusNode) refreshBothStatus(true); } Promise.resolve(ready).then(function () { if (state.on && PROJECTS.length) setTimeout(check, 800); }); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 
   // One shared GitHub App status reader for the main chat, code mode and Workbench.
