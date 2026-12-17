@@ -12691,7 +12691,14 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       return { ok: false, status: 403, msg: "写入必须绑定当前用户的有效任务、检查点及 Manifest.allowed_paths。" };
     }
   }
+  if (task && ["completed", "cancelled", "discarded", "expired"].includes(String(task.status || "").toLowerCase())) {
+    return { ok: false, status: 409, msg: "当前任务已结束，不能继续发起 GitHub MCP 写操作。" };
+  }
+  if (name === "update_file" && new TextEncoder().encode(String(args.content || "")).length > 37500) {
+    return { ok: false, status: 413, msg: "单文件内容超过当前 Relay workflow_dispatch 载荷上限（约 37.5 KB UTF-8）；没有发起写入。" };
+  }
   if (name === "dispatch_workflow" && args.target_workflow === "workbench-github-write.yml") {
+    if (options.internalWorkbench !== true) return { ok: false, status: 403, msg: "workbench-github-write.yml 只能由服务端受控操作调用，模型不能自行构造写入参数。" };
     if (!task || !manifest || !checkpoint || !Array.isArray(allowedPaths) || !allowedPaths.length) {
       return { ok: false, status: 403, msg: "Workbench 写入调度缺少有效任务 Manifest/检查点。" };
     }
@@ -12724,7 +12731,8 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     allowed_paths: allowedPaths,
     expected_head_sha: expectedHeadSha,
     expected_blob_sha: expectedBlobSha,
-    confirmed: options.confirmed === true
+    confirmed: options.confirmed === true,
+    internal_workbench: options.internalWorkbench === true
   };
   if (!context.installation_id) return { ok: false, status: 503, msg: "当前用户 Installation ID 不可用，已拒绝 MCP 转发。" };
   const payload = codeMcpB64url(new TextEncoder().encode(JSON.stringify(context)));
