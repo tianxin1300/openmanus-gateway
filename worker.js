@@ -1225,7 +1225,7 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
         const dispatched = await codeMcpCall(env, user, repo, taskId, "dispatch_workflow", dispatchArgs, {
           internalWorkbench: true, requestId
         });
-        if (!dispatched.ok) return { ok: false, status: dispatched.status || 502, request_id: requestId, msg: dispatched.msg || "受控 Relay 删除新增文件失败。" };
+        if (!dispatched.ok) return { ok: false, status: dispatched.status || 502, request_id: requestId, msg: "受控 Relay 删除新增文件失败：" + (dispatched.msg || "MCP 调度失败") };
         let info = null;
         try { info = JSON.parse(String(dispatched.text || "").split("\n")[0] || "{}"); } catch {}
         const commitSha = String(info && info.commit_sha || "");
@@ -1817,7 +1817,7 @@ async function codeWorkbenchBranchApproveUnlocked(env, user, body = {}) {
       String(pr.base && pr.base.ref || "") !== "main") {
     return { ok: false, status: 409, conflict: true, msg: "PR 的 head branch/head SHA/base ref 已变化，拒绝使用过期批准。" };
   }
-  const finishMerged = async (mergeSha) => {
+  const finishMerged = async (mergeSha, cleanupRetry = false) => {
     const files = Array.isArray(record.pr_files) ? record.pr_files.slice() : [];
     let history;
     try { history = await codeHistoryLoad(env, user, repo); }
@@ -1878,7 +1878,7 @@ async function codeWorkbenchBranchApproveUnlocked(env, user, body = {}) {
       return { ok: false, status: 503, merged: true, branch_deleted: true, record_cleanup_failed: true, commit_sha: mergeSha, pr_number: prNumber,
         msg: "PR 已合并且分支已删除，但审批记录清理失败；可重试清理。" };
     }
-    return { ok: true, merged: true, branch_deleted: true, task_state_saved: true, commit_sha: mergeSha,
+    return { ok: true, merged: true, branch_deleted: true, task_state_saved: true, cleanup_retry: cleanupRetry, commit_sha: mergeSha,
       pr_number: prNumber, pr_url: record.pr_url, files, task_id: taskId, reply: "PR 已通过仓库所有者批准并合并，临时分支已删除。" };
   };
   if (pr.merged === true || ["pr_merged_history_failed", "pr_merged_cleanup_pending", "pr_merged_task_record_failed", "pr_merged_record_cleanup_failed"].includes(String(record.status || ""))) {
@@ -1886,7 +1886,7 @@ async function codeWorkbenchBranchApproveUnlocked(env, user, body = {}) {
     if (!/^[0-9a-f]{40}$/i.test(mergeSha) || (record.pr_merge_commit_sha && record.pr_merge_commit_sha !== mergeSha)) {
       return { ok: false, status: 503, merged: true, msg: "PR 已合并但 merge commit SHA 无法与恢复记录匹配；拒绝重复执行。" };
     }
-    return finishMerged(mergeSha);
+    return finishMerged(mergeSha, true);
   }
   if (!["awaiting_approval", "pr_merge_pending"].includes(String(record.status || "")) || pr.state !== "open" || pr.merged === true) {
     return { ok: false, status: 409, msg: "PR 当前状态不允许执行首次批准合并。" };

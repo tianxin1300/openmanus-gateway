@@ -629,7 +629,8 @@ test('ACCEPTANCE PERMISSION-01: unauthorized identities cannot create, save, rev
     codeDeleteBranch: async () => ({ ok: true }), codeGitRefUrl: (r, ref) => 'https://api.github.com/repos/' + r + '/git/ref/' + ref,
     codeVerifyRef: x => x, codePathOk: () => true
   });
-  const mergeEnv = { KV: { get: async () => ({ project: 'p', repo, branch: 'code/p', baseBranch: 'main', baseCommit: 'a'.repeat(40), task_id: mergeTaskId }), delete: async () => {} } };
+  let mergeRecord = { project: 'p', repo, branch: 'code/p', baseBranch: 'main', baseCommit: 'a'.repeat(40), task_id: mergeTaskId };
+  const mergeEnv = { KV: { get: async () => mergeRecord, put: async (_key, value) => { mergeRecord = JSON.parse(value); }, delete: async () => { mergeRecord = null; } } };
   const merged = await authorizedMerge(mergeEnv, 'owner', { repo, branch: 'code/p', task_id: mergeTaskId });
   assert.equal(merged.ok, true, JSON.stringify(merged));
   assert.equal(merged.awaiting_approval, true);
@@ -657,7 +658,7 @@ test('ACCEPTANCE IDEMPOTENCY-01: repeated create reuses one branch and repeated 
     codeTaskRecord: async (_e, owner, _repo, id, patch) => {
       taskRecord = { ...(taskRecord || {}), ...patch, owner_user: owner, repo, task_id: id,
         task_manifest: patch.task_manifest || taskRecord && taskRecord.task_manifest,
-        checkpoint: patch.checkpoint || taskRecord && taskRecord.checkpoint };
+        checkpoint: patch.checkpoint ? { version: 1, ...patch.checkpoint } : taskRecord && taskRecord.checkpoint };
       return taskRecord;
     }
   });
@@ -736,7 +737,7 @@ test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and exc
     codeGetFile: async (_e, _r, p, ref) => {
       const row = files[p]; if (!row) return { ok: true, exists: false };
       const value = ref === record.baseCommit ? row.base : row.branch;
-      return value == null ? { ok: true, exists: false } : { ok: true, exists: true, text: value, sha: p + '-sha' };
+      return value == null ? { ok: true, exists: false } : { ok: true, exists: true, text: value, sha: 'c'.repeat(40) };
     },
     codeUpdateFile: async (_e, _r, p, value) => { files[p].branch = value; restored.push(p); return { ok: true }; },
     codeGhApi: async (_e, url) => {
@@ -1123,7 +1124,7 @@ test('ACCEPTANCE MULTI-REVIEW-RECOVERY-01: failed rename rejection preserves a r
     codeWorkbenchBranchKey: () => 'key',
     codeGetFile: async (_e, _r, p, ref) => {
       const row = files[p]; const value = ref === 'base' ? row.base : row.branch;
-      return value == null ? { ok: true, exists: false } : { ok: true, exists: true, text: value, sha: p + '-sha' };
+      return value == null ? { ok: true, exists: false } : { ok: true, exists: true, text: value, sha: 'c'.repeat(40) };
     },
     codeUpdateFile: async (_e, _r, p, value) => { files[p].branch = value; return { ok: true }; },
     codeGhUrl: (_r, p) => 'https://api.github.com/contents/' + p,

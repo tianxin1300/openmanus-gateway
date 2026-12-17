@@ -585,6 +585,20 @@ jobs:
               });
               await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${casHeadBranch}`, sha: casCommit.data.sha });
               casHeadCreated = true;
+              const waitForComparePath = async (base, head, expectedPath) => {
+                const compareUrl = `https://api.github.com/repos/${owner}/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`;
+                let lastCompare = null;
+                for (let attempt = 1; attempt <= 12; attempt++) {
+                  lastCompare = await ghApi(null, compareUrl);
+                  if (lastCompare.ok && (lastCompare.data.files || []).some(change => change.filename === expectedPath)) {
+                    core.info(`PASS: GitHub compare exposed ${expectedPath} after ${attempt} poll(s).`);
+                    return;
+                  }
+                  if (attempt < 12) await new Promise(resolve => setTimeout(resolve, 1000));
+                }
+                throw new Error(`GitHub compare did not expose expected disposable file ${expectedPath} after 12 polls; status=${lastCompare && lastCompare.status || "unknown"}.`);
+              };
+              await waitForComparePath('main', casHeadBranch, casFilePath);
               const casTaskId = `task-e2e-cas-${runKey}`;
               const casRecordRef = { value: { project: 'e2e-cas', repo: `${owner}/${repo}`, branch: casHeadBranch, baseBranch: 'main', baseCommit: mainBefore, task_id: casTaskId, status: 'active' } };
               const casTaskRef = { value: makeTaskRecord(casTaskId, casHeadBranch, mainBefore, [casFilePath]) };

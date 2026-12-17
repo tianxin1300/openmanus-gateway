@@ -376,7 +376,7 @@ test("WB-REVIEW-04: renamed-file rejection restores the old path and deletes the
     [baseSha + ":src/old.js"]: { ok: true, exists: true, text: "original old file", sha: "old-base" },
     [branch + ":src/old.js"]: { ok: true, exists: false },
     [baseSha + ":src/new.js"]: { ok: true, exists: false },
-    [branch + ":src/new.js"]: { ok: true, exists: true, sha: "new-staged" }
+    [branch + ":src/new.js"]: { ok: true, exists: true, sha: "e".repeat(40) }
   };
   const reject = loadFunction("codeWorkbenchBranchRejectFileUnlocked", {
     ...standardGuardDeps(),
@@ -396,7 +396,7 @@ test("WB-REVIEW-04: renamed-file rejection restores the old path and deletes the
     codeMcpCall: async (_env, _user, _repo, _id, _name, args) => {
       const inputs = args && args.target_inputs || {};
       if (inputs.operation !== "delete_file") return { ok: false, status: 501, msg: "unexpected review Relay operation" };
-      deletes.push({ url: "https://api.github.com/repos/" + repo + "/contents/" + inputs.path, options: { method: "DELETE" } });
+      deleted.push({ url: "https://api.github.com/repos/" + repo + "/contents/" + inputs.path, options: { method: "DELETE" } });
       files[branch + ":" + inputs.path] = { ok: true, exists: false };
       branchHeadSha = "d".repeat(40);
       return { ok: true, text: JSON.stringify({ status: "completed", conclusion: "success", commit_sha: branchHeadSha }) };
