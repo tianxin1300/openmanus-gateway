@@ -13023,7 +13023,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   if (!response.ok || !rpc || rpc.error) {
     const message = String(rpc && rpc.error && rpc.error.message || "MCP 工具执行失败").slice(0, 300);
     if (name !== "get_file") {
-      await codeRunnerCall(env, principal, requestId, "update", { kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, tool: name, status: "failed", error: message }).catch(() => null);
+      await codeRunnerCall(env, principal, requestId, "update", { kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId, tool: name, status: "failed", error: message }).catch(() => null);
       await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
     }
     return { ok: false, status: response.status >= 400 ? response.status : 502, msg: message, request_id: requestId };
@@ -13041,7 +13041,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       (runInfo.status === "completed" && ((runInfo.conclusion && runInfo.conclusion !== "success") ||
         (workbenchRelayDispatch && runInfo.conclusion === "success" && !runHasCommitEvidence)));
     await codeRunnerCall(env, principal, requestId, "update", {
-      kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, tool: name,
+      kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId, tool: name,
       status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running",
       conclusion: terminalSuccess ? "success" : terminalFailure ? "failure" : null,
       run_id: runInfo.run_id || "", run_url: runInfo.run_url || "",
