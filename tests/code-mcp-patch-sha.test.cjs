@@ -81,7 +81,7 @@ function patchArgs(extra = {}) {
       branch,
       base_ref: "main",
       path: allowedPath,
-      patch_b64: Buffer.from("diff --git a/src/app.js b/src/app.js\\n").toString("base64"),
+      patch_b64: Buffer.from("diff --git a/src/app.js b/src/app.js\n").toString("base64"),
       allowed_paths_json: JSON.stringify([allowedPath]),
       message: "patch one file",
       ...extra
@@ -235,7 +235,7 @@ test("MCP-PATCH-SHA-08: completed delete_file recheck reuses persisted SHA conte
 });
 
 test("MCP-PATCH-SHA-09: completed update_file recheck reuses persisted SHA context after the file changes", async () => {
-  const args = { repo, path: allowedPath, branch, content: "const safe = true;\\n", message: "write file" };
+  const args = { repo, path: allowedPath, branch, content: "const safe = true;\n", message: "write file" };
   const requestId = "mcp-" + "c".repeat(48);
   const { subject, calls } = makeSubject({
     task: { mcp_request: { request_id: requestId, task_id: taskId, repo, tool: "update_file",
@@ -252,8 +252,8 @@ test("MCP-PATCH-SHA-09: completed update_file recheck reuses persisted SHA conte
 
 test("MCP-PATCH-SHA-10: changing live branch and Blob SHA does not create a second idempotency key for the same patch", async () => {
   const sandbox = { crypto: webcrypto, TextEncoder };
-  vm.runInNewContext(sourceFor("codeMcpCanonicalJson") + "\\n" + sourceFor("codeMcpRequestId") +
-    "\\nglobalThis.makeId = codeMcpRequestId;", sandbox);
+  vm.runInNewContext(sourceFor("codeMcpCanonicalJson") + "\n" + sourceFor("codeMcpRequestId") +
+    "\nglobalThis.makeId = codeMcpRequestId;", sandbox);
   const first = patchArgs({ expected_head_sha: "1".repeat(40), expected_blob_sha: "2".repeat(40) });
   const second = patchArgs({ expected_head_sha: "3".repeat(40), expected_blob_sha: "4".repeat(40) });
   const firstId = await sandbox.makeId(user, taskId, "dispatch_workflow", first);
