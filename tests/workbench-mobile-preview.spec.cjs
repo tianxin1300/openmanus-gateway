@@ -269,7 +269,7 @@ test('WB3-P0-810x1080: Pages Preview login shell and shared visual system render
   expect(visual.card.background).toBe('rgb(24, 24, 27)');
   expect(visual.title.color).toBe('rgb(244, 244, 245)');
   expect(visual.subtitle.color).toBe('rgb(161, 161, 170)');
-  expect(visual.field.background).toBe('rgb(36, 36, 40)');
+  expect(visual.field.background).toBe('rgb(32, 32, 36)');
 
   // Compare actual computed styles under both OS color preferences. The app
   // must remain fixed-dark; the test uses real DOM nodes and loaded CSS.
@@ -294,7 +294,9 @@ test('WB3-P0-810x1080: Pages Preview login shell and shared visual system render
       composer: style(document.querySelector('#comp')),
       toolbarButton: style(document.querySelector('#composer-toolbar button, .composer-toolbar button')),
       attachSheet: style(document.querySelector('#attach-sheet')),
-      settingsCard: style(document.querySelector('#settings-mask .settings-card'))
+      settingsCard: style(document.querySelector('#settings-mask .settings-card')),
+      moreMenu: style(document.querySelector('#more-menu')),
+      toolhubPopover: style(document.querySelector('#toolhub-popover'))
     };
     user.remove(); assistant.remove();
     return result;
@@ -309,6 +311,34 @@ test('WB3-P0-810x1080: Pages Preview login shell and shared visual system render
   expect(lightChatTheme.userBubble.background).toBe('rgb(32, 32, 36)');
   expect(lightChatTheme.toolbarButton).not.toBeNull();
   expect(lightChatTheme.toolbarButton.background).toBe('rgb(32, 32, 36)');
+
+  expect(lightChatTheme.attachSheet.background).toBe('rgb(24, 24, 27)');
+  expect(lightChatTheme.settingsCard.background).toBe('rgb(24, 24, 27)');
+  expect(lightChatTheme.moreMenu.background).toBe('rgb(24, 24, 27)');
+  expect(lightChatTheme.toolhubPopover.background).toBe('rgb(24, 24, 27)');
+
+  // Exercise the real ⋯ menu, attachment sheet and Tool Hub popover after
+  // lifting only the test login mask; their actual open states must stay dark.
+  await page.addStyleTag({ content: '#auth-mask{display:none!important}' });
+  await page.evaluate(() => {
+    document.getElementById('auth-mask')?.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('auth-locked');
+  });
+  await page.locator('#more').click();
+  await expect(page.locator('#more-menu')).toBeVisible();
+  expect(await page.locator('#more-menu').evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(24, 24, 27)');
+  await page.locator('#more').click();
+
+  await page.locator('#clip').click();
+  await expect(page.locator('#attach-mask')).toHaveClass(/on/);
+  expect(await page.locator('#attach-sheet').evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(24, 24, 27)');
+  await page.locator('#attach-x').click();
+
+  await page.locator('#toolhub-chip').click();
+  await expect(page.locator('#toolhub-popover')).toBeVisible();
+  expect(await page.locator('#toolhub-popover').evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(24, 24, 27)');
+  await page.locator('#toolhub-chip').click();
+
 
   // Open the real Workbench and assert its surfaces use the same token palette.
   await openMobileWorkbench(page);
