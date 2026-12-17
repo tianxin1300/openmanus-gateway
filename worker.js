@@ -12946,11 +12946,13 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   if (workbenchInputs && workbenchOperation === "patch_file") {
     const patchPath = String(workbenchInputs.path || "");
     const baseRef = String(checkpoint && checkpoint.base_ref || "main");
+    const checkpointBlobSha = String(checkpoint.files && checkpoint.files[patchPath] && checkpoint.files[patchPath].base_blob_sha || "");
     let suppliedAllowedPaths = [];
     try { suppliedAllowedPaths = JSON.parse(String(workbenchInputs.allowed_paths_json || "[]")); } catch {}
     if (options.internalWorkbench !== true || workbenchInputs.repo !== scope || workbenchInputs.branch !== branch ||
         String(workbenchInputs.base_ref || "main") !== baseRef || !codePathOk(patchPath) || codePathProtected(patchPath) ||
-        !allowedPaths.includes(patchPath) || !checkpoint.files || !Object.prototype.hasOwnProperty.call(checkpoint.files, patchPath) || !Array.isArray(suppliedAllowedPaths) ||
+        !allowedPaths.includes(patchPath) || !checkpoint.files || !Object.prototype.hasOwnProperty.call(checkpoint.files, patchPath) ||
+        !/^[0-9a-f]{40}$/i.test(checkpointBlobSha) || !Array.isArray(suppliedAllowedPaths) ||
         JSON.stringify([...suppliedAllowedPaths].sort()) !== JSON.stringify([...allowedPaths].sort())) {
       return { ok: false, status: 403, msg: "patch_file 必须绑定当前任务分支、仓库、Manifest.allowed_paths 和 base_ref。" };
     }
@@ -12969,13 +12971,16 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       return { ok: false, status: fileResult.status === 404 ? 409 : (fileResult.status || 503), msg: "无法读取 patch_file 当前文件 Blob SHA，已拒绝写入。" };
     }
     expectedBlobSha = String(fileResult.data.sha);
-    if (workbenchInputs.expected_blob_sha && String(workbenchInputs.expected_blob_sha) !== expectedBlobSha) {
-      return { ok: false, status: 409, msg: "patch_file 文件 Blob SHA 已变化；拒绝使用过期补丁。" };
+    if (expectedBlobSha !== checkpointBlobSha) {
+      return { ok: false, status: 409, checkpoint_conflict: true, expected_blob_sha: checkpointBlobSha, actual_blob_sha: expectedBlobSha, msg: "patch_file 实时 Blob SHA 与服务端任务检查点不一致；拒绝写入。" };
+    }
+    if (workbenchInputs.expected_blob_sha && String(workbenchInputs.expected_blob_sha) !== checkpointBlobSha) {
+      return { ok: false, status: 409, msg: "patch_file 请求 SHA 与服务端检查点不一致；拒绝写入。" };
     }
     args = { ...args, target_inputs: {
       ...workbenchInputs,
       expected_head_sha: expectedHeadSha,
-      expected_blob_sha: expectedBlobSha,
+      expected_blob_sha: checkpointBlobSha,
       allowed_paths_json: JSON.stringify(allowedPaths)
     } };
   } else if (name === "update_file") {
