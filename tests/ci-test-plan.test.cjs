@@ -91,3 +91,10 @@ test("Worker Wrangler config changes select integration validation without the b
   assert.equal(plan.l3Required, true);
   assert.equal(plan.l4Required, false);
 });
+
+
+test("test-project captures large L1/L2 Node test output without the spawnSync default buffer ceiling", async () => {
+  const fs = require("node:fs");
+  const workflow = fs.readFileSync(require("node:path").resolve(__dirname, "../.github/workflows/test-project.yml"), "utf8");
+  assert.equal((workflow.match(/spawnSync\(process\.execPath, \['--test', \.\.\.files\], \{ encoding: 'utf8', maxBuffer: 64 \* 1024 \* 1024 \}\)/g) || []).length, 2);
+});

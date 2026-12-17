@@ -375,8 +375,8 @@ jobs:
                 fi
               }
               check_required_run "L1/L2 impact-based tests (exact SHA evidence)" "false"
-              check_required_run "L3 integration E2E (GitHub lifecycle and merge APIs)" "true"
-              check_required_run "L4 browser, device and isolated preview matrix" "true"
+              check_required_run "L3 integration E2E (GitHub lifecycle and merge APIs)" "false"
+              check_required_run "L4 browser, device and isolated preview matrix" "false"
               MERGE_JSON="$(GH_TOKEN="$GITHUB_TOKEN" gh api --method PUT "repos/$REPOSITORY/pulls/$PR_NUMBER/merge" -f sha="$EXPECTED_HEAD_SHA" -f merge_method=squash)"
               test "$(printf '%s' "$MERGE_JSON" | jq -r '.merged')" = "true" || { echo "GitHub did not confirm PR merge."; exit 1; }
               RESULT_SHA="$(printf '%s' "$MERGE_JSON" | jq -r '.sha // empty')"
