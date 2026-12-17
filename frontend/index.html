@@ -3006,8 +3006,10 @@ window.addEventListener("keydown", e => {
   if (open("attach-mask") || open("connector-mask") || open("more-menu") || $("side").classList.contains("open")) { closeAttachSheet(); closeConnectorSheet(); closeMoreMenu(); closeMobileSidebar(); return; }
   if (busy && ctrl) ctrl.abort();
 });
-$("auth-form").onsubmit = e => { e.preventDefault(); authSubmit(false); };
-$("auth-register").onclick = () => authSubmit(true);
+const previewAuthForm = $("auth-form");
+if (previewAuthForm) previewAuthForm.onsubmit = e => { e.preventDefault(); authSubmit(false); };
+const previewAuthRegister = $("auth-register");
+if (previewAuthRegister) previewAuthRegister.onclick = () => authSubmit(true);
 if (authToken) { hideAuth(); loadCloudHistory(); } else showAuth();
 syncSidebarMode();
 if (sidebarMedia.addEventListener) sidebarMedia.addEventListener("change", syncSidebarMode);
@@ -7589,7 +7591,6 @@ function workbenchPreviewAssetUrl(value, baseHref, snapshot) {
   url.hash = "";
   return url.href;
 }
-let workbenchPreviewBlobUrls = [];
 async function workbenchPreviewGitBlobSha(bytes) {
   const prefix = new TextEncoder().encode("blob " + bytes.byteLength + "\0");
   const payload = new Uint8Array(prefix.length + bytes.byteLength);
@@ -7601,6 +7602,11 @@ async function workbenchPreviewGitBlobSha(bytes) {
 function workbenchPreviewMime(path) {
   const ext = String(path).split(".").pop().toLowerCase();
   return ({ css:"text/css", js:"text/javascript", mjs:"text/javascript", html:"text/html", svg:"image/svg+xml", png:"image/png", jpg:"image/jpeg", jpeg:"image/jpeg", gif:"image/gif", webp:"image/webp", avif:"image/avif", ico:"image/x-icon", woff:"font/woff", woff2:"font/woff2", ttf:"font/ttf", otf:"font/otf", mp4:"video/mp4", webm:"video/webm", mp3:"audio/mpeg", wav:"audio/wav" })[ext] || "application/octet-stream";
+}
+function workbenchPreviewDataUrl(bytes, mime) {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  return "data:" + mime + ";base64," + btoa(binary);
 }
 async function workbenchPreviewReplaceAsync(text, regex, replacer) {
   const matches = [...String(text).matchAll(regex)];
@@ -7637,10 +7643,9 @@ async function workbenchPreviewVerifiedAsset(value, parentPath, snapshot, state,
     const js = new TextDecoder("utf-8", { fatal: true }).decode(body);
     body = new TextEncoder().encode(await workbenchPreviewRewriteModuleText(js, repoPath, snapshot, state, [...stack, repoPath]));
   }
-  const objectUrl = URL.createObjectURL(new Blob([body], { type: mime }));
-  state.urls.set(repoPath, objectUrl);
-  workbenchPreviewBlobUrls.push(objectUrl);
-  return objectUrl;
+  const dataUrl = workbenchPreviewDataUrl(body, mime);
+  state.urls.set(repoPath, dataUrl);
+  return dataUrl;
 }
 async function workbenchPreviewRewriteModuleText(js, parentPath, snapshot, state, stack = []) {
   if (/\bimport\s*\(/.test(js)) throw new Error("预览拒绝未静态可解析的动态 JS import：" + parentPath);
@@ -7701,7 +7706,7 @@ async function srcdocOf(code) {
   const head = doc.head || doc.documentElement.insertBefore(doc.createElement("head"), doc.documentElement.firstChild);
   const csp = doc.createElement("meta");
   csp.httpEquiv = "Content-Security-Policy";
-  csp.content = "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline' blob:; img-src data: blob:; font-src data: blob:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
+  csp.content = "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data:; font-src data:; media-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
   head.insertBefore(csp, head.firstChild);
   const previewMode = doc.createElement("script");
   previewMode.textContent = 'window.__OM_WORKBENCH_PREVIEW__=true;(function(){var nativeFetch=window.fetch.bind(window);window.fetch=function(input,init){var raw=typeof input==="string"?input:(input&&input.url)||String(input||"");var target;try{target=new URL(raw,document.baseURI);}catch(error){return Promise.reject(error);}var blockedHost=/^(?:openmanus-gateway|my-github-mcp)\\.tianxinyuan881\\.workers\\.dev$|^zhineng-et5\\.pages\\.dev$/i.test(target.hostname);var blockedPath=/^\\/(?:api(?:\\/|$)|agg(?:\\/|$)|v1(?:\\/|$)|health(?:\\/|$)|login(?:\\/|$)|register(?:\\/|$)|debug(?:\\/|$)|openmanus_tools\\.(?:yaml|yml)$)/.test(target.pathname);if(blockedHost||target.protocol!=="blob:"&&target.origin!=="null"||blockedPath){return Promise.resolve(new Response(JSON.stringify({ok:false,error:"preview_api_unavailable",message:"本地预览只使用已校验静态资源，不连接外部服务"}),{status:503,headers:{"Content-Type":"application/json"}}));}return nativeFetch(input,init);};})();';
