@@ -187,3 +187,44 @@ test("Relay and Actions require and independently compare expected_blob_sha for 
   assert.match(action, /ACTUAL_BLOB=.*git rev-parse/);
   assert.match(action, /test "\$ACTUAL_BLOB" = "\$EXPECTED_BLOB_SHA"/);
 });
+
+
+test("Gateway Workbench branch creation persists Manifest/checkpoint before protected Relay dispatch", () => {
+  const start = worker.indexOf("async function codeCreateTempBranch(");
+  const end = worker.indexOf("\\nasync function codeDeleteBranch(", start);
+  assert.ok(start >= 0 && end > start);
+  const body = worker.slice(start, end);
+  assert.match(body, /scopeRepo === "tianxin1300\\/openmanus-gateway"/);
+  assert.match(body, /codeTaskRecord\\(env, principal, scopeRepo, taskId/);
+  assert.match(body, /checkpoint, task_manifest: manifest/);
+  assert.match(body, /operation: "create_branch"/);
+  assert.match(body, /codeMcpCall\\(env, principal, scopeRepo, taskId, "dispatch_workflow"/);
+  assert.match(body, /requestId, reconcile: attempt > 0/);
+  assert.match(body, /mcp_request:[\\s\\S]{0,300}target_inputs: dispatchArgs.target_inputs/);
+  assert.match(body, /priorRequest && priorInputs && priorInputs.operation === "create_branch"/);
+});
+
+test("codeMcpCall revalidates create/delete branch operations against the immutable checkpoint", () => {
+  const start = worker.indexOf("async function codeMcpCall(");
+  const end = worker.indexOf("\\nfunction ", start + 10);
+  const body = worker.slice(start, end > start ? end : undefined);
+  assert.match(body, /\\["create_branch", "delete_branch"\\]\\.includes\\(workbenchOperation\\)/);
+  assert.match(body, /targetBranch !== String\\(checkpoint && checkpoint\\.branch/);
+  assert.match(body, /expectedInputSha !== String\\(checkpoint && checkpoint\\.base_sha/);
+  assert.match(body, /allowed_paths_json: JSON\\.stringify\\(allowedPaths\\)/);
+});
+
+test("pending Workbench branch creation is reconciled without dispatching a second branch", () => {
+  const start = worker.indexOf('if (path === "/api/code/mcp/status"');
+  const end = worker.indexOf('if (path === "/api/code/pending"', start);
+  assert.ok(start >= 0 && end > start);
+  const route = worker.slice(start, end);
+  assert.match(route, /"patch_file", "create_branch", "delete_branch"/);
+  assert.match(route, /task\\.stage === "branch_creation_pending"/);
+  assert.match(route, /codeWorkbenchBranchKey\\(user, repo\\)/);
+  const helperStart = worker.indexOf("async function codeCreateTempBranch(");
+  const helperEnd = worker.indexOf("\\nasync function codeDeleteBranch(", helperStart);
+  const helper = worker.slice(helperStart, helperEnd);
+  assert.match(helper, /priorRequest && priorRequest\\.tool === "dispatch_workflow"/);
+  assert.match(helper, /priorRequest\\.request_id/);
+});
