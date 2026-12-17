@@ -59,6 +59,28 @@ const record = {
   conclusion: null
 };
 
+test("CodeRunnerDO atomically binds one Target Run and rejects a conflicting run", async () => {
+  const { runner, storage } = createRunner();
+  await post(runner, "update", { ...record, target_run_id: "", head_sha: "", status: "queued" });
+  const binding = {
+    request_id: record.request_id, owner_user: record.owner_user, repo: record.repo,
+    task_id: record.task_id, workflow: record.target_workflow,
+    run_id: "9001", sha: record.head_sha
+  };
+  const first = await post(runner, "bind-target", binding);
+  assert.equal(first.ok, true);
+  assert.equal(first.runner.target_run_id, "9001");
+  const duplicate = await post(runner, "bind-target", binding);
+  assert.equal(duplicate.ok, true);
+  assert.equal(duplicate.already_bound, true);
+  const conflict = await post(runner, "bind-target", { ...binding, run_id: "9002" });
+  assert.equal(conflict.ok, false);
+  assert.equal(conflict.msg, "runner_target_already_bound");
+  const current = await storage.get("runner");
+  assert.equal(current.target_run_id, "9001");
+  assert.equal(current.head_sha, record.head_sha);
+});
+
 test("CodeRunnerDO persists monotonic log sequence and deduplicates Runner retries", async () => {
   const { runner, storage } = createRunner();
   const updated = await post(runner, "update", record);

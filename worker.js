@@ -15315,11 +15315,13 @@ async function handle(request, env, ctx) {
         return json({ ok: false, msg: "runner_task_binding_mismatch" }, 403);
       }
       if (!runner.target_run_id) {
-        const bound = await codeRunnerCall(env, index.owner_user, requestId, "update", {
-          ...runner, target_run_id: runId, run_id: runId, head_sha: sha,
-          target_run_pending: false, status: "running"
+        const bound = await codeRunnerCall(env, index.owner_user, requestId, "bind-target", {
+          request_id: requestId, owner_user: index.owner_user, repo, task_id: index.task_id,
+          workflow, run_id: runId, sha
         }).catch(() => null);
-        if (!bound || bound.ok !== true) return json({ ok: false, msg: "runner_target_binding_failed" }, 503);
+        if (!bound || bound.ok !== true) {
+          return json({ ok: false, msg: bound && bound.msg || "runner_target_binding_failed" }, bound && bound.status === 409 ? 409 : 503);
+        }
       }
       const safeLine = codeVerifyRedact(String(body.line || ""));
       const appended = await codeRunnerCall(env, index.owner_user, requestId, "append-log", {
@@ -16569,6 +16571,36 @@ export class CodeRunnerDO {
       if (result.ok && result.released && this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
       return this.response(result, result.ok ? 200 : 409);
     }
+    if (action === "bind-target") {
+      const result = await this.storage.transaction(async (txn) => {
+        const current = await txn.get("runner");
+        const runId = String(body.run_id || "");
+        const sha = String(body.sha || "");
+        if (!current || current.kind !== "mcp" || current.request_id !== body.request_id ||
+            current.owner_user !== body.owner_user || current.repo !== body.repo ||
+            current.task_id !== body.task_id || current.target_workflow !== body.workflow) {
+          return { ok: false, msg: "runner_task_binding_mismatch" };
+        }
+        if (!/^\d{1,20}$/.test(runId) || !/^[0-9a-f]{40}$/.test(sha)) {
+          return { ok: false, msg: "runner_target_identity_invalid" };
+        }
+        if (current.target_run_id && String(current.target_run_id) !== runId) {
+          return { ok: false, status: 409, msg: "runner_target_already_bound" };
+        }
+        if (current.head_sha && String(current.head_sha) !== sha) {
+          return { ok: false, status: 409, msg: "runner_target_sha_mismatch" };
+        }
+        const terminal = ["completed", "failed", "cancelled"].includes(String(current.status || "").toLowerCase());
+        const next = {
+          ...current, target_run_id: runId, run_id: runId, head_sha: sha,
+          target_run_pending: false, status: terminal ? current.status : "running",
+          updated_at: new Date().toISOString()
+        };
+        await txn.put("runner", next);
+        return { ok: true, runner: next, already_bound: String(current.target_run_id || "") === runId };
+      });
+      return this.response(result, result.ok ? 200 : result.status || 403);
+    }
     if (action === "append-log") {
       const result = await this.storage.transaction(async (txn) => {
         const current = await txn.get("runner");
@@ -16618,19 +16650,22 @@ export class CodeRunnerDO {
         gap: oldestSequence > 0 && after < oldestSequence - 1 });
     }
     if (action === "update") {
-      const previous = await this.load() || {};
-      const current = { ...previous, ...body, updated_at: new Date().toISOString() };
-      if (previous.kind === "mcp") {
-        for (const key of ["target_run_id", "target_run_url", "head_sha", "commit_sha", "diff", "relay_run_id", "relay_run_url", "relay_status", "relay_conclusion", "conclusion"]) {
-          if ((body[key] === undefined || body[key] === "" || body[key] === null) && previous[key] !== undefined) current[key] = previous[key];
+      const current = await this.storage.transaction(async (txn) => {
+        const previous = await txn.get("runner") || {};
+        const next = { ...previous, ...body, updated_at: new Date().toISOString() };
+        if (previous.kind === "mcp") {
+          for (const key of ["target_run_id", "target_run_url", "head_sha", "commit_sha", "diff", "relay_run_id", "relay_run_url", "relay_status", "relay_conclusion", "conclusion"]) {
+            if ((body[key] === undefined || body[key] === "" || body[key] === null) && previous[key] !== undefined) next[key] = previous[key];
+          }
+          for (const key of ["jobs", "artifacts", "changed_paths"]) {
+            if ((!Array.isArray(body[key]) || !body[key].length) && Array.isArray(previous[key]) && previous[key].length) next[key] = previous[key];
+          }
+          if (previous.status === "running" && body.status === "queued") next.status = "running";
+          if (next.target_run_id) next.target_run_pending = false;
         }
-        for (const key of ["jobs", "artifacts", "changed_paths"]) {
-          if ((!Array.isArray(body[key]) || !body[key].length) && Array.isArray(previous[key]) && previous[key].length) current[key] = previous[key];
-        }
-        if (previous.status === "running" && body.status === "queued") current.status = "running";
-        if (current.target_run_id) current.target_run_pending = false;
-      }
-      await this.storage.put("runner", current);
+        await txn.put("runner", next);
+        return next;
+      });
       if ((current.kind === "both" && current.state !== "success" && current.state !== "failure") ||
           (current.kind === "mcp" && !!current.target_workflow && (!["completed", "failed", "cancelled"].includes(String(current.status || "").toLowerCase()) ||
             (/^[0-9a-f]{40}$/.test(String(current.commit_sha || "")) && !current.diff)))) await this.scheduleWatch();
