@@ -19,7 +19,6 @@
 (function () {
   "use strict";
   if (window.__omStudio) return;
-  window.__omStudio = true;
 
   var KEY_ON = "om_code_mode", KEY_PROJ = "om_code_project", PROJECTS = [];
   var state = { on: false, project: window.OM_CODE_PROJECT || "聚合体" };
@@ -839,11 +838,22 @@
     refreshMcpStatus();
   }
 
-  function init() { if (typeof initRunnerTerminalTabs === "function") initRunnerTerminalTabs(); mountToggle(); var ready = loadProjects(); if (typeof document.getElementById === "function") { bothButton = document.getElementById("om-both-start"); bothStatusNode = document.getElementById("om-both-status"); if (bothStatusNode) refreshBothStatus(true); } Promise.resolve(ready).then(function () { if (state.on && PROJECTS.length) setTimeout(check, 800); }); }
+  function init() {
+    if (typeof initRunnerTerminalTabs === "function") initRunnerTerminalTabs();
+    mountToggle();
+    var ready = loadProjects();
+    if (typeof document.getElementById === "function") {
+      bothButton = document.getElementById("om-both-start");
+      bothStatusNode = document.getElementById("om-both-status");
+      if (bothStatusNode) refreshBothStatus(true);
+    }
+    Promise.resolve(ready).then(function () { if (state.on && PROJECTS.length) setTimeout(check, 800); });
+    window.omStudio = { state: state, check: check, hide: hide, enable: function () { if (!state.on && box) box.click(); }, disable: function () { if (state.on && box) box.click(); } };
+    window.__omStudio = true;
+  }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 
   // One shared GitHub App status reader for the main chat, code mode and Workbench.
   // Workbench forces a fresh read without opening or otherwise changing the main-chat panel.
   if (typeof window !== "undefined") window.refreshGitHubAppStatus = function () { return ghAppRefresh(true, false); };
-  window.omStudio = { state: state, check: check, hide: hide, enable: function () { if (!state.on && box) box.click(); }, disable: function () { if (state.on && box) box.click(); } };
 })();

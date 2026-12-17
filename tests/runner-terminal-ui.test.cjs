@@ -10,6 +10,15 @@ const worker = fs.readFileSync(path.join(__dirname, "../worker.js"), "utf8");
 const workflow = fs.readFileSync(path.join(__dirname, "../.github/workflows/workbench-github-write.yml"), "utf8");
 const streamScript = fs.readFileSync(path.join(__dirname, "../scripts/runner-log-stream.py"), "utf8");
 
+test("studio readiness marker is published only after initialization", () => {
+  const init = studio.indexOf("function init()");
+  const marker = studio.indexOf("window.__omStudio = true;");
+  const api = studio.indexOf("window.omStudio = { state: state");
+  assert.ok(init >= 0 && marker > init, "readiness marker must follow init");
+  assert.ok(api > init && api < marker, "studio API must be exposed before readiness");
+  assert.equal(studio.slice(0, init).includes("window.__omStudio = true;"), false);
+});
+
 test("Workbench renders a real Runner terminal beside historical deployment logs", () => {
   assert.match(index, /id="wb-term-tabs"/);
   assert.match(index, /id="wb-terminal"[^>]*aria-label="GitHub Actions Runner 实时日志"/);
