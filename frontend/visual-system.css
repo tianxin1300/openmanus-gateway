@@ -3,7 +3,7 @@
  --om-bg:#09090b; --om-surface:#18181b; --om-surface-alpha:rgba(24,24,27,.94);
  --om-surface-2:#202024; --om-surface-3:#27272a; --om-surface-hover:#343438;
  --om-border:#303036; --om-border-strong:#3f3f46; --om-ink:#f4f4f5; --om-text:#e4e4e7;
- --om-muted:#a1a1aa; --om-subtle:#71717a; --om-btn-primary-bg:#27272a;
+ --om-muted:#a1a1aa; --om-focus:var(--om-muted); --om-subtle:#71717a; --om-btn-primary-bg:#27272a;
  --om-btn-primary-ink:#f4f4f5; --om-btn-primary-border:#3f3f46; --om-link:#d4d4d8;
  --om-ok-bg:#202024; --om-ok-border:#3f3f46; --om-ok-ink:#e4e4e7;
  --om-warn-bg:#202024; --om-warn-border:#3f3f46; --om-warn-ink:#e4e4e7;
