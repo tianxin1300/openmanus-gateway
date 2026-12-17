@@ -16,7 +16,7 @@ function sourceFor(name) {
   assert.ok(match, "worker function exists: " + name);
   const restStart = match.index + match[0].length;
   const rest = workerSource.slice(restStart);
-  const next = /\\n(?:async\\s+)?function\\s+[A-Za-z_$][\\w$]*\\s*\\(|\\nexport class\\s+[A-Za-z_$][\\w$]*/.exec(rest);
+  const next = /\n(?:async\s+)?function\s+[A-Za-z_$][\w$]*\s*\(|\nexport class\s+[A-Za-z_$][\w$]*/.exec(rest);
   return workerSource.slice(match.index, next ? restStart + next.index : workerSource.length);
 }
 
