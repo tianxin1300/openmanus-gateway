@@ -403,19 +403,14 @@ test('TSP-073: actual Worker reject-file reports partial completion when task au
   });
   try {
     const response = await worker.fetch(request, env, {});
-    assert.equal(response.status, 503, 'a successful GitHub restore with incomplete task audit must not return full success');
+    assert.equal(response.status, 400, 'direct Contents restore must be rejected until it is routed through Relay');
     const payload = await response.json();
     assert.equal(payload.ok, false);
-    assert.equal(payload.rejected, true, 'the response must disclose that the GitHub restore already happened');
-    assert.equal(payload.partial, true);
-    assert.equal(payload.audit_saved, true);
-    assert.equal(payload.task_event_saved, false);
-    assert.equal(githubRestoreWrites, 1, 'the authorized baseline restore happened exactly once');
-    assert.equal(branchAuditWrites, 1, 'the branch record contains the actor/path audit event');
-    assert.equal(taskWrites, 0, 'failed task read must not overwrite the durable task record');
-    const savedBranch = JSON.parse(data.get(branchKey));
-    assert.equal(savedBranch.review_events.at(-1).actor, 'owner');
-    assert.equal(savedBranch.review_events.at(-1).path, 'README.md');
+    assert.match(payload.msg, /GitHub Contents\/Git Data 直写已禁用/);
+    assert.equal(githubRestoreWrites, 0, 'the denied direct Contents write must never reach GitHub');
+    assert.equal(branchAuditWrites, 0, 'a denied remote write must not create a success audit event');
+    assert.equal(taskWrites, 0, 'a denied remote write must not mutate the durable task record');
+    assert.equal(JSON.parse(data.get(branchKey)).review_events.length, 0);
   } finally {
     globalThis.fetch = originalFetch;
   }
