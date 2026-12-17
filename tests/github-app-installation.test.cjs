@@ -59,15 +59,19 @@ function githubMock({ repositories = repoRows, failInstall = false, oauthError =
         '      target_workflow:',
         '      target_ref:',
         '      target_inputs:',
+        '      request_id:',
         '  issue_comment:',
         '    types: [created]',
         'permissions:',
         '  actions: write',
+        '  workbench-github-write.yml',
+        '  SKIP_DUPLICATE_REQUEST_ID',
         'if: startsWith(github.event.comment.body, \'/dispatch \')'
       ].join('\\n')).toString('base64')
     });
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml')) return ok({ id: 1, path: '.github/workflows/controlled-workflow-dispatch-relay.yml', state: 'active' });
     if (url.pathname.endsWith('/actions/workflows/verify-project.yml')) return ok({ id: 2, path: '.github/workflows/verify-project.yml', state: 'active' });
+    if (url.pathname.endsWith('/actions/workflows/workbench-github-write.yml')) return ok({ id: 3, path: '.github/workflows/workbench-github-write.yml', state: 'active' });
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') return new Response(JSON.stringify({ workflow_run_id: 555, html_url: 'https://github.com/alice/alpha/actions/runs/555' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     return new Response(JSON.stringify({ message: 'not mocked: ' + method + ' ' + url.pathname }), { status: 404 });
   };
