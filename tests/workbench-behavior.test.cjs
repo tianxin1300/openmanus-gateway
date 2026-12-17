@@ -369,7 +369,7 @@ test("WB-REVIEW-03B: file save reports failure when operator audit persistence f
 
 test("WB-REVIEW-04: renamed-file rejection restores the old path and deletes the new path", async () => {
   const updates = [];
-  const deletes = [];
+  const deletes = [];\n  let branchHeadSha = headSha;
   const kv = makeKV({ [branchKey]: { branch, review_events: [] } });
   const files = {
     [baseSha + ":src/old.js"]: { ok: true, exists: true, text: "original old file", sha: "old-base" },
@@ -388,8 +388,17 @@ test("WB-REVIEW-04: renamed-file rejection restores the old path and deletes the
       return { ok: true };
     },
     codeGhApi: async (_env, url, options) => {
-      deletes.push({ url, options });
-      return { ok: true };
+      if (options && options.method === "DELETE") { deletes.push({ url, options }); return { ok: true }; }
+      return { ok: true, data: { object: { sha: branchHeadSha } } };
+    },
+    codeMcpRequestId: async () => "mcp-" + "c".repeat(48),
+    codeMcpCall: async (_env, _user, _repo, _id, _name, args) => {
+      const inputs = args && args.target_inputs || {};
+      if (inputs.operation !== "delete_file") return { ok: false, status: 501, msg: "unexpected review Relay operation" };
+      await scopedDeps.codeGhApi(_env, "https://api.github.com/repos/" + repo + "/contents/" + inputs.path, { method: "DELETE" });
+      files[branch + ":" + inputs.path] = { ok: true, exists: false };
+      branchHeadSha = "d".repeat(40);
+      return { ok: true, text: JSON.stringify({ status: "completed", conclusion: "success", commit_sha: branchHeadSha }) };
     }
   });
   const result = await reject({ KV: kv }, user, {
@@ -408,7 +417,7 @@ test("WB-REVIEW-04: renamed-file rejection restores the old path and deletes the
 });
 
 test("WB-REVIEW-05: rejecting a newly added file deletes only the staged file", async () => {
-  const deleted = [];
+  const deleted = [];\n  let branchHeadSha = headSha, deletedFile = false;
   const reject = loadFunction("codeWorkbenchBranchRejectFileUnlocked", {
     ...standardGuardDeps(),
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, baseCommit: baseSha }),
@@ -416,8 +425,19 @@ test("WB-REVIEW-05: rejecting a newly added file deletes only the staged file", 
     codeGhUrl: (_repo, filePath) => "https://api.github.com/repos/" + repo + "/contents/" + filePath,
     codeGetFile: async (_env, _repo, _path, ref) => ref === baseSha
       ? { ok: true, exists: false }
-      : { ok: true, exists: true, sha: headSha },
-    codeGhApi: async (_env, _url, options) => { deleted.push(options); return { ok: true }; }
+      : deletedFile ? { ok: true, exists: false } : { ok: true, exists: true, sha: headSha },
+    codeGhApi: async (_env, _url, options) => {
+      if (options && options.method === "DELETE") { deleted.push(options); return { ok: true }; }
+      return { ok: true, data: { object: { sha: branchHeadSha } } };
+    },
+    codeMcpRequestId: async () => "mcp-" + "c".repeat(48),
+    codeMcpCall: async (_env, _user, _repo, _id, _name, args) => {
+      const inputs = args && args.target_inputs || {};
+      if (inputs.operation !== "delete_file") return { ok: false, status: 501, msg: "unexpected review Relay operation" };
+      await scopedDeps.codeGhApi(_env, "https://api.github.com/repos/" + repo + "/contents/" + inputs.path, { method: "DELETE" });
+      deletedFile = true; branchHeadSha = "d".repeat(40);
+      return { ok: true, text: JSON.stringify({ status: "completed", conclusion: "success", commit_sha: branchHeadSha }) };
+    }
   });
   const result = await reject({ KV: makeKV() }, user, { repo, branch, path: "src/new.js", confirm_delete: true });
   assert.equal(result.ok, true);
@@ -447,7 +467,9 @@ test("WB-REVIEW-07: failure to delete a rejected new file is reported and is not
     codeGetFile: async (_env, _repo, _path, ref) => ref === baseSha
       ? { ok: true, exists: false }
       : { ok: true, exists: true, sha: headSha },
-    codeGhApi: async () => ({ ok: false, status: 403, msg: "denied" })
+    codeGhApi: async (_env, _url) => ({ ok: true, data: { object: { sha: headSha } } }),
+    codeMcpRequestId: async () => "mcp-" + "c".repeat(48),
+    codeMcpCall: async () => ({ ok: false, status: 403, msg: "denied" })
   });
   const result = await reject({ KV: kv }, user, { repo, branch, path: "src/new.js", confirm_delete: true });
   assert.equal(result.ok, false);
