@@ -43,7 +43,7 @@ test("composer toolbar remains unchanged at its existing neutral dimensions", ()
   assert.match(composerStyles, /\.composer-toolbar button,[\s\S]*?\.composer-toolbar select/);
   assert.match(composerStyles, /height: 30px !important/);
   assert.match(composerStyles, /border-radius: 9px !important/);
-  assert.ok(composerStyles.includes("background:var(--om-surface-2) !important;") || composerStyles.includes("background: var(--om-surface-2) !important;"));
+  assert.ok(composerStyles.includes("background:var(--om-surface-2) !important;") || composerStyles.includes("background:var(--om-surface-2) !important;"));
   assert.doesNotMatch(composerStyles, /#f3f4f6/);
   assert.match(composerStyles, /#om-code-project\[hidden\]/);
   assert.match(composerStyles, /#intent-mode-switch > button\[aria-pressed="true"\]/);
@@ -54,8 +54,8 @@ test("composer toolbar remains unchanged at its existing neutral dimensions", ()
 test("iPad composer toolbar keeps Direct/Plan neutral and reflects the selected execution mode", () => {
   assert.ok(composerStyles.includes("#composer-toolbar.composer-toolbar {"));
   assert.ok(composerStyles.includes("overflow-x: auto !important;"));
-  assert.ok(composerStyles.includes("background:var(--om-surface-2) !important;") || composerStyles.includes("background: var(--om-surface-2) !important;"));
-  assert.ok(composerStyles.includes("background: var(--om-surface-3) !important;"));
+  assert.ok(composerStyles.includes("background:var(--om-surface-2) !important;") || composerStyles.includes("background:var(--om-surface-2) !important;"));
+  assert.ok(composerStyles.includes("background:var(--om-surface-3) !important;"));
   assert.ok(composerStyles.includes('button[aria-pressed="true"]'));
   assert.doesNotMatch(composerStyles, /#composer-toolbar #intent-mode-switch[\\s\\S]*?background: #000 !important/);
   assert.ok(html.includes("stores.SessionStore.setExecutionMode(btn.dataset.execMode)"));
@@ -66,9 +66,9 @@ test("iPad composer toolbar keeps Direct/Plan neutral and reflects the selected 
 
 
 test("Direct/Plan selected state uses theme surfaces and keeps the execution-mode handler", () => {
-  assert.ok(composerStyles.includes("background: var(--om-surface-2) !important;"));
-  assert.ok(composerStyles.includes("background: var(--om-surface-3) !important;"));
-  assert.ok(composerStyles.includes("border: 1px solid var(--om-border-strong) !important;"));
+  assert.ok(composerStyles.includes("background:var(--om-surface-2) !important;"));
+  assert.ok(composerStyles.includes("background:var(--om-surface-3) !important;"));
+  assert.ok(composerStyles.includes("border:1px solid var(--om-border-strong) !important;"));
   assert.doesNotMatch(composerStyles, /#composer-toolbar #intent-mode-switch[\\s\\S]*?background: #000 !important/);
   assert.ok(html.includes("stores.SessionStore.setExecutionMode(btn.dataset.execMode)"));
   assert.ok(html.includes('btn.setAttribute("aria-pressed", btn.dataset.execMode === mode ? "true" : "false")'));
