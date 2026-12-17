@@ -6,6 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {
   hasRunOwnershipEvidence,
+  hasRuntimeRecoveryOwnershipEvidence,
+  parseRuntimeRecoveryRef,
   isEligibleMergedPR,
   isIntegratedBranch,
   parseE2ERef,
@@ -172,4 +174,74 @@ test('immediate merged-PR cleanup remains eligible during the final pre-delete r
 test('both candidate discovery and final deletion recheck use the same immediate-merge eligibility helper', () => {
   assert.match(cleanupWorkflow, /isEligibleMergedPR\(\{/);
   assert.equal((cleanupWorkflow.match(/isEligibleMergedPR\(\{/g) || []).length, 2);
+});
+
+
+test('only exact runtime recovery E2E ref shapes are recognized', () => {
+  assert.deepEqual(parseRuntimeRecoveryRef('code/recover-stale-current-46792383660-1796177360360-9c9211829d37a17d'), {
+    scenario: 'current',
+    runId: '46792383660',
+    timestamp: '1796177360360',
+    suffix: '9c9211829d37a17d',
+    workflowPath: '.github/workflows/workbench-cloudflare-e2e.yml'
+  });
+  assert.equal(parseRuntimeRecoveryRef('code/recover-stale-discard-46792383660-1796177377012-2de48b60562f5d4d').scenario, 'discard');
+  assert.equal(parseRuntimeRecoveryRef('code/recover-stale-current-46792383660-1796177360360-not-a-sha'), null);
+  assert.equal(parseRuntimeRecoveryRef('code/recover-stale-other-46792383660-1796177360360-9c9211829d37a17d'), null);
+  assert.equal(parseRuntimeRecoveryRef('code/project-abc123'), null);
+});
+
+test('runtime recovery refs require exact completed-run, rollback-commit, and integrated-base provenance', () => {
+  const run = {
+    id: 46792383660,
+    status: 'completed',
+    path: '.github/workflows/workbench-cloudflare-e2e.yml',
+    head_repository: { full_name: repository },
+    updated_at: '2026-12-02T02:18:35Z'
+  };
+  const baseCommit = { sha: 'base-sha', tree: { sha: 'base-tree' } };
+  const testCommit = {
+    sha: 'test-sha',
+    message: 'test: Cloudflare Worker runtime E2E 46792383660',
+    parents: [{ sha: 'base-sha' }]
+  };
+  const mergeCommit = {
+    sha: 'merge-sha',
+    message: 'Cloudflare Worker runtime E2E 46792383660',
+    parents: [{ sha: 'base-sha' }, { sha: 'test-sha' }]
+  };
+  const tipCommit = {
+    sha: 'tip-sha',
+    message: 'Rollback: Cloudflare Worker runtime E2E 46792383660',
+    parents: [{ sha: 'merge-sha' }],
+    tree: { sha: 'base-tree' }
+  };
+  const valid = {
+    name: 'code/recover-stale-current-46792383660-1796177360360-9c9211829d37a17d',
+    repository,
+    run,
+    tipCommit,
+    mergeCommit,
+    testCommit,
+    baseCommit,
+    baseInMain: true,
+    cutoff: Date.parse('2026-12-03T00:00:00Z')
+  };
+  assert.equal(hasRuntimeRecoveryOwnershipEvidence(valid), true);
+  assert.equal(hasRuntimeRecoveryOwnershipEvidence({ ...valid, baseInMain: false }), false);
+  assert.equal(hasRuntimeRecoveryOwnershipEvidence({ ...valid, run: { ...run, id: 46792383661 } }), false);
+  assert.equal(hasRuntimeRecoveryOwnershipEvidence({ ...valid, run: { ...run, path: '.github/workflows/test-project.yml' } }), false);
+  assert.equal(hasRuntimeRecoveryOwnershipEvidence({ ...valid, run: { ...run, status: 'in_progress' } }), false);
+  assert.equal(hasRuntimeRecoveryOwnershipEvidence({ ...valid, run: { ...run, updated_at: '2026-12-04T00:00:00Z' } }), false);
+  assert.equal(hasRuntimeRecoveryOwnershipEvidence({ ...valid, tipCommit: { ...tipCommit, tree: { sha: 'different-tree' } } }), false);
+  assert.equal(hasRuntimeRecoveryOwnershipEvidence({ ...valid, tipCommit: { ...tipCommit, message: 'unrelated rollback' } }), false);
+  assert.equal(hasRuntimeRecoveryOwnershipEvidence({ ...valid, mergeCommit: { ...mergeCommit, parents: [{ sha: 'base-sha' }] } }), false);
+  assert.equal(hasRuntimeRecoveryOwnershipEvidence({ ...valid, testCommit: { ...testCommit, parents: [{ sha: 'wrong-base' }] } }), false);
+});
+
+test('runtime E2E recovery artifact candidates are revalidated immediately before deletion', () => {
+  assert.match(cleanupWorkflow, /async function runtimeRecoveryOwnership\(/);
+  assert.match(cleanupWorkflow, /const runtimeRecovery = await runtimeRecoveryOwnership\(name, sha, mainSha\)/);
+  assert.match(cleanupWorkflow, /item\.kind === "runtime E2E artifact"/);
+  assert.match(cleanupWorkflow, /runtime E2E rollback\/base ancestry proof changed/);
 });
