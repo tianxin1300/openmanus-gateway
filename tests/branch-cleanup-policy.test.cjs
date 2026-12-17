@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {
   hasRunOwnershipEvidence,
+  isEligibleMergedPR,
   isIntegratedBranch,
   parseE2ERef,
   referencesOpenPullRequest
@@ -148,4 +149,27 @@ test('automated cleanup keeps immediate merge cleanup separate from aged schedul
   assert.match(cleanupWorkflow, /pr\.head\.sha === eventPayload\.pull_request\.head\.sha/);
   assert.match(cleanupWorkflow, /referencesOpenPullRequest\(openPRs, repository, name\)/);
   assert.match(cleanupWorkflow, /latest\.data\.commit\.sha !== item\.sha/);
+});
+
+test('immediate merged-PR cleanup remains eligible during the final pre-delete recheck', () => {
+  const cutoff = Date.parse('2026-11-17T00:00:00Z');
+  const recent = {
+    mergedAt: '2026-12-17T01:17:26Z',
+    cutoff,
+    prNumber: 1534,
+    prHeadSha: 'exact-head-sha',
+    immediatePRNumber: 1534,
+    immediateHeadSha: 'exact-head-sha'
+  };
+  assert.equal(isEligibleMergedPR(recent), true);
+  assert.equal(isEligibleMergedPR({ ...recent, immediatePRNumber: 1533 }), false);
+  assert.equal(isEligibleMergedPR({ ...recent, immediateHeadSha: 'different-sha' }), false);
+  assert.equal(isEligibleMergedPR({ ...recent, immediatePRNumber: null, immediateHeadSha: null }), false);
+  assert.equal(isEligibleMergedPR({ ...recent, mergedAt: '2026-11-16T23:59:59Z', immediatePRNumber: null, immediateHeadSha: null }), true);
+  assert.equal(isEligibleMergedPR({ ...recent, mergedAt: 'invalid-date' }), false);
+});
+
+test('both candidate discovery and final deletion recheck use the same immediate-merge eligibility helper', () => {
+  assert.match(cleanupWorkflow, /isEligibleMergedPR\(\{/);
+  assert.equal((cleanupWorkflow.match(/isEligibleMergedPR\(\{/g) || []).length, 2);
 });
