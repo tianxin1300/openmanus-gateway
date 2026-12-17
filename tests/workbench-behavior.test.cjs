@@ -489,7 +489,7 @@ function mergeHarness(options = {}) {
         const files = compareQueue.length ? compareQueue.shift() : [];
         return { ok: true, data: { files } };
       }
-      if (url === "ref:heads/main") return { ok: true, data: { object: { sha: options.currentBaseSha || baseSha } } };
+      if (url === "ref:heads/" + baseBranch) return { ok: true, data: { object: { sha: options.currentBaseSha || baseSha } } };
       if (url === "ref:heads/" + branch) return { ok: true, data: { object: { sha: headSha } } };
       return { ok: false, msg: "unexpected URL " + url };
     },
@@ -800,9 +800,10 @@ test("WB-DISCARD-04: audit failure after branch deletion preserves a recovery re
 });
 
 function rollbackHarness(options = {}) {
+  const baseBranch = options.item && options.item.baseBranch || 'workbench-candidate';
   const calls = { requests: [], treeBody: null, commitBody: null, refBody: null, history: [] };
   const item = options.item || {
-    id: "history-1", repo, baseBranch: "main", previous_sha: "old-commit", commit_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    id: "history-1", repo, baseBranch, previous_sha: "old-commit", commit_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     summary: "previous change", files: ["src/app.js"]
   };
   const rollback = loadFunction("codeRollbackUnlocked", {
@@ -815,7 +816,7 @@ function rollbackHarness(options = {}) {
     codePathOk: value => /^[A-Za-z0-9._/-]+$/.test(value) && !value.includes(".."),
     codeGhApi: async (_env, url, request = {}) => {
       calls.requests.push({ url, request });
-      if (url === "ref:heads/main") return { ok: true, data: { object: { sha: "current-commit" } } };
+      if (url === "ref:heads/" + baseBranch) return { ok: true, data: { object: { sha: "current-commit" } } };
       if (url.endsWith("/git/commits/current-commit")) return { ok: true, data: { tree: { sha: "current-tree" } } };
       if (url.endsWith("/git/commits/old-commit")) return { ok: true, data: { tree: { sha: "old-tree" } } };
       if (url.endsWith("/git/commits/" + "a".repeat(40))) return { ok: true, data: { tree: { sha: "applied-tree" } } };
@@ -839,7 +840,7 @@ function rollbackHarness(options = {}) {
         calls.commitBody = JSON.parse(request.body);
         return { ok: true, data: { sha: "rollback-commit" } };
       }
-      if (url === "write:heads/main") {
+      if (url === "write:heads/" + baseBranch) {
         calls.refBody = JSON.parse(request.body);
         return options.refResult || { ok: true };
       }
@@ -850,8 +851,17 @@ function rollbackHarness(options = {}) {
   return { rollback, calls, item };
 }
 
+test("WB-ROLLBACK-MAIN-DENY-01: direct main rollback is rejected before GitHub access", async () => {
+  const h = rollbackHarness({ item: { id: "history-main", repo, baseBranch: "main", previous_sha: "old-commit", files: ["src/app.js"] } });
+  const result = await h.rollback({}, user, { repo, id: "history-main" });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(result.direct_main_write_denied, true);
+  assert.equal(h.calls.requests.length, 0, "main denial must precede all GitHub access");
+});
+
 test("WB-ROLLBACK-01: rollback refuses history without a verifiable changed-file list", async () => {
-  const h = rollbackHarness({ item: { id: "history-2", repo, baseBranch: "main", previous_sha: "old-commit", files: [] } });
+  const h = rollbackHarness({ item: { id: "history-2", repo, baseBranch, previous_sha: "old-commit", files: [] } });
   const result = await h.rollback({}, user, { repo, id: "history-2" });
   assert.equal(result.ok, false);
   assert.match(result.msg, /没有可核验的文件清单/);
