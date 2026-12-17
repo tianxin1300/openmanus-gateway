@@ -186,7 +186,7 @@ test('P2-CHECKPOINT-012: Workbench merge validates the persisted checkpoint befo
   const workbenchMerge = worker.slice(mergeStart, mergeEnd);
   assert.match(workbenchMerge, /taskRecord = taskId \? await codeTaskLoad\(env, user, repo, taskId, \{ strictRead: true \}\) : null/);
   assert.match(workbenchMerge, /taskRecord\.checkpoint/);
-  assert.match(workbenchMerge, /taskRecord\\.checkpoint\\.base_sha/);
+  assert.match(workbenchMerge, /taskRecord\.checkpoint\.base_sha/);
   assert.doesNotMatch(workbenchMerge, /codeTaskCheckpointSnapshot/);
 
   const confirmStart = worker.indexOf('async function codeConfirm(');
