@@ -223,7 +223,7 @@ test('WB3-MOBILE-020: close control remains reachable after opening workbench', 
 
 test('WB3-P0-810x1080: Pages Preview login shell and shared visual system render in a real browser', async ({ page }) => {
   const baseUrl = process.env.PLAYWRIGHT_BASE_URL;
-  if (!baseUrl) throw new Error('PLAYWRIGHT_BASE_URL is required for P0 production rendering checks.');
+  if (!baseUrl) throw new Error('PLAYWRIGHT_BASE_URL is required for P0 Pages Preview rendering checks.');
   await page.setViewportSize({ width: 810, height: 1080 });
   const base = new URL(baseUrl);
   const responses = new Map();
@@ -369,7 +369,7 @@ test('WB3-P0-810x1080: Pages Preview login shell and shared visual system render
 
 
   const rootResponse = [...responses.values()].filter(response => new URL(response.url()).pathname === '/' && response.status() === 200).at(-1);
-  expect(rootResponse, 'production root HTML response must be observable').toBeTruthy();
+  expect(rootResponse, 'Pages Preview root HTML response must be observable').toBeTruthy();
   const rootHeaders = await rootResponse.allHeaders();
   expect(rootHeaders['cache-control'] || '').toContain('no-cache');
   expect(rootHeaders['cache-control'] || '').toContain('must-revalidate');
