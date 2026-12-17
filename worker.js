@@ -13043,7 +13043,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     if (replay && replay.pending) {
       const prior = claim.runner || claim.active || {};
       const priorContext = prior.dispatch_context && typeof prior.dispatch_context === "object" ? prior.dispatch_context : null;
-      if (!prior.dispatch_args || !priorContext || priorContext.internal_workbench !== true) return replay;
+      if (!prior.dispatch_args || !priorContext || (priorContext.internal_workbench !== true && name !== "update_file")) return replay;
       args = prior.dispatch_args;
       branch = String(priorContext.branch || branch);
       expectedHeadSha = String(priorContext.expected_head_sha || "");
