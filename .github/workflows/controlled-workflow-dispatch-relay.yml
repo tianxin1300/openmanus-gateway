@@ -107,7 +107,7 @@ jobs:
                   raise SystemExit("Invalid workflow input name")
               if not isinstance(value, (str, int, float, bool)):
                   raise SystemExit("Workflow input values must be scalar")
-              limit = 50000 if workbench_write and key == "content_b64" else (10000 if workbench_write and key == "allowed_paths_json" else 1000)
+              limit = 50000 if workbench_write and key in {"content_b64", "patch_b64"} else (10000 if workbench_write and key == "allowed_paths_json" else 1000)
               if len(str(value)) > limit or any(ord(c) < 32 for c in str(value)):
                   raise SystemExit("Invalid workflow input value")
           if os.environ["EVENT_NAME"] == "issue_comment":
@@ -200,12 +200,12 @@ jobs:
 
           if lower == "workbench-github-write.yml":
               required = {"request_id", "operation", "repo", "branch", "base_ref", "expected_head_sha", "allowed_paths_json"}
-              allowed = required | {"path", "content_b64", "message", "expected_blob_sha", "commit_sha", "confirm_main_write"}
+              allowed = required | {"path", "content_b64", "patch_b64", "message", "expected_blob_sha", "expected_branch_sha", "commit_sha", "confirm_main_write"}
               if ref != "main" or not required.issubset(inputs) or set(inputs) - allowed:
                   raise SystemExit("Workbench write requires main relay ref and the exact approved input schema")
               if inputs.get("repo") != "tianxin1300/openmanus-gateway" or inputs.get("request_id") != request_id:
                   raise SystemExit("Workbench write repository or request_id mismatch")
-              if inputs.get("operation") not in {"create_branch", "update_file", "delete_file", "merge_branch", "rollback"}:
+              if inputs.get("operation") not in {"create_branch", "update_file", "patch_file", "delete_file", "delete_branch", "merge_branch", "rollback"}:
                   raise SystemExit("Workbench write operation is not allowlisted")
               branch = str(inputs.get("branch", ""))
               if not re.fullmatch(r"code/[A-Za-z0-9._/-]{1,110}", branch) or any(p in ("", ".", "..") for p in branch.split("/")):
@@ -218,12 +218,26 @@ jobs:
                   raise SystemExit("Workbench allowed_paths_json is invalid")
               if not isinstance(allowed_paths, list) or len(allowed_paths) > 500 or any(not isinstance(p, str) for p in allowed_paths):
                   raise SystemExit("Workbench allowed_paths_json must be a bounded string array")
-              if inputs["operation"] in {"update_file", "delete_file"}:
+              if inputs["operation"] in {"update_file", "patch_file", "delete_file"}:
                   path = str(inputs.get("path", ""))
                   if not path or path.startswith("/") or len(path) > 500 or any(p in ("", ".", "..") for p in path.split("/")) or path not in allowed_paths:
                       raise SystemExit("Workbench file path is outside allowed_paths")
               if inputs["operation"] == "update_file" and len(str(inputs.get("content_b64", ""))) > 50000:
                   raise SystemExit("Workbench file content exceeds the Relay limit")
+              if inputs["operation"] == "patch_file":
+                  patch_b64 = str(inputs.get("patch_b64", ""))
+                  if not patch_b64 or len(patch_b64) > 50000 or not re.fullmatch(r"[0-9a-f]{40}", str(inputs.get("expected_blob_sha", ""))):
+                      raise SystemExit("patch_file requires bounded patch_b64 and expected_blob_sha")
+                  try:
+                      patch_text = base64.b64decode(patch_b64, validate=True).decode("utf-8")
+                  except Exception:
+                      raise SystemExit("patch_b64 must encode a UTF-8 unified diff")
+                  if f"--- a/{path}" not in patch_text or f"+++ b/{path}" not in patch_text:
+                      raise SystemExit("patch_file diff must target exactly the allowed path")
+              if inputs["operation"] == "delete_branch" and not re.fullmatch(r"[0-9a-f]{40}", str(inputs.get("expected_head_sha", ""))):
+                  raise SystemExit("delete_branch requires expected_head_sha")
+              if inputs["operation"] == "merge_branch" and not re.fullmatch(r"[0-9a-f]{40}", str(inputs.get("expected_branch_sha", ""))):
+                  raise SystemExit("merge_branch requires expected_branch_sha")
               if inputs["operation"] == "delete_file" and not re.fullmatch(r"[0-9a-f]{40}", str(inputs.get("expected_blob_sha", ""))):
                   raise SystemExit("Workbench delete requires expected_blob_sha")
               if inputs["operation"] in {"merge_branch", "rollback"}:
