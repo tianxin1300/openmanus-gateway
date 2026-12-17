@@ -344,8 +344,18 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
     conclusion = relayRun.conclusion;
   }
   if (targetWorkflow !== "workbench-github-write.yml") {
-    status = targetRun?.status || relayRun?.status || "running";
-    conclusion = targetRun?.conclusion || relayRun?.conclusion || null;
+    if (targetRun) {
+      status = targetRun.status || "queued";
+      conclusion = targetRun.conclusion || null;
+    } else if (relayRun?.status === "completed" && relayRun.conclusion && relayRun.conclusion !== "success") {
+      status = "completed";
+      conclusion = relayRun.conclusion;
+    } else {
+      // A successful Relay proves only that GitHub accepted the dispatch.
+      // Until the target Run is correlated, never inherit Relay success.
+      status = "queued";
+      conclusion = null;
+    }
   }
   return {
     accepted: true,
@@ -361,6 +371,7 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
     relay_run_url: relayRun?.html_url || null,
     target_run_id: targetRun?.id || null,
     target_run_url: targetRun?.html_url || null,
+    target_run_pending: !targetRun,
     status,
     conclusion,
     head_sha: targetRun?.head_sha || null,
@@ -381,7 +392,7 @@ async function callTool(name, args, context) {
   if (name === "dispatch_workflow") {
     const result = await dispatchThroughRelay(context, args.target_workflow, args.target_ref, args.target_inputs);
     return { content: [
-      { type: "text", text: JSON.stringify({ accepted: result.accepted, repository: result.repository, workflow: result.workflow, dispatch_ref: result.dispatch_ref, target_ref: result.target_ref, run_id: result.run_id, run_url: result.run_url, relay_run_id: result.relay_run_id, target_run_id: result.target_run_id, target_run_url: result.target_run_url, status: result.status, conclusion: result.conclusion, commit_sha: result.commit_sha, head_sha: result.head_sha, jobs: result.jobs || [] }) },
+      { type: "text", text: JSON.stringify({ accepted: result.accepted, repository: result.repository, workflow: result.workflow, dispatch_ref: result.dispatch_ref, target_ref: result.target_ref, run_id: result.run_id, run_url: result.run_url, relay_run_id: result.relay_run_id, target_run_id: result.target_run_id, target_run_url: result.target_run_url, target_run_pending: result.target_run_pending, status: result.status, conclusion: result.conclusion, commit_sha: result.commit_sha, head_sha: result.head_sha, jobs: result.jobs || [], jobs_available: result.jobs_available, evidence_valid: result.evidence_valid, evidence_error: result.evidence_error }) },
       ...(result.artifact_log ? [{ type: "text", text: "Run logs (tail):\n" + result.artifact_log }] : [])
     ] };
   }
