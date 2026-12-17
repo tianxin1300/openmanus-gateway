@@ -13,9 +13,10 @@ async function workflowContentResponse(url) {
     "controlled-workflow-dispatch-relay.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8'),
     "workbench-github-write.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/workbench-github-write.yml'), 'utf8'),
     "verify-project.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/verify-project.yml'), 'utf8'),
-    "test-project.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/test-project.yml'), 'utf8')
+    "test-project.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/test-project.yml'), 'utf8'),
+    "scripts/workbench-github-write-validate.py": fs.readFileSync(path.join(__dirname, '../scripts/workbench-github-write-validate.py'), 'utf8')
   };
-  const filename = Object.keys(files).find(name => url.pathname.endsWith('/contents/.github/workflows/' + name));
+  const filename = Object.keys(files).find(name => url.pathname.endsWith('/contents/' + name));
   if (!filename) return null;
   const bytes = new TextEncoder().encode(files[filename]);
   const prefix = new TextEncoder().encode('blob ' + bytes.length + String.fromCharCode(0));
@@ -150,6 +151,7 @@ test('my-github-mcp dispatch correlates the target workflow Run separately from 
   const targetRequestId = 'mcp-target-run-0001';
   const targetContext = { ...context, operation: 'dispatch_workflow', request_id: targetRequestId, branch: 'main' };
   let targetDispatchInputs = null;
+  let dispatched = false;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
     const method = String(init.method || 'GET').toUpperCase();
@@ -158,12 +160,13 @@ test('my-github-mcp dispatch correlates the target workflow Run separately from 
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') {
       const body = JSON.parse(String(init.body || '{}'));
       targetDispatchInputs = JSON.parse(body.inputs.target_inputs);
+      dispatched = true;
       return new Response(null, { status: 204 });
     }
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/runs')) {
-      return new Response(JSON.stringify({ workflow_runs: [{
+      return new Response(JSON.stringify({ workflow_runs: dispatched ? [{
         id: 200, display_title: 'Dispatch relay · ' + targetRequestId, status: 'completed', conclusion: 'success'
-      }] }), { status: 200 });
+      }] : [] }), { status: 200 });
     }
     if (url.pathname.endsWith('/actions/workflows/verify-project.yml/runs')) {
       return new Response(JSON.stringify({ workflow_runs: [{
@@ -202,18 +205,20 @@ test('my-github-mcp never treats Relay success as target workflow success when T
   const originalFetch = globalThis.fetch;
   const targetRequestId = 'mcp-target-missing-0001';
   const targetContext = { ...context, operation: 'dispatch_workflow', request_id: targetRequestId, branch: 'main' };
+  let dispatched = false;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
     const method = String(init.method || 'GET').toUpperCase();
     const workflowResponse = await workflowContentResponse(url);
     if (workflowResponse) return workflowResponse;
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') {
+      dispatched = true;
       return new Response(null, { status: 204 });
     }
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/runs')) {
-      return new Response(JSON.stringify({ workflow_runs: [{
+      return new Response(JSON.stringify({ workflow_runs: dispatched ? [{
         id: 210, display_title: 'Dispatch relay · ' + targetRequestId, status: 'completed', conclusion: 'success'
-      }] }), { status: 200 });
+      }] : [] }), { status: 200 });
     }
     if (url.pathname.endsWith('/actions/workflows/verify-project.yml/runs')) {
       return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
@@ -448,20 +453,21 @@ test('Relay rejects Workbench writes from human actors and the public PR-comment
 test('Workbench write workflows reject public PR-comment and direct human dispatch paths', () => {
   const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
   const write = fs.readFileSync(path.join(__dirname, '../.github/workflows/workbench-github-write.yml'), 'utf8');
+  const writeValidator = fs.readFileSync(path.join(__dirname, '../scripts/workbench-github-write-validate.py'), 'utf8');
   assert.match(relay, /TRIGGER_ACTOR:\s*\$\{\{\s*github\.actor\s*\}\}/);
   assert.match(relay, /EVENT_NAME.*workflow_dispatch/);
   assert.match(relay, /Workbench writes cannot be dispatched through the public PR comment relay/);
   assert.match(relay, /TRIGGER_ACTOR.*openmanus-gateway-app\[bot\]/);
   assert.match(relay, /mcp-\[0-9a-f\]\{48\}/);
   assert.match(write, /TRIGGER_ACTOR:\s*\$\{\{\s*github\.actor\s*\}\}/);
-  assert.match(write, /v\["TRIGGER_ACTOR"\] != "github-actions\[bot\]"/);
-  assert.match(write, /mcp-\[0-9a-f\]\{48\}/);
+  assert.match(writeValidator, /v\["TRIGGER_ACTOR"\] != "github-actions\[bot\]"/);
+  assert.match(writeValidator, /mcp-\[0-9a-f\]\{48\}/);
   assert.match(relay, /"patch_file"/);
   assert.match(relay, /"delete_branch"/);
   assert.match(relay, /expected_branch_sha/);
   assert.match(write, /PATCH_B64/);
   assert.match(write, /git apply --check/);
-  assert.match(write, /diff_paths != \[\(path, path\)\]/);
+  assert.match(writeValidator, /diff_paths != \[\(path, path\)\]/);
   assert.match(write, /"delete_branch"/);
   assert.match(write, /ACTUAL_BRANCH/);
   assert.match(write, /EXPECTED_BRANCH_SHA/);
