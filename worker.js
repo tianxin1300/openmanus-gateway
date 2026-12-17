@@ -13457,7 +13457,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     : null;
   const workbenchOperation = workbenchInputs ? String(workbenchInputs.operation || "") : "";
   const requestId = /^mcp-[0-9a-f]{48}$/.test(String(options.requestId || "")) ? String(options.requestId) : await codeMcpRequestId(principal, taskId, name, args);
-  if (name === "dispatch_workflow") {
+  if (name === "dispatch_workflow" && String(args.target_workflow || "") === "workbench-github-write.yml") {
     if (!env.KV) return { ok: false, status: 503, msg: "Runner request correlation storage is unavailable; dispatch refused." };
     try {
       await env.KV.put("code:mcp-runner:" + requestId, JSON.stringify({
@@ -13704,6 +13704,9 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       target_run_pending: !!runInfo.target_run_pending, head_sha: runInfo.head_sha || runInfo.commit_sha || "",
       jobs: Array.isArray(runInfo.jobs) ? runInfo.jobs : [], jobs_available: runInfo.jobs_available,
       evidence_valid: runInfo.evidence_valid === true, evidence_error: runInfo.evidence_error || "",
+      commit_sha: runInfo.commit_sha || "", artifact_result: runInfo.artifact_result || null,
+      artifact_log: String(runInfo.artifact_log || "").slice(-12000),
+      changed_paths: runInfo.artifact_result && Array.isArray(runInfo.artifact_result.changed_paths) ? runInfo.artifact_result.changed_paths : [],
       text: text.slice(0, 12000)
     }).catch(() => null);
     if (!monitorTarget) await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
@@ -16247,6 +16250,80 @@ export class CodeRunnerDO {
         }));
       } else {
         record.artifacts_error = "target_artifacts_http_" + artifactsResponse.status;
+      }
+      if (!/^[0-9a-f]{40}$/.test(String(record.commit_sha || ""))) {
+        const resultArtifact = (record.artifacts || []).find(item => !item.expired && /^workbench-result-/.test(item.name));
+        if (resultArtifact) {
+          try {
+            const zipResponse = await fetch(base + "/actions/artifacts/" + encodeURIComponent(resultArtifact.id) + "/zip", { headers, redirect: "follow" });
+            if (zipResponse.ok) {
+              const buffer = await zipResponse.arrayBuffer();
+              const bytes = new Uint8Array(buffer);
+              const view = new DataView(buffer);
+              let eocd = -1;
+              for (let cursor = bytes.length - 22; cursor >= Math.max(0, bytes.length - 65557); cursor--) {
+                if (view.getUint32(cursor, true) === 0x06054b50) { eocd = cursor; break; }
+              }
+              if (eocd >= 0) {
+                const count = view.getUint16(eocd + 10, true);
+                let cursor = view.getUint32(eocd + 16, true);
+                for (let index = 0; index < count; index++) {
+                  if (view.getUint32(cursor, true) !== 0x02014b50) break;
+                  const method = view.getUint16(cursor + 10, true);
+                  const compressedSize = view.getUint32(cursor + 20, true);
+                  const nameLength = view.getUint16(cursor + 28, true);
+                  const extraLength = view.getUint16(cursor + 30, true);
+                  const commentLength = view.getUint16(cursor + 32, true);
+                  const localOffset = view.getUint32(cursor + 42, true);
+                  const name = new TextDecoder().decode(bytes.slice(cursor + 46, cursor + 46 + nameLength));
+                  if (name === "workbench-result.json") {
+                    const localNameLength = view.getUint16(localOffset + 26, true);
+                    const localExtraLength = view.getUint16(localOffset + 28, true);
+                    const dataStart = localOffset + 30 + localNameLength + localExtraLength;
+                    const compressed = bytes.slice(dataStart, dataStart + compressedSize);
+                    let raw;
+                    if (method === 0) raw = compressed;
+                    else if (method === 8 && typeof DecompressionStream === "function") {
+                      const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+                      raw = new Uint8Array(await new Response(stream).arrayBuffer());
+                    }
+                    if (raw) {
+                      const result = JSON.parse(new TextDecoder().decode(raw));
+                      if (result.request_id === record.request_id && /^[0-9a-f]{40}$/.test(String(result.commit_sha || ""))) {
+                        record.commit_sha = result.commit_sha;
+                        record.changed_paths = Array.isArray(result.changed_paths) ? result.changed_paths.slice(0, 200) : [];
+                        record.operation = result.operation || record.operation || "";
+                        record.branch = result.branch || record.branch || "";
+                        record.result_artifact_id = resultArtifact.id;
+                      }
+                    }
+                    break;
+                  }
+                  cursor += 46 + nameLength + extraLength + commentLength;
+                }
+              }
+            }
+          } catch (artifactError) {
+            record.artifact_result_error = String(artifactError && artifactError.message || artifactError).slice(0, 200);
+          }
+        }
+      }
+      if (/^[0-9a-f]{40}$/.test(String(record.commit_sha || ""))) {
+        const commitResponse = await fetch(base + "/commits/" + encodeURIComponent(record.commit_sha), { headers, redirect: "error" });
+        if (commitResponse.ok) {
+          const commitData = await commitResponse.json();
+          record.diff = {
+            sha: record.commit_sha,
+            message: String(commitData.commit && commitData.commit.message || "").slice(0, 500),
+            files: (commitData.files || []).slice(0, 100).map(file => ({
+              filename: String(file.filename || ""), status: String(file.status || ""),
+              additions: Number(file.additions || 0), deletions: Number(file.deletions || 0),
+              changes: Number(file.changes || 0), patch: String(file.patch || "").slice(0, 5000)
+            }))
+          };
+        } else {
+          record.diff_error = "commit_diff_http_" + commitResponse.status;
+        }
       }
       if (record.relay_run_id) {
         const relayResponse = await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.relay_run_id)), { headers, redirect: "error" });
