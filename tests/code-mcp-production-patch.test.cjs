@@ -253,7 +253,7 @@ test("codeMcpCall revalidates create/delete branch operations against the immuta
   const start = worker.indexOf("async function codeMcpCall(");
   const end = worker.indexOf("\nfunction ", start + 10);
   const body = worker.slice(start, end > start ? end : undefined);
-  assert.match(body, /\\["create_branch", "delete_branch", "create_pr", "merge_pr"\\]\\.includes\\(workbenchOperation\\)/);
+  assert.match(body, /\["create_branch", "delete_branch", "create_pr", "merge_pr"\]\.includes\(workbenchOperation\)/);
   assert.match(body, /targetBranch !== String\(checkpoint && checkpoint\.branch/);
   assert.match(body, /expectedInputSha !== String\(checkpoint && checkpoint\.base_sha/);
   assert.match(body, /allowed_paths_json: JSON\.stringify\(allowedPaths\)/);

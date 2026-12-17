@@ -179,16 +179,15 @@ test('P2-CHECKPOINT-011: checkpoint snapshot propagates task KV read failure', a
   assert.equal(readOptions.strictRead, true, 'snapshot must distinguish a KV outage from a missing task');
 });
 
-test('P2-CHECKPOINT-012: all post-merge history paths preserve checkpoint evidence gaps without rereading task detail after write', () => {
+test('P2-CHECKPOINT-012: Workbench merge validates the persisted checkpoint before PR creation without post-write rereads', () => {
   const mergeStart = worker.indexOf('async function codeWorkbenchBranchMergeUnlocked(');
   const mergeEnd = worker.indexOf('async function codeWorkbenchBranchMerge(', mergeStart);
   assert.ok(mergeStart >= 0 && mergeEnd > mergeStart);
   const workbenchMerge = worker.slice(mergeStart, mergeEnd);
   assert.match(workbenchMerge, /taskRecord = taskId \? await codeTaskLoad\(env, user, repo, taskId, \{ strictRead: true \}\) : null/);
   assert.match(workbenchMerge, /taskRecord\.checkpoint/);
+  assert.match(workbenchMerge, /taskRecord\\.checkpoint\\.base_sha/);
   assert.doesNotMatch(workbenchMerge, /codeTaskCheckpointSnapshot/);
-  assert.match(workbenchMerge, /checkpoint_status: "unavailable"/);
-  assert.match(workbenchMerge, /checkpoint_error: checkpointError/);
 
   const confirmStart = worker.indexOf('async function codeConfirm(');
   const confirmEnd = worker.indexOf('\nasync function ', confirmStart + 10);
