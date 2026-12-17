@@ -1,7 +1,13 @@
 const { defineConfig, devices } = require("@playwright/test");
 const { defaultBrowserType: _iphone14Default, ...iphone14 } = devices["iPhone 14"];
 const { defaultBrowserType: _iphone13Default, ...iphone13Pro } = devices["iPhone 13 Pro"];
-const { defaultBrowserType: _ipadDefault, ...ipad9 } = devices["iPad (gen 7)"];
+const ipad9 = {
+  userAgent: "Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
+  viewport: { width: 810, height: 1080 },
+  deviceScaleFactor: 2,
+  isMobile: true,
+  hasTouch: true
+};
 
 module.exports = defineConfig({
   testDir: "./tests",

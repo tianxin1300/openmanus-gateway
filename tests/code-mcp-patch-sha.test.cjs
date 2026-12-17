@@ -41,7 +41,8 @@ function makeSubject(overrides = {}) {
     codeTaskLoad: async () => ({
       status: "running",
       task_manifest: { version: 1, allowed_paths: [allowedPath] },
-      checkpoint: { version: 1, branch, base_ref: "main", files: { [allowedPath]: { base_blob_sha: blobSha } } }
+      checkpoint: { version: 1, branch, base_ref: "main", base_sha: headSha, files: { [allowedPath]: { base_blob_sha: blobSha } } },
+      ...(overrides.task || {})
     }),
     githubAppAccess: async () => ({
       ok: true, token: "installation-token", installation_id: "123",
@@ -53,8 +54,8 @@ function makeSubject(overrides = {}) {
       if (url.includes("/git/ref/heads/")) return overrides.refResult || { ok: true, data: { object: { sha: headSha } } };
       return overrides.fileResult || { ok: true, data: { sha: blobSha } };
     },
-    codeRunnerCall: async (...args) => { calls.runner.push(args); return { ok: true }; },
-    codeMcpClaimReplay: () => null,
+    codeRunnerCall: async (...args) => { calls.runner.push(args); return overrides.claimResult || { ok: true }; },
+    codeMcpClaimReplay: () => overrides.replayResult || null,
     codeMcpB64url: bytes => Buffer.from(bytes).toString("base64url"),
     fetch: async (url, init) => {
       calls.fetch.push({ url, init });
@@ -80,9 +81,23 @@ function patchArgs(extra = {}) {
       branch,
       base_ref: "main",
       path: allowedPath,
-      patch_b64: Buffer.from("diff --git a/src/app.js b/src/app.js\\n").toString("base64"),
+      patch_b64: Buffer.from("diff --git a/src/app.js b/src/app.js\n").toString("base64"),
       allowed_paths_json: JSON.stringify([allowedPath]),
       message: "patch one file",
+      ...extra
+    }
+  };
+}
+
+ 
+function deleteArgs(extra = {}) {
+  return {
+    target_workflow: "workbench-github-write.yml",
+    target_ref: "main",
+    target_inputs: {
+      operation: "delete_file", repo, branch, base_ref: "main", path: allowedPath,
+      expected_head_sha: headSha, expected_blob_sha: blobSha,
+      allowed_paths_json: JSON.stringify([allowedPath]), message: "reject generated file",
       ...extra
     }
   };
@@ -124,7 +139,7 @@ test("MCP-PATCH-SHA-02: stale caller SHA is rejected before MCP dispatch", async
   );
   assert.equal(result.ok, false);
   assert.equal(result.status, 409);
-  assert.match(result.msg, /Blob SHA 已变化/);
+  assert.match(result.msg, /patch_file 请求 SHA 与服务端检查点不一致/);
   assert.equal(calls.fetch.length, 0);
 });
 
@@ -167,4 +182,172 @@ test("MCP-PATCH-SHA-05: patch_file rejects paths outside the task Manifest befor
   assert.equal(result.status, 403);
   assert.match(result.msg, /Manifest.allowed_paths/);
   assert.equal(calls.github.length, 0);
+});
+
+test("MCP-PATCH-SHA-06: internal delete_file dispatch signs live branch HEAD and file Blob SHA", async () => {
+  const { subject, calls } = makeSubject();
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
+    "dispatch_workflow", deleteArgs(), { internalWorkbench: true });
+  assert.equal(result.ok, true);
+  assert.equal(calls.github.length, 2);
+  assert.equal(calls.fetch.length, 1);
+  const request = calls.fetch[0].init;
+  const signedContext = JSON.parse(Buffer.from(request.headers["X-Openmanus-Context"], "base64url").toString("utf8"));
+  const rpc = JSON.parse(request.body);
+  assert.equal(signedContext.expected_head_sha, headSha);
+  assert.equal(signedContext.expected_blob_sha, blobSha);
+  assert.equal(rpc.params.arguments.target_inputs.expected_head_sha, headSha);
+  assert.equal(rpc.params.arguments.target_inputs.expected_blob_sha, blobSha);
+});
+
+test("MCP-PATCH-SHA-07: completed patch_file recheck reuses persisted SHA context without rereading the mutated file", async () => {
+  const args = patchArgs({ expected_head_sha: headSha, expected_blob_sha: blobSha });
+  const requestId = "mcp-" + "c".repeat(48);
+  const { subject, calls } = makeSubject({
+    task: { mcp_request: { request_id: requestId, task_id: taskId, repo, tool: "dispatch_workflow",
+      target_workflow: "workbench-github-write.yml", target_ref: "main", target_inputs: args.target_inputs, status: "running" } },
+    replayResult: { ok: true, status: 200, request_id: requestId, replayed: true,
+      text: JSON.stringify({ status: "completed", conclusion: "success", commit_sha: "f".repeat(40) }) }
+  });
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
+    "dispatch_workflow", args, { internalWorkbench: true, requestId, reconcile: true });
+  assert.equal(result.ok, true);
+  assert.equal(result.replayed, true);
+  assert.equal(calls.github.length, 0);
+  assert.equal(calls.fetch.length, 0);
+});
+
+test("MCP-PATCH-SHA-08: completed delete_file recheck reuses persisted SHA context after the file is gone", async () => {
+  const args = deleteArgs();
+  const requestId = "mcp-" + "c".repeat(48);
+  const { subject, calls } = makeSubject({
+    task: { mcp_request: { request_id: requestId, task_id: taskId, repo, tool: "dispatch_workflow",
+      target_workflow: "workbench-github-write.yml", target_ref: "main", target_inputs: args.target_inputs, status: "running" } },
+    replayResult: { ok: true, status: 200, request_id: requestId, replayed: true,
+      text: JSON.stringify({ status: "completed", conclusion: "success", commit_sha: "f".repeat(40) }) }
+  });
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
+    "dispatch_workflow", args, { internalWorkbench: true, requestId, reconcile: true });
+  assert.equal(result.ok, true);
+  assert.equal(result.replayed, true);
+  assert.equal(calls.github.length, 0);
+  assert.equal(calls.fetch.length, 0);
+});
+
+test("MCP-PATCH-SHA-09: completed update_file recheck reuses persisted SHA context after the file changes", async () => {
+  const args = { repo, path: allowedPath, branch, content: "const safe = true;\n", message: "write file" };
+  const requestId = "mcp-" + "c".repeat(48);
+  const { subject, calls } = makeSubject({
+    task: { mcp_request: { request_id: requestId, task_id: taskId, repo, tool: "update_file",
+      args, expected_head_sha: headSha, expected_blob_sha: blobSha, status: "running" } },
+    replayResult: { ok: true, status: 200, request_id: requestId, replayed: true, text: "Update committed: " + "f".repeat(40) }
+  });
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
+    "update_file", args, { requestId, reconcile: true });
+  assert.equal(result.ok, true);
+  assert.equal(result.replayed, true);
+  assert.equal(calls.github.length, 0);
+  assert.equal(calls.fetch.length, 0);
+});
+
+test("MCP-PATCH-SHA-10: changing live branch and Blob SHA does not create a second idempotency key for the same patch", async () => {
+  const sandbox = { crypto: webcrypto, TextEncoder };
+  vm.runInNewContext(sourceFor("codeMcpCanonicalJson") + "\n" + sourceFor("codeMcpRequestId") +
+    "\nglobalThis.makeId = codeMcpRequestId;", sandbox);
+  const first = patchArgs({ expected_head_sha: "1".repeat(40), expected_blob_sha: "2".repeat(40) });
+  const second = patchArgs({ expected_head_sha: "3".repeat(40), expected_blob_sha: "4".repeat(40) });
+  const firstId = await sandbox.makeId(user, taskId, "dispatch_workflow", first);
+  const secondId = await sandbox.makeId(user, taskId, "dispatch_workflow", second);
+  assert.equal(firstId, secondId);
+});
+
+
+test("MCP-PATCH-SHA-11: running duplicate patch_file rechecks reuse the original signed SHA context", async () => {
+  const priorHead = "f".repeat(40), priorBlob = blobSha;
+  const args = patchArgs({ expected_head_sha: priorHead, expected_blob_sha: priorBlob });
+  const requestId = "mcp-" + "c".repeat(48);
+  const priorContext = { branch, base_ref: "main", allowed_paths: [allowedPath], expected_head_sha: priorHead,
+    expected_blob_sha: priorBlob, confirmed: false, internal_workbench: true };
+  const saved = { request_id: requestId, task_id: taskId, repo, tool: "dispatch_workflow",
+    target_workflow: "workbench-github-write.yml", target_ref: "main", target_inputs: args.target_inputs, status: "running" };
+  const { subject, calls } = makeSubject({
+    task: { mcp_request: saved },
+    claimResult: { ok: true, duplicate: true, runner: { status: "running", dispatch_args: args, dispatch_context: priorContext } },
+    replayResult: null
+  });
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
+    "dispatch_workflow", args, { internalWorkbench: true, requestId, reconcile: true });
+  assert.equal(result.ok, true);
+  assert.equal(calls.fetch.length, 1);
+  assert.equal(calls.github.length, 0);
+  const request = calls.fetch[0].init;
+  const signedContext = JSON.parse(Buffer.from(request.headers["X-Openmanus-Context"], "base64url").toString("utf8"));
+  const rpc = JSON.parse(request.body);
+  assert.equal(signedContext.expected_head_sha, priorHead);
+  assert.equal(signedContext.expected_blob_sha, priorBlob);
+  assert.equal(rpc.params.arguments.target_inputs.expected_head_sha, priorHead);
+  assert.equal(rpc.params.arguments.target_inputs.expected_blob_sha, priorBlob);
+});
+test("MCP-PATCH-SHA-12: internal create_branch dispatch is bound to the persisted base SHA", async () => {
+  const { subject, calls } = makeSubject();
+  const args = {
+    target_workflow: "workbench-github-write.yml",
+    target_ref: "main",
+    target_inputs: { operation: "create_branch", repo, branch, base_ref: "main",
+      expected_head_sha: headSha, allowed_paths_json: JSON.stringify([allowedPath]) }
+  };
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
+    "dispatch_workflow", args, { internalWorkbench: true });
+  assert.equal(result.ok, true);
+  assert.equal(calls.github.length, 1);
+  assert.equal(calls.fetch.length, 1);
+  const request = calls.fetch[0].init;
+  const signedContext = JSON.parse(Buffer.from(request.headers["X-Openmanus-Context"], "base64url").toString("utf8"));
+  const rpc = JSON.parse(request.body);
+  assert.equal(signedContext.internal_workbench, true);
+  assert.equal(signedContext.expected_head_sha, headSha);
+  assert.equal(rpc.params.arguments.target_inputs.expected_head_sha, headSha);
+});
+
+test("MCP-PATCH-SHA-13: create_branch rejects a changed base before Relay dispatch", async () => {
+  const { subject, calls } = makeSubject({ refResult: { ok: true, data: { object: { sha: "9".repeat(40) } } } });
+  const args = {
+    target_workflow: "workbench-github-write.yml",
+    target_ref: "main",
+    target_inputs: { operation: "create_branch", repo, branch, base_ref: "main",
+      expected_head_sha: headSha, allowed_paths_json: JSON.stringify([allowedPath]) }
+  };
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
+    "dispatch_workflow", args, { internalWorkbench: true });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 409);
+  assert.equal(calls.fetch.length, 0);
+});
+
+test("MCP-PATCH-SHA-14: running update_file retries reuse original SHA context instead of dispatching a new write", async () => {
+  const priorHead = "d".repeat(40), priorBlob = "e".repeat(40);
+  const priorArgs = { repo, path: allowedPath, branch, content: "const safe = true;\\n", message: "retry update" };
+  const requestId = "mcp-" + "c".repeat(48);
+  const priorContext = { branch, base_ref: "main", allowed_paths: [allowedPath], expected_head_sha: priorHead,
+    expected_blob_sha: priorBlob, confirmed: false, internal_workbench: false };
+  const saved = { request_id: requestId, task_id: taskId, repo, tool: "update_file", args: priorArgs,
+    expected_head_sha: priorHead, expected_blob_sha: priorBlob, status: "running" };
+  const { subject, calls } = makeSubject({
+    task: { mcp_request: saved },
+    claimResult: { ok: true, duplicate: true, runner: { status: "running", tool: "update_file",
+      dispatch_args: priorArgs, dispatch_context: priorContext } },
+    replayResult: null
+  });
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
+    "update_file", priorArgs, { requestId, reconcile: true });
+  assert.equal(result.ok, true);
+  assert.equal(calls.fetch.length, 1);
+  assert.equal(calls.github.length, 0);
+  const request = calls.fetch[0].init;
+  const signedContext = JSON.parse(Buffer.from(request.headers["X-Openmanus-Context"], "base64url").toString("utf8"));
+  const rpc = JSON.parse(request.body);
+  assert.equal(signedContext.internal_workbench, false);
+  assert.equal(signedContext.expected_head_sha, priorHead);
+  assert.equal(signedContext.expected_blob_sha, priorBlob);
+  assert.equal(rpc.params.arguments.content, priorArgs.content);
 });

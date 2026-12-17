@@ -31,7 +31,7 @@ const currentSha = '1'.repeat(40);
 const previousSha = '2'.repeat(40);
 const taskSha = '3'.repeat(40);
 
-function rollbackHarness({ currentFileSha, currentFileMode = '100644' }) {
+function rollbackHarness({ currentFileSha, currentFileMode = '100644', baseBranch = 'workbench-candidate' }) {
   const calls = [];
   const savedHistory = [];
   const entries = {
@@ -53,14 +53,14 @@ function rollbackHarness({ currentFileSha, currentFileMode = '100644' }) {
     task_id: 'task-12345678-1234-4234-9234-123456789abc',
     repo,
     project: '聚合体',
-    baseBranch: 'main',
+    baseBranch,
     previous_sha: previousSha,
     commit_sha: taskSha,
     summary: 'update app',
     files: ['src/app.js'],
     checkpoint: {
       version: 1,
-      base_ref: 'main',
+      base_ref: baseBranch,
       base_sha: previousSha,
       branch: 'code/task-1',
       files: { 'src/app.js': { base_blob_sha: 'before-task' } }
@@ -68,7 +68,7 @@ function rollbackHarness({ currentFileSha, currentFileMode = '100644' }) {
   };
   const codeGhApi = async (_env, url, options = {}) => {
     calls.push({ url, method: options.method || 'GET', body: options.body || '' });
-    if (url.endsWith('/git/ref/heads/main')) return { ok: true, data: { object: { sha: currentSha } } };
+    if (url.endsWith('/git/ref/heads/' + baseBranch)) return { ok: true, data: { object: { sha: currentSha } } };
     if (url.endsWith('/git/commits/' + currentSha)) return { ok: true, data: { tree: { sha: 'currentTree' } } };
     if (url.endsWith('/git/commits/' + previousSha)) return { ok: true, data: { tree: { sha: 'targetTree' } } };
     if (url.endsWith('/git/commits/' + taskSha)) return { ok: true, data: { tree: { sha: 'taskTree' } } };
@@ -77,7 +77,7 @@ function rollbackHarness({ currentFileSha, currentFileMode = '100644' }) {
     if (url.endsWith('/git/trees/taskTree?recursive=1')) return { ok: true, data: { tree: entries.taskTree, truncated: false } };
     if (url.endsWith('/git/trees') && options.method === 'POST') return { ok: true, data: { sha: 'restoredTree' } };
     if (url.endsWith('/git/commits') && options.method === 'POST') return { ok: true, data: { sha: 'rollbackCommit' } };
-    if (url.endsWith('/git/ref/heads/main') && options.method === 'PATCH') return { ok: true };
+    if (url.endsWith('/git/ref/heads/' + baseBranch) && options.method === 'PATCH') return { ok: true };
     throw new Error('Unexpected GitHub API call: ' + options.method + ' ' + url);
   };
   const invoke = loadRollback({
@@ -94,6 +94,15 @@ function rollbackHarness({ currentFileSha, currentFileMode = '100644' }) {
   });
   return { invoke, calls, savedHistory, item };
 }
+
+test('P2-UNDO-MAIN-DENY-01: direct main rollback is rejected before GitHub access', async () => {
+  const h = rollbackHarness({ currentFileSha: 'after-task', baseBranch: 'main' });
+  const result = await h.invoke({}, 'user-1', { repo, id: 'push-task-1' });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(result.direct_main_write_denied, true);
+  assert.equal(h.calls.length, 0, 'main denial must precede all GitHub access');
+});
 
 test('P2-UNDO-001: refuse rollback when a task file has later user edits', async () => {
   const h = rollbackHarness({ currentFileSha: 'later-user-edit' });

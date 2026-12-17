@@ -35,6 +35,7 @@ concurrency:
 
 jobs:
   fast-validation:
+    if: ${{ !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'code/e2e-workbench-')) }}
     name: L1/L2 impact-based tests (exact SHA evidence)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -132,7 +133,7 @@ jobs:
           const fs = require('node:fs');
           const files = JSON.parse(process.env.L1_FILES || '[]');
           if (!files.length) throw new Error('L1 planner returned no tests; refusing an empty green run.');
-          const result = spawnSync(process.execPath, ['--test', ...files], { encoding: 'utf8' });
+          const result = spawnSync(process.execPath, ['--test', ...files], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
           process.stdout.write(result.stdout || '');
           process.stderr.write(result.stderr || '');
           if (result.error) { console.error('ENVIRONMENT_BLOCKED: unable to start Node test runner: ' + result.error.message); process.exit(78); }
@@ -165,7 +166,7 @@ jobs:
           const { spawnSync } = require('node:child_process');
           const files = JSON.parse(process.env.L2_FILES || '[]');
           if (!files.length) throw new Error('L2 was selected but its test list is empty.');
-          const result = spawnSync(process.execPath, ['--test', ...files], { encoding: 'utf8' });
+          const result = spawnSync(process.execPath, ['--test', ...files], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
           process.stdout.write(result.stdout || '');
           process.stderr.write(result.stderr || '');
           if (result.error) { console.error('ENVIRONMENT_BLOCKED: unable to start Node test runner: ' + result.error.message); process.exit(78); }
@@ -227,9 +228,9 @@ jobs:
           key: layered-validation-v1-${{ runner.os }}-${{ runner.arch }}-node22-${{ github.sha }}-${{ steps.plan.outputs.scope_hash }}
 
   l3-e2e:
-    name: L3 integration E2E (GitHub lifecycle and merge APIs)
+    name: L3 integration E2E (GitHub PR lifecycle and approval authorization)
     needs: fast-validation
-    if: ${{ always() && needs.fast-validation.outputs.l3_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes')) }}
+    if: ${{ always() && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'code/e2e-workbench-')) && needs.fast-validation.outputs.l3_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -248,7 +249,7 @@ jobs:
       # to same-repository PRs and never targets main. The generated PR's own
       # workflow run skips this step to prevent recursive test-PR creation.
       - name: GitHub branch and pull-request lifecycle E2E
-        if: ${{ (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes')) && !startsWith(github.head_ref, 'e2e/workbench-')) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes') }}
+        if: ${{ (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes')) && !startsWith(github.head_ref, 'e2e/workbench-') && !startsWith(github.head_ref, 'code/e2e-workbench-')) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes') }}
         uses: actions/github-script@v7
         with:
           script: |
@@ -388,10 +389,10 @@ jobs:
 
 # Re-trigger GitHub API lifecycle verification after repository Actions PR policy was enabled.
 
-      # Execute the exact Worker merge helper against disposable GitHub refs.
-      # This exercises the real GitHub Git Data + merge endpoints without touching main.
-      - name: Workbench merge transaction GitHub API E2E
-        if: ${{ (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes')) && !startsWith(github.head_ref, 'e2e/workbench-')) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes') }}
+      # Exercise real PR creation and the owner-approval gate without ever merging into main.
+      # The controlled merge Relay is held pending here; shell contract tests cover its SHA-locked merge path.
+      - name: Workbench PR creation and owner approval authorization GitHub API E2E
+        if: ${{ (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes')) && !startsWith(github.head_ref, 'code/e2e-workbench-')) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes') }}
         uses: actions/github-script@v7
         with:
           script: |
@@ -400,33 +401,18 @@ jobs:
             const runKey = `${context.runId}-${process.env.GITHUB_RUN_ATTEMPT || '1'}`;
             const owner = context.repo.owner;
             const repo = context.repo.repo;
-            const baseBranch = `e2e-workbench-merge-${runKey}-base`;
-            const headBranch = `code/e2e-workbench-merge-${runKey}-head`;
-            const casBaseBranch = `e2e-workbench-cas-${runKey}-base`;
-            const casHeadBranch = `code/e2e-workbench-cas-${runKey}-head`;
-            const filePath = `e2e-workbench-merge-${runKey}.txt`;
+            const headBranch = `code/e2e-workbench-${runKey}-head`;
+            const casHeadBranch = `code/e2e-workbench-${runKey}-cas`;
+            const filePath = `e2e-workbench-${runKey}.txt`;
             const casFilePath = `e2e-workbench-cas-${runKey}.txt`;
-            const raceFilePath = `e2e-workbench-race-${runKey}.txt`;
-            const markerPath = `e2e-workbench-${runKey}.owner`;
-            const markerContent = `workbench-e2e-owner:${owner}/${repo}:${runKey}\n`;
-            const baseSha = context.payload.pull_request?.head?.sha || context.sha;
-            let ownedBaseSha = "";
             const mainBefore = (await github.rest.git.getRef({ owner, repo, ref: 'heads/main' })).data.object.sha;
-            let baseCreated = false;
-            let headCreated = false;
-            let casBaseCreated = false;
-            let casHeadCreated = false;
-            let injectRace = false;
-            let raceCommitSha = "";
-            let failure = null;
-            let result = null;
+            let headCreated = false, casHeadCreated = false, pullNumber = null;
+            let simulateConflict = false, mergeDispatchInputs = null, history = [], failure = null;
             const worker = fs.readFileSync('worker.js', 'utf8');
             const start = worker.indexOf('function codeGitRefUrl(');
             const end = worker.indexOf('const codeHistoryKey =', start);
             const mergeStart = worker.indexOf('async function codeWorkbenchBranchMergeUnlocked(');
             const mergeEnd = worker.indexOf('async function codeMemoryAppend(', mergeStart);
-            // Merge now enforces task ownership. Include its real Worker helper
-            // declarations in the VM sandbox rather than stubbing or weakening them.
             const taskHelpersStart = worker.indexOf('const CODE_TASK_ID_RE =');
             const taskHelpersEnd = worker.indexOf('const codeTaskKey =', taskHelpersStart);
             const taskKeyStart = worker.indexOf('const codeTaskKey =');
@@ -436,43 +422,23 @@ jobs:
             if (start < 0 || end <= start || mergeStart < 0 || mergeEnd <= mergeStart ||
                 taskHelpersStart < 0 || taskHelpersEnd <= taskHelpersStart ||
                 taskKeyStart < 0 || taskKeyEnd <= taskKeyStart ||
-                taskRecordStart < 0 || taskLoadEnd <= taskRecordStart) {
-              throw new Error('Could not isolate Worker merge source and task identity/lookup helpers');
+                taskRecordStart < 0 || taskLoadEnd <= taskRecordStart ||
+                !worker.slice(mergeStart, mergeEnd).includes('codeWorkbenchBranchApproveUnlocked')) {
+              throw new Error('Could not isolate Worker PR/approval helpers and task identity/lookup helpers');
             }
             const ghApi = async (_env, url, options = {}) => {
               try {
-                if (injectRace && options.method === 'PATCH' && url.endsWith(`/git/refs/heads/${casBaseBranch}`)) {
-                  injectRace = false;
-                  const source = await github.rest.git.getCommit({ owner, repo, commit_sha: ownedBaseSha });
-                  const blob = await github.rest.git.createBlob({ owner, repo, content: `concurrent base advance ${runKey}\\n`, encoding: 'utf-8' });
-                  const tree = await github.rest.git.createTree({
-                    owner, repo, base_tree: source.data.tree.sha,
-                    tree: [{ path: raceFilePath, mode: '100644', type: 'blob', sha: blob.data.sha }]
-                  });
-                  const raceCommit = await github.rest.git.createCommit({
-                    owner, repo, message: `test: simulate concurrent base advance ${runKey}`,
-                    tree: tree.data.sha, parents: [ownedBaseSha]
-                  });
-                  raceCommitSha = raceCommit.data.sha;
-                  await github.rest.git.updateRef({ owner, repo, ref: `heads/${casBaseBranch}`, sha: raceCommitSha, force: false });
-                  core.info(`Injected competing base commit ${raceCommitSha} before the Worker CAS update.`);
-                }
                 const method = options.method || 'GET';
-                // Octokit's generic request encoder treats the Git ref as one
-                // path parameter and rewrites heads/code/... to heads%2Fcode%2F...
-                // Route ref operations through the typed Git Data methods instead.
                 const refMatch = url.match(/\/git\/refs?\/(.+)$/);
-                if (refMatch && method === 'PATCH') {
-                  const ref = decodeURIComponent(refMatch[1]);
-                  const body = JSON.parse(options.body || '{}');
-                  const response = await github.rest.git.updateRef({
-                    owner, repo, ref, sha: body.sha, force: body.force === true
-                  });
-                  return { ok: true, status: response.status, data: response.data };
-                }
                 if (refMatch && method === 'GET') {
                   const ref = decodeURIComponent(refMatch[1]);
                   const response = await github.rest.git.getRef({ owner, repo, ref });
+                  return { ok: true, status: response.status, data: response.data };
+                }
+                if (refMatch && method === 'PATCH') {
+                  const ref = decodeURIComponent(refMatch[1]);
+                  const body = JSON.parse(options.body || '{}');
+                  const response = await github.rest.git.updateRef({ owner, repo, ref, sha: body.sha, force: body.force === true });
                   return { ok: true, status: response.status, data: response.data };
                 }
                 const response = await github.request({
@@ -484,13 +450,11 @@ jobs:
                 return { ok: false, status: error.status || 0, msg: error.message, data: error.response && error.response.data };
               }
             };
-            let history = [];
             const sandbox = {
-              URL, Date, Math, JSON, crypto: require('node:crypto').webcrypto,
+              URL, Date, Math, JSON, TextEncoder, TextDecoder, crypto: require('node:crypto').webcrypto,
               rand: () => runKey.slice(-8),
               codeVerifyRef: value => /^[A-Za-z0-9._/-]{1,120}$/.test(String(value)) ? String(value) : null,
-              codeRepoOk: () => true,
-              codePushGuard: () => '',
+              codeRepoOk: () => true, codePushGuard: () => '',
               codeDeleteConfirmation: body => !!(body && body.confirm_delete === true),
               codeWorkbenchBranchKey: () => 'e2e-workbench-record',
               codeHistoryLoad: async () => history,
@@ -499,100 +463,129 @@ jobs:
               codePathProtected: path => /(^|\/)\.git(?:\/|$)|(^|\/)\.env(?:$|[.\/])|(^|\/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(?:\/|$)|(^|\/)(?:id_rsa|id_ed25519|id_ecdsa|credentials\.json|service-account[^/]*\.json)$|\.(?:pem|p12|pfx|key|keystore|jks)$|(^|\/)[^/]*\.(?:secret|token|credentials)(?:\.[^/]*)?$|_\.key|_token_|_secret[^/]*$/i.test(String(path || '')),
               codeGhApi: ghApi,
               codeGitRefUrl: (r, ref) => `https://api.github.com/repos/${r}/git/ref/${String(ref).split('/').map(encodeURIComponent).join('/')}`,
-              codeGitRefWriteUrl: (r, ref) => `https://api.github.com/repos/${r}/git/refs/${String(ref).split('/').map(encodeURIComponent).join('/')}`
+              codeMcpRequestId: async (_user, _taskId, _name, args) => 'mcp-' + (args && args.target_inputs && args.target_inputs.operation === 'merge_pr' ? 'f' : 'e').repeat(48),
+              codeOwnerGuard: () => '',
+              codeWorkbenchExecutionContext: () => ({ operation: 'workbench.branch.merge' }),
+              codeWorkbenchPolicyEvaluate: () => ({ ok: true, allowed: true, decision: 'allow' }),
+              codeTaskManifestNormalize: value => value,
+              codeTaskManifestAllowsPath: (manifest, path) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(path),
+              codeMcpCall: async (_env, _user, _repo, _taskId, _name, args) => {
+                const inputs = args && args.target_inputs || {};
+                if (inputs.operation === 'create_pr') {
+                  if (simulateConflict) return { ok: false, status: 409, conflict: true, msg: 'controlled Relay rejected stale base SHA' };
+                  const listed = await github.rest.pulls.list({ owner, repo, head: `${owner}:${inputs.branch}`, state: 'open', per_page: 100 });
+                  let pull = listed.data.find(item => item.base.ref === inputs.base_ref);
+                  if (!pull) {
+                    const created = await github.rest.pulls.create({
+                      owner, repo, head: inputs.branch, base: inputs.base_ref,
+                      title: inputs.title || `[E2E cleanup] Workbench PR ${runKey}`,
+                      body: inputs.body || 'Disposable Workbench PR lifecycle probe. This PR must be closed without merging.'
+                    });
+                    pull = created.data;
+                  }
+                  pullNumber = pull.number;
+                  return { ok: true, status: 200, text: JSON.stringify({
+                    status: 'completed', conclusion: 'success', commit_sha: inputs.expected_head_sha,
+                    pr_number: pull.number, pr_url: pull.html_url
+                  }) };
+                }
+                if (inputs.operation === 'merge_pr') {
+                  mergeDispatchInputs = inputs;
+                  return { ok: true, status: 200, text: JSON.stringify({ status: 'in_progress', conclusion: null, merged: false }) };
+                }
+                return { ok: false, status: 501, msg: 'Unexpected E2E Relay operation: ' + String(inputs.operation || '') };
+              }
             };
             vm.runInNewContext(
               worker.slice(start, end) + '\n' + worker.slice(taskHelpersStart, taskHelpersEnd) +
               '\n' + worker.slice(taskKeyStart, taskKeyEnd) +
               '\n' + worker.slice(taskRecordStart, taskLoadEnd) +
               '\n' + worker.slice(mergeStart, mergeEnd) +
-              '\nglobalThis.__merge = codeMergeTempBranch; globalThis.__workbenchMerge = codeWorkbenchBranchMergeUnlocked;',
+              '\nglobalThis.__workbenchMerge = codeWorkbenchBranchMergeUnlocked; globalThis.__workbenchApprove = codeWorkbenchBranchApproveUnlocked;',
               sandbox
             );
+            const makeTaskRecord = (taskId, taskBranch, baseSha, paths) => ({
+              owner_user: 'tianxin1300', repo: `${owner}/${repo}`, task_id: taskId,
+              task_manifest: {
+                version: 1, objective: 'Exercise Workbench PR creation and owner approval authorization',
+                base_ref: 'main', allowed_paths: paths,
+                expected_outputs: ['Accepted staged file appears in a PR'],
+                exit_checks: ['PR remains open until explicit merge Relay completion']
+              },
+              checkpoint: {
+                version: 1, branch: taskBranch, base_ref: 'main', base_sha: baseSha,
+                files: Object.fromEntries(paths.map(path => [path, { base_sha: baseSha }]))
+              }
+            });
+            const makeEnv = (recordRef, taskRef) => ({ KV: {
+              get: async key => key === 'e2e-workbench-record' ? recordRef.value : String(key).startsWith('code:task:') ? taskRef.value : null,
+              delete: async key => { if (key === 'e2e-workbench-record') recordRef.value = null; else if (String(key).startsWith('code:task:')) taskRef.value = null; },
+              put: async (key, value) => { if (key === 'e2e-workbench-record') recordRef.value = JSON.parse(value); else if (String(key).startsWith('code:task:')) taskRef.value = JSON.parse(value); }
+            } });
             try {
-              const sourceCommit = await github.rest.git.getCommit({ owner, repo, commit_sha: baseSha });
-              const markerBlob = await github.rest.git.createBlob({
-                owner, repo, content: markerContent, encoding: 'utf-8'
-              });
-              const markerTree = await github.rest.git.createTree({
-                owner, repo, base_tree: sourceCommit.data.tree.sha,
-                tree: [{ path: markerPath, mode: '100644', type: 'blob', sha: markerBlob.data.sha }]
-              });
-              const ownerCommit = await github.rest.git.createCommit({
-                owner, repo, message: `test: E2E branch owner ${runKey}`,
-                tree: markerTree.data.sha, parents: [baseSha]
-              });
-              ownedBaseSha = ownerCommit.data.sha;
-              await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${baseBranch}`, sha: ownedBaseSha });
-              baseCreated = true;
-              await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${headBranch}`, sha: ownedBaseSha });
-              headCreated = true;
-              const source = ownerCommit;
-              const blob = await github.rest.git.createBlob({ owner, repo, content: `real merge E2E ${runKey}\n`, encoding: 'utf-8' });
+              const mainCommit = await github.rest.git.getCommit({ owner, repo, commit_sha: mainBefore });
+              const blob = await github.rest.git.createBlob({ owner, repo, content: `Worker PR E2E ${runKey}\n`, encoding: 'utf-8' });
               const tree = await github.rest.git.createTree({
-                owner, repo, base_tree: source.data.tree.sha,
+                owner, repo, base_tree: mainCommit.data.tree.sha,
                 tree: [{ path: filePath, mode: '100644', type: 'blob', sha: blob.data.sha }]
               });
               const headCommit = await github.rest.git.createCommit({
-                owner, repo, message: `test: real Worker merge E2E ${runKey}`,
-                tree: tree.data.sha, parents: [ownedBaseSha]
+                owner, repo, message: `test: Workbench PR E2E ${runKey}`,
+                tree: tree.data.sha, parents: [mainBefore]
               });
-              await github.rest.git.updateRef({ owner, repo, ref: `heads/${headBranch}`, sha: headCommit.data.sha, force: false });
-              const workbenchTaskId = `task-e2e-${runKey}`;
-              const makeTaskRecord = (taskId, taskBranch, taskBase, paths) => ({
-                owner_user: 'github-actions-e2e', repo: `${owner}/${repo}`, task_id: taskId,
-                task_manifest: {
-                  version: 1, objective: 'Exercise the real Worker merge transaction',
-                  base_ref: taskBase, allowed_paths: paths,
-                  expected_outputs: ['The accepted staged file is merged'],
-                  exit_checks: ['The merge commit contains the accepted staged file']
-                },
-                checkpoint: {
-                  version: 1, branch: taskBranch, base_ref: taskBase, base_sha: ownedBaseSha,
-                  files: Object.fromEntries(paths.map(path => [path, { base_sha: ownedBaseSha }]))
-                }
-              });
-              let workbenchRecord = { project: 'e2e', repo: `${owner}/${repo}`, branch: headBranch, baseBranch, baseCommit: ownedBaseSha, task_id: workbenchTaskId, status: 'active' };
-              let workbenchTask = makeTaskRecord(workbenchTaskId, headBranch, baseBranch, [filePath]);
-              const workbenchEnv = { KV: {
-                get: async key => key === 'e2e-workbench-record' ? workbenchRecord : String(key).startsWith('code:task:') ? workbenchTask : null,
-                delete: async key => { if (key === 'e2e-workbench-record') workbenchRecord = null; else if (String(key).startsWith('code:task:')) workbenchTask = null; },
-                put: async (key, value) => { if (key === 'e2e-workbench-record') workbenchRecord = JSON.parse(value); else if (String(key).startsWith('code:task:')) workbenchTask = JSON.parse(value); }
-              } };
-              result = await sandbox.__workbenchMerge(
-                workbenchEnv, 'github-actions-e2e',
-                { repo: `${owner}/${repo}`, branch: headBranch, task_id: workbenchTaskId, accepted_paths: [filePath], confirm_delete: true, summary: `real Worker workbench merge E2E ${runKey}` }
+              await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${headBranch}`, sha: headCommit.data.sha });
+              headCreated = true;
+              const taskId = `task-e2e-${runKey}`;
+              const recordRef = { value: { project: 'e2e', repo: `${owner}/${repo}`, branch: headBranch, baseBranch: 'main', baseCommit: mainBefore, task_id: taskId, status: 'active' } };
+              const taskRef = { value: makeTaskRecord(taskId, headBranch, mainBefore, [filePath]) };
+              const workbenchEnv = makeEnv(recordRef, taskRef);
+              const created = await sandbox.__workbenchMerge(
+                workbenchEnv, 'tianxin1300',
+                { repo: `${owner}/${repo}`, branch: headBranch, task_id: taskId, accepted_paths: [filePath], summary: `Workbench PR E2E ${runKey}` }
               );
-              if (!result.ok || !result.branch_deleted) throw new Error(`Full Worker workbench merge failed against real GitHub API: ${result.msg}`);
-              if (workbenchRecord !== null) throw new Error('Successful workbench merge did not clear its branch record');
-              if (!history.length || history[0].actor !== 'github-actions-e2e' || history[0].commit_sha !== result.commit_sha) {
-                throw new Error('Workbench merge history did not record the authenticated actor and resulting commit: ' + JSON.stringify({ history_length: history.length, first_history_row: history[0] || null, expected_actor: 'github-actions-e2e', expected_commit_sha: result.commit_sha || '' }));
+              if (!created.ok || !created.awaiting_approval || !created.pr_number || !created.pr_url) {
+                throw new Error('Worker did not create an approval-gated PR: ' + JSON.stringify(created));
               }
-              const target = await github.rest.git.getRef({ owner, repo, ref: `heads/${baseBranch}` });
-              if (target.data.object.sha !== result.commit_sha) throw new Error('Target ref does not point to the Worker workbench merge commit');
-              const mergedCommit = await github.rest.git.getCommit({ owner, repo, commit_sha: result.commit_sha });
-              const parents = mergedCommit.data.parents.map(parent => parent.sha);
-              if (parents.length !== 2 || parents[0] !== ownedBaseSha || parents[1] !== headCommit.data.sha) {
-                throw new Error(`Unexpected merge commit parents: ${parents.join(',')}`);
+              const openPr = await github.rest.pulls.get({ owner, repo, pull_number: created.pr_number });
+              if (openPr.data.state !== 'open' || openPr.data.merged || openPr.data.base.ref !== 'main' ||
+                  openPr.data.head.ref !== headBranch || openPr.data.head.sha !== headCommit.data.sha) {
+                throw new Error('Created PR does not match the exact expected main/head SHA contract.');
               }
-              const mergedTree = await github.rest.git.getTree({ owner, repo, tree_sha: mergedCommit.data.tree.sha, recursive: '1' });
-              if (!(mergedTree.data.tree || []).some(entry => entry.path === filePath)) throw new Error('Merged tree is missing the staged test file');
-              core.info(`PASS: full Worker workbench merge created ${result.commit_sha} on disposable target ${baseBranch}; history, two parents, merged file, and cleanup verified.`);
+              const approval = await sandbox.__workbenchApprove(
+                workbenchEnv, 'tianxin1300',
+                { repo: `${owner}/${repo}`, branch: headBranch, task_id: taskId, pr_number: created.pr_number,
+                  expected_head_sha: headCommit.data.sha, confirm_pr_merge: true }
+              );
+              if (!approval.ok || !approval.pending || approval.merged !== false) {
+                throw new Error('Owner approval did not remain pending behind the controlled merge Relay: ' + JSON.stringify(approval));
+              }
+              if (recordRef.value.status !== 'pr_merge_pending' || recordRef.value.approval_status !== 'approved_pending') {
+                throw new Error('Approval intent was not durably recorded before merge completion.');
+              }
+              if (!mergeDispatchInputs || mergeDispatchInputs.operation !== 'merge_pr' ||
+                  mergeDispatchInputs.approver !== 'tianxin1300' || mergeDispatchInputs.confirm_main_write !== 'yes' ||
+                  mergeDispatchInputs.expected_head_sha !== headCommit.data.sha ||
+                  mergeDispatchInputs.expected_base_sha !== mainBefore ||
+                  String(mergeDispatchInputs.pr_number) !== String(created.pr_number)) {
+                throw new Error('Controlled merge Relay did not receive the exact owner/head/base/PR authorization contract.');
+              }
+              if (history.length !== 0) throw new Error('A pending approval must not create merge history.');
+              const stillOpen = await github.rest.pulls.get({ owner, repo, pull_number: created.pr_number });
+              if (stillOpen.data.state !== 'open' || stillOpen.data.merged) throw new Error('Pending approval unexpectedly merged the PR.');
+              core.info(`PASS: PR #${created.pr_number} was created on exact SHA, owner approval was durably recorded, merge Relay remained pending, and main was not changed.`);
 
-              await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${casBaseBranch}`, sha: ownedBaseSha });
-              casBaseCreated = true;
-              await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${casHeadBranch}`, sha: ownedBaseSha });
-              casHeadCreated = true;
-              const casBlob = await github.rest.git.createBlob({ owner, repo, content: `CAS head change ${runKey}\\n`, encoding: 'utf-8' });
+              const casBlob = await github.rest.git.createBlob({ owner, repo, content: `CAS head ${runKey}\n`, encoding: 'utf-8' });
               const casTree = await github.rest.git.createTree({
-                owner, repo, base_tree: source.data.tree.sha,
+                owner, repo, base_tree: mainCommit.data.tree.sha,
                 tree: [{ path: casFilePath, mode: '100644', type: 'blob', sha: casBlob.data.sha }]
               });
-              const casHeadCommit = await github.rest.git.createCommit({
-                owner, repo, message: `test: Worker CAS head ${runKey}`,
-                tree: casTree.data.sha, parents: [ownedBaseSha]
+              const casCommit = await github.rest.git.createCommit({
+                owner, repo, message: `test: Workbench CAS E2E ${runKey}`,
+                tree: casTree.data.sha, parents: [mainBefore]
               });
-              await github.rest.git.updateRef({ owner, repo, ref: `heads/${casHeadBranch}`, sha: casHeadCommit.data.sha, force: false });
+              await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${casHeadBranch}`, sha: casCommit.data.sha });
+              casHeadCreated = true;
+              const casBaseBranch = 'main';
               const waitForComparePath = async (base, head, expectedPath) => {
                 const compareUrl = `https://api.github.com/repos/${owner}/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`;
                 let lastCompare = null;
@@ -608,52 +601,51 @@ jobs:
               };
               await waitForComparePath(casBaseBranch, casHeadBranch, casFilePath);
               const casTaskId = `task-e2e-cas-${runKey}`;
-              let casRecord = { project: 'e2e-cas', repo: `${owner}/${repo}`, branch: casHeadBranch, baseBranch: casBaseBranch, baseCommit: ownedBaseSha, task_id: casTaskId, status: 'active' };
-              let casTask = makeTaskRecord(casTaskId, casHeadBranch, casBaseBranch, [casFilePath]);
-              const casEnv = { KV: {
-                get: async key => key === 'e2e-workbench-record' ? casRecord : String(key).startsWith('code:task:') ? casTask : null,
-                delete: async key => { if (key === 'e2e-workbench-record') casRecord = null; else if (String(key).startsWith('code:task:')) casTask = null; },
-                put: async (key, value) => { if (key === 'e2e-workbench-record') casRecord = JSON.parse(value); else if (String(key).startsWith('code:task:')) casTask = JSON.parse(value); }
-              } };
-              injectRace = true;
+              const casRecordRef = { value: { project: 'e2e-cas', repo: `${owner}/${repo}`, branch: casHeadBranch, baseBranch: 'main', baseCommit: mainBefore, task_id: casTaskId, status: 'active' } };
+              const casTaskRef = { value: makeTaskRecord(casTaskId, casHeadBranch, mainBefore, [casFilePath]) };
+              const casEnv = makeEnv(casRecordRef, casTaskRef);
+              simulateConflict = true;
               const casResult = await sandbox.__workbenchMerge(
-                casEnv, 'github-actions-e2e',
-                { repo: `${owner}/${repo}`, branch: casHeadBranch, task_id: casTaskId, accepted_paths: [casFilePath], summary: `real Worker workbench CAS E2E ${runKey}` }
+                casEnv, 'tianxin1300',
+                { repo: `${owner}/${repo}`, branch: casHeadBranch, task_id: casTaskId, accepted_paths: [casFilePath] }
               );
-              if (casResult.ok || !casResult.conflict) {
-                throw new Error(`Full Worker workbench merge failed to surface concurrent base conflict: ${JSON.stringify(casResult)}`);
+              if (casResult.ok || !casResult.conflict || casResult.status !== 409 || casRecordRef.value === null) {
+                throw new Error('Stale base SHA was not surfaced as a retained, retryable PR conflict: ' + JSON.stringify(casResult));
               }
-              if (casRecord === null || history.length !== 1) throw new Error('CAS conflict must preserve the temp record and avoid adding merge history');
-              const casTarget = await github.rest.git.getRef({ owner, repo, ref: `heads/${casBaseBranch}` });
-              if (casTarget.data.object.sha !== raceCommitSha) throw new Error('CAS failure overwrote the competing base commit');
-              core.info(`PASS: exact Worker merge helper rejected non-fast-forward CAS and preserved competing commit ${raceCommitSha}.`);
+              if (history.length !== 0) throw new Error('A PR creation conflict must not create merge history.');
+              core.info('PASS: stale base SHA conflict is surfaced and the disposable branch record is retained.');
             } catch (error) {
               failure = error;
             } finally {
-              for (const [branch, created] of [[headBranch, headCreated], [baseBranch, baseCreated], [casHeadBranch, casHeadCreated], [casBaseBranch, casBaseCreated]]) {
+              if (pullNumber !== null) {
+                try {
+                  await github.rest.pulls.update({ owner, repo, pull_number: pullNumber, state: 'closed' });
+                  const closed = await github.rest.pulls.get({ owner, repo, pull_number: pullNumber });
+                  if (closed.data.state !== 'closed' || closed.data.merged) throw new Error('Disposable PR was not closed without merging.');
+                } catch (error) { failure = failure || error; core.error(`Failed to close disposable PR #${pullNumber}: ${error.message}`); }
+              }
+              for (const [name, created] of [[headBranch, headCreated], [casHeadBranch, casHeadCreated]]) {
                 if (!created) continue;
-                try { await github.rest.git.deleteRef({ owner, repo, ref: `heads/${branch}` }); }
-                catch (error) { if (!(error.status === 404 || (error.status === 422 && /Reference does not exist/i.test(error.message)))) { failure = failure || error; core.error(`Failed to clean ${branch}: ${error.message}`); } }
+                try { await github.rest.git.deleteRef({ owner, repo, ref: `heads/${name}` }); }
+                catch (error) { if (error.status !== 404) { failure = failure || error; core.error(`Failed to delete disposable branch ${name}: ${error.message}`); } }
               }
               try {
                 const mainAfter = (await github.rest.git.getRef({ owner, repo, ref: 'heads/main' })).data.object.sha;
-                if (mainAfter !== mainBefore) failure = failure || new Error(`main changed during merge E2E: ${mainBefore} -> ${mainAfter}`);
+                if (mainAfter !== mainBefore) failure = failure || new Error(`main changed during PR/approval E2E: ${mainBefore} -> ${mainAfter}`);
               } catch (error) { failure = failure || error; }
             }
             if (failure) {
               const status = Number(failure.status || failure.response?.status || 0);
-              const code = String(failure.code || "");
-              if (status === 429 || status >= 500 || ["ECONNRESET", "ETIMEDOUT", "ENOTFOUND", "ECONNREFUSED", "EAI_AGAIN"].includes(code)) {
-                core.error(`EXTERNAL_SERVICE_UNAVAILABLE: GitHub API E2E dependency failed (status=${status || "network"}, code=${code || "unknown"}).`);
+              const code = String(failure.code || '');
+              if (status === 429 || status >= 500 || ['ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'ECONNREFUSED', 'EAI_AGAIN'].includes(code)) {
+                core.error(`EXTERNAL_SERVICE_UNAVAILABLE: GitHub API E2E dependency failed (status=${status || 'network'}, code=${code || 'unknown'}).`);
               } else if (status === 401 || status === 403) {
                 core.error(`ENVIRONMENT_BLOCKED: GitHub API E2E permission/authentication failure (status=${status}).`);
               } else {
-                core.error("L3_E2E_ASSERTION_FAILURE: inspect the failing assertion and API response before attributing a code defect.");
+                core.error('L3_E2E_ASSERTION_FAILURE: inspect the failing PR/approval assertion and API response.');
               }
               throw failure;
             }
-            core.info('PASS: main SHA unchanged; disposable Worker merge refs cleaned.');
-
   cleanup-l3-artifacts:
     name: Reclaim this run's owned L3 refs after success, failure, or cancellation
     needs: l3-e2e
@@ -794,7 +786,7 @@ jobs:
   l4-device-matrix:
     name: L4 browser, device and isolated preview matrix
     needs: fast-validation
-    if: ${{ always() && needs.fast-validation.outputs.l4_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes')) }}
+    if: ${{ always() && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'code/e2e-workbench-')) && needs.fast-validation.outputs.l4_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes')) }}
     runs-on: ubuntu-24.04
     container:
       image: mcr.microsoft.com/playwright:v1.56.1-noble@sha256:f1e7e01021efd65dd1a2c56064be399f3e4de00fd021ac561325f2bfbb2b837a

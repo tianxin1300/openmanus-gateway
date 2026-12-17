@@ -90,7 +90,9 @@ test('TASK-MANIFEST-06: AI code branch creation and each staged file write pass 
   assert.ok(createPolicy >= 0 && createPolicy < branchCreate, 'branch-create policy must run before GitHub branch creation');
   const checkpoint = body.indexOf('checkpointRecord = await codeTaskRecord');
   const writePolicy = body.indexOf('operation: "workbench.branch.save_file"');
-  const fileWrite = body.indexOf('codeUpdateFile(env, proj.repo, path, final.out[path]');
-  assert.ok(checkpoint >= 0 && checkpoint < writePolicy && writePolicy < fileWrite, 'persisted checkpoint and per-file policy must precede GitHub file writes');
+  const relayWrite = body.indexOf('codeMcpCall(env, user, proj.repo, taskId, "dispatch_workflow"');
+  const fallbackWrite = body.indexOf('codeUpdateFile(env, proj.repo, path, final.out[path]');
+  assert.ok(checkpoint >= 0 && checkpoint < writePolicy && writePolicy < relayWrite, 'persisted checkpoint and per-file policy must precede patch_file Relay writes');
+  assert.ok(fallbackWrite > writePolicy, 'new-file/CRLF update_file fallback must also remain behind the same server policy');
   assert.match(body, /taskRecord: checkpointRecord, manifest: taskManifest, paths: \[path\]/);
 });

@@ -182,11 +182,11 @@ test('editor delivery: pending work is resumable and deployment state is not ove
 });
 
 test('project isolation: code edits use a temporary branch before merging to the base branch', () => {
-  assert.match(workerSource, /async function codeCreateTempBranch\(env, repo, project, base = "main"\)/);
+  assert.match(workerSource, /async function codeCreateTempBranch\(env, repo, project, base = "main", options = \{\}\)/);
   assert.match(workerSource, /ref: "refs\/heads\/" \+ branch/);
   assert.match(workerSource, /async function codeMergeTempBranch\(env, repo, branch, base, message, expectedBaseSha, expectedHeadSha\)/);
   assert.match(workerSource, /await codeMergeTempBranch\(env, pend\.repo, pend\.branch/);
-  assert.match(workerSource, /await codeDeleteBranch\(env, pend\.repo, pend\.branch\)/);
+  assert.match(workerSource, /await codeDeleteBranch\(env, pend\.repo, pend\.branch/);
   assert.match(workerSource, /branch_deleted: true/);
   assert.match(workerSource, /baseBranch: temp\.base/);
   assert.doesNotMatch(workerSource, /codeUpdateFile\(env, pend\.repo, path, applied\.out\[path\], [\s\S]{0,160}branch = String\(env\.CODE_PUSH_BRANCH/);
@@ -242,7 +242,10 @@ test('failed Actions retry re-runs failed jobs on the same run instead of dispat
 
 test('temporary branch preview is built from the staged branch and opens the same-origin Pages app', () => {
   assert.match(workerSource, /staged_on_branch: true/);
-  assert.match(workerSource, /codeUpdateFile\(env, proj\.repo, path, final\.out\[path\]/);
+  assert.match(workerSource, /codeUnifiedPatch\(path, current\.text, final\.out\[path\]\)/);
+  assert.match(workerSource, /codeMcpCall\(env, user, proj\.repo, taskId, "dispatch_workflow"/);
+  assert.match(workerSource, /operation: "patch_file"/);
+  assert.match(workerSource, /internalWorkbench: true/);
   assert.match(workerSource, /actions\/workflows\/" \+ CODE_VERIFY_WORKFLOW \+ "\/dispatches/);
   assert.match(workerSource, /deploy-branch-preview\.yml\/dispatches/);
   assert.match(workerSource, /if \(conclusion === "success"\)/);
@@ -326,7 +329,7 @@ test('workbench branch lookup preserves KV records on transient GitHub errors', 
 
 test('project temp branches use readable repo names and decimal timestamps', () => {
   assert.match(workerSource, /return "code\/" \+ tag \+ "-" \+ Date\.now\(\) \+ "-" \+ rand\(8\)/);
-  assert.match(workerSource, /codeCreateTempBranch\(env, proj\.repo, proj\.repo\.split\("\/"\)\.pop\(\), branch\)/);
+  assert.match(workerSource, /codeCreateTempBranch\(env, proj\.repo, proj\.repo\.split\("\/"\)\.pop\(\), branch, \{/);
 });
 
 test('workbench change review exposes per-file patches and guards branch mutations', () => {

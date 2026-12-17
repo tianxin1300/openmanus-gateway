@@ -610,18 +610,113 @@ function codeTempPreview(branch, repo) {
   if (String(repo || "") !== "tianxin1300/openmanus-gateway") return "";
   return "https://zhineng-et5.pages.dev";
 }
-async function codeCreateTempBranch(env, repo, project, base = "main") {
+async function codeCreateTempBranch(env, repo, project, base = "main", options = {}) {
+  const scopeRepo = String(repo || "").trim().toLowerCase();
   const safeBase = codeVerifyRef(base);
   if (!safeBase) return { ok: false, msg: "基线分支名不合法" };
-  const got = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + safeBase));
-  const sha = got.data && got.data.object && got.data.object.sha;
-  if (!got.ok || !sha) return { ok: false, msg: "读取 " + repo + "@" + safeBase + " 基线失败：" + (got.msg || "没有返回 commit SHA") };
-  const branch = codeTempBranch(project);
-  const made = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/git/refs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ref: "refs/heads/" + branch, sha }) });
+  const got = await codeGhApi(env, codeGitRefUrl(scopeRepo, "heads/" + safeBase));
+  const sha = String(got.data && got.data.object && got.data.object.sha || "");
+  if (!got.ok || !/^[0-9a-f]{40}$/i.test(sha)) return { ok: false, msg: "读取 " + scopeRepo + "@" + safeBase + " 基线失败：" + (got.msg || "没有返回有效 commit SHA") };
+  let branch = codeTempBranch(project);
+  if (scopeRepo === "tianxin1300/openmanus-gateway") {
+    const principal = String(options.user || env.__codeGithubUser || "").trim();
+    const taskId = codeTaskId(options.taskId || env.__codeTaskId);
+    const manifest = codeTaskManifestNormalize(options.manifest);
+    if (!principal || !taskId || !manifest || !manifest.allowed_paths.length) {
+      return { ok: false, status: 403, msg: "Gateway 临时分支创建必须绑定认证用户、task_id 和不可变 Manifest；拒绝 Git Data 直写回退。" };
+    }
+    const stage = options.stage === "chat_branch_creation_pending" ? options.stage : "branch_creation_pending";
+    let priorTask = null;
+    try { priorTask = await codeTaskLoad(env, principal, scopeRepo, taskId, { strictRead: true }); }
+    catch { return { ok: false, status: 503, checkpoint_failed: true, msg: "读取现有任务创建状态失败，拒绝重复创建分支。" }; }
+    const priorRequest = priorTask && priorTask.mcp_request && typeof priorTask.mcp_request === "object" ? priorTask.mcp_request : null;
+    const priorInputs = priorRequest && priorRequest.target_inputs && typeof priorRequest.target_inputs === "object" ? priorRequest.target_inputs : null;
+    if (priorRequest && priorRequest.tool === "dispatch_workflow" && priorRequest.target_workflow === "workbench-github-write.yml" &&
+        priorInputs && priorInputs.operation === "create_branch" && priorInputs.repo === scopeRepo &&
+        String(priorInputs.base_ref || "main") === safeBase && priorRequest.task_id === taskId &&
+        priorTask.checkpoint && priorTask.checkpoint.branch === priorInputs.branch &&
+        priorTask.checkpoint.base_sha === sha && priorTask.checkpoint.base_ref === safeBase) {
+      branch = String(priorInputs.branch);
+    } else if (priorTask && priorTask.checkpoint && priorTask.checkpoint.branch && priorTask.checkpoint.base_ref === safeBase &&
+        priorTask.checkpoint.base_sha === sha && priorTask.stage === "branch_created") {
+      const existingRef = await codeGhApi(env, codeGitRefUrl(scopeRepo, "heads/" + priorTask.checkpoint.branch));
+      const existingSha = String(existingRef.data && existingRef.data.object && existingRef.data.object.sha || "");
+      if (existingRef.ok && existingSha === sha) return { ok: true, branch: priorTask.checkpoint.branch, base: safeBase, sha };
+    }
+    const checkpointFiles = options.checkpointFiles && typeof options.checkpointFiles === "object" && !Array.isArray(options.checkpointFiles) ? options.checkpointFiles : {};
+    const checkpoint = priorRequest && priorInputs && priorInputs.operation === "create_branch" && priorTask.checkpoint
+      ? priorTask.checkpoint : { base_ref: safeBase, base_sha: sha, branch, files: checkpointFiles };
+    const saved = priorRequest && priorInputs && priorInputs.operation === "create_branch"
+      ? priorTask : await codeTaskRecord(env, principal, scopeRepo, taskId, {
+          project: String(project || scopeRepo.split("/").pop()).slice(0, 80),
+          status: "running", stage, branch, base_branch: safeBase, base_sha: sha,
+          checkpoint, task_manifest: manifest,
+          event: { type: "branch_creation_pending", branch, base_ref: safeBase, base_sha: sha, manifest_version: manifest.version }
+        });
+    if (!saved || !saved.checkpoint || !saved.task_manifest || saved.checkpoint.branch !== branch) return { ok: false, status: 503, checkpoint_failed: true, msg: "临时分支创建前无法持久化任务 Manifest/检查点；未发起 GitHub 写入。" };
+    const createPolicy = codeWorkbenchPolicyEvaluate({
+      operation: "workbench.branch.create", user: principal, repo: scopeRepo, ref: branch,
+      taskId, taskRecord: saved, manifest, paths: manifest.allowed_paths, requireCheckpointPaths: false
+    });
+    if (!createPolicy || !createPolicy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝创建 Gateway 临时分支：" + (createPolicy && createPolicy.reason || "policy_unavailable") };
+    const dispatchArgs = priorRequest && priorInputs && priorInputs.operation === "create_branch"
+      ? { target_workflow: priorRequest.target_workflow, target_ref: priorRequest.target_ref || "main", target_inputs: priorInputs }
+      : {
+          target_workflow: "workbench-github-write.yml",
+          target_ref: "main",
+          target_inputs: {
+            operation: "create_branch", repo: scopeRepo, branch, base_ref: safeBase,
+            expected_head_sha: sha, allowed_paths_json: JSON.stringify(manifest.allowed_paths),
+            message: "Workbench: create " + branch
+          }
+        };
+    const requestId = priorRequest && priorRequest.request_id || await codeMcpRequestId(principal, taskId, "dispatch_workflow", dispatchArgs);
+    let last = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const dispatched = await codeMcpCall(env, principal, scopeRepo, taskId, "dispatch_workflow", dispatchArgs, {
+        internalWorkbench: true, requestId, reconcile: attempt > 0
+      });
+      if (!dispatched.ok) {
+        await codeTaskRecord(env, principal, scopeRepo, taskId, {
+          status: "failure", stage: "branch_creation_failed",
+          mcp_request: { request_id: requestId, task_id: taskId, repo: scopeRepo, tool: "dispatch_workflow", target_workflow: "workbench-github-write.yml", target_ref: "main", target_inputs: dispatchArgs.target_inputs, status: "failed", error: String(dispatched.msg || "Relay dispatch failed").slice(0, 240) },
+          event: { type: "branch_creation_failed", request_id: requestId }
+        }).catch(() => null);
+        return { ok: false, status: dispatched.status || 502, request_id: requestId, msg: "受控 Relay 创建临时分支失败：" + (dispatched.msg || "MCP 调度失败") };
+      }
+      const firstLine = String(dispatched.text || "{}").split("\n")[0].trim();
+      try { last = JSON.parse(firstLine || "{}"); } catch { last = null; }
+      const resultSha = String(last && last.commit_sha || "");
+      if (last && last.status === "completed" && last.conclusion === "success" && resultSha === sha) {
+        await codeTaskRecord(env, principal, scopeRepo, taskId, {
+          status: "running", stage: "branch_created", mcp_request: null,
+          event: { type: "branch_created", request_id: requestId, branch, base_ref: safeBase, base_sha: sha }
+        }).catch(() => null);
+        return { ok: true, branch, base: safeBase, sha, request_id: requestId };
+      }
+      if (last && last.status === "completed" && last.conclusion && last.conclusion !== "success") {
+        await codeTaskRecord(env, principal, scopeRepo, taskId, {
+          status: "failure", stage: "branch_creation_failed",
+          event: { type: "branch_creation_failed", request_id: requestId, conclusion: last.conclusion }
+        }).catch(() => null);
+        return { ok: false, status: 502, request_id: requestId, msg: "受控 Relay 创建分支目标 Job 失败：" + last.conclusion };
+      }
+      if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 900));
+    }
+    await codeTaskRecord(env, principal, scopeRepo, taskId, {
+      status: "running", stage, mcp_request: {
+        request_id: requestId, task_id: taskId, repo: scopeRepo, tool: "dispatch_workflow",
+        target_workflow: "workbench-github-write.yml", target_ref: "main", target_inputs: dispatchArgs.target_inputs, status: "running"
+      },
+      event: { type: "branch_creation_pending", request_id: requestId, branch, relay_run_id: last && last.run_id || "", target_run_id: last && last.target_run_id || "" }
+    }).catch(() => null);
+    return { ok: false, pending: true, status: 202, request_id: requestId, branch, base: safeBase, sha, msg: "Relay 已接受临时分支创建；目标 Job 尚未完成，任务检查点已保留，禁止重复创建。" };
+  }
+  const made = await codeGhApi(env, "https://api.github.com/repos/" + scopeRepo + "/git/refs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ref: "refs/heads/" + branch, sha }) });
   if (!made.ok) return { ok: false, msg: "创建临时分支失败：" + made.msg };
   return { ok: true, branch, base: safeBase, sha };
 }
-async function codeDeleteBranch(env, repo, branch) {
+async function codeDeleteBranch(env, repo, branch, userValue, taskIdValue) {
   const scopeRepo = String(repo || "").trim().toLowerCase();
   if (!codeRepoOk(env, scopeRepo)) return { ok: false, status: 403, msg: "仓库不在 CODE_REPOS 授权范围内，拒绝删除临时分支" };
   const name = String(branch || "");
@@ -631,11 +726,75 @@ async function codeDeleteBranch(env, repo, branch) {
       segments.some(segment => !segment || segment === "." || segment === "..")) {
     return { ok: false, msg: "只允许删除代码模式创建的合法临时分支" };
   }
+  if (scopeRepo === "tianxin1300/openmanus-gateway") {
+    const principal = String(userValue || env.__codeGithubUser || "").trim();
+    const taskId = codeTaskId(taskIdValue || env.__codeTaskId);
+    if (!principal || !taskId) return { ok: false, status: 403, msg: "Gateway 分支删除必须绑定认证用户和 task_id；拒绝 Git Data DELETE 直写回退。" };
+    let task;
+    try { task = await codeTaskLoad(env, principal, scopeRepo, taskId, { strictRead: true }); }
+    catch { return { ok: false, status: 503, msg: "读取分支删除任务 Manifest/检查点失败，拒绝删除。" }; }
+    const manifest = task && codeTaskManifestNormalize(task.task_manifest);
+    const checkpoint = task && task.checkpoint;
+    if (!task || !manifest || !checkpoint || Number(checkpoint.version) !== 1 ||
+        String(task.owner_user || "") !== principal || String(task.repo || "").toLowerCase() !== scopeRepo ||
+        String(task.task_id || "") !== taskId || String(checkpoint.branch || "") !== name ||
+        String(checkpoint.base_ref || "") !== String(manifest.base_ref || "") ||
+        !/^[0-9a-f]{40}$/i.test(String(checkpoint.base_sha || ""))) {
+      return { ok: false, status: 403, msg: "Gateway 分支删除与任务所有者、Manifest 或不可变检查点不一致，已拒绝。" };
+    }
+    const deletePolicy = codeWorkbenchPolicyEvaluate({
+      operation: "workbench.branch.discard", user: principal, repo: scopeRepo, ref: name,
+      taskId, taskRecord: task, manifest, paths: Object.keys(checkpoint.files || {})
+    });
+    if (!deletePolicy || !deletePolicy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝删除 Gateway 临时分支：" + (deletePolicy && deletePolicy.reason || "policy_unavailable") };
+    const ref = await codeGhApi(env, codeGitRefUrl(scopeRepo, "heads/" + name));
+    if (!ref.ok) return { ok: false, status: ref.status || 503, msg: ref.status === 404 ? "临时分支已不存在" : (ref.msg || "读取临时分支 HEAD 失败") };
+    const headSha = String(ref.data && ref.data.object && ref.data.object.sha || "");
+    if (!/^[0-9a-f]{40}$/i.test(headSha)) return { ok: false, status: 503, msg: "临时分支 HEAD SHA 无效，拒绝删除。" };
+    const dispatchArgs = {
+      target_workflow: "workbench-github-write.yml",
+      target_ref: "main",
+      target_inputs: {
+        operation: "delete_branch", repo: scopeRepo, branch: name,
+        base_ref: checkpoint.base_ref, expected_head_sha: headSha,
+        allowed_paths_json: JSON.stringify(manifest.allowed_paths),
+        message: "Workbench: delete " + name
+      }
+    };
+    const requestId = await codeMcpRequestId(principal, taskId, "dispatch_workflow", dispatchArgs);
+    const dispatched = await codeMcpCall(env, principal, scopeRepo, taskId, "dispatch_workflow", dispatchArgs, {
+      internalWorkbench: true, requestId, reconcile: true
+    });
+    if (!dispatched.ok) return { ok: false, status: dispatched.status || 502, request_id: requestId, msg: dispatched.msg || "受控 Relay 删除分支失败" };
+    let info = null;
+    try { info = JSON.parse(String(dispatched.text || "{}").split("\n")[0] || "{}"); } catch {}
+    const resultSha = String(info && info.commit_sha || "");
+    if (info && info.status === "completed" && info.conclusion === "success" && resultSha === headSha) {
+      await codeTaskRecord(env, principal, scopeRepo, taskId, {
+        stage: "branch_deleted", mcp_request: null,
+        event: { type: "branch_deleted", request_id: requestId, branch: name, head_sha: headSha }
+      }).catch(() => null);
+      return { ok: true, status: 200, request_id: requestId, commit_sha: resultSha };
+    }
+    if (info && info.status === "completed" && info.conclusion && info.conclusion !== "success") {
+      return { ok: false, status: 502, request_id: requestId, msg: "受控 Relay 删除分支目标 Job 失败：" + info.conclusion };
+    }
+    await codeTaskRecord(env, principal, scopeRepo, taskId, {
+      stage: "branch_delete_pending",
+      mcp_request: {
+        request_id: requestId, task_id: taskId, repo: scopeRepo, tool: "dispatch_workflow",
+        target_workflow: "workbench-github-write.yml", target_ref: "main", target_inputs: dispatchArgs.target_inputs, status: "running"
+      },
+      event: { type: "branch_delete_pending", request_id: requestId, branch: name }
+    }).catch(() => null);
+    return { ok: false, status: 202, pending: true, request_id: requestId, msg: "受控 Relay 已接受分支删除；目标 Job 尚未完成，原任务记录保留。" };
+  }
   return await codeGhApi(env, codeGitRefWriteUrl(scopeRepo, "heads/" + name), { method: "DELETE" });
 }
 async function codeMergeTempBranch(env, repo, branch, base, message, expectedBaseSha, expectedHeadSha) {
   if (!/^code\/[A-Za-z0-9._\/-]+$/.test(String(branch || ""))) return { ok: false, msg: "临时分支名不合法" };
   const safeBase = codeVerifyRef(base);
+  if (safeBase === "main" || String(repo || "").trim().toLowerCase() === "tianxin1300/openmanus-gateway") return { ok: false, status: 403, direct_main_write_denied: true, pr_required: true, msg: "Gateway Git merge 仅允许通过 PR 审批生命周期完成；禁止任何 Git Data API 直写合并。" };
   if (!safeBase || !/^[0-9a-f]{40}$/i.test(String(expectedBaseSha || "")) || !/^[0-9a-f]{40}$/i.test(String(expectedHeadSha || ""))) {
     return { ok: false, msg: "目标分支或预期 base/head SHA 不合法，拒绝无基线合并" };
   }
@@ -910,7 +1069,7 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
     const ref = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + old.branch));
     if (ref.ok) {
       if (old.status === "checkpoint_cleanup_required") {
-        const removed = await codeDeleteBranch(env, repo, old.branch).catch(() => ({ ok: false, msg: "GitHub 清理请求异常" }));
+        const removed = await codeDeleteBranch(env, repo, old.branch, user, old.task_id).catch(() => ({ ok: false, msg: "GitHub 清理请求异常" }));
         if (!removed.ok && removed.status !== 404) return { ok: false, checkpoint_failed: true, branch: old.branch, msg: "上一次检查点失败后的临时分支仍未清理：" + (removed.msg || "未知错误") };
         await env.KV.delete(key);
       } else {
@@ -940,7 +1099,7 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
       await env.KV.delete(key);
     }
   }
-  const made = await codeCreateTempBranch(env, repo, project, base);
+  const made = await codeCreateTempBranch(env, repo, project, base, { user, taskId, manifest: taskManifest });
   if (!made.ok) return made;
   const previewConfig = typeof codePreviewConfig === "function" ? codePreviewConfig(repo) : null;
   const record = { task_id: taskId, project, repo, branch: made.branch, baseBranch: made.base, baseCommit: made.sha, created_by: String(user), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), status: "active", preview_mode: previewConfig ? previewConfig.mode : "none", preview_supported: !!previewConfig, preview_status: "idle", preview_url: "" };
@@ -948,7 +1107,7 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
     await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 });
   } catch (error) {
     let cleanup;
-    try { cleanup = await codeDeleteBranch(env, repo, made.branch); }
+    try { cleanup = await codeDeleteBranch(env, repo, made.branch, user, taskId); }
     catch (cleanupError) { cleanup = { ok: false, msg: cleanupError && cleanupError.message || "GitHub 清理请求异常" }; }
     if (!cleanup.ok && cleanup.status !== 404) {
       return { ok: false, orphaned: true, branch: made.branch, msg: "临时分支已创建，但本地记录保存失败且 GitHub 清理失败；分支名已保留，请重试清理：" + (cleanup.msg || "未知错误") };
@@ -966,7 +1125,7 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
     });
     if (!checkpointRecord || !checkpointRecord.checkpoint) throw new Error("任务检查点未能持久化");
   } catch (checkpointError) {
-    const removed = await codeDeleteBranch(env, repo, made.branch).catch((error) => ({ ok: false, msg: error && error.message || "GitHub 清理请求异常" }));
+    const removed = await codeDeleteBranch(env, repo, made.branch, user, taskId).catch((error) => ({ ok: false, msg: error && error.message || "GitHub 清理请求异常" }));
     if (removed.ok || removed.status === 404) {
       await env.KV.delete(key).catch(() => null);
       return { ok: false, checkpoint_failed: true, branch_deleted: true, branch: made.branch, msg: "任务检查点保存失败，已清理临时分支并停止后续写入：" + (checkpointError && checkpointError.message || "KV 写入失败") };
@@ -1043,11 +1202,58 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
     if (!base.ok || !staged.ok) return { ok: false, msg: "读取文件失败：" + (base.msg || staged.msg) };
     if (!base.exists && !staged.exists) continue;
     if (base.exists) {
-      const restored = await codeUpdateFile(env, repo, target, base.text, "Workbench: reject " + target, current.branch, staged.exists ? staged.sha : undefined);
+      const restored = await codeUpdateFile(env, repo, target, base.text, "Workbench: reject " + target, current.branch, staged.exists ? staged.sha : undefined, user, taskId);
       if (!restored.ok) return { ok: false, msg: "恢复基线文件失败：" + restored.msg };
     } else if (staged.exists) {
-      const deleted = await codeGhApi(env, codeGhUrl(repo, target), { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: "Workbench: reject " + target, sha: staged.sha, branch: current.branch }) });
-      if (!deleted.ok) return { ok: false, msg: "删除新增文件失败：" + deleted.msg };
+      if (repo === "tianxin1300/openmanus-gateway") {
+        const branchRef = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + current.branch));
+        const expectedHeadSha = String(branchRef.data && branchRef.data.object && branchRef.data.object.sha || "");
+        if (!branchRef.ok || !/^[0-9a-f]{40}$/i.test(expectedHeadSha) || !/^[0-9a-f]{40}$/i.test(String(staged.sha || ""))) {
+          return { ok: false, status: 503, msg: "无法核验新增文件删除前的分支 HEAD/Blob SHA，已拒绝删除。" };
+        }
+        const dispatchArgs = {
+          target_workflow: "workbench-github-write.yml",
+          target_ref: "main",
+          target_inputs: {
+            operation: "delete_file", repo, branch: current.branch, base_ref: checkpoint.base_ref,
+            path: target, expected_head_sha: expectedHeadSha, expected_blob_sha: String(staged.sha),
+            allowed_paths_json: JSON.stringify(manifest.allowed_paths),
+            message: "Workbench: reject " + target
+          }
+        };
+        const requestId = await codeMcpRequestId(user, taskId, "dispatch_workflow", dispatchArgs);
+        const dispatched = await codeMcpCall(env, user, repo, taskId, "dispatch_workflow", dispatchArgs, {
+          internalWorkbench: true, requestId
+        });
+        if (!dispatched.ok) return { ok: false, status: dispatched.status || 502, request_id: requestId, msg: "受控 Relay 删除新增文件失败：" + (dispatched.msg || "MCP 调度失败") };
+        let info = null;
+        try { info = JSON.parse(String(dispatched.text || "").split("\n")[0] || "{}"); } catch {}
+        const commitSha = String(info && info.commit_sha || "");
+        if (info && info.status === "completed" && info.conclusion === "success" && /^[0-9a-f]{40}$/i.test(commitSha)) {
+          const afterRef = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + current.branch));
+          const afterFile = await codeGetFile(env, repo, target, current.branch, user);
+          const afterHeadSha = String(afterRef.data && afterRef.data.object && afterRef.data.object.sha || "");
+          if (!afterRef.ok || afterHeadSha !== commitSha || (afterFile.ok && afterFile.exists)) {
+            return { ok: false, status: 409, partial: true, request_id: requestId, commit_sha: commitSha, msg: "Relay 报告删除成功，但分支 HEAD/文件回读不一致；保留任务供人工核验。" };
+          }
+        } else if (info && info.status === "completed") {
+          return { ok: false, status: 502, request_id: requestId, msg: "Relay 删除新增文件目标 Job 未成功或缺少可核验 commit SHA。" };
+        } else {
+          await codeTaskRecord(env, user, repo, taskId, {
+            status: "running", stage: "mcp_delete_file_pending",
+            mcp_request: {
+              request_id: requestId, task_id: taskId, repo, tool: "dispatch_workflow",
+              target_workflow: "workbench-github-write.yml", target_ref: "main",
+              target_inputs: { ...dispatchArgs.target_inputs, expected_head_sha: expectedHeadSha, expected_blob_sha: String(staged.sha) }, status: "running"
+            },
+            event: { type: "mcp_delete_file_pending", request_id: requestId, path: target, branch: current.branch }
+          }).catch(() => null);
+          return { ok: false, status: 202, pending: true, request_id: requestId, msg: "delete_file 已由受控 Relay 接受，目标 Job 尚未完成；请回查同一 request_id，不要重复删除。" };
+        }
+      } else {
+        const deleted = await codeGhApi(env, codeGhUrl(repo, target), { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: "Workbench: reject " + target, sha: staged.sha, branch: current.branch }) });
+        if (!deleted.ok) return { ok: false, msg: "删除新增文件失败：" + deleted.msg };
+      }
     }
   }
   let auditSaved = false, taskEventSaved = false;
@@ -1290,7 +1496,7 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
   record.updated_at = new Date().toISOString();
   try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); }
   catch (recordError) { return { ok: false, status: 503, recovery_record_saved: false, msg: "丢弃恢复状态未能持久化，未删除 GitHub 分支：" + (recordError && recordError.message || "KV 写入失败") }; }
-  const deleted = await codeDeleteBranch(env, repo, record.branch);
+  const deleted = await codeDeleteBranch(env, repo, record.branch, user, taskId);
   if (!deleted.ok && deleted.status !== 404) {
     record.status = "discard_delete_failed";
     record.updated_at = new Date().toISOString();
@@ -1398,7 +1604,7 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
       }
     }
     let cleanup;
-    try { cleanup = await codeDeleteBranch(env, repo, record.branch); }
+    try { cleanup = await codeDeleteBranch(env, repo, record.branch, user, taskId); }
     catch (cleanupError) { cleanup = { ok: false, msg: cleanupError && cleanupError.message || "GitHub 清理请求异常" }; }
     if (!cleanup.ok && cleanup.status !== 404) {
       record.status = "merged_cleanup_failed";
@@ -1471,12 +1677,12 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   const mergeContext = typeof codeWorkbenchExecutionContext === "function" ? codeWorkbenchExecutionContext(user, repo, record.branch, taskId, "workbench.branch.merge", pathPolicy) : null;
   if (taskId && mergeContext && typeof codeTaskRecord === "function" && typeof codeExecutionContextNormalize === "function") {
     let mergeAuthorized;
-    try { mergeAuthorized = await codeTaskRecord(env, user, repo, taskId, { status: "authorizing", stage: "merge_authorized", branch: record.branch, execution_context: mergeContext, event: { type: "merge_authorized", branch: record.branch, paths: mergePaths, policy: pathPolicy } }); }
+    try { mergeAuthorized = await codeTaskRecord(env, user, repo, taskId, { status: "authorizing", stage: "pr_creation_authorized", branch: record.branch, execution_context: mergeContext, event: { type: "pr_creation_authorized", branch: record.branch, paths: mergePaths, policy: pathPolicy } }); }
     catch (_) { mergeAuthorized = null; }
     if (!mergeAuthorized) return { ok: false, status: 503, audit_failed: true, msg: "合并授权审计未能持久化，已拒绝执行 GitHub 合并。" };
   }
   if (!files.length) {
-    const deleted = await codeDeleteBranch(env, repo, record.branch);
+    const deleted = await codeDeleteBranch(env, repo, record.branch, user, taskId);
     if (!deleted.ok && deleted.status !== 404) return { ok: false, msg: "没有文件改动，但临时分支删除失败：" + deleted.msg };
     await env.KV.delete(key);
     return { ok: true, merged: false, no_changes: true, branch_deleted: true, reply: "没有待合并文件，已删除空临时分支。" };
@@ -1492,56 +1698,288 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   if (!branchHead.ok || !/^[0-9a-f]{40}$/i.test(expectedHeadSha)) {
     return { ok: false, msg: "读取临时分支当前版本失败：" + (branchHead.msg || "缺少有效 head SHA") };
   }
-  const merged = await codeMergeTempBranch(env, repo, record.branch, record.baseBranch, String(body.summary || "Workbench: merge " + record.project), previousSha, expectedHeadSha);
-  if (!merged.ok) return { ok: false, conflict: !!merged.conflict || merged.status === 409, files, msg: "合并失败，临时分支保留：" + merged.msg };
-  let commitSha = String(merged.data && merged.data.sha || "");
-  if (!commitSha) {
-    const after = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + record.baseBranch));
-    commitSha = String(after.data && after.data.object && after.data.object.sha || "");
+  const prTitle = String(body.summary || ("Workbench: " + manifest.objective)).trim().slice(0, 200) || ("Workbench: " + record.project);
+  const prBody = [
+    "## Workbench change",
+    "- Task: " + taskId,
+    "- Repository: " + repo,
+    "- Branch: " + record.branch,
+    "- Base: main @ " + previousSha,
+    "- Head: " + expectedHeadSha,
+    "- Objective: " + manifest.objective,
+    "- Allowed paths: " + files.join(", "),
+    "",
+    "This pull request was created by the protected Workbench Relay. It will not be merged until the repository owner explicitly approves it and the exact-head validation evidence is rechecked."
+  ].join("\\n");
+  const dispatchArgs = {
+    target_workflow: "workbench-github-write.yml",
+    target_ref: "main",
+    target_inputs: {
+      operation: "create_pr", repo, branch: record.branch, base_ref: "main",
+      expected_head_sha: expectedHeadSha, expected_base_sha: previousSha,
+      allowed_paths_json: JSON.stringify(manifest.allowed_paths),
+      pr_title: prTitle, pr_body: prBody,
+      message: "Workbench: create PR for " + record.branch
+    }
+  };
+  const requestId = await codeMcpRequestId(user, taskId, "dispatch_workflow", dispatchArgs);
+  const dispatched = await codeMcpCall(env, user, repo, taskId, "dispatch_workflow", dispatchArgs, {
+    internalWorkbench: true, requestId
+  });
+  if (!dispatched.ok) return { ok: false, status: dispatched.status || 502, conflict: !!dispatched.conflict || dispatched.status === 409 || dispatched.status === 422, files, msg: "创建 PR 的受控 Relay 调度失败；临时分支保留：" + (dispatched.msg || "MCP 调度失败") };
+  let prInfo = null;
+  try { prInfo = JSON.parse(String(dispatched.text || "{}").split("\n")[0] || "{}"); } catch {}
+  if (!prInfo || prInfo.status !== "completed" || prInfo.conclusion !== "success" ||
+      String(prInfo.commit_sha || "") !== expectedHeadSha || !/^[1-9][0-9]{0,8}$/.test(String(prInfo.pr_number || "")) ||
+      !/^https:\/\/github\.com\/tianxin1300\/openmanus-gateway\/pull\/[1-9][0-9]{0,8}$/.test(String(prInfo.pr_url || ""))) {
+    if (!prInfo || prInfo.status !== "completed") {
+      record.status = "pr_creation_pending";
+      record.pr_request_id = requestId; record.pr_head_sha = expectedHeadSha; record.pr_base_sha = previousSha;
+      record.updated_at = new Date().toISOString();
+      await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }).catch(() => null);
+      await codeTaskRecord(env, user, repo, taskId, {
+        status: "running", stage: "pr_creation_pending",
+        mcp_request: { request_id: requestId, task_id: taskId, repo, tool: "dispatch_workflow", target_workflow: "workbench-github-write.yml", target_ref: "main", target_inputs: dispatchArgs.target_inputs, status: "running" },
+        event: { type: "pr_creation_pending", request_id: requestId, branch: record.branch, head_sha: expectedHeadSha }
+      }).catch(() => null);
+      return { ok: true, pending: true, awaiting_approval: false, request_id: requestId, branch: record.branch, files, msg: "PR 创建已进入受控 Relay；目标 Job 尚未完成，分支与检查点已保留。" };
+    }
+    return { ok: false, status: 502, files, msg: "PR 创建目标 Job 未返回可核验的 PR 编号、URL 或精确 head SHA；临时分支保留。" };
   }
-  if (!commitSha) return { ok: false, merged: true, msg: "GitHub 已合并，但读取合并提交 SHA 失败；临时分支保留，需人工核对。" };
-  const history = await codeHistoryLoad(env, user, repo);
-  let checkpoint = null, checkpointError = "";
-  if (codeTaskId(record.task_id)) {
-    try { checkpoint = await codeTaskCheckpointSnapshot(env, user, repo, record.task_id, files); }
-    catch { checkpointError = "task_record_read_failed"; }
+  const prRead = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/pulls/" + prInfo.pr_number);
+  const prData = prRead.data || {};
+  if (!prRead.ok || prData.state !== "open" || String(prData.base && prData.base.ref || "") !== "main" ||
+      String(prData.head && prData.head.ref || "") !== record.branch || String(prData.head && prData.head.sha || "") !== expectedHeadSha) {
+    return { ok: false, status: 503, pr_created: true, pr_number: prInfo.pr_number, pr_url: prInfo.pr_url, files,
+      msg: "PR 已创建，但独立回读未能确认 open/main/branch/head SHA 完全匹配；没有执行合并。" };
   }
-  const row = { id: "workbench-" + Date.now().toString(36), task_id: record.task_id || "", kind: "commit", actor: String(user), repo, project: record.project, baseBranch: record.baseBranch, commit_sha: commitSha, previous_sha: previousSha, checkpoint, ...(checkpointError ? { checkpoint_status: "unavailable", checkpoint_error: checkpointError } : {}), at: new Date().toISOString(), summary: String(body.summary || "开发台推送"), files, preview_url: record.preview_url || "" };
-  try {
-    await codeHistorySave(env, user, [row, ...history]);
-  } catch (historyError) {
-    record.status = "merged_history_failed"; record.commit_sha = commitSha; record.history_row = row; record.updated_at = new Date().toISOString();
-    try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); } catch (_) {}
-    return { ok: false, merged: true, history_saved: false, branch_deleted: false, commit_sha: commitSha, files, msg: "GitHub 已合并，但历史记录保存失败；临时分支已保留，重试将先补写历史，不会再次合并：" + (historyError && historyError.message || "历史写入失败") };
-  }
-  let deleted;
-  try { deleted = await codeDeleteBranch(env, repo, record.branch); }
-  catch (cleanupError) { deleted = { ok: false, msg: cleanupError && cleanupError.message || "GitHub 清理请求异常" }; }
-  if (!deleted.ok && deleted.status !== 404) {
-    record.status = "merged_cleanup_failed"; record.commit_sha = commitSha; record.updated_at = new Date().toISOString();
-    try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); } catch (_) {}
-    return { ok: false, merged: true, branch_deleted: false, commit_sha: commitSha, files, msg: "已合并到 main，但删除临时分支失败：" + deleted.msg };
-  }
-  const taskStateSaved = await persistCommittedTaskState(commitSha);
-  if (!taskStateSaved) {
-    record.status = "merged_task_record_failed"; record.commit_sha = commitSha; record.task_state_error = "task_record_write_failed"; record.updated_at = new Date().toISOString();
-    try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); } catch (_) {}
-    return { ok: false, status: 503, merged: true, history_saved: true, branch_deleted: true, task_state_saved: false, commit_sha: commitSha, files,
-      msg: "GitHub 合并和历史记录已完成，但任务提交状态未能持久化；恢复记录已保留，请重试任务状态收敛。" };
-  }
-  try {
-    await env.KV.delete(key);
-  } catch (recordError) {
-    record.status = "merged_record_cleanup_failed"; record.commit_sha = commitSha; record.updated_at = new Date().toISOString();
-    try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); } catch (_) {}
-    return { ok: false, merged: true, branch_deleted: true, record_cleanup_failed: true, commit_sha: commitSha, files, msg: "临时分支已删除，但本地状态记录清理失败；可重试清理记录：" + (recordError && recordError.message || "KV 删除失败") };
-  }
-  return { ok: true, merged: true, branch_deleted: true, task_state_saved: true, commit_sha: commitSha, files, task_id: codeTaskId(record.task_id) || "", history_id: row.id, preview_url: row.preview_url, reply: "已合并到 " + record.baseBranch + "，临时分支已删除。" };
+  record.status = "awaiting_approval";
+  record.pr_number = Number(prInfo.pr_number);
+  record.pr_url = String(prData.html_url || prInfo.pr_url);
+  record.pr_head_sha = expectedHeadSha;
+  record.pr_base_sha = previousSha;
+  record.pr_files = files.slice();
+  record.approval_status = "pending";
+  record.pr_created_at = new Date().toISOString();
+  record.updated_at = record.pr_created_at;
+  try { await codeTaskRecord(env, user, repo, taskId, {
+    status: "awaiting_approval", stage: "awaiting_approval", branch: record.branch,
+    pr_number: record.pr_number, pr_url: record.pr_url, pr_head_sha: expectedHeadSha, pr_base_sha: previousSha,
+    mcp_request: null,
+    event: { type: "pull_request_created", request_id: requestId, pr_number: record.pr_number, pr_url: record.pr_url, head_sha: expectedHeadSha, base_sha: previousSha, files }
+  }); } catch { return { ok: false, status: 503, pr_created: true, pr_number: record.pr_number, pr_url: record.pr_url, msg: "PR 已创建，但任务审批状态未能持久化；禁止合并，请重试状态收敛。" }; }
+  try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); }
+  catch { return { ok: false, status: 503, pr_created: true, pr_number: record.pr_number, pr_url: record.pr_url, msg: "PR 已创建且任务审批状态已持久化，但分支审批记录写入失败；禁止合并。" }; }
+  return { ok: true, awaiting_approval: true, pr_number: record.pr_number, pr_url: record.pr_url, branch: record.branch,
+    head_sha: expectedHeadSha, base_sha: previousSha, files, task_id: taskId,
+    reply: "已创建 PR，当前状态为 awaiting_approval。只有仓库所有者显式批准并通过精确 SHA/验证证据复核后，才会合并 main。" };
 }
 async function codeWorkbenchBranchMerge(env, user, body = {}) {
   const repo = String(body.repo || "");
   if (!codeMergeConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "合并到主分支或重试合并清理，需要明确确认后才能执行。" };
   return codeWorkbenchWithLock(env, user, repo, "merge", () => codeWorkbenchBranchMergeUnlocked(env, user, body));
+}
+async function codeWorkbenchBranchApproveUnlocked(env, user, body = {}) {
+  const repo = String(body.repo || "").trim().toLowerCase();
+  const ownerError = codeOwnerGuard(env, user, "批准并合并 Workbench PR");
+  if (ownerError) return { ok: false, status: 403, msg: ownerError };
+  if (!repo || !codeRepoOk(env, repo) || !env.KV) return { ok: false, status: 400, msg: "项目仓库或 KV 配置不可用。" };
+  if (body.confirm_pr_merge !== true) return { ok: false, status: 409, confirmation_required: true, msg: "必须由仓库所有者明确确认批准并合并该 PR。" };
+  const key = codeWorkbenchBranchKey(user, repo);
+  let record;
+  try { record = await env.KV.get(key, "json"); }
+  catch { return { ok: false, status: 503, msg: "读取 PR 审批状态失败，拒绝合并。" }; }
+  if (!record || !record.pr_number || !record.pr_head_sha || !record.pr_base_sha) return { ok: false, status: 404, msg: "当前项目没有待批准的 Workbench PR。" };
+  const prNumber = Number(record.pr_number);
+  const taskId = codeTaskId(record.task_id);
+  if (!Number.isInteger(prNumber) || prNumber < 1 || !taskId ||
+      (body.pr_number != null && Number(body.pr_number) !== prNumber) ||
+      String(body.expected_head_sha || "") !== String(record.pr_head_sha)) {
+    return { ok: false, status: 409, conflict: true, msg: "PR 编号或用户确认的 expected_head_sha 与当前审批记录不一致。" };
+  }
+  let taskRecord;
+  try { taskRecord = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
+  catch { return { ok: false, status: 503, manifest_violation: true, msg: "读取 PR 任务 Manifest/检查点失败，拒绝合并。" }; }
+  const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+  const checkpoint = taskRecord && taskRecord.checkpoint;
+  if (!taskRecord || !manifest || !checkpoint || Number(checkpoint.version) !== 1 ||
+      String(taskRecord.owner_user || "") !== String(user) || String(taskRecord.repo || "").toLowerCase() !== repo ||
+      String(taskRecord.task_id || "") !== taskId || String(checkpoint.branch || "") !== String(record.branch || "") ||
+      String(checkpoint.base_ref || "") !== "main" || String(checkpoint.base_sha || "") !== String(record.baseCommit || "") ||
+      String(manifest.base_ref || "") !== "main" || !manifest.allowed_paths.length) {
+    return { ok: false, status: 403, manifest_violation: true, msg: "PR 审批记录与认证用户、仓库、任务 Manifest 或检查点不一致。" };
+  }
+  const prRead = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/pulls/" + prNumber);
+  if (!prRead.ok || !prRead.data) return { ok: false, status: prRead.status || 503, msg: "无法读取 PR 当前状态，拒绝批准合并。" };
+  const pr = prRead.data;
+  if (String(pr.head && pr.head.ref || "") !== String(record.branch) ||
+      String(pr.head && pr.head.sha || "") !== String(record.pr_head_sha) ||
+      String(pr.base && pr.base.ref || "") !== "main") {
+    return { ok: false, status: 409, conflict: true, msg: "PR 的 head branch/head SHA/base ref 已变化，拒绝使用过期批准。" };
+  }
+  const finishMerged = async (mergeSha, cleanupRetry = false) => {
+    const files = Array.isArray(record.pr_files) ? record.pr_files.slice() : [];
+    let history;
+    try { history = await codeHistoryLoad(env, user, repo); }
+    catch { return { ok: false, status: 503, merged: true, commit_sha: mergeSha, msg: "PR 已合并，但历史记录读取失败；恢复状态已保留。" }; }
+    const existing = history.find(item => item && item.commit_sha === mergeSha);
+    const row = record.history_row || {
+      id: "workbench-pr-" + Date.now().toString(36), task_id: taskId, kind: "commit", actor: String(user),
+      repo, project: record.project, baseBranch: "main", commit_sha: mergeSha, previous_sha: record.pr_base_sha,
+      checkpoint: checkpoint, at: new Date().toISOString(), summary: String(record.pr_title || manifest.objective || "Workbench PR merge"),
+      files, preview_url: record.preview_url || "", pr_number: prNumber, pr_url: record.pr_url || ""
+    };
+    if (!existing) {
+      try { await codeHistorySave(env, user, [row, ...history]); }
+      catch (historyError) {
+        record.status = "pr_merged_history_failed"; record.pr_merge_commit_sha = mergeSha; record.history_row = row; record.updated_at = new Date().toISOString();
+        await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }).catch(() => null);
+        return { ok: false, status: 503, merged: true, history_saved: false, commit_sha: mergeSha, pr_number: prNumber, pr_url: record.pr_url,
+          msg: "PR 已合并，但历史记录保存失败；临时分支保留，可安全重试历史补写：" + (historyError && historyError.message || "history write failed") };
+      }
+    }
+    record.status = "pr_merged_cleanup_pending";
+    record.pr_merge_commit_sha = mergeSha;
+    record.approval_status = "approved";
+    record.approved_by = String(user);
+    record.approved_at = record.approved_at || new Date().toISOString();
+    record.history_row = row;
+    record.updated_at = new Date().toISOString();
+    await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }).catch(() => null);
+    let deleted;
+    try { deleted = await codeDeleteBranch(env, repo, record.branch, user, taskId); }
+    catch (error) { deleted = { ok: false, status: 502, msg: error && error.message || "branch cleanup failed" }; }
+    if (!deleted.ok && deleted.status !== 404) {
+      record.status = "pr_merged_cleanup_pending";
+      record.cleanup_error = String(deleted.msg || "branch cleanup pending").slice(0, 240);
+      record.updated_at = new Date().toISOString();
+      await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }).catch(() => null);
+      return { ok: true, merged: true, cleanup_pending: true, branch_deleted: false, commit_sha: mergeSha, pr_number: prNumber, pr_url: record.pr_url,
+        msg: "PR 已合并；临时分支清理尚未完成，恢复记录已保留：" + record.cleanup_error };
+    }
+    let taskSaved = null;
+    try {
+      taskSaved = await codeTaskRecord(env, user, repo, taskId, {
+        status: "committed", stage: "committed", commit_sha: mergeSha, pr_merge_commit_sha: mergeSha,
+        pr_number: prNumber, pr_url: record.pr_url, approval_status: "approved", mcp_request: null,
+        event: { type: "pr_merged", approver: String(user), pr_number: prNumber, pr_url: record.pr_url, commit_sha: mergeSha, branch: record.branch }
+      });
+    } catch { taskSaved = null; }
+    if (!taskSaved) {
+      record.status = "pr_merged_task_record_failed"; record.updated_at = new Date().toISOString();
+      await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }).catch(() => null);
+      return { ok: false, status: 503, merged: true, branch_deleted: true, task_state_saved: false, commit_sha: mergeSha, pr_number: prNumber,
+        msg: "PR 已合并、临时分支已删除，但任务提交状态持久化失败；恢复记录已保留。" };
+    }
+    try { await env.KV.delete(key); }
+    catch {
+      record.status = "pr_merged_record_cleanup_failed"; record.updated_at = new Date().toISOString();
+      await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }).catch(() => null);
+      return { ok: false, status: 503, merged: true, branch_deleted: true, record_cleanup_failed: true, commit_sha: mergeSha, pr_number: prNumber,
+        msg: "PR 已合并且分支已删除，但审批记录清理失败；可重试清理。" };
+    }
+    return { ok: true, merged: true, branch_deleted: true, task_state_saved: true, cleanup_retry: cleanupRetry, commit_sha: mergeSha,
+      pr_number: prNumber, pr_url: record.pr_url, files, task_id: taskId, reply: "PR 已通过仓库所有者批准并合并，临时分支已删除。" };
+  };
+  if (pr.merged === true || ["pr_merged_history_failed", "pr_merged_cleanup_pending", "pr_merged_task_record_failed", "pr_merged_record_cleanup_failed"].includes(String(record.status || ""))) {
+    const mergeSha = String(pr.merge_commit_sha || record.pr_merge_commit_sha || "");
+    if (!/^[0-9a-f]{40}$/i.test(mergeSha) || (record.pr_merge_commit_sha && record.pr_merge_commit_sha !== mergeSha)) {
+      return { ok: false, status: 503, merged: true, msg: "PR 已合并但 merge commit SHA 无法与恢复记录匹配；拒绝重复执行。" };
+    }
+    return finishMerged(mergeSha, true);
+  }
+  if (!["awaiting_approval", "pr_merge_pending"].includes(String(record.status || "")) || pr.state !== "open" || pr.merged === true) {
+    return { ok: false, status: 409, msg: "PR 当前状态不允许执行首次批准合并。" };
+  }
+  const baseRef = await codeGhApi(env, codeGitRefUrl(repo, "heads/main"));
+  const baseSha = String(baseRef.data && baseRef.data.object && baseRef.data.object.sha || "");
+  if (!baseRef.ok || !/^[0-9a-f]{40}$/i.test(baseSha) || baseSha !== String(record.pr_base_sha)) {
+    return { ok: false, status: 409, conflict: true, base_advanced: true, msg: "main 在 PR 创建后已变化；旧批准失效，必须重新预览/验证并更新 PR。" };
+  }
+  const branchRef = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + record.branch));
+  const headSha = String(branchRef.data && branchRef.data.object && branchRef.data.object.sha || "");
+  if (!branchRef.ok || !/^[0-9a-f]{40}$/i.test(headSha) || headSha !== String(record.pr_head_sha)) {
+    return { ok: false, status: 409, conflict: true, msg: "PR 分支 HEAD 已变化；旧批准失效，必须重新验证。" };
+  }
+  const compare = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/compare/" + encodeURIComponent("main") + "..." + encodeURIComponent(record.branch));
+  if (!compare.ok) return { ok: false, status: compare.status || 503, msg: "重新核验 PR 文件范围失败，拒绝合并。" };
+  const changes = Array.isArray(compare.data && compare.data.files) ? compare.data.files : [];
+  const files = changes.map(change => String(change.filename || "")).filter(Boolean);
+  for (const change of changes) {
+    const path = String(change.filename || "");
+    const previousPath = String(change.previous_filename || "");
+    for (const candidate of [path, previousPath].filter(Boolean)) {
+      if (!codePathOk(candidate) || codePathProtected(candidate) || !codeTaskManifestAllowsPath(manifest, candidate)) {
+        return { ok: false, status: 403, manifest_violation: true, msg: "PR 文件超出任务 Manifest 或命中受保护路径，拒绝合并：" + candidate };
+      }
+    }
+  }
+  const mergePolicy = codeWorkbenchPolicyEvaluate({
+    operation: "workbench.branch.merge", user, repo, ref: record.branch, taskId, taskRecord, manifest, paths: files
+  });
+  if (!mergePolicy || !mergePolicy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝 PR 合并：" + (mergePolicy && mergePolicy.reason || "policy_unavailable") };
+  const context = codeWorkbenchExecutionContext(user, repo, record.branch, taskId, "workbench.branch.approve_merge", mergePolicy);
+  const approvedAt = new Date().toISOString();
+  const authorized = await codeTaskRecord(env, user, repo, taskId, {
+    status: "authorizing", stage: "pr_merge_authorized", execution_context: context,
+    approval: { approver: String(user), pr_number: prNumber, head_sha: headSha, base_sha: baseSha, approved_at: approvedAt },
+    event: { type: "pr_merge_authorized", approver: String(user), pr_number: prNumber, head_sha: headSha, base_sha: baseSha, paths: files, policy: mergePolicy }
+  });
+  if (!authorized) return { ok: false, status: 503, audit_failed: true, msg: "PR 所有者批准审计未能持久化；未发起合并。" };
+  const prior = taskRecord.mcp_request && taskRecord.mcp_request.target_inputs &&
+    taskRecord.mcp_request.target_inputs.operation === "merge_pr" ? taskRecord.mcp_request : null;
+  const dispatchArgs = prior
+    ? { target_workflow: prior.target_workflow, target_ref: prior.target_ref || "main", target_inputs: prior.target_inputs }
+    : {
+        target_workflow: "workbench-github-write.yml", target_ref: "main",
+        target_inputs: {
+          operation: "merge_pr", repo, branch: record.branch, base_ref: "main",
+          expected_head_sha: headSha, expected_base_sha: baseSha,
+          allowed_paths_json: JSON.stringify(manifest.allowed_paths),
+          pr_number: String(prNumber), approver: String(user), confirm_main_write: "yes",
+          message: "Workbench: owner-approved merge PR #" + prNumber
+        }
+      };
+  const requestId = prior && prior.request_id || await codeMcpRequestId(user, taskId, "dispatch_workflow", dispatchArgs);
+  const dispatched = await codeMcpCall(env, user, repo, taskId, "dispatch_workflow", dispatchArgs, {
+    internalWorkbench: true, confirmed: true, requestId, reconcile: !!prior
+  });
+  if (!dispatched.ok) return { ok: false, status: dispatched.status || 502, conflict: !!dispatched.conflict || dispatched.status === 409 || dispatched.status === 422, msg: "所有者批准已审计，但受控 PR 合并 Relay 调度失败；PR 保持未合并：" + (dispatched.msg || "MCP 调度失败") };
+  let mergeInfo = null;
+  try { mergeInfo = JSON.parse(String(dispatched.text || "{}").split("\n")[0] || "{}"); } catch {}
+  if (!mergeInfo || mergeInfo.status !== "completed" || mergeInfo.conclusion !== "success" ||
+      mergeInfo.merged !== true || !/^[0-9a-f]{40}$/i.test(String(mergeInfo.commit_sha || ""))) {
+    if (!mergeInfo || mergeInfo.status !== "completed") {
+      record.status = "pr_merge_pending"; record.approval_status = "approved_pending";
+      record.approved_by = String(user); record.approved_at = approvedAt; record.updated_at = new Date().toISOString();
+      await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }).catch(() => null);
+      await codeTaskRecord(env, user, repo, taskId, {
+        status: "authorizing", stage: "pr_merge_pending",
+        mcp_request: { request_id: requestId, task_id: taskId, repo, tool: "dispatch_workflow", target_workflow: "workbench-github-write.yml", target_ref: "main", target_inputs: dispatchArgs.target_inputs, status: "running" },
+        event: { type: "pr_merge_pending", request_id: requestId, pr_number: prNumber, head_sha: headSha, base_sha: baseSha }
+      }).catch(() => null);
+      return { ok: true, pending: true, merged: false, request_id: requestId, pr_number: prNumber, pr_url: record.pr_url,
+        msg: "所有者批准已记录；PR 合并目标 Job 尚未完成，禁止重复点击或重复 dispatch。" };
+    }
+    return { ok: false, status: 502, msg: "PR 合并目标 Job 未返回成功、merged=true 和完整 merge commit SHA；没有报告合并成功。" };
+  }
+  const mergedRead = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/pulls/" + prNumber);
+  const mergedPr = mergedRead.data || {};
+  if (!mergedRead.ok || mergedPr.merged !== true || String(mergedPr.merge_commit_sha || "") !== String(mergeInfo.commit_sha)) {
+    return { ok: false, status: 503, merged: true, pr_number: prNumber, commit_sha: mergeInfo.commit_sha,
+      msg: "Relay 报告 PR 合并成功，但独立 GitHub 回读尚未确认 merged/merge_commit_sha；保留恢复记录。" };
+  }
+  record.pr_merge_commit_sha = String(mergeInfo.commit_sha);
+  record.approved_by = String(user);
+  record.approved_at = approvedAt;
+  record.pr_files = files;
+  return finishMerged(record.pr_merge_commit_sha);
+}
+
+async function codeWorkbenchBranchApprove(env, user, body = {}) {
+  const repo = String(body.repo || "");
+  if (body.confirm_pr_merge !== true) return { ok: false, status: 409, confirmation_required: true, msg: "必须明确确认批准并合并 PR。" };
+  return codeWorkbenchWithLock(env, user, repo, "merge", () => codeWorkbenchBranchApproveUnlocked(env, user, body));
 }
 async function codeCompleteSuggestion(env, user, body = {}) {
   const repo = String(body.repo || "").trim().toLowerCase();
@@ -1678,6 +2116,7 @@ async function codeRollbackUnlocked(env, user, body) {
   if (!item || !item.previous_sha) return { ok: false, msg: "没有可回滚的上一版本" };
   const targetRepo = String(item.repo || "").trim().toLowerCase(), base = codeVerifyRef(item.baseBranch || "main");
   if (!targetRepo || targetRepo !== String(repo).trim().toLowerCase() || !codeRepoOk(env, targetRepo) || !base) return { ok: false, msg: "回滚目标不合法" };
+  if (base === "main") return { ok: false, status: 403, direct_main_write_denied: true, msg: "Workbench 禁止通过 Git Data API 直接回滚 main；必须创建 PR 并等待仓库所有者批准。" };
   const guard = codePushGuard(env, user, targetRepo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
 
   // 回滚不移动/重写历史指针：用目标旧版本的 tree 创建一个以当前 HEAD 为父提交的新 commit。
@@ -3229,13 +3668,42 @@ async function codeMemoryManage(env, user, repo, method, body = {}) {
     return { ok: true, memories: next.slice(0, 20) };
   } catch { return { ok: false, status: 503, msg: "保存项目记忆失败" }; }
 }
-async function codeUpdateFile(env, repo, path, text, message, branch, sha) {   // = MCP update_file（文件不存在就新建）
-  const access = await codeRepoReadAccess(env, env.__codeGithubUser, repo);
-  if (!access.ok) return { ok: false, status: access.status || 403, msg: access.msg || "GitHub App 未授权此仓库" };
+async function codeUpdateFile(env, repo, path, text, message, branch, sha, userValue, taskIdValue) {
+  const principal = String(userValue || env.__codeGithubUser || "").trim();
   if (!codeRepoOk(env, repo)) return { ok: false, msg: "仓库标识不合法" };
   if (!codePathOk(path) || codePathProtected(path)) return { ok: false, status: 403, msg: "文件路径不合法或属于受保护文件" };
   const safeBranch = codeVerifyRef(branch);
   if (!safeBranch) return { ok: false, msg: "GitHub 文件写入分支不合法" };
+  if (String(repo).trim().toLowerCase() === "tianxin1300/openmanus-gateway") {
+    const taskId = codeTaskId(taskIdValue);
+    if (!principal || !taskId) return { ok: false, status: 403, msg: "Gateway Relay 写入缺少已认证用户或 task_id，已拒绝直写回退。" };
+    const saved = await codeMcpCall(env, principal, repo, taskId, "update_file", {
+      repo, path, branch: safeBranch, content: String(text), message: String(message || "Workbench update").slice(0, 500)
+    }, { expectedBlobSha: String(sha || "") });
+    if (!saved.ok) return { ok: false, status: saved.status || 502, msg: saved.msg || "受控 Relay update_file 失败", request_id: saved.request_id || "" };
+    const firstLine = String(saved.text || "").split("\n")[0].trim();
+    const committed = /^Update committed: ([0-9a-f]{40})$/i.exec(firstLine);
+    if (committed) return { ok: true, commit_sha: committed[1], request_id: saved.request_id || "", url: "" };
+    const pending = /^Update pending:/i.test(firstLine) || saved.pending === true || saved.status === 202;
+    if (pending) {
+      await codeTaskRecord(env, principal, repo, taskId, {
+        status: "running", stage: "mcp_update_pending",
+        mcp_request: {
+          request_id: saved.request_id, task_id: taskId, repo, tool: "update_file",
+          args: { repo, path, branch: safeBranch, content: String(text), message: String(message || "Workbench update").slice(0, 500) },
+          expected_head_sha: saved.expected_head_sha || "", expected_blob_sha: saved.expected_blob_sha || "",
+          status: "running"
+        },
+        event: { type: "mcp_update_pending", request_id: saved.request_id, path, branch: safeBranch }
+      }).catch(() => null);
+    }
+    return {
+      ok: false, status: pending ? 202 : 502, pending, request_id: saved.request_id || "",
+      msg: String(firstLine || "Relay 未返回可核验的提交证据").slice(0, 300)
+    };
+  }
+  const access = await codeRepoReadAccess(env, principal, repo);
+  if (!access.ok) return { ok: false, status: access.status || 403, msg: access.msg || "GitHub App 未授权此仓库" };
   const bytes = new TextEncoder().encode(text); let s = "";
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   const body = { message, content: btoa(s), branch: safeBranch }; if (sha) body.sha = sha;
@@ -3374,6 +3842,92 @@ function codeEditProposalNormalize(reply) {
   if (normalized.some(edit => !edit.path || !codePathOk(edit.path) || codePathProtected(edit.path) || !edit.old.trim())) return null;
   return { schema_version: 1, edits: normalized };
 }
+
+function codePatchDiffOperations(oldLines, newLines) {
+  const n = oldLines.length, m = newLines.length, max = n + m, distanceLimit = Math.min(max, 1000);
+  let v = new Map([[1, 0]]); const trace = [];
+  for (let distance = 0; distance <= distanceLimit; distance++) {
+    trace.push(new Map(v));
+    for (let k = -distance; k <= distance; k += 2) {
+      let x = k === -distance || (k !== distance && (v.get(k - 1) ?? -1) < (v.get(k + 1) ?? -1)) ? (v.get(k + 1) ?? 0) : (v.get(k - 1) ?? 0) + 1;
+      let y = x - k;
+      while (x < n && y < m && oldLines[x] === newLines[y]) { x++; y++; }
+      v.set(k, x);
+      if (x >= n && y >= m) {
+        const operations = []; let oldIndex = n, newIndex = m;
+        for (let depth = distance; depth > 0; depth--) {
+          const previous = trace[depth], diagonal = oldIndex - newIndex;
+          const previousDiagonal = diagonal === -depth || (diagonal !== depth && (previous.get(diagonal - 1) ?? -1) < (previous.get(diagonal + 1) ?? -1)) ? diagonal + 1 : diagonal - 1;
+          const previousX = previous.get(previousDiagonal) ?? 0, previousY = previousX - previousDiagonal;
+          while (oldIndex > previousX && newIndex > previousY) { operations.push({ type: " ", line: oldLines[oldIndex - 1] }); oldIndex--; newIndex--; }
+          if (oldIndex === previousX) { operations.push({ type: "+", line: newLines[newIndex - 1] }); newIndex--; }
+          else { operations.push({ type: "-", line: oldLines[oldIndex - 1] }); oldIndex--; }
+        }
+        while (oldIndex > 0 && newIndex > 0) { operations.push({ type: " ", line: oldLines[oldIndex - 1] }); oldIndex--; newIndex--; }
+        while (oldIndex > 0) operations.push({ type: "-", line: oldLines[--oldIndex] });
+        while (newIndex > 0) operations.push({ type: "+", line: newLines[--newIndex] });
+        return operations.reverse();
+      }
+    }
+  }
+  throw new Error("patch complexity exceeds the safe generation limit");
+}
+function codeUnifiedPatch(path, beforeValue, afterValue) {
+  const name = String(path || "");
+  if (!name || name.startsWith("/") || name.split("/").some(part => !part || part === "." || part === "..") ||
+      /[\r\n\0]/.test(name)) return null;
+  const oldText = String(beforeValue == null ? "" : beforeValue);
+  const newText = String(afterValue == null ? "" : afterValue);
+  if (oldText === newText) return "";
+  if (oldText.includes("\r") || newText.includes("\r") || !oldText.endsWith("\n") || !newText.endsWith("\n")) return null;
+  const oldLines = oldText.slice(0, -1).split("\n");
+  const newLines = newText.slice(0, -1).split("\n");
+  if (oldLines.length > 30000 || newLines.length > 30000) return null;
+  let operations;
+  try { operations = codePatchDiffOperations(oldLines, newLines); }
+  catch { return null; }
+  const changed = [];
+  for (let i = 0; i < operations.length; i++) if (operations[i].type !== " ") changed.push(i);
+  if (!changed.length) return "";
+  const groups = [];
+  for (const index of changed) {
+    const start = Math.max(0, index - 3), end = Math.min(operations.length, index + 4), last = groups[groups.length - 1];
+    if (last && start <= last.end) last.end = Math.max(last.end, end); else groups.push({ start, end });
+  }
+  let oldBefore = 0, newBefore = 0, previousEnd = 0;
+  const hunks = [];
+  for (const group of groups) {
+    for (let i = previousEnd; i < group.start; i++) {
+      if (operations[i].type !== "+") oldBefore++;
+      if (operations[i].type !== "-") newBefore++;
+    }
+    let oldCount = 0, newCount = 0;
+    for (let i = group.start; i < group.end; i++) {
+      if (operations[i].type !== "+") oldCount++;
+      if (operations[i].type !== "-") newCount++;
+    }
+    hunks.push("@@ -" + (oldCount ? oldBefore + 1 : oldBefore) + "," + oldCount +
+      " +" + (newCount ? newBefore + 1 : newBefore) + "," + newCount + " @@");
+    for (let i = group.start; i < group.end; i++) hunks.push(operations[i].type + operations[i].line);
+    for (let i = group.start; i < group.end; i++) {
+      if (operations[i].type !== "+") oldBefore++;
+      if (operations[i].type !== "-") newBefore++;
+    }
+    previousEnd = group.end;
+  }
+  const patch = "diff --git a/" + name + " b/" + name + "\n--- a/" + name + "\n+++ b/" + name + "\n" + hunks.join("\n") + "\n";
+  if (new TextEncoder().encode(patch).length > 37500) return null;
+  return patch;
+}
+function codeMcpBase64(value) {
+  const bytes = new TextEncoder().encode(String(value || ""));
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
 function codeApply(files, edits) {   // 在完整文件上逐块替换；SEARCH 必须找得到且唯一，否则这一块算失败
   const out = { ...files }, errs = [], done = [], paths = Object.keys(out);
   edits.forEach((ed, i) => {
@@ -3444,7 +3998,7 @@ async function codePendingLoad(env, user, repo, options = {}) {
       // A read-only ACL must never turn a status read into branch deletion or KV cleanup.
       if (options.allowExpiryCleanup === false) return null;
       if (p.repo && p.branch) {
-        const removed = await codeDeleteBranch(env, p.repo, p.branch);
+        const removed = await codeDeleteBranch(env, p.repo, p.branch, user, p.task_id);
         if (!removed.ok && removed.status !== 404) return p;
       }
       await env.KV.delete(key).catch(() => {});
@@ -3457,7 +4011,7 @@ async function codePendingLoad(env, user, repo, options = {}) {
 async function codePendingCreate(env, user, repo, pending) {
   const scopeRepo = codePendingRepo(env, repo);
   if (!scopeRepo || String(pending && pending.repo || "").toLowerCase() !== scopeRepo) return { ok: false, msg: "待处理修改的仓库与当前白名单项目不一致，已拒绝创建" };
-  const d = await codeClaimCall(env, user, scopeRepo, "create", { pending });
+  const d = await codeClaimCall(env, user, scopeRepo, "create", { pending: { ...pending, owner_user: String(user) } });
   if (d.ok) return d;
   return d.configured === false && env.KV ? { ok: false, msg: "必须先部署 CODE_CLAIMS Durable Object，拒绝使用 KV 模拟锁" } : d;
 }
@@ -3517,7 +4071,7 @@ async function codePendingDiscard(env, user, repo, pending, internalAutoDebug = 
   const locked = await codeClaimCall(env, user, scopeRepo, "discard", { pending_id: pendingId, version });
   if (!locked.ok) return { ok: false, status: locked.status || 409, cleared: false, msg: locked.msg || "待处理操作正在执行", reply: locked.msg || "这项修改正在执行接受操作，未被清除。" };
   let branch = { ok: true, skipped: true };
-  if (p.repo && p.branch) branch = await codeDeleteBranch(env, p.repo, p.branch);
+  if (p.repo && p.branch) branch = await codeDeleteBranch(env, p.repo, p.branch, user, p.task_id);
   const branchGone = !!(branch && branch.status === 404);
   if (p.repo && p.branch && !branch.ok && !branchGone) {
     await codeClaimCall(env, user, scopeRepo, "discard-release", { pending_id: pendingId, version }).catch(() => {});
@@ -3600,7 +4154,7 @@ async function codePendingSweep(env) {
     }
     if (!policy || !policy.ok) { failed++; continue; }
     let removed;
-    try { removed = await codeDeleteBranch({ ...env, __codeGithubUser: user }, scopeRepo, branchName); }
+    try { removed = await codeDeleteBranch({ ...env, __codeGithubUser: user }, scopeRepo, branchName, user, taskId); }
     catch (error) { removed = { ok: false, msg: error && error.message || String(error) }; }
     if (!removed.ok && removed.status !== 404) { failed++; continue; }
     try { await env.KV.delete(name); count++; }
@@ -3735,7 +4289,7 @@ async function codeAutoDebugRepair(env, user, pending) {
       return { ok: false, status: 403, manifest_violation: true, msg: "自动修复提案超出任务锁定路径，已在 GitHub 写入前拒绝。" };
     }
     for (const path of changedPaths) {
-      const saved = await codeUpdateFile(env, repo, path, applied.out[path], "OpenManus auto-debug repair " + Number(auto.attempts || 0), branch, shas[path]);
+      const saved = await codeUpdateFile(env, repo, path, applied.out[path], "OpenManus auto-debug repair " + Number(auto.attempts || 0), branch, shas[path], user, scopedTaskId);
       if (!saved.ok) return { ok: false, msg: "自动修复写入临时分支失败：" + path + "：" + saved.msg };
     }
     const ref = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + branch));
@@ -4359,16 +4913,36 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     searchCitations = audit.citations;
   }
   if (!good.length) return { ok: false, reply: "❌ 这次没能生成可用的修改：" + (res.errs.map((e) => e.msg).join("；") || "模型没有给出修改块") + "。" + (searchCitations ? "\\n\\n搜索来源：\\n" + searchCitations : "") + "换个说法再试一次。" };
-  const final = codeApply(files, good), summary = req.replace(/\s+/g, " ").slice(0, 60);
+  let final = codeApply(files, good);
+  const changedPaths = new Set(final.done.map(item => String(item.path || "")).filter(path =>
+    !Object.prototype.hasOwnProperty.call(files, path) ||
+    String(files[path] == null ? "" : files[path]) !== String(final.out[path] == null ? "" : final.out[path])));
+  if (!changedPaths.size) {
+    try {
+      const saved = await codeTaskRecord(env, user, scopeRepo, taskId, {
+        status: "completed", stage: "no_changes",
+        event: { type: "no_changes", paths: final.done.map(item => String(item.path || "")) }
+      });
+      if (!saved) throw new Error("no-change task result was not persisted");
+    } catch {
+      return { ok: false, status: 503, task_id: taskId, reply: "❌ 没有变更的结果无法持久化；未创建临时分支。" };
+    }
+    return { ok: true, no_changes: true, task_id: taskId, reply: "本次输出与仓库当前文件一致，没有实际改动；未创建临时分支或待审核内容。" };
+  }
+  good = good.filter(item => changedPaths.has(String(item.path || "")));
+  final = codeApply(files, good);
+  const summary = req.replace(/\s+/g, " ").slice(0, 60);
   const manifestPaths = new Set(taskManifest.allowed_paths);
   if (final.done.some(item => !manifestPaths.has(String(item.path || "")))) {
     await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "manifest_path_violation", event: { type: "manifest_path_violation", paths: final.done.map(item => item.path).filter(path => !manifestPaths.has(String(path || ""))) } }).catch(() => null);
     return { ok: false, task_id: taskId, reply: "❌ 模型修改超出不可变任务范围，已拒绝创建临时分支或写入。" };
   }
   const warn = [...new Set(final.done.map((d) => d.path))].flatMap((p) => codeBalanceWarn(files[p], final.out[p]).map((w) => p + " 的 " + w + " 数量和原来不一致"));
-  const temp = await codeCreateTempBranch(env, proj.repo, proj.repo.split("/").pop(), branch);
-  if (!temp.ok) return { ok: false, reply: "❌ 不能为「" + tag + "」创建独立临时分支：" + temp.msg };
   const checkpointFiles = Object.fromEntries([...new Set(final.done.map((d) => d.path))].map((path) => [path, { base_blob_sha: baseSha[path] || null }]));
+  const temp = await codeCreateTempBranch(env, proj.repo, proj.repo.split("/").pop(), branch, {
+    user, taskId, manifest: taskManifest, checkpointFiles, stage: "chat_branch_creation_pending"
+  });
+  if (!temp.ok) return { ok: !!temp.pending, pending: !!temp.pending, task_id: taskId, request_id: temp.request_id || "", branch: temp.branch || "", reply: temp.pending ? "临时分支创建已进入受控 Relay，目标 Job 仍在运行；请保留当前任务，不要重复发起。" : "❌ 不能为「" + tag + "」创建独立临时分支：" + temp.msg };
   let checkpointRecord = null;
   try {
     checkpointRecord = await codeTaskRecord(env, user, scopeRepo, taskId, {
@@ -4378,7 +4952,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     });
     if (!checkpointRecord || !checkpointRecord.checkpoint) throw new Error("任务检查点未能持久化");
   } catch (checkpointError) {
-    const removed = await codeDeleteBranch(env, proj.repo, temp.branch).catch(() => ({ ok: false }));
+    const removed = await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId).catch(() => ({ ok: false }));
     return { ok: false, task_id: taskId, checkpoint_failed: true, branch_deleted: !!removed.ok, reply: "❌ 任务检查点保存失败，已停止暂存和后续写入" + (removed.ok ? "并清理临时分支。" : "；临时分支清理也未确认，请人工核对。") };
   }
   const pendingId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + "-" + Math.random().toString(36).slice(2));
@@ -4389,40 +4963,114 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       taskRecord: checkpointRecord, manifest: taskManifest, paths: [path]
     });
     if (!writePolicy.ok) {
-      await codeDeleteBranch(env, proj.repo, temp.branch);
+      await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId);
       await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "write_policy_denied", event: { type: "write_policy_denied", path, reason: writePolicy.reason } }).catch(() => null);
       return { ok: false, task_id: taskId, manifest_violation: true, reply: "❌ 统一策略拒绝写入临时分支：" + writePolicy.reason + "；临时分支已清理。" };
     }
     const current = await codeGetFile(env, proj.repo, path, temp.branch, user);
     if (!current.ok || !current.exists) {
-      await codeDeleteBranch(env, proj.repo, temp.branch);
+      await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId);
       await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "checkpoint_file_missing", event: { type: "checkpoint_file_missing", path } }).catch(() => null);
       return { ok: false, task_id: taskId, reply: "❌ 临时分支暂存失败，无法读取 " + path + "；临时分支已清理。" };
     }
     const expectedBlob = checkpointFiles[path] && checkpointFiles[path].base_blob_sha;
     if (!expectedBlob || current.sha !== expectedBlob) {
-      await codeDeleteBranch(env, proj.repo, temp.branch);
+      await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId);
       await codeTaskRecord(env, user, scopeRepo, taskId, {
         status: "failure", stage: "checkpoint_conflict",
         event: { type: "checkpoint_conflict", path, expected_blob_sha: expectedBlob || "", actual_blob_sha: current.sha || "" }
       }).catch(() => null);
       return { ok: false, task_id: taskId, conflict: true, reply: "❌ 仓库文件在任务分析后发生变化（" + path + "），与不可变检查点不一致；已清理临时分支，避免覆盖新改动。" };
     }
-    const staged = await codeUpdateFile(env, proj.repo, path, final.out[path], "OpenManus preview: " + summary, temp.branch, current.sha);
-    if (!staged.ok) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, reply: "❌ 临时分支暂存失败：" + path + "：" + staged.msg + "；临时分支已清理。" }; }
+    if (proj.repo !== "tianxin1300/openmanus-gateway") {
+      const staged = await codeUpdateFile(env, proj.repo, path, final.out[path], "OpenManus preview: " + summary, temp.branch, current.sha, user, taskId);
+      if (!staged.ok) { await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId); return { ok: false, reply: "❌ 临时分支暂存失败：" + path + "：" + staged.msg + "；临时分支已清理。" }; }
+      continue;
+    }
+    if (!current.exists || !String(current.text || "").endsWith("\n") || /\r/.test(String(current.text || ""))) {
+      const staged = await codeUpdateFile(env, proj.repo, path, final.out[path], "OpenManus preview: " + summary, temp.branch, current.sha, user, taskId);
+      if (!staged.ok && staged.pending) {
+        return { ok: true, pending: true, task_id: taskId, request_id: staged.request_id, branch: temp.branch,
+          reply: "该文件需要通过受控 update_file Relay 创建或规范化，目标 Job 仍在运行；当前没有报告提交成功。" };
+      }
+      if (!staged.ok) { await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId); return { ok: false, task_id: taskId, reply: "❌ 文件创建/兼容写入 Relay 失败：" + path + "：" + staged.msg + "；临时分支已清理。" }; }
+      continue;
+    }
+    const patch = codeUnifiedPatch(path, current.text, final.out[path]);
+    if (!patch) {
+      await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId);
+      return { ok: false, task_id: taskId, reply: "❌ 无法为 " + path + " 安全生成统一补丁（文件必须使用 LF 且以换行结束）；未写入，临时分支已清理。" };
+    }
+    const patchB64 = codeMcpBase64(patch);
+    if (!patchB64 || patchB64.length > 50000) {
+      await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId);
+      return { ok: false, task_id: taskId, reply: "❌ " + path + " 的补丁超过现有 Relay 输入上限；未改用直写绕过，临时分支已清理。" };
+    }
+    const dispatchArgs = {
+      target_workflow: "workbench-github-write.yml",
+      target_ref: "main",
+      target_inputs: {
+        operation: "patch_file", repo: proj.repo, branch: temp.branch, base_ref: temp.base,
+        path, patch_b64: patchB64, message: "OpenManus preview: " + summary,
+        expected_blob_sha: expectedBlob,
+        allowed_paths_json: JSON.stringify(taskManifest.allowed_paths)
+      }
+    };
+    const requestId = await codeMcpRequestId(user, taskId, "dispatch_workflow", dispatchArgs);
+    let completedPatch = null, lastPatch = null, patchShaContext = { expected_head_sha: "", expected_blob_sha: "" };
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const dispatched = await codeMcpCall(env, user, proj.repo, taskId, "dispatch_workflow", dispatchArgs, {
+        internalWorkbench: true, requestId, reconcile: attempt > 0
+      });
+      patchShaContext = { expected_head_sha: String(dispatched.expected_head_sha || ""), expected_blob_sha: String(dispatched.expected_blob_sha || "") };
+      if (!dispatched.ok) {
+        await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId);
+        return { ok: false, task_id: taskId, reply: "❌ patch_file Relay 写入失败：" + (dispatched.msg || "MCP 调度失败") + "；临时分支已清理。" };
+      }
+      try { lastPatch = JSON.parse(String(dispatched.text || "{}").split("\n")[0] || "{}"); } catch { lastPatch = null; }
+      const commitSha = String(lastPatch && lastPatch.commit_sha || "");
+      if (lastPatch && lastPatch.status === "completed" && lastPatch.conclusion === "success" && /^[0-9a-f]{40}$/i.test(commitSha)) {
+        completedPatch = lastPatch;
+        break;
+      }
+      if (lastPatch && lastPatch.status === "completed" && lastPatch.conclusion === "success" && !/^[0-9a-f]{40}$/i.test(commitSha)) {
+        await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId);
+        return { ok: false, task_id: taskId, request_id: requestId, reply: "❌ patch_file Job 虽返回 success，但缺少可核验 commit SHA / artifact 证据；按失败处理，临时分支已清理。" };
+      }
+      if (lastPatch && lastPatch.status === "completed" && lastPatch.conclusion && lastPatch.conclusion !== "success") {
+        await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId);
+        return { ok: false, task_id: taskId, request_id: requestId, reply: "❌ patch_file Relay 目标 Job 失败：" + lastPatch.conclusion + "；临时分支已清理。" };
+      }
+      if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 900));
+    }
+    if (!completedPatch) {
+      await codeTaskRecord(env, user, scopeRepo, taskId, {
+        status: "running", stage: "patch_file_pending", branch: temp.branch, mcp_request_id: requestId,
+        mcp_request: {
+          request_id: requestId, task_id: taskId, repo: proj.repo, tool: "dispatch_workflow",
+          target_workflow: "workbench-github-write.yml", target_ref: "main",
+          target_inputs: dispatchArgs.target_inputs, status: "running"
+        },
+        event: { type: "patch_file_pending", request_id: requestId, path, relay_run_id: lastPatch && lastPatch.run_id || "", target_run_id: lastPatch && lastPatch.target_run_id || "" }
+      }).catch(() => null);
+      return {
+        ok: true, pending: true, task_id: taskId, request_id: requestId, branch: temp.branch,
+        reply: "patch_file 已通过受保护 Relay 接受，目标 Job 仍在运行；当前没有报告提交成功。请保留任务，不要重复创建写入。"
+      };
+    }
   }
   const autoDebugEnabled = proj.repo === "tianxin1300/openmanus-gateway";
   let autoDebug = null, pendingStatus = "awaiting_approval";
   if (autoDebugEnabled) {
     const branchHead = await codeGhApi(env, codeGitRefUrl(proj.repo, "heads/" + temp.branch));
     const headSha = String(branchHead.data && branchHead.data.object && branchHead.data.object.sha || "");
-    if (!branchHead.ok || !/^[0-9a-f]{40}$/i.test(headSha)) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, reply: "❌ 无法确认临时分支提交 SHA，已清理本次临时分支。" }; }
+    if (!branchHead.ok || !/^[0-9a-f]{40}$/i.test(headSha)) { await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId); return { ok: false, reply: "❌ 无法确认临时分支提交 SHA，已清理本次临时分支。" }; }
     const verifyRequestId = "verify-" + pendingId.replace(/[^A-Za-z0-9._-]/g, "").slice(0, 80);
     const verifyDispatch = await codeGhApi(env, "https://api.github.com/repos/" + proj.repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW + "/dispatches", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ref: temp.branch, inputs: { request_id: verifyRequestId, ref: temp.branch } })
     });
-    if (!verifyDispatch.ok) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, reply: "❌ 自动验证工作流未能启动，本次临时分支已清理：" + verifyDispatch.msg }; }
+    if (!verifyDispatch.ok) { await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId); return { ok: false, reply: "❌ 自动验证工作流未能启动，本次临时分支已清理：" + verifyDispatch.msg }; }
     pendingStatus = "verifying";
     autoDebug = { status: "verifying", attempts: 0, max_attempts: 2, request_id: verifyRequestId, workflow: CODE_VERIFY_WORKFLOW, head_sha: headSha, run_id: "", run_url: "", error_lines: [], failed_step: "", started_at: Date.now(), repair_started_at: 0 };
   } else {
@@ -4436,7 +5084,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     baseSha, summary, warn, at: Date.now(), updatedAt: Date.now(), created_at: Date.now()
   };
   const created = await codePendingCreate(env, user, scopeRepo, pending);
-  if (!created.ok) { await codeDeleteBranch(env, proj.repo, temp.branch); await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "pending_create_failed", event: { type: "pending_create_failed", error: created.msg || "" } }); return { ok: false, task_id: taskId, pending: !!created.pending, reply: created.msg || "已有待推送修改，请先处理完成" }; }
+  if (!created.ok) { await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId); await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "pending_create_failed", event: { type: "pending_create_failed", error: created.msg || "" } }); return { ok: false, task_id: taskId, pending: !!created.pending, reply: created.msg || "已有待推送修改，请先处理完成" }; }
   await codeTaskRecord(env, user, scopeRepo, taskId, { status: pendingStatus, stage: "awaiting_review", pending_id: pendingId, branch: temp.branch, model, event: { type: "changes_staged", pending_id: pendingId, branch: temp.branch } });
   const explain = String(last).replace(new RegExp(CODE_BLOCK_RE.source, "g"), "").replace(/```[^\n]*\n?/g, "").trim() + (searchCitations ? "\\n\\n搜索来源：\\n" + searchCitations : "");
   const tail = (warn.length ? "\n\n⚠️ " + warn.join("；") + "（可能是括号写漏了，推之前请留意）" : "") + (res.errs.length ? "\n\n⚠️ 另有 " + res.errs.length + " 处没能应用，已跳过。" : "");
@@ -4485,12 +5133,12 @@ async function codeConfirm(env, user, yes, input = {}) {
     const discardPolicy = codeWorkbenchPolicyEvaluate({ operation: "workbench.confirm.discard", user, repo: scopeRepo, ref: pending.branch, taskId: discardTaskId, taskRecord: discardTaskRecord, manifest: discardManifest, paths: pending.edits.map(edit => String(edit.path || "")) });
     if (!discardPolicy.ok) return await finish("failed", { ok: false, pending: true, manifest_violation: true, reply: "统一策略拒绝丢弃待处理任务：" + discardPolicy.reason }, pending.edits);
     // v108：丢弃 = 删临时分支（尽力而为，删失败也不把记录留着卡死）→ 一定清掉待处理记录。
-    const removed = await codeDeleteBranch(env, pend.repo, pend.branch);
+    const removed = await codeDeleteBranch(env, pend.repo, pend.branch, user, taskId);
     const note = removed.ok ? "临时分支已删除" : removed.status === 404 ? "临时分支本来就不存在" : "⚠️ 临时分支删除失败（" + removed.msg + "），可稍后在 GitHub 手动删 " + pend.branch;
     return await finish("discarded", { ok: true, discarded: true, consumed: true, status: "discarded", branch_deleted: !!removed.ok, branch_already_gone: removed.status === 404, reply: "好，这次的修改已丢弃：" + note + "，没推到主分支。" }, pend.edits);
   }
   if (!pend.edits.length) {
-    const removed = await codeDeleteBranch(env, claim.pending.repo, claim.pending.branch);
+    const removed = await codeDeleteBranch(env, claim.pending.repo, claim.pending.branch, user, taskId);
     if (!removed.ok) return await finish("failed", { ok: false, pending: true, status: "failed", reply: "❌ 没有接受的文件，且临时分支删除失败，请重试。" }, claim.pending.edits);
     return await finish("discarded", { ok: true, discarded: true, consumed: true, status: "discarded", branch_deleted: true, reply: "没有接受的文件，已跳过全部修改并删除临时分支。" }, claim.pending.edits);
   }
@@ -4538,7 +5186,7 @@ async function codeConfirm(env, user, yes, input = {}) {
         const base = await codeGetFile(env, pend.repo, path, pend.baseCommit || pend.baseBranch, user);
         const current = await codeGetFile(env, pend.repo, path, pend.branch, user);
         if (!base.ok || !base.exists || !current.ok || !current.exists) return await finish("failed", { ok: false, pending: true, reply: "拒绝文件 " + path + " 时无法安全恢复基线内容，临时分支仍保留。" }, claim.pending.edits);
-        const restored = await codeUpdateFile(env, pend.repo, path, base.text, "OpenManus: reject " + path, pend.branch, current.sha);
+        const restored = await codeUpdateFile(env, pend.repo, path, base.text, "OpenManus: reject " + path, pend.branch, current.sha, user, taskId);
         if (!restored.ok) return await finish("failed", { ok: false, pending: true, reply: "恢复被拒绝文件失败：" + path + "：" + restored.msg }, claim.pending.edits);
       }
       const conflicts = [];
@@ -4560,7 +5208,7 @@ async function codeConfirm(env, user, yes, input = {}) {
         if (choice.choice === "merge") content = String(choice.content || "");
         else if (choice.choice === "mine") content = c.mine;
         if (!content) return await finish("conflict", { ok: false, pending: true, conflict: true, reply: "文件 " + c.path + " 的合并内容为空，请重新选择。" }, claim.pending.edits);
-        const up = await codeUpdateFile(env, pend.repo, c.path, content, "OpenManus: resolve " + c.path, pend.branch, current.sha);
+        const up = await codeUpdateFile(env, pend.repo, c.path, content, "OpenManus: resolve " + c.path, pend.branch, current.sha, user, taskId);
         if (!up.ok) return await finish("conflict", { ok: false, pending: true, conflict: true, reply: "文件 " + c.path + " 写入临时分支失败：" + up.msg }, claim.pending.edits);
       }
       editsForApply = [];
@@ -4579,7 +5227,7 @@ async function codeConfirm(env, user, yes, input = {}) {
         content = mine.out[path];
       }
       if (!content) return await finish("conflict", { ok: false, pending: true, conflict: true, reply: "文件 " + path + " 的合并内容为空，请重新选择。" }, pend.edits);
-      const up = await codeUpdateFile(env, pend.repo, path, content, "AI: resolve conflict", pend.branch, shas[path]);
+      const up = await codeUpdateFile(env, pend.repo, path, content, "AI: resolve conflict", pend.branch, shas[path], user, taskId);
       if (!up.ok) return await finish("conflict", { ok: false, pending: true, conflict: true, reply: "文件 " + path + " 写入临时分支失败：" + up.msg }, pend.edits);
       resolved.add(path);
     }
@@ -4594,7 +5242,7 @@ async function codeConfirm(env, user, yes, input = {}) {
       catch { checkpointError = "task_record_read_failed"; }
       const record = { id: "push-" + Date.now().toString(36), task_id: pend.task_id || "", repo: pend.repo, project: pend.project, baseBranch: pend.baseBranch || "main", commit_sha: String((merged.data && merged.data.sha) || ""), previous_sha: pend.baseCommit || "", checkpoint, ...(checkpointError ? { checkpoint_status: "unavailable", checkpoint_error: checkpointError } : {}), at: new Date().toISOString(), summary: pend.summary, files: Object.keys(files), preview_url: pend.preview_url || codeTempPreview(pend.branch, pend.repo) };
       await codeHistorySave(env, user, pend.repo, [record, ...rows]);
-      const removed = await codeDeleteBranch(env, pend.repo, pend.branch);
+      const removed = await codeDeleteBranch(env, pend.repo, pend.branch, user, taskId);
       return await finish("applied", { ok: true, pushed: true, consumed: true, status: "applied", merged: true, commit_sha: record.commit_sha, branch_deleted: !!removed.ok, history_id: record.id, reply: "✅ 冲突已解决并合并到 " + (pend.baseBranch || "main") }, []);
     }
     const applied = codeApply(files, editsForApply);
@@ -4602,7 +5250,7 @@ async function codeConfirm(env, user, yes, input = {}) {
     const lines = [], failed = [], succeeded = [];
     for (const path of paths) {
       let up;
-      try { up = await codeUpdateFile(env, pend.repo, path, applied.out[path], "AI: " + pend.summary, pend.branch, shas[path]); }
+      try { up = await codeUpdateFile(env, pend.repo, path, applied.out[path], "AI: " + pend.summary, pend.branch, shas[path], user, taskId); }
       catch (e) { up = { ok: false, msg: String(e && e.message || e).slice(0, 160) }; }
       if (up.ok) { succeeded.push(path); lines.push("✅ 已推送 " + pend.repo + "@" + pend.branch + "：" + path + (up.url ? "\n" + up.url : "")); }
       else { failed.push(path); lines.push("❌ " + path + " 推送失败：" + up.msg); }
@@ -4620,7 +5268,7 @@ async function codeConfirm(env, user, yes, input = {}) {
     catch { checkpointError = "task_record_read_failed"; }
     const record = { id: "push-" + Date.now().toString(36), task_id: pend.task_id || "", actor: String(user), repo: pend.repo, project: pend.project, baseBranch: pend.baseBranch || "main", commit_sha: commitSha, previous_sha: pend.baseCommit || "", checkpoint, ...(checkpointError ? { checkpoint_status: "unavailable", checkpoint_error: checkpointError } : {}), at: new Date().toISOString(), summary: pend.summary, files: paths, preview_url: pend.preview_url || codeTempPreview(pend.branch, pend.repo) };
     await codeHistorySave(env, user, pend.repo, [record, ...rows]);
-    const removed = await codeDeleteBranch(env, pend.repo, pend.branch);
+    const removed = await codeDeleteBranch(env, pend.repo, pend.branch, user, taskId);
     return await finish("applied", { ok: true, pushed: true, consumed: true, status: "applied", merged: true, commit_sha: commitSha, branch_deleted: !!removed.ok, history_id: record.id, reply: lines.join("\n") + "\n✅ 已合并到 " + (pend.baseBranch || "main") + (removed.ok ? "，临时分支已删除。" : "；临时分支删除失败，请稍后清理：" + removed.msg) }, []);
   } catch (e) {
     return await finish("failed", { ok: false, pending: true, reply: "❌ 推送过程出错，修改仍保留，可重试：" + String(e && e.message || e).slice(0, 160) }, pend.edits);
@@ -12706,7 +13354,14 @@ function codeMcpCanonicalJson(value) {
   return JSON.stringify(value);
 }
 async function codeMcpRequestId(user, taskId, name, args) {
-  const material = String(user) + "\0" + String(taskId) + "\0" + String(name) + "\0" + codeMcpCanonicalJson(args || {});
+  let stableArgs = args || {};
+  if (name === "dispatch_workflow" && stableArgs.target_inputs && stableArgs.target_inputs.operation === "patch_file") {
+    const targetInputs = { ...stableArgs.target_inputs };
+    delete targetInputs.expected_head_sha;
+    delete targetInputs.expected_blob_sha;
+    stableArgs = { ...stableArgs, target_inputs: targetInputs };
+  }
+  const material = String(user) + "\0" + String(taskId) + "\0" + String(name) + "\0" + codeMcpCanonicalJson(stableArgs);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(material)));
   return "mcp-" + [...digest].slice(0, 24).map(value => value.toString(16).padStart(2, "0")).join("");
 }
@@ -12717,7 +13372,7 @@ async function codeMcpHash(value) {
 async function codeMcpSyntheticTaskId(user, repo, args) {
   return "task-" + (await codeMcpHash(String(user) + "\0" + String(repo) + "\0" + JSON.stringify(args || {}))).slice(0, 32);
 }
-function codeMcpClaimReplay(claim, requestId) {
+function codeMcpClaimReplay(claim, requestId, options = {}) {
   if (!claim || claim.ok !== true || claim.duplicate !== true) return null;
   const prior = claim.runner && typeof claim.runner === "object" ? claim.runner : {};
   const status = String(prior.status || (claim.dispatching ? "running" : "")).toLowerCase();
@@ -12727,6 +13382,7 @@ function codeMcpClaimReplay(claim, requestId) {
       text: String(prior.text || "MCP request already completed; no new dispatch was created.")
     };
   }
+  if (options.reconcile === true && status !== "completed" && status !== "failed" && status !== "failure") return null;
   if (status === "failed" || status === "failure") {
     return {
       ok: false, status: 502, request_id: requestId, replayed: true,
@@ -12777,7 +13433,9 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       return { ok: false, status: 403, msg: "写入必须绑定当前用户的有效任务、检查点及 Manifest.allowed_paths。" };
     }
   }
-  if (task && ["completed", "cancelled", "discarded", "expired"].includes(String(task.status || "").toLowerCase())) {
+  const terminalBranchCleanup = name === "dispatch_workflow" && options.internalWorkbench === true &&
+    args.target_workflow === "workbench-github-write.yml" && args.target_inputs && args.target_inputs.operation === "delete_branch";
+  if (task && ["completed", "cancelled", "discarded", "expired"].includes(String(task.status || "").toLowerCase()) && !terminalBranchCleanup) {
     return { ok: false, status: 409, msg: "当前任务已结束，不能继续发起 GitHub MCP 写操作。" };
   }
   if (name === "update_file" && new TextEncoder().encode(String(args.content || "")).length > 37500) {
@@ -12789,66 +13447,168 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       return { ok: false, status: 403, msg: "Workbench 写入调度缺少有效任务 Manifest/检查点。" };
     }
     const operation = String(args.target_inputs && args.target_inputs.operation || "");
-    if (["merge_branch", "rollback"].includes(operation) && options.confirmed !== true) {
-      return { ok: false, status: 409, confirmation_required: true, msg: "合并或回滚 main 必须先完成当前任务的明确确认。" };
+    if (["merge_branch", "rollback"].includes(operation)) {
+      return { ok: false, status: 403, direct_main_write_denied: true, msg: "Gateway 已封禁 merge_branch/rollback 直写 main；必须生成 PR 并等待仓库所有者批准。" };
     }
   }
-  let expectedHeadSha = "", expectedBlobSha = "";
+  let expectedHeadSha = "", expectedBlobSha = "", expectedBaseSha = "";
   const workbenchInputs = name === "dispatch_workflow" && args.target_workflow === "workbench-github-write.yml"
     ? (args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : null)
     : null;
   const workbenchOperation = workbenchInputs ? String(workbenchInputs.operation || "") : "";
+  const requestId = /^mcp-[0-9a-f]{48}$/.test(String(options.requestId || "")) ? String(options.requestId) : await codeMcpRequestId(principal, taskId, name, args);
+  const savedMcpRequest = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
+  const reconcileSaved = options.reconcile === true && !!savedMcpRequest &&
+    savedMcpRequest.request_id === requestId && savedMcpRequest.task_id === taskId && savedMcpRequest.repo === scope &&
+    ((name === "update_file" && savedMcpRequest.tool === "update_file" && savedMcpRequest.args &&
+      JSON.stringify(savedMcpRequest.args) === JSON.stringify(args)) ||
+     (name === "dispatch_workflow" && savedMcpRequest.tool === "dispatch_workflow" &&
+      savedMcpRequest.target_workflow === args.target_workflow && savedMcpRequest.target_ref === args.target_ref &&
+      JSON.stringify(savedMcpRequest.target_inputs) === JSON.stringify(args.target_inputs)));
+  if (options.reconcile === true && !reconcileSaved) return { ok: false, status: 403, msg: "MCP 回查 request_id 与任务中持久化的原始请求不匹配；拒绝重新派发。" };
+  if (workbenchInputs && ["create_branch", "delete_branch", "create_pr", "merge_pr"].includes(workbenchOperation)) {
+    const targetBranch = String(workbenchInputs.branch || "");
+    const baseRef = String(workbenchInputs.base_ref || "main");
+    const expectedInputSha = String(workbenchInputs.expected_head_sha || "");
+    const isPrOperation = ["create_pr", "merge_pr"].includes(workbenchOperation);
+    let suppliedAllowedPaths = [];
+    try { suppliedAllowedPaths = JSON.parse(String(workbenchInputs.allowed_paths_json || "[]")); } catch {}
+    if (workbenchInputs.repo !== scope || targetBranch !== String(checkpoint && checkpoint.branch || "") ||
+        branch !== targetBranch || baseRef !== String(checkpoint && checkpoint.base_ref || "main") ||
+        !/^[0-9a-f]{40}$/i.test(expectedInputSha) || !Array.isArray(suppliedAllowedPaths) ||
+        JSON.stringify([...suppliedAllowedPaths].sort()) !== JSON.stringify([...allowedPaths].sort())) {
+      return { ok: false, status: 403, msg: "分支/PR 操作必须绑定当前任务仓库、分支、base_ref、Manifest 和检查点。" };
+    }
+    if (isPrOperation && (baseRef !== "main" || !/^[0-9a-f]{40}$/i.test(String(workbenchInputs.expected_base_sha || "")))) {
+      return { ok: false, status: 403, msg: "PR 操作仅允许绑定 main 和完整 expected_base_sha。" };
+    }
+    if (workbenchOperation === "create_branch" && expectedInputSha !== String(checkpoint && checkpoint.base_sha || "")) {
+      return { ok: false, status: 409, msg: "create_branch expected_head_sha 与服务端任务检查点不一致。" };
+    }
+    if (workbenchOperation === "create_pr" &&
+        (!String(workbenchInputs.pr_title || "").trim() || String(workbenchInputs.pr_title).length > 200 ||
+         String(workbenchInputs.pr_body || "").length > 8000)) {
+      return { ok: false, status: 400, msg: "create_pr 标题或正文超出允许范围。" };
+    }
+    if (workbenchOperation === "merge_pr") {
+      const ownerError = codeOwnerGuard(env, principal, "批准并合并 Workbench PR");
+      if (ownerError || options.confirmed !== true || workbenchInputs.confirm_main_write !== "yes" ||
+          String(workbenchInputs.approver || "") !== principal || !/^[1-9][0-9]{0,8}$/.test(String(workbenchInputs.pr_number || ""))) {
+        return { ok: false, status: 403, msg: ownerError || "merge_pr 必须绑定当前仓库所有者的显式批准和确认。" };
+      }
+    }
+    if (reconcileSaved) {
+      expectedHeadSha = expectedInputSha;
+    } else {
+      const refToCheck = workbenchOperation === "create_branch" ? baseRef : targetBranch;
+      const refResult = await codeGhApi(requestEnv, "https://api.github.com/repos/" + scope + "/git/ref/heads/" + refToCheck.split("/").map(encodeURIComponent).join("/"));
+      if (!refResult.ok || !/^[0-9a-f]{40}$/i.test(String(refResult.data && refResult.data.object && refResult.data.object.sha || ""))) {
+        return { ok: false, status: refResult.status || 503, msg: "无法读取分支操作的当前 HEAD SHA，已拒绝写入。" };
+      }
+      expectedHeadSha = String(refResult.data.object.sha);
+      if (expectedHeadSha !== expectedInputSha) return { ok: false, status: 409, msg: "分支操作的目标 HEAD SHA 已变化，拒绝过期写入。" };
+    }
+    if (isPrOperation) {
+      const baseResult = await codeGhApi(requestEnv, "https://api.github.com/repos/" + scope + "/git/ref/heads/" + baseRef);
+      expectedBaseSha = String(baseResult.data && baseResult.data.object && baseResult.data.object.sha || "");
+      if (!baseResult.ok || !/^[0-9a-f]{40}$/i.test(expectedBaseSha) || expectedBaseSha !== String(workbenchInputs.expected_base_sha)) {
+        return { ok: false, status: 409, msg: "main 基线 SHA 已变化，拒绝创建或合并过期 PR。" };
+      }
+    }
+    args = { ...args, target_inputs: {
+      ...workbenchInputs, expected_head_sha: expectedHeadSha,
+      ...(isPrOperation ? { expected_base_sha: expectedBaseSha } : {}),
+      allowed_paths_json: JSON.stringify(allowedPaths)
+    } };
+  }
   if (workbenchInputs && workbenchOperation === "patch_file") {
     const patchPath = String(workbenchInputs.path || "");
     const baseRef = String(checkpoint && checkpoint.base_ref || "main");
+    const checkpointBlobSha = String(checkpoint.files && checkpoint.files[patchPath] && checkpoint.files[patchPath].base_blob_sha || "");
     let suppliedAllowedPaths = [];
     try { suppliedAllowedPaths = JSON.parse(String(workbenchInputs.allowed_paths_json || "[]")); } catch {}
     if (options.internalWorkbench !== true || workbenchInputs.repo !== scope || workbenchInputs.branch !== branch ||
         String(workbenchInputs.base_ref || "main") !== baseRef || !codePathOk(patchPath) || codePathProtected(patchPath) ||
-        !allowedPaths.includes(patchPath) || !checkpoint.files || !Object.prototype.hasOwnProperty.call(checkpoint.files, patchPath) || !Array.isArray(suppliedAllowedPaths) ||
+        !allowedPaths.includes(patchPath) || !checkpoint.files || !Object.prototype.hasOwnProperty.call(checkpoint.files, patchPath) ||
+        !/^[0-9a-f]{40}$/i.test(checkpointBlobSha) || !Array.isArray(suppliedAllowedPaths) ||
         JSON.stringify([...suppliedAllowedPaths].sort()) !== JSON.stringify([...allowedPaths].sort())) {
       return { ok: false, status: 403, msg: "patch_file 必须绑定当前任务分支、仓库、Manifest.allowed_paths 和 base_ref。" };
     }
-    const branchPath = "/repos/" + scope + "/git/ref/heads/" + branch.split("/").map(encodeURIComponent).join("/");
-    const refResult = await codeGhApi(requestEnv, "https://api.github.com" + branchPath);
-    if (!refResult.ok || !/^[0-9a-f]{40}$/i.test(String(refResult.data && refResult.data.object && refResult.data.object.sha || ""))) {
-      return { ok: false, status: refResult.status || 503, msg: "无法读取 patch_file 当前分支 HEAD SHA，已拒绝写入。" };
+    if (reconcileSaved) {
+      expectedHeadSha = String(workbenchInputs.expected_head_sha || "");
+      expectedBlobSha = String(workbenchInputs.expected_blob_sha || "");
+      if (!/^[0-9a-f]{40}$/i.test(expectedHeadSha) || expectedBlobSha !== checkpointBlobSha) {
+        return { ok: false, status: 409, msg: "持久化 patch_file SHA 上下文缺失或与原始任务检查点不一致。" };
+      }
+    } else {
+      const branchPath = "/repos/" + scope + "/git/ref/heads/" + branch.split("/").map(encodeURIComponent).join("/");
+      const refResult = await codeGhApi(requestEnv, "https://api.github.com" + branchPath);
+      if (!refResult.ok || !/^[0-9a-f]{40}$/i.test(String(refResult.data && refResult.data.object && refResult.data.object.sha || ""))) {
+        return { ok: false, status: refResult.status || 503, msg: "无法读取 patch_file 当前分支 HEAD SHA，已拒绝写入。" };
+      }
+      expectedHeadSha = String(refResult.data.object.sha);
+      if (workbenchInputs.expected_head_sha && String(workbenchInputs.expected_head_sha) !== expectedHeadSha) {
+        return { ok: false, status: 409, msg: "patch_file 分支 HEAD SHA 已变化；拒绝使用过期补丁。" };
+      }
+      const filePath = "/repos/" + scope + "/contents/" + patchPath.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
+      const fileResult = await codeGhApi(requestEnv, "https://api.github.com" + filePath);
+      const liveBlobSha = String(fileResult.data && fileResult.data.sha || "");
+      if (!fileResult.ok || !/^[0-9a-f]{40}$/i.test(liveBlobSha)) {
+        return { ok: false, status: fileResult.status === 404 ? 409 : (fileResult.status || 503), msg: "无法读取 patch_file 当前文件 Blob SHA，已拒绝写入。" };
+      }
+      expectedBlobSha = liveBlobSha;
+      if (expectedBlobSha !== checkpointBlobSha || (workbenchInputs.expected_blob_sha && String(workbenchInputs.expected_blob_sha) !== expectedBlobSha)) {
+        return { ok: false, status: 409, msg: "patch_file 请求 SHA 与服务端检查点不一致；拒绝写入。" };
+      }
     }
-    expectedHeadSha = String(refResult.data.object.sha);
-    if (workbenchInputs.expected_head_sha && String(workbenchInputs.expected_head_sha) !== expectedHeadSha) {
-      return { ok: false, status: 409, msg: "patch_file 分支 HEAD SHA 已变化；拒绝使用过期补丁。" };
+    args = { ...args, target_inputs: { ...workbenchInputs, expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha, allowed_paths_json: JSON.stringify(allowedPaths) } };
+  } else if (workbenchInputs && workbenchOperation === "delete_file") {
+    const deletePath = String(workbenchInputs.path || "");
+    const baseRef = String(checkpoint && checkpoint.base_ref || "main");
+    let suppliedAllowedPaths = [];
+    try { suppliedAllowedPaths = JSON.parse(String(workbenchInputs.allowed_paths_json || "[]")); } catch {}
+    if (options.internalWorkbench !== true || workbenchInputs.repo !== scope || workbenchInputs.branch !== branch ||
+        String(workbenchInputs.base_ref || "main") !== baseRef || !codePathOk(deletePath) || codePathProtected(deletePath) ||
+        !allowedPaths.includes(deletePath) || !Array.isArray(suppliedAllowedPaths) ||
+        JSON.stringify([...suppliedAllowedPaths].sort()) !== JSON.stringify([...allowedPaths].sort())) {
+      return { ok: false, status: 403, msg: "delete_file 必须绑定当前任务分支、仓库和 Manifest.allowed_paths。" };
     }
-    const filePath = "/repos/" + scope + "/contents/" + patchPath.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
-    const fileResult = await codeGhApi(requestEnv, "https://api.github.com" + filePath);
-    if (!fileResult.ok || !/^[0-9a-f]{40}$/i.test(String(fileResult.data && fileResult.data.sha || ""))) {
-      return { ok: false, status: fileResult.status === 404 ? 409 : (fileResult.status || 503), msg: "无法读取 patch_file 当前文件 Blob SHA，已拒绝写入。" };
+    if (reconcileSaved) {
+      expectedHeadSha = String(workbenchInputs.expected_head_sha || "");
+      expectedBlobSha = String(workbenchInputs.expected_blob_sha || "");
+      if (!/^[0-9a-f]{40}$/i.test(expectedHeadSha) || !/^[0-9a-f]{40}$/i.test(expectedBlobSha)) {
+        return { ok: false, status: 409, msg: "持久化 delete_file SHA 上下文缺失，拒绝回查。" };
+      }
+    } else {
+      const branchPath = "/repos/" + scope + "/git/ref/heads/" + branch.split("/").map(encodeURIComponent).join("/");
+      const refResult = await codeGhApi(requestEnv, "https://api.github.com" + branchPath);
+      expectedHeadSha = String(refResult.data && refResult.data.object && refResult.data.object.sha || "");
+      if (!refResult.ok || !/^[0-9a-f]{40}$/i.test(expectedHeadSha)) return { ok: false, status: refResult.status || 503, msg: "无法读取 delete_file 当前分支 HEAD SHA，已拒绝删除。" };
+      if (workbenchInputs.expected_head_sha && String(workbenchInputs.expected_head_sha) !== expectedHeadSha) return { ok: false, status: 409, msg: "delete_file 分支 HEAD SHA 已变化，拒绝使用过期请求。" };
+      const filePath = "/repos/" + scope + "/contents/" + deletePath.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
+      const fileResult = await codeGhApi(requestEnv, "https://api.github.com" + filePath);
+      expectedBlobSha = String(fileResult.data && fileResult.data.sha || "");
+      if (!fileResult.ok || !/^[0-9a-f]{40}$/i.test(expectedBlobSha)) return { ok: false, status: fileResult.status || 409, msg: "无法读取 delete_file 当前文件 Blob SHA，已拒绝删除。" };
+      if (workbenchInputs.expected_blob_sha && String(workbenchInputs.expected_blob_sha) !== expectedBlobSha) return { ok: false, status: 409, msg: "delete_file 文件 Blob SHA 已变化，拒绝删除。" };
     }
-    expectedBlobSha = String(fileResult.data.sha);
-    if (workbenchInputs.expected_blob_sha && String(workbenchInputs.expected_blob_sha) !== expectedBlobSha) {
-      return { ok: false, status: 409, msg: "patch_file 文件 Blob SHA 已变化；拒绝使用过期补丁。" };
-    }
-    args = { ...args, target_inputs: {
-      ...workbenchInputs,
-      expected_head_sha: expectedHeadSha,
-      expected_blob_sha: expectedBlobSha,
-      allowed_paths_json: JSON.stringify(allowedPaths)
-    } };
+    args = { ...args, target_inputs: { ...workbenchInputs, expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha, allowed_paths_json: JSON.stringify(allowedPaths) } };
   } else if (name === "update_file") {
-    const branchPath = "/repos/" + scope + "/git/ref/heads/" + branch.split("/").map(encodeURIComponent).join("/");
-    const refResult = await codeGhApi(requestEnv, "https://api.github.com" + branchPath);
-    if (!refResult.ok || !/^[0-9a-f]{40}$/i.test(String(refResult.data && refResult.data.object && refResult.data.object.sha || ""))) {
-      return { ok: false, status: refResult.status || 503, msg: "无法读取当前任务分支 HEAD SHA，已拒绝写入。" };
-    }
-    expectedHeadSha = String(refResult.data.object.sha);
-    const filePath = "/repos/" + scope + "/contents/" + requestedPath.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
-    const fileResult = await codeGhApi(requestEnv, "https://api.github.com" + filePath);
-    if (fileResult.ok) expectedBlobSha = String(fileResult.data && fileResult.data.sha || "");
-    else if (fileResult.status !== 404) return { ok: false, status: fileResult.status || 503, msg: "无法读取当前文件 Blob SHA，已拒绝写入。" };
-    if (options.expectedBlobSha != null && String(options.expectedBlobSha) !== expectedBlobSha) {
-      return { ok: false, status: 409, msg: "文件 Blob SHA 已变化；拒绝覆盖，请重新读取后再保存。" };
+    if (reconcileSaved) {
+      expectedHeadSha = String(savedMcpRequest.expected_head_sha || "");
+      expectedBlobSha = String(savedMcpRequest.expected_blob_sha || "");
+      if (!/^[0-9a-f]{40}$/i.test(expectedHeadSha) || (expectedBlobSha && !/^[0-9a-f]{40}$/i.test(expectedBlobSha))) return { ok: false, status: 409, msg: "持久化 update_file SHA 上下文缺失，拒绝回查。" };
+    } else {
+      const branchPath = "/repos/" + scope + "/git/ref/heads/" + branch.split("/").map(encodeURIComponent).join("/");
+      const refResult = await codeGhApi(requestEnv, "https://api.github.com" + branchPath);
+      if (!refResult.ok || !/^[0-9a-f]{40}$/i.test(String(refResult.data && refResult.data.object && refResult.data.object.sha || ""))) return { ok: false, status: refResult.status || 503, msg: "无法读取当前任务分支 HEAD SHA，已拒绝写入。" };
+      expectedHeadSha = String(refResult.data.object.sha);
+      const filePath = "/repos/" + scope + "/contents/" + requestedPath.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
+      const fileResult = await codeGhApi(requestEnv, "https://api.github.com" + filePath);
+      if (fileResult.ok) expectedBlobSha = String(fileResult.data && fileResult.data.sha || "");
+      else if (fileResult.status !== 404) return { ok: false, status: fileResult.status || 503, msg: "无法读取当前文件 Blob SHA，已拒绝写入。" };
+      if (options.expectedBlobSha != null && String(options.expectedBlobSha) !== expectedBlobSha) return { ok: false, status: 409, msg: "文件 Blob SHA 已变化；拒绝覆盖，请重新读取后再保存。" };
     }
   }
-  const requestId = await codeMcpRequestId(principal, taskId, name, args);
   const now = Math.floor(Date.now() / 1000);
   const context = {
     aud: "my-github-mcp", iat: now, exp: now + 60,
@@ -12858,6 +13618,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     base_ref: checkpoint && checkpoint.base_ref || "main",
     allowed_paths: allowedPaths,
     expected_head_sha: expectedHeadSha,
+    expected_base_sha: expectedBaseSha,
     expected_blob_sha: expectedBlobSha,
     confirmed: options.confirmed === true,
     internal_workbench: options.internalWorkbench === true
@@ -12865,10 +13626,10 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   if (!context.installation_id) return { ok: false, status: 503, msg: "当前用户 Installation ID 不可用，已拒绝 MCP 转发。" };
   if (name !== "get_file") {
     const claim = await codeRunnerCall(env, principal, requestId, "mcp-claim", {
-      kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, ref: branch, tool: name
+      kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, ref: branch, task_id: taskId, tool: name
     }).catch(() => null);
     if (!claim || claim.ok !== true) return { ok: false, status: 503, msg: claim && claim.msg || "MCP 幂等 Durable Object 不可用，拒绝无锁 dispatch。" };
-    const replay = codeMcpClaimReplay(claim, requestId);
+    const replay = codeMcpClaimReplay(claim, requestId, options);
     if (replay) return replay;
   }
   const payload = codeMcpB64url(new TextEncoder().encode(JSON.stringify(context)));
@@ -12890,7 +13651,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     });
   } catch {
     if (name !== "get_file") {
-      await codeRunnerCall(env, principal, requestId, "update", { kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, tool: name, status: "failed", error: "mcp_transport_failed" }).catch(() => null);
+      await codeRunnerCall(env, principal, requestId, "update", { kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId, tool: name, status: "failed", error: "mcp_transport_failed" }).catch(() => null);
       await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
     }
     return { ok: false, status: 502, msg: "独立 MCP 服务不可达或签名转发失败；没有报告执行成功。" };
@@ -12899,7 +13660,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   if (!response.ok || !rpc || rpc.error) {
     const message = String(rpc && rpc.error && rpc.error.message || "MCP 工具执行失败").slice(0, 300);
     if (name !== "get_file") {
-      await codeRunnerCall(env, principal, requestId, "update", { kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, tool: name, status: "failed", error: message }).catch(() => null);
+      await codeRunnerCall(env, principal, requestId, "update", { kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId, tool: name, status: "failed", error: message }).catch(() => null);
       await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
     }
     return { ok: false, status: response.status >= 400 ? response.status : 502, msg: message, request_id: requestId };
@@ -12909,12 +13670,15 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   if (name !== "get_file") {
     let runInfo = {};
     if (name === "dispatch_workflow") { try { runInfo = JSON.parse(content[0] && content[0].text || "{}"); } catch {} }
+    const workbenchRelayDispatch = name === "dispatch_workflow" && args.target_workflow === "workbench-github-write.yml";
+    const runHasCommitEvidence = /^[0-9a-f]{40}$/i.test(String(runInfo.commit_sha || ""));
     const terminalSuccess = /^Update committed: [0-9a-f]{40}$/i.test(text.split("\n")[0].trim()) ||
-      (runInfo.status === "completed" && runInfo.conclusion === "success");
+      (runInfo.status === "completed" && runInfo.conclusion === "success" && (!workbenchRelayDispatch || runHasCommitEvidence));
     const terminalFailure = /^Update failed:/i.test(text.split("\n")[0].trim()) ||
-      (runInfo.status === "completed" && runInfo.conclusion && runInfo.conclusion !== "success");
+      (runInfo.status === "completed" && ((runInfo.conclusion && runInfo.conclusion !== "success") ||
+        (workbenchRelayDispatch && runInfo.conclusion === "success" && !runHasCommitEvidence)));
     await codeRunnerCall(env, principal, requestId, "update", {
-      kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, tool: name,
+      kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId, tool: name,
       status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running",
       conclusion: terminalSuccess ? "success" : terminalFailure ? "failure" : null,
       run_id: runInfo.run_id || "", run_url: runInfo.run_url || "",
@@ -12923,7 +13687,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     }).catch(() => null);
     await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
   }
-  return { ok: true, status: 200, request_id: requestId, text, result: rpc.result };
+  return { ok: true, status: 200, request_id: requestId, text, result: rpc.result, expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha };
 }
 
 async function handle(request, env, ctx) {
@@ -14250,6 +15014,14 @@ async function handle(request, env, ctx) {
       const r = await codeWorkbenchBranchMerge(env, user, b);
       return json(r, r.ok ? 200 : (r.conflict ? 409 : (r.status || 400)));
     }
+    if (path === "/api/code/branch/approve" && request.method === "POST") {
+      const b = await request.json().catch(() => ({})), user = await userFromReq(request, env, url, String(b.token || ""));
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const ownerGuard = codeOwnerGuard(env, user, "批准并合并 Workbench PR");
+      if (ownerGuard) return json({ ok: false, msg: ownerGuard }, 403);
+      const r = await codeWorkbenchBranchApprove(env, user, b);
+      return json(r, r.ok ? 200 : (r.conflict ? 409 : (r.status || 400)));
+    }
     if (path === "/api/code/branch/discard" && request.method === "POST") {
       const b = await request.json().catch(() => ({})), user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
@@ -14420,6 +15192,111 @@ async function handle(request, env, ctx) {
       return json(r, r.ok ? 200 : (r.status || 400));
     }
 
+    if (path === "/api/code/mcp/status" && request.method === "GET") {
+      const user = await userFromReq(request, env, url, "");
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const repo = String(url.searchParams.get("repo") || "").trim().toLowerCase();
+      const taskId = codeTaskId(url.searchParams.get("task_id"));
+      if (!repo || !taskId) return json({ ok: false, msg: "缺少 repo 或 task_id" }, 400);
+      const ownerGuard = codeOwnerGuard(env, user, "回查 Workbench MCP 写入请求");
+      if (ownerGuard) return json({ ok: false, msg: ownerGuard }, 403);
+      const access = await codeRepoReadAccess(env, user, repo);
+      if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
+      let task;
+      try { task = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
+      catch { return json({ ok: false, msg: "读取 MCP 任务状态失败，拒绝按不存在处理。" }, 503); }
+      const saved = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
+      if (!saved || saved.task_id !== taskId || String(saved.repo || "").toLowerCase() !== repo ||
+          !/^mcp-[0-9a-f]{48}$/.test(String(saved.request_id || ""))) {
+        return json({ ok: true, found: false });
+      }
+      const manifest = task.task_manifest ? codeTaskManifestNormalize(task.task_manifest) : null;
+      const checkpoint = task.checkpoint && task.checkpoint.version === 1 ? task.checkpoint : null;
+      if (!manifest || !checkpoint) return json({ ok: false, msg: "持久化 MCP 请求缺少有效任务 Manifest/检查点。" }, 403);
+      let tool = "", args = {}, pathValue = "", branchValue = "";
+      if (saved.tool === "dispatch_workflow" && saved.target_workflow === "workbench-github-write.yml") {
+        tool = "dispatch_workflow";
+        args = { target_workflow: saved.target_workflow, target_ref: saved.target_ref || "main", target_inputs: saved.target_inputs };
+        const inputs = saved.target_inputs && typeof saved.target_inputs === "object" ? saved.target_inputs : null;
+        if (!inputs || !["patch_file", "create_branch", "delete_branch", "delete_file"].includes(inputs.operation) || inputs.repo !== repo) return json({ ok: false, msg: "持久化 Workbench 写入请求契约不匹配。" }, 403);
+        pathValue = String(inputs.path || "");
+        branchValue = String(inputs.branch || "");
+        if (String(inputs.base_ref || "main") !== String(checkpoint.base_ref || "main")) return json({ ok: false, msg: "Workbench 写入 base_ref 与任务检查点不一致。" }, 403);
+        if (inputs.operation !== "patch_file" && branchValue !== String(checkpoint.branch || "")) return json({ ok: false, msg: "持久化分支操作与任务检查点不一致。" }, 403);
+      } else if (saved.tool === "update_file") {
+        tool = "update_file";
+        args = saved.args && typeof saved.args === "object" ? saved.args : {};
+        pathValue = String(args.path || "");
+        branchValue = String(args.branch || "");
+        if (args.repo !== repo) return json({ ok: false, msg: "持久化 update_file 请求仓库不匹配。" }, 403);
+      } else return json({ ok: false, msg: "不支持回查该 MCP 请求类型。" }, 403);
+      if (checkpoint.branch !== branchValue || (saved.target_inputs && ["patch_file", "delete_file"].includes(saved.target_inputs.operation) &&
+          (!codePathOk(pathValue) || codePathProtected(pathValue) || !manifest.allowed_paths.includes(pathValue))) ||
+          (saved.target_inputs && saved.target_inputs.operation === "patch_file" &&
+           (!checkpoint.files || !Object.prototype.hasOwnProperty.call(checkpoint.files, pathValue)))) {
+        return json({ ok: false, msg: "持久化 MCP 请求与任务分支、Manifest.allowed_paths 或 checkpoint 不一致，已拒绝回查。" }, 403);
+      }
+      const dispatched = await codeMcpCall(env, user, repo, taskId, tool, args, {
+        internalWorkbench: tool === "dispatch_workflow", requestId: saved.request_id, reconcile: true
+      });
+      if (!dispatched.ok) {
+        await codeTaskRecord(env, user, repo, taskId, {
+          status: "running", stage: "mcp_request_reconcile_error",
+          mcp_request: { ...saved, status: "failed", error: String(dispatched.msg || "MCP 回查失败").slice(0, 300), checked_at: new Date().toISOString() },
+          event: { type: "mcp_request_reconcile_error", request_id: saved.request_id, error: String(dispatched.msg || "").slice(0, 180) }
+        }).catch(() => null);
+        return json({ ok: true, found: true, request_id: saved.request_id, status: "failed", message: String(dispatched.msg || "MCP 回查失败").slice(0, 300) });
+      }
+      const firstLine = String(dispatched.text || "").split("\n")[0].trim();
+      let info = null, commitSha = "";
+      if (tool === "dispatch_workflow") {
+        try { info = JSON.parse(firstLine || "{}"); } catch {}
+        commitSha = String(info && info.commit_sha || "");
+      }
+      const updateCommitted = /^Update committed: ([0-9a-f]{40})$/i.exec(firstLine);
+      if (updateCommitted) commitSha = updateCommitted[1];
+      const updateFailed = /^Update failed:/i.test(firstLine);
+      const updatePending = /^Update pending:/i.test(firstLine) || dispatched.pending === true || dispatched.status === 202;
+      const status = tool === "update_file"
+        ? (updateCommitted ? "completed" : updateFailed ? "failed" : updatePending ? "running" : "running")
+        : (info && info.status === "completed"
+          ? (info.conclusion === "success" && /^[0-9a-f]{40}$/i.test(commitSha) ? "completed" : "failed")
+          : "running");
+      const runInfo = info && typeof info === "object" ? info : {};
+      if (status === "completed" && tool === "dispatch_workflow" && runInfo.operation === "create_branch" &&
+          task.stage === "branch_creation_pending" && runInfo.branch === checkpoint.branch) {
+        const createdRef = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + checkpoint.branch));
+        const createdSha = String(createdRef.data && createdRef.data.object && createdRef.data.object.sha || "");
+        if (!createdRef.ok || createdSha !== String(checkpoint.base_sha || "")) {
+          return json({ ok: false, msg: "Relay 报告分支创建成功，但回读 HEAD 与检查点不一致；未激活 Workbench 分支记录。" }, 409);
+        }
+        const previewConfig = typeof codePreviewConfig === "function" ? codePreviewConfig(repo) : null;
+        const branchRecord = {
+          task_id: taskId, project: String(task.project || repo.split("/").pop()).slice(0, 80),
+          repo, branch: checkpoint.branch, baseBranch: checkpoint.base_ref, baseCommit: checkpoint.base_sha,
+          created_by: String(user), created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+          status: "active", preview_mode: previewConfig ? previewConfig.mode : "none",
+          preview_supported: !!previewConfig, preview_status: "idle", preview_url: ""
+        };
+        try { await env.KV.put(codeWorkbenchBranchKey(user, repo), JSON.stringify(branchRecord), { expirationTtl: 2592000 }); }
+        catch { return json({ ok: false, msg: "分支已创建且 SHA 已核验，但 Workbench 分支记录持久化失败；任务检查点已保留，请重试回查。" }, 503); }
+      }
+      await codeTaskRecord(env, user, repo, taskId, {
+        status: "running", stage: status === "running" ? "mcp_request_pending" : "mcp_request_" + status,
+        mcp_request: { ...saved, status, commit_sha: status === "completed" ? commitSha : "", relay_run_id: runInfo.run_id || "", target_run_id: runInfo.target_run_id || "", checked_at: new Date().toISOString() },
+        event: { type: "mcp_request_reconciled", request_id: saved.request_id, status, commit_sha: status === "completed" ? commitSha : "" }
+      }).catch(() => null);
+      return json({
+        ok: true, found: true, request_id: saved.request_id, tool, status,
+        conclusion: runInfo.conclusion || null, commit_sha: status === "completed" ? commitSha : "",
+        run_id: runInfo.run_id || null, run_url: runInfo.run_url || null,
+        target_run_id: runInfo.target_run_id || null, target_run_url: runInfo.target_run_url || null,
+        needs_resume: status === "completed" && tool === "dispatch_workflow" && info && info.operation === "patch_file",
+        message: status === "completed"
+          ? (tool === "update_file" ? "update_file 已通过 Relay 完成并取得 commit SHA。" : (saved.target_inputs && saved.target_inputs.operation === "delete_file" ? "delete_file 已通过 Relay 完成并取得 commit SHA。" : "patch_file 已完成并取得 commit SHA；若原多文件请求在 pending 时提前返回，剩余文件阶段尚未自动恢复。"))
+          : status === "failed" ? "MCP 写入已终止且没有可核验的成功证据。" : "MCP 写入仍在运行；可以安全重复回查同一 request_id。"
+      });
+    }
     // ---- v105：代码助手的预览面板接口（全部要登录）----
     //   GET  /api/code/pending → 当前待推送的修改（前端预览面板用）    POST /api/code/confirm {yes:true|false} → 推 / 不推（面板按钮用）
     if (path === "/api/code/pending" && request.method === "GET") {
@@ -14843,7 +15720,7 @@ export class CodeClaimDO {
         return value;
       }
       if (p && p.repo && p.branch) {
-        const removed = await codeDeleteBranch(this.env, p.repo, p.branch);
+        const removed = await codeDeleteBranch(this.env, p.repo, p.branch, p.owner_user, p.task_id);
         if (!removed.ok && removed.status !== 404) {
           await this.storage.setAlarm(Date.now() + 60000);
           throw new Error("GitHub 临时分支删除失败，待处理记录保留并将在 60 秒后重试：" + (removed.msg || "未知错误"));
@@ -14868,7 +15745,7 @@ export class CodeClaimDO {
       return;
     }
     if (p && p.repo && p.branch) {
-      const removed = await codeDeleteBranch(this.env, p.repo, p.branch);
+      const removed = await codeDeleteBranch(this.env, p.repo, p.branch, p.owner_user, p.task_id);
       if (!removed.ok && removed.status !== 404) {
         await this.storage.setAlarm(Date.now() + 60000);
         console.log("[code] pending expiry branch deletion failed; claim retained", removed.msg || "");

@@ -41,7 +41,7 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.ok(l3Job.includes("needs.fast-validation.outputs.l3_required == 'true'"));
   assert.doesNotMatch(l3Job, /GLOBAL_INSTALLATION_FREEZE/);
   assert.ok(l3Job.includes('GitHub branch and pull-request lifecycle E2E'));
-  assert.ok(l3Job.includes('Workbench merge transaction GitHub API E2E'));
+  assert.ok(l3Job.includes('Workbench PR creation and owner approval authorization GitHub API E2E'));
   assert.ok(l4Job.includes("needs.fast-validation.outputs.l4_required == 'true'"));
   assert.doesNotMatch(l4Job, /GLOBAL_INSTALLATION_FREEZE/);
   assert.ok(l4Job.includes('uses: ./.github/actions/installation-cache'));

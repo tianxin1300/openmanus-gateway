@@ -142,9 +142,10 @@ test('P2-CHECKPOINT-009: AI task persists the base checkpoint before staging and
   const persisted = project.indexOf('await codeTaskRecord(env, user, scopeRepo, taskId', checkpoint);
   const read = project.indexOf('await codeGetFile(env, proj.repo, path, temp.branch, user)', persisted);
   const compare = project.indexOf('current.sha !== expectedBlob', read);
-  const write = project.indexOf('await codeUpdateFile(env, proj.repo, path, final.out[path]', compare);
+  const write = project.indexOf('await codeMcpCall(env, user, proj.repo, taskId, "dispatch_workflow"', compare);
+  const fallbackWrite = project.indexOf('await codeUpdateFile(env, proj.repo, path, final.out[path]', compare);
   assert.ok(checkpoint >= 0 && persisted > checkpoint);
-  assert.ok(read > persisted && compare > read && write > compare);
+  assert.ok(read > persisted && compare > read && (write > compare || fallbackWrite > compare));
   assert.match(project.slice(compare, write), /checkpoint_conflict/);
 });
 
@@ -178,14 +179,15 @@ test('P2-CHECKPOINT-011: checkpoint snapshot propagates task KV read failure', a
   assert.equal(readOptions.strictRead, true, 'snapshot must distinguish a KV outage from a missing task');
 });
 
-test('P2-CHECKPOINT-012: all post-merge history paths preserve checkpoint evidence gaps without rereading task detail after write', () => {
+test('P2-CHECKPOINT-012: Workbench merge validates the persisted checkpoint before PR creation without post-write rereads', () => {
   const mergeStart = worker.indexOf('async function codeWorkbenchBranchMergeUnlocked(');
   const mergeEnd = worker.indexOf('async function codeWorkbenchBranchMerge(', mergeStart);
   assert.ok(mergeStart >= 0 && mergeEnd > mergeStart);
   const workbenchMerge = worker.slice(mergeStart, mergeEnd);
-  assert.match(workbenchMerge, /try \{ checkpoint = await codeTaskCheckpointSnapshot\(env, user, repo, record\.task_id, files\); \}\s*catch \{ checkpointError = "task_record_read_failed"; \}/);
-  assert.match(workbenchMerge, /checkpoint_status: "unavailable"/);
-  assert.match(workbenchMerge, /checkpoint_error: checkpointError/);
+  assert.match(workbenchMerge, /taskRecord = taskId \? await codeTaskLoad\(env, user, repo, taskId, \{ strictRead: true \}\) : null/);
+  assert.match(workbenchMerge, /taskRecord\.checkpoint/);
+  assert.match(workbenchMerge, /taskRecord\.checkpoint\.base_sha/);
+  assert.doesNotMatch(workbenchMerge, /codeTaskCheckpointSnapshot/);
 
   const confirmStart = worker.indexOf('async function codeConfirm(');
   const confirmEnd = worker.indexOf('\nasync function ', confirmStart + 10);
