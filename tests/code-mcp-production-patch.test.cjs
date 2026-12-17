@@ -130,3 +130,12 @@ test("Studio reports the actual reconciled MCP operation result", () => {
   assert.match(studio, /String\(j\.message \|\| "MCP Relay 写入已完成"\)/);
   assert.match(studio, /String\(j\.message \|\| "MCP Relay 写入失败"\)/);
 });
+
+test("new files and non-LF files use the bounded Relay update_file path instead of failing or direct writes", () => {
+  const start = worker.indexOf("async function codeProject(");
+  const end = worker.indexOf("\nasync function codeConfirm(", start);
+  const body = worker.slice(start, end);
+  assert.match(body, /!current\.exists \|\| !String\(current\.text \|\| ""\)\.endsWith\("\\n"\) \|\| \/\\r\//);
+  assert.match(body, /codeUpdateFile\(env, proj\.repo, path, final\.out\[path\],[\s\S]{0,180}user, taskId\)/);
+  assert.match(body, /staged\.pending/);
+});
