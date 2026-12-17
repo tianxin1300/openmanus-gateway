@@ -72,6 +72,15 @@ function githubMock({ repositories = repoRows, failInstall = false, oauthError =
         '"Authorization": "Bearer " + token',
         'https://api.github.com/repos/{repo}/actions/workflows/{workflow}/dispatches',
         'method="POST"',
+        'TRIGGER_ACTOR: ${{ github.actor }}',
+        'if lower == "workbench-github-write.yml":',
+        'if os.environ["EVENT_NAME"] != "workflow_dispatch":',
+        'if os.environ.get("TRIGGER_ACTOR") != "openmanus-gateway-app[bot]":',
+        'mcp-[0-9a-f]{48}',
+        'inputs["operation"] not in {"create_branch", "update_file", "patch_file", "delete_file", "delete_branch", "merge_branch", "rollback"}',
+        'expected_branch_sha',
+        'patch_file',
+        'diff_paths != [(path, path)]',
         'if: startsWith(github.event.comment.body, \'/dispatch \')'
       ].join('\\n')).toString('base64')
     });
