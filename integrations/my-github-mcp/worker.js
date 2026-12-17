@@ -188,7 +188,7 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
     relay_run_url: relayRun?.html_url || null,
     target_run_id: targetRun?.id || null,
     target_run_url: targetRun?.html_url || null,
-    status: targetRun?.status || relayRun?.status || "running",
+    status: targetWorkflow === "workbench-github-write.yml" ? (targetRun?.status || "running") : (targetRun?.status || relayRun?.status || "running"),
     conclusion: targetRun?.conclusion || null,
     head_sha: targetRun?.head_sha || null,
     commit_sha: artifact?.result?.commit_sha || null,
@@ -202,7 +202,7 @@ async function callTool(name, args, context) {
     const result = await dispatchThroughRelay(context, args.target_workflow, args.target_ref, args.target_inputs);
     return { content: [
       { type: "text", text: JSON.stringify({ accepted: result.accepted, repository: result.repository, workflow: result.workflow, dispatch_ref: result.dispatch_ref, target_ref: result.target_ref, run_id: result.run_id, run_url: result.run_url, relay_run_id: result.relay_run_id, target_run_id: result.target_run_id, target_run_url: result.target_run_url, status: result.status, conclusion: result.conclusion, commit_sha: result.commit_sha }) },
-      ...(result.artifact_log ? [{ type: "text", text: "Run logs (tail):\\n" + result.artifact_log }] : [])
+      ...(result.artifact_log ? [{ type: "text", text: "Run logs (tail):\n" + result.artifact_log }] : [])
     ] };
   }
   if (name === "get_file") {
