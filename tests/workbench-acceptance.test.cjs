@@ -1114,7 +1114,7 @@ test('ACCEPTANCE MULTI-REVIEW-RECOVERY-01: failed rename rejection preserves a r
   const checkpoint = { version: 1, branch: 'code/rename-recovery', base_ref: 'main', base_sha: 'a'.repeat(40), files: Object.fromEntries(allowedPaths.map(file => [file, { base_blob_sha: 'b'.repeat(40) }])) };
   const task = { owner_user: 'reviewer', repo, task_id: taskId, task_manifest: manifest, checkpoint };
   const record = { repo, branch: 'code/rename-recovery', baseBranch: 'main', baseCommit: 'base', project: 'p', task_id: taskId };
-  let auditWrites = 0, deleteAttempts = 0;
+  let auditWrites = 0, deleteAttempts = 0, branchHeadSha = 'b'.repeat(40);
   const reject = runFunction(sourceOf('async function codeWorkbenchBranchRejectFileUnlocked(', 'async function codeWorkbenchBranchRejectFile('), 'codeWorkbenchBranchRejectFileUnlocked', {
     codeRepoOk: () => true, codePathOk: p => !!p && !p.includes('..'), codePushGuard: () => '',
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, ...record }),
@@ -1128,9 +1128,17 @@ test('ACCEPTANCE MULTI-REVIEW-RECOVERY-01: failed rename rejection preserves a r
     codeUpdateFile: async (_e, _r, p, value) => { files[p].branch = value; return { ok: true }; },
     codeGhUrl: (_r, p) => 'https://api.github.com/contents/' + p,
     codeGhApi: async (_e, url) => {
+      if (url.includes('/heads/code/')) return { ok: true, data: { object: { sha: branchHeadSha } } };
+      throw new Error('unexpected delete API ' + url);
+    },
+    codeMcpRequestId: async () => 'mcp-' + 'e'.repeat(48),
+    codeMcpCall: async (_e, _u, _r, _id, _name, args) => {
+      const inputs = args.target_inputs || {};
+      if (inputs.operation !== 'delete_file') return { ok: false, status: 501, msg: 'unexpected operation' };
       deleteAttempts++;
       if (deleteAttempts === 1) return { ok: false, status: 500, msg: 'temporary delete failure' };
-      files['new.js'].branch = null; return { ok: true };
+      files['new.js'].branch = null; branchHeadSha = 'c'.repeat(40);
+      return { ok: true, text: JSON.stringify({ status: 'completed', conclusion: 'success', commit_sha: branchHeadSha }) };
     }
   });
   const kv = {
@@ -1164,7 +1172,7 @@ test('ACCEPTANCE RENAME-REJECT-RESTORE-FAIL-01: failed source restoration never 
     'new-name.js': { base: null, branch: 'renamed-content' }
   };
   let restoreFails = true;
-  let destinationDeleteCalls = 0;
+  let destinationDeleteCalls = 0;\n  let branchHeadSha = 'b'.repeat(40);
   let auditWrites = 0;
   const reject = runFunction(
     sourceOf('async function codeWorkbenchBranchRejectFileUnlocked(', 'async function codeWorkbenchBranchPreview('),
@@ -1190,10 +1198,18 @@ test('ACCEPTANCE RENAME-REJECT-RESTORE-FAIL-01: failed source restoration never 
         files[path].branch = value;
         return { ok: true };
       },
-      codeGhApi: async () => {
+      codeGhApi: async (_env, url) => {
+        if (url.includes('/heads/code/')) return { ok: true, data: { object: { sha: branchHeadSha } } };
+        throw new Error('unexpected rename reject API: ' + url);
+      },
+      codeMcpRequestId: async () => 'mcp-' + 'f'.repeat(48),
+      codeMcpCall: async (_env, _user, _repo, _taskId, _name, args) => {
+        const inputs = args.target_inputs || {};
+        if (inputs.operation !== 'delete_file') return { ok: false, status: 501, msg: 'unexpected operation' };
         destinationDeleteCalls++;
         files['new-name.js'].branch = null;
-        return { ok: true };
+        branchHeadSha = 'c'.repeat(40);
+        return { ok: true, text: JSON.stringify({ status: 'completed', conclusion: 'success', commit_sha: branchHeadSha }) };
       }
     }
   );
