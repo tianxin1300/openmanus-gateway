@@ -131,7 +131,7 @@ test('my-github-mcp update_file uses Installation Token and the original Relay, 
     if (url.pathname.endsWith('/actions/artifacts/99/zip')) {
       const zip = storedZip({
         'workbench-result.json': JSON.stringify({ request_id: requestId, operation: 'update_file', branch: context.branch, commit_sha: 'd'.repeat(40), changed_paths: ['README.md'] }),
-        'workbench-run.log': 'validated task scope\\nRESULT_COMMIT_SHA=' + 'd'.repeat(40) + '\\n'
+        'workbench-run.log': 'validated task scope\\nRESULT_COMMIT_SHA=' + 'd'.repeat(40) + '\\nRESULT_REQUEST_ID=' + requestId + '\\n'
       });
       return new Response(zip, { status: 200, headers: { 'Content-Type': 'application/zip' } });
     }
@@ -147,6 +147,8 @@ test('my-github-mcp update_file uses Installation Token and the original Relay, 
     assert.match(payload.result.content[1].text, /RESULT_COMMIT_SHA=/);
     assert.match(payload.result.content[2].text, /"target_run_id":11/);
     assert.match(payload.result.content[2].text, /"id":111/);
+    assert.match(payload.result.content[2].text, /"jobs_available":true/);
+    assert.match(payload.result.content[2].text, /"relay_jobs_available":false/);
     assert.equal(calls.filter(call => call.path.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && call.method === 'POST').length, 1);
     assert.ok(calls.every(call => call.authorization === 'Bearer installation-token-a'));
     assert.equal(calls.some(call => call.path.includes('/contents/') && call.method === 'PUT'), false);
@@ -186,3 +188,49 @@ test('my-github-mcp get_file denies reads when the signed task Manifest has no a
   }
 });
 
+
+test('my-github-mcp does not report Workbench write success when target job evidence is unavailable', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const pendingRequestId = requestId + '-missing-jobs';
+  const pendingContext = { ...context, request_id: pendingRequestId };
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = String(init.method || 'GET').toUpperCase();
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') {
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/runs')) {
+      return new Response(JSON.stringify({ workflow_runs: [{ id: 20, display_title: 'Dispatch relay · ' + pendingRequestId, status: 'completed', conclusion: 'success' }] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/workflows/workbench-github-write.yml/runs')) {
+      return new Response(JSON.stringify({ workflow_runs: [{ id: 21, display_title: 'Workbench Git write · ' + pendingRequestId, status: 'completed', conclusion: 'success', head_sha: 'c'.repeat(40) }] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/runs/21/jobs')) {
+      return new Response(JSON.stringify({ message: 'forbidden' }), { status: 403 });
+    }
+    if (url.pathname.endsWith('/actions/runs/21/artifacts')) {
+      return new Response(JSON.stringify({ artifacts: [{ id: 101, name: 'workbench-result-' + pendingRequestId, expired: false }] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/artifacts/101/zip')) {
+      const zip = storedZip({
+        'workbench-result.json': JSON.stringify({ request_id: pendingRequestId, operation: 'update_file', branch: context.branch, commit_sha: 'e'.repeat(40), changed_paths: ['README.md'] }),
+        'workbench-run.log': 'RESULT_COMMIT_SHA=' + 'e'.repeat(40) + '\\nRESULT_REQUEST_ID=' + pendingRequestId + '\\n'
+      });
+      return new Response(zip, { status: 200, headers: { 'Content-Type': 'application/zip' } });
+    }
+    return new Response(JSON.stringify({ message: 'unexpected request' }), { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'update_file',
+      arguments: { repo: context.repo, path: 'README.md', branch: context.branch, content: 'new content', message: 'test update' }
+    }, signedHeaders(pendingContext)), { MCP_DISPATCH_TOKEN: secret }, {});
+    const payload = await response.json();
+    assert.match(payload.result.content[0].text, /^Update pending:/);
+    assert.match(payload.result.content[0].text, /target_jobs_missing_or_not_successful|jobs_lookup_failed_http_403/);
+    assert.doesNotMatch(payload.result.content[0].text, /^Update committed:/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
