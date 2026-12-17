@@ -4484,6 +4484,15 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       if (!staged.ok) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, reply: "❌ 临时分支暂存失败：" + path + "：" + staged.msg + "；临时分支已清理。" }; }
       continue;
     }
+    if (!current.exists || !String(current.text || "").endsWith("\n") || /\r/.test(String(current.text || ""))) {
+      const staged = await codeUpdateFile(env, proj.repo, path, final.out[path], "OpenManus preview: " + summary, temp.branch, current.sha, user, taskId);
+      if (!staged.ok && staged.pending) {
+        return { ok: true, pending: true, task_id: taskId, request_id: staged.request_id, branch: temp.branch,
+          reply: "该文件需要通过受控 update_file Relay 创建或规范化，目标 Job 仍在运行；当前没有报告提交成功。" };
+      }
+      if (!staged.ok) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, task_id: taskId, reply: "❌ 文件创建/兼容写入 Relay 失败：" + path + "：" + staged.msg + "；临时分支已清理。" }; }
+      continue;
+    }
     const patch = codeUnifiedPatch(path, current.text, final.out[path]);
     if (!patch) {
       await codeDeleteBranch(env, proj.repo, temp.branch);
