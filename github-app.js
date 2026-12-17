@@ -2,19 +2,6 @@ const API = "https://api.github.com";
 const API_VERSION = "2022-11-28";
 const RELAY_WORKFLOW = "controlled-workflow-dispatch-relay.yml";
 const RELAY_WORKFLOW_PATH = ".github/workflows/" + RELAY_WORKFLOW;
-const RELAY_REQUIRED_MARKERS = [
-  "workflow_dispatch:",
-  "target_workflow:",
-  "target_ref:",
-  "target_inputs:",
-  "issue_comment:",
-  "/dispatch",
-  "permissions:",
-  "actions: write",
-  "request_id:",
-  "workbench-github-write.yml",
-  "SKIP_DUPLICATE_REQUEST_ID"
-];
 const TARGET_WORKFLOW = "verify-project.yml";
 const INSTALLATION_TTL = 31536000;
 const STATE_TTL = 600;
@@ -529,7 +516,26 @@ function relayWorkflowContractValid(encodedContent) {
   } catch {
     return false;
   }
-  return RELAY_REQUIRED_MARKERS.every(marker => source.includes(marker));
+  if (!source || source.length > 128000) return false;
+  source = source.replace(/\\r\\n/g, "\\n");
+  const contract = [
+    /(?:^|\\n)on:\\s*\\n\\s+workflow_dispatch:\\s*\\n\\s+inputs:/,
+    /(?:^|\\n)\\s+target_workflow:\\s*\\n/,
+    /(?:^|\\n)\\s+target_ref:\\s*\\n/,
+    /(?:^|\\n)\\s+target_inputs:\\s*\\n/,
+    /(?:^|\\n)\\s+issue_comment:\\s*\\n\\s+types:\\s*\\[created\\]/,
+    /github\\.event\\.issue\\.number\\s*==\\s*77/,
+    /github\\.event\\.comment\\.author_association/,
+    /startsWith\\(github\\.event\\.comment\\.body,\\s*['"]\\/dispatch\\s+['"]\\)/,
+    /(?:^|\\n)permissions:\\s*\\n\\s+actions:\\s*write(?:\\s|$)/,
+    /workbench-github-write\\.yml/,
+    /SKIP_DUPLICATE_REQUEST_ID/,
+    /RELAY_ACTIONS_TOKEN:\\s*\\$\\{\\{\\s*github\\.token\\s*\\}\\}/,
+    /Authorization:\\s*["']Bearer ["']\\s*\\+\\s*token/,
+    /actions\\/workflows\\/.*\\/dispatches/,
+    /method=["']POST["']/
+  ];
+  return contract.every(pattern => pattern.test(source));
 }
 async function dispatch(env, user, request) {
   let body;
