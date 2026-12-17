@@ -1,10 +1,3 @@
-/* 聚合体全局视觉系统（固定深色，统一对齐「用户设置」中性风格）
- * 1. 全站固定深色，中性灰作为唯一非语义色彩；
- * 2. 对话展示区跟随背景、字色清晰、输入框与日常对话卡片采用中性灰；
- * 3. 保留代码改动差异、警告提示、链接与状态的语义区分色彩；
- * 4. 统一「+ 添加到对话」面板、顶部栏及右上角弹窗、开发台顶栏按钮尺寸与配色。
- */
-
 :root {
  color-scheme:dark;
  --om-bg:#09090b; --om-surface:#18181b; --om-surface-alpha:rgba(24,24,27,.94);
@@ -34,8 +27,8 @@
 
 /* ==================== 全局画布与基础控件 ==================== */
 html, body {
-  background: var(--om-bg) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-bg) !important;
+  color:var(--om-ink) !important;
   color-scheme: dark !important;
 }
 
@@ -44,7 +37,7 @@ a:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: 2px solid var(--om-border-strong) !important;
+  outline:2px solid var(--om-border-strong) !important;
   outline-offset: 2px !important;
 }
 
@@ -52,76 +45,76 @@ select:focus-visible {
 #box textarea:focus-visible,
 #inp:focus,
 #inp:focus-visible {
-  outline: 0 !important;
-  box-shadow: none !important;
+  outline:0 !important;
+  box-shadow:none !important;
 }
 
 a, .bub a, .art-md a {
-  color: var(--om-link) !important;
+  color:var(--om-link) !important;
   text-decoration: underline;
 }
 
 /* ==================== 左侧边栏（修复黑白混色、看不清字体、模型框错乱） ==================== */
 #side {
-  background: var(--om-surface) !important;
-  color: var(--om-ink) !important;
-  border-right: 1px solid var(--om-border) !important;
-  box-shadow: none !important;
+  background:var(--om-surface) !important;
+  color:var(--om-ink) !important;
+  border-right:1px solid var(--om-border) !important;
+  box-shadow:none !important;
 }
 
 .om-brand {
-  border-bottom: 1px solid var(--om-border) !important;
+  border-bottom:1px solid var(--om-border) !important;
 }
 
 #side .brand-mark,
 #side .om-brand-mark,
 .brand-mark {
-  background: var(--om-surface-3) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  box-shadow: none !important;
+  background:var(--om-surface-3) !important;
+  color:var(--om-ink) !important;
+  border:1px solid var(--om-border-strong) !important;
+  box-shadow:none !important;
 }
 
 .brand-name,
 .om-brand .brand-name {
-  color: var(--om-ink) !important;
+  color:var(--om-ink) !important;
 }
 
 .brand-caption,
 .om-brand .brand-caption,
 .om-brand-sub {
-  color: var(--om-muted) !important;
+  color:var(--om-muted) !important;
 }
 
 .side-icon-btn,
 #side-close,
 .om-mini-btn {
-  background: transparent !important;
-  color: var(--om-muted) !important;
-  border: 0 !important;
-  box-shadow: none !important;
+  background:transparent !important;
+  color:var(--om-muted) !important;
+  border:0 !important;
+  box-shadow:none !important;
 }
 
 .side-icon-btn:hover,
 #side-close:hover,
 .om-mini-btn:hover {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
 }
 
 #new,
 #side #new,
 .om-new-chat {
-  background: var(--om-btn-primary-bg) !important;
-  color: var(--om-btn-primary-ink) !important;
-  border: 1px solid var(--om-btn-primary-border) !important;
-  box-shadow: none !important;
+  background:var(--om-btn-primary-bg) !important;
+  color:var(--om-btn-primary-ink) !important;
+  border:1px solid var(--om-btn-primary-border) !important;
+  box-shadow:none !important;
 }
 
 #new:hover,
 #side #new:hover,
 .om-new-chat:hover {
-  background: var(--accent-strong) !important;
+  background:var(--accent-strong) !important;
 }
 
 .om-side-heading,
@@ -129,17 +122,17 @@ a, .bub a, .art-md a {
 .om-library-empty,
 .list-empty,
 .om-user-copy small {
-  color: var(--om-muted) !important;
+  color:var(--om-muted) !important;
 }
 
 .om-project-item,
 .item,
 .om-library-item,
 .om-view-all {
-  background: transparent !important;
-  color: var(--om-ink) !important;
-  border: 1px solid transparent !important;
-  box-shadow: none !important;
+  background:transparent !important;
+  color:var(--om-ink) !important;
+  border:1px solid transparent !important;
+  box-shadow:none !important;
 }
 
 .om-project-item:hover,
@@ -148,68 +141,68 @@ a, .bub a, .art-md a {
 .item.on,
 .om-library-item:hover,
 .om-view-all:hover {
-  background: var(--om-surface-2) !important;
-  border-color: var(--om-border) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  border-color:var(--om-border) !important;
+  color:var(--om-ink) !important;
 }
 
 .om-project-dot,
 .item:before,
 .item .rn,
 .item .x {
-  color: var(--om-muted) !important;
-  background: transparent !important;
+  color:var(--om-muted) !important;
+  background:transparent !important;
 }
 
 #side .x:hover,
 .item .x:hover {
-  background: var(--om-err-bg) !important;
-  color: var(--om-err-ink) !important;
+  background:var(--om-err-bg) !important;
+  color:var(--om-err-ink) !important;
 }
 
 .om-search-wrap input,
 #chat-search {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border-strong) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
+  border:1px solid var(--om-border-strong) !important;
 }
 
 .om-search-wrap input::placeholder,
 #chat-search::placeholder {
-  color: var(--om-subtle) !important;
+  color:var(--om-subtle) !important;
 }
 
 .sel-bar {
-  background: var(--om-surface-2) !important;
-  border-color: var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  border-color:var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
 }
 
 .sel-bar button {
-  background: var(--om-surface-3) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border-strong) !important;
+  background:var(--om-surface-3) !important;
+  color:var(--om-ink) !important;
+  border:1px solid var(--om-border-strong) !important;
 }
 
 .sel-bar button.danger {
-  background: var(--om-err-bg) !important;
-  color: var(--om-err-ink) !important;
-  border-color: var(--om-err-border) !important;
+  background:var(--om-err-bg) !important;
+  color:var(--om-err-ink) !important;
+  border-color:var(--om-err-border) !important;
 }
 
 #wipe,
 .om-wipe {
-  background: var(--om-surface-2) !important;
-  color: var(--om-muted) !important;
-  border: 1px solid var(--om-border) !important;
-  box-shadow: none !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-muted) !important;
+  border:1px solid var(--om-border) !important;
+  box-shadow:none !important;
 }
 
 #wipe:hover,
 .om-wipe:hover {
-  background: var(--om-err-bg) !important;
-  color: var(--om-err-ink) !important;
-  border-color: var(--om-err-border) !important;
+  background:var(--om-err-bg) !important;
+  color:var(--om-err-ink) !important;
+  border-color:var(--om-err-border) !important;
 }
 
 /* 模型选择网格 & 子模型下拉 */
@@ -225,123 +218,123 @@ a, .bub a, .art-md a {
   height: auto !important;
   padding: 6px 8px !important;
   border-radius: 9px !important;
-  border: 1px solid var(--om-border) !important;
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
-  box-shadow: none !important;
+  border:1px solid var(--om-border) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
+  box-shadow:none !important;
 }
 
 .om-model-list button:hover,
 .om-model-list button.on {
-  background: var(--om-surface-3) !important;
-  border-color: var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-3) !important;
+  border-color:var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
 }
 
 .om-model-list button span {
-  background: var(--om-surface-3) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border) !important;
+  background:var(--om-surface-3) !important;
+  color:var(--om-ink) !important;
+  border:1px solid var(--om-border) !important;
 }
 
 .om-model-sub {
   grid-column: 1 / -1 !important;
   margin: 4px 0 6px 8px !important;
   padding: 4px 0 4px 10px !important;
-  border-left: 2px solid var(--om-border-strong) !important;
+  border-left:2px solid var(--om-border-strong) !important;
 }
 
 .om-model-list .om-model-opt {
-  background: transparent !important;
-  border: 1px solid transparent !important;
-  color: var(--om-muted) !important;
+  background:transparent !important;
+  border:1px solid transparent !important;
+  color:var(--om-muted) !important;
   min-height: 30px !important;
 }
 
 .om-model-list .om-model-opt:hover {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
 }
 
 .om-model-list .om-model-opt.on {
-  background: var(--om-surface-3) !important;
-  border-color: var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-3) !important;
+  border-color:var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
 }
 
 #current-model,
 .om-current-model {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
+  border:1px solid var(--om-border) !important;
 }
 
 .om-library-item .om-file-icon {
-  background: var(--om-surface-2) !important;
-  color: var(--om-muted) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-muted) !important;
 }
 
 .om-lib-act {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
+  border:1px solid var(--om-border) !important;
 }
 
 .om-lib-act.danger {
-  background: var(--om-err-bg) !important;
-  color: var(--om-err-ink) !important;
+  background:var(--om-err-bg) !important;
+  color:var(--om-err-ink) !important;
 }
 
 /* 用户设置入口（确保高对比可见） */
 #user-settings,
 .om-user-settings {
-  background: var(--om-surface) !important;
-  color: var(--om-ink) !important;
-  border-top: 1px solid var(--om-border) !important;
+  background:var(--om-surface) !important;
+  color:var(--om-ink) !important;
+  border-top:1px solid var(--om-border) !important;
   border-radius: 0 !important;
-  box-shadow: none !important;
+  box-shadow:none !important;
 }
 
 #user-settings:hover,
 .om-user-settings:hover {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
 }
 
 .om-user-copy b {
-  color: var(--om-ink) !important;
+  color:var(--om-ink) !important;
 }
 
 .om-avatar {
-  background: var(--om-surface-3) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border-strong) !important;
+  background:var(--om-surface-3) !important;
+  color:var(--om-ink) !important;
+  border:1px solid var(--om-border-strong) !important;
 }
 
 #side-scrim {
-  background: var(--om-backdrop) !important;
+  background:var(--om-backdrop) !important;
 }
 
 /* ==================== 顶部导航栏 & 右上角弹窗（大小/颜色统一） ==================== */
 #head {
-  background: var(--om-surface-alpha) !important;
-  border-bottom: 1px solid var(--om-border) !important;
-  color: var(--om-ink) !important;
-  box-shadow: none !important;
+  background:var(--om-surface-alpha) !important;
+  border-bottom:1px solid var(--om-border) !important;
+  color:var(--om-ink) !important;
+  box-shadow:none !important;
   backdrop-filter: blur(12px) !important;
   -webkit-backdrop-filter: blur(12px) !important;
 }
 
 #head h3,
 .head-title h3 {
-  color: var(--om-ink) !important;
+  color:var(--om-ink) !important;
 }
 
 .title-mark {
-  background: var(--om-surface-2) !important;
-  color: var(--om-muted) !important;
-  border: 1px solid var(--om-border) !important;
-  box-shadow: none !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-muted) !important;
+  border:1px solid var(--om-border) !important;
+  box-shadow:none !important;
 }
 
 #head #menu,
@@ -351,11 +344,11 @@ a, .bub a, .art-md a {
 #head .more-button {
   height: 34px !important;
   min-height: 34px !important;
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
+  border:1px solid var(--om-border) !important;
   border-radius: 10px !important;
-  box-shadow: none !important;
+  box-shadow:none !important;
 }
 
 #head #menu:hover,
@@ -365,42 +358,42 @@ a, .bub a, .art-md a {
 #head .more-button:hover,
 #head .more-button[aria-expanded="true"],
 #art-toggle.on {
-  background: var(--om-surface-3) !important;
-  color: var(--om-ink) !important;
-  border-color: var(--om-border-strong) !important;
+  background:var(--om-surface-3) !important;
+  color:var(--om-ink) !important;
+  border-color:var(--om-border-strong) !important;
 }
 
 .header-action .action-icon {
-  background: transparent !important;
-  color: var(--om-muted) !important;
+  background:transparent !important;
+  color:var(--om-muted) !important;
 }
 
 .header-action:hover .action-icon,
 #art-toggle.on .action-icon {
-  background: transparent !important;
-  color: var(--om-ink) !important;
+  background:transparent !important;
+  color:var(--om-ink) !important;
 }
 
 .art-badge {
-  background: var(--om-btn-primary-bg) !important;
-  color: var(--om-btn-primary-ink) !important;
+  background:var(--om-btn-primary-bg) !important;
+  color:var(--om-btn-primary-ink) !important;
 }
 
 #msg-select.on {
-  background: var(--om-btn-primary-bg) !important;
-  color: var(--om-btn-primary-ink) !important;
-  border-color: var(--om-btn-primary-border) !important;
+  background:var(--om-btn-primary-bg) !important;
+  color:var(--om-btn-primary-ink) !important;
+  border-color:var(--om-btn-primary-border) !important;
 }
 
 /* 右上角「更多」弹窗 #more-menu & 「导出」弹窗 #cx-menu */
 #more-menu,
 #more-menu.more-menu,
 #cx-menu {
-  background: var(--om-surface) !important;
-  border: 1px solid var(--om-border-strong) !important;
+  background:var(--om-surface) !important;
+  border:1px solid var(--om-border-strong) !important;
   border-radius: 16px !important;
-  box-shadow: var(--om-shadow-lg) !important;
-  color: var(--om-ink) !important;
+  box-shadow:none !important;
+  color:var(--om-ink) !important;
   padding: 6px !important;
   backdrop-filter: blur(16px) !important;
 }
@@ -409,95 +402,95 @@ a, .bub a, .art-md a {
 #cx-menu button {
   min-height: 38px !important;
   padding: 8px 10px !important;
-  border: 0 !important;
+  border:0 !important;
   border-radius: 10px !important;
-  background: transparent !important;
-  color: var(--om-ink) !important;
+  background:transparent !important;
+  color:var(--om-ink) !important;
   font-size: 13px !important;
   font-weight: 550 !important;
-  box-shadow: none !important;
+  box-shadow:none !important;
 }
 
 #more-menu.more-menu button:hover,
 #cx-menu button:hover {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
 }
 
 #more-menu .mm-label {
-  color: var(--om-ink) !important;
+  color:var(--om-ink) !important;
 }
 
 #more-menu.more-menu button span {
-  background: var(--om-surface-2) !important;
-  color: var(--om-muted) !important;
-  border: 1px solid var(--om-border) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-muted) !important;
+  border:1px solid var(--om-border) !important;
 }
 
 #more-menu.more-menu button i {
-  color: var(--om-subtle) !important;
+  color:var(--om-subtle) !important;
 }
 
 #more-menu.more-menu button.danger,
 #more-menu.more-menu button.danger .mm-label {
-  color: var(--om-err-ink) !important;
+  color:var(--om-err-ink) !important;
 }
 
 #more-menu.more-menu button.danger span {
-  background: var(--om-err-bg) !important;
-  color: var(--om-err-ink) !important;
-  border-color: var(--om-err-border) !important;
+  background:var(--om-err-bg) !important;
+  color:var(--om-err-ink) !important;
+  border-color:var(--om-err-border) !important;
 }
 
 #more-menu.more-menu button.danger:hover {
-  background: var(--om-err-bg) !important;
+  background:var(--om-err-bg) !important;
 }
 
 .more-divider {
-  background: var(--om-border) !important;
+  background:var(--om-border) !important;
 }
 
 /* ==================== 对话展示区（跟随背景、白字、灰色卡片/输入框、语义保留） ==================== */
 #main,
 #msgs {
-  background: var(--om-bg) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-bg) !important;
+  color:var(--om-ink) !important;
 }
 
 #status {
-  background: var(--om-surface) !important;
-  border: 1px solid var(--om-border) !important;
-  color: var(--om-muted) !important;
-  box-shadow: none !important;
+  background:var(--om-surface) !important;
+  border:1px solid var(--om-border) !important;
+  color:var(--om-muted) !important;
+  box-shadow:none !important;
 }
 
 #status:before {
-  background: var(--om-warn-ink) !important;
+  background:var(--om-warn-ink) !important;
 }
 
 #status-refresh {
-  background: var(--om-surface-2) !important;
-  border: 1px solid var(--om-border) !important;
-  color: var(--om-muted) !important;
+  background:var(--om-surface-2) !important;
+  border:1px solid var(--om-border) !important;
+  color:var(--om-muted) !important;
 }
 
 #status-refresh:hover {
-  background: var(--om-surface-3) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-3) !important;
+  color:var(--om-ink) !important;
 }
 
 .row:before {
-  background: var(--om-surface-2) !important;
-  color: var(--om-muted) !important;
-  border: 1px solid var(--om-border) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-muted) !important;
+  border:1px solid var(--om-border) !important;
 }
 
 /* AI 回答直接跟随画布背景显示，去色块边框 */
 #msgs .assistant .bub {
-  background: transparent !important;
-  border: 0 !important;
-  box-shadow: none !important;
-  color: var(--om-ink) !important;
+  background:transparent !important;
+  border:0 !important;
+  box-shadow:none !important;
+  color:var(--om-ink) !important;
   padding-left: 4px !important;
   padding-right: 4px !important;
 }
@@ -510,113 +503,113 @@ a, .bub a, .art-md a {
 #msgs .assistant .bub p,
 #msgs .assistant .bub li,
 #msgs .assistant .bub span:not(.hl-c):not(.hl-s):not(.hl-n):not(.hl-k):not(.hl-t):not(.file-state) {
-  color: var(--om-ink) !important;
+  color:var(--om-ink) !important;
 }
 
 /* 用户日常对话卡片：统一中性灰 */
 #msgs .user .bub {
-  background: var(--om-surface-2) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
-  box-shadow: none !important;
+  background:var(--om-surface-2) !important;
+  border:1px solid var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
+  box-shadow:none !important;
 }
 
 #msgs .user .bub > div,
 #msgs .user .bub p {
-  color: var(--om-ink) !important;
+  color:var(--om-ink) !important;
 }
 
 .row.user .msg-time,
 .msg-time,
 .stream-status {
-  color: var(--om-muted) !important;
+  color:var(--om-muted) !important;
 }
 
 .row.user .edit-tools button {
-  background: var(--om-surface-3) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border-strong) !important;
+  background:var(--om-surface-3) !important;
+  color:var(--om-ink) !important;
+  border:1px solid var(--om-border-strong) !important;
 }
 
 .row.user .edit-tools button:hover {
-  background: var(--om-surface-hover) !important;
+  background:var(--om-surface-hover) !important;
 }
 
 .edit-ta {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border-strong) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
+  border:1px solid var(--om-border-strong) !important;
 }
 
 .bub blockquote {
-  background: var(--om-surface) !important;
-  border-left: 3px solid var(--om-border-strong) !important;
-  color: var(--om-muted) !important;
+  background:var(--om-surface) !important;
+  border-left:3px solid var(--om-border-strong) !important;
+  color:var(--om-muted) !important;
 }
 
 .bub code:not(pre code) {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
+  border:1px solid var(--om-border) !important;
 }
 
 .bub pre {
-  background: var(--om-code-bg) !important;
-  color: var(--om-code-ink) !important;
-  border: 1px solid var(--om-code-border) !important;
+  background:var(--om-code-bg) !important;
+  color:var(--om-code-ink) !important;
+  border:1px solid var(--om-code-border) !important;
 }
 
 .cp {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border-strong) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
+  border:1px solid var(--om-border-strong) !important;
 }
 
 .cp:hover {
-  background: var(--om-surface-3) !important;
+  background:var(--om-surface-3) !important;
 }
 
 .bub hr, .art-md hr {
-  border-top: 1px solid var(--om-border) !important;
+  border-top:1px solid var(--om-border) !important;
 }
 
 .md-table th, .md-table td {
-  border-color: var(--om-border-strong) !important;
+  border-color:var(--om-border-strong) !important;
 }
 
 .md-table th {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
 }
 
 .tools button {
-  background: var(--om-surface-2) !important;
-  color: var(--om-muted) !important;
-  border: 1px solid var(--om-border) !important;
-  box-shadow: none !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-muted) !important;
+  border:1px solid var(--om-border) !important;
+  box-shadow:none !important;
 }
 
 .tools button:hover {
-  background: var(--om-surface-3) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-3) !important;
+  color:var(--om-ink) !important;
 }
 
 .tools button.retry {
-  background: var(--om-warn-bg) !important;
-  color: var(--om-warn-ink) !important;
-  border-color: var(--om-warn-border) !important;
+  background:var(--om-warn-bg) !important;
+  color:var(--om-warn-ink) !important;
+  border-color:var(--om-warn-border) !important;
 }
 
 .fb-btn.on.ok {
-  background: var(--om-ok-bg) !important;
-  color: var(--om-ok-ink) !important;
-  border-color: var(--om-ok-border) !important;
+  background:var(--om-ok-bg) !important;
+  color:var(--om-ok-ink) !important;
+  border-color:var(--om-ok-border) !important;
 }
 
 .fb-btn.on.bad {
-  background: var(--om-err-bg) !important;
-  color: var(--om-err-ink) !important;
-  border-color: var(--om-err-border) !important;
+  background:var(--om-err-bg) !important;
+  color:var(--om-err-ink) !important;
+  border-color:var(--om-err-border) !important;
 }
 
 /* 保留带有警示或链接的提示区色彩 */
@@ -626,17 +619,17 @@ a, .bub a, .art-md a {
 .inf-warn,
 .rt-warn,
 .tr-warn {
-  background: var(--om-warn-bg) !important;
-  color: var(--om-warn-ink) !important;
-  border: 1px solid var(--om-warn-border) !important;
+  background:var(--om-warn-bg) !important;
+  color:var(--om-warn-ink) !important;
+  border:1px solid var(--om-warn-border) !important;
   border-radius: 8px;
   padding: 6px 9px;
 }
 
 .om-err, .rt-err, .tr-st.err, .art-err {
-  background: var(--om-err-bg) !important;
-  color: var(--om-err-ink) !important;
-  border: 1px solid var(--om-err-border) !important;
+  background:var(--om-err-bg) !important;
+  color:var(--om-err-ink) !important;
+  border:1px solid var(--om-err-border) !important;
 }
 
 /* 文件/产物卡片与消息文件标签 */
@@ -644,60 +637,60 @@ a, .bub a, .art-md a {
 .art-card,
 .art-bundle,
 .chip {
-  background: var(--om-surface-2) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
-  box-shadow: none !important;
+  background:var(--om-surface-2) !important;
+  border:1px solid var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
+  box-shadow:none !important;
 }
 
 .message-file .file-kind,
 .art-go,
 .file-preview-label,
 .library-preview-label {
-  background: var(--om-surface-3) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-3) !important;
+  color:var(--om-ink) !important;
 }
 
 .art-ico {
-  background: var(--om-btn-primary-bg) !important;
-  color: var(--om-btn-primary-ink) !important;
+  background:var(--om-btn-primary-bg) !important;
+  color:var(--om-btn-primary-ink) !important;
 }
 
-.art-name, .art-bundle b { color: var(--om-ink) !important; }
-.art-sub { color: var(--om-muted) !important; }
+.art-name, .art-bundle b { color:var(--om-ink) !important; }
+.art-sub { color:var(--om-muted) !important; }
 
 /* 导出条 */
 .exp-row .exp-toggle {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
+  border:1px solid var(--om-border) !important;
 }
 
 .exp-row .exp-list {
-  background: var(--om-surface) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  box-shadow: var(--om-shadow-lg) !important;
+  background:var(--om-surface) !important;
+  border:1px solid var(--om-border-strong) !important;
+  box-shadow:none !important;
 }
 
 .exp-row .exp-list button.exp-b {
-  color: var(--om-ink) !important;
+  color:var(--om-ink) !important;
 }
 
 .exp-row .exp-list button.exp-b:hover {
-  background: var(--om-surface-2) !important;
+  background:var(--om-surface-2) !important;
 }
 
 /* ==================== 首页工作区（与系统设置统一中性卡片） ==================== */
 #empty,
 #empty.workspace-home {
-  color: var(--om-ink) !important;
+  color:var(--om-ink) !important;
 }
 
 .workspace-hero,
 .workspace-command-center .workspace-hero {
-  background: var(--om-surface) !important;
-  border: 1px solid var(--om-border) !important;
-  box-shadow: none !important;
+  background:var(--om-surface) !important;
+  border:1px solid var(--om-border) !important;
+  box-shadow:none !important;
 }
 
 .workspace-eyebrow,
@@ -709,12 +702,12 @@ a, .bub a, .art-md a {
 .workspace-flow-card p,
 .workspace-starter-copy,
 .suggestion-copy {
-  color: var(--om-muted) !important;
+  color:var(--om-muted) !important;
 }
 
 .workspace-status-dot {
-  background: var(--om-ok-ink) !important;
-  box-shadow: none !important;
+  background:var(--om-ok-ink) !important;
+  box-shadow:none !important;
 }
 
 .workspace-title,
@@ -726,23 +719,23 @@ a, .bub a, .art-md a {
 .workspace-starter-title,
 .suggestion-title,
 .map-card .mc-h {
-  color: var(--om-ink) !important;
+  color:var(--om-ink) !important;
 }
 
 .workspace-description,
 .workspace-hero-meta b {
-  color: var(--om-text) !important;
+  color:var(--om-text) !important;
 }
 
 .workspace-meta-separator {
-  background: var(--om-border) !important;
+  background:var(--om-border) !important;
 }
 
 .workspace-primary {
-  background: var(--om-btn-primary-bg) !important;
-  color: var(--om-btn-primary-ink) !important;
-  border: 1px solid var(--om-btn-primary-border) !important;
-  box-shadow: none !important;
+  background:var(--om-btn-primary-bg) !important;
+  color:var(--om-btn-primary-ink) !important;
+  border:1px solid var(--om-btn-primary-border) !important;
+  box-shadow:none !important;
 }
 
 .workspace-secondary,
@@ -755,18 +748,18 @@ a, .bub a, .art-md a {
 .workspace-registry-form,
 .workspace-registry-results,
 .suggestion {
-  background: var(--om-surface) !important;
-  border: 1px solid var(--om-border) !important;
-  color: var(--om-ink) !important;
-  box-shadow: none !important;
+  background:var(--om-surface) !important;
+  border:1px solid var(--om-border) !important;
+  color:var(--om-ink) !important;
+  box-shadow:none !important;
 }
 
 .workspace-starter:hover,
 .workspace-secondary:hover,
 .workspace-capabilities .suggestion:hover,
 .suggestion:hover {
-  background: var(--om-surface-2) !important;
-  border-color: var(--om-border-strong) !important;
+  background:var(--om-surface-2) !important;
+  border-color:var(--om-border-strong) !important;
 }
 
 .workspace-starter-icon,
@@ -774,78 +767,78 @@ a, .bub a, .art-md a {
 .workspace-capabilities .map-card .suggestion-icon,
 .suggestion-icon,
 .workspace-flow-steps span {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
+  border:1px solid var(--om-border) !important;
 }
 
 .workspace-starter-arrow,
 .workspace-flow-steps i,
 .workspace-layer-index {
-  color: var(--om-muted) !important;
+  color:var(--om-muted) !important;
 }
 
 .workspace-capabilities .map-chips button,
 .map-chips button,
 .workspace-capabilities .cat-tabs .cat-tab,
 .cat-tab {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
+  border:1px solid var(--om-border) !important;
 }
 
 .workspace-capabilities .cat-tabs .cat-tab.on,
 .cat-tab.on {
-  background: var(--om-btn-primary-bg) !important;
-  color: var(--om-btn-primary-ink) !important;
-  border-color: var(--om-btn-primary-border) !important;
+  background:var(--om-btn-primary-bg) !important;
+  color:var(--om-btn-primary-ink) !important;
+  border-color:var(--om-btn-primary-border) !important;
 }
 
 /* ==================== 输入区（灰色输入框、统一辅助按钮与工具栏） ==================== */
 #comp {
-  background: var(--om-bg) !important;
-  border-top: 1px solid var(--om-border) !important;
+  background:var(--om-bg) !important;
+  border-top:1px solid var(--om-border) !important;
 }
 
 #box,
 #box.composer-box,
 #comp-pill {
-  background: var(--om-surface-2) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
-  box-shadow: none !important;
+  background:var(--om-surface-2) !important;
+  border:1px solid var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
+  box-shadow:none !important;
 }
 
 #box:focus-within,
 #box.composer-box:focus-within {
-  border-color: var(--om-muted) !important;
-  box-shadow: none !important;
+  border-color:var(--om-muted) !important;
+  box-shadow:none !important;
 }
 
 #box textarea,
 #inp,
 #pill-text,
 #pill-text.has {
-  background: transparent !important;
-  color: var(--om-ink) !important;
+  background:transparent !important;
+  color:var(--om-ink) !important;
 }
 
 #box textarea::placeholder,
 #inp::placeholder {
-  color: var(--om-subtle) !important;
+  color:var(--om-subtle) !important;
 }
 
 #comp-fold,
 .pill-up {
-  background: var(--om-surface-2) !important;
-  color: var(--om-muted) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  box-shadow: none !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-muted) !important;
+  border:1px solid var(--om-border-strong) !important;
+  box-shadow:none !important;
 }
 
 #comp-fold:hover {
-  background: var(--om-surface-3) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-3) !important;
+  color:var(--om-ink) !important;
 }
 
 /* 输入框内 + 按钮 & 语音按钮：中性灰，去掉绿 tint */
@@ -854,10 +847,10 @@ a, .bub a, .art-md a {
 #pill-mic,
 #composer-actions .composer-mic,
 .composer-mic {
-  background: var(--om-surface-3) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
-  box-shadow: none !important;
+  background:var(--om-surface-3) !important;
+  border:1px solid var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
+  box-shadow:none !important;
 }
 
 #clip:hover,
@@ -865,37 +858,37 @@ a, .bub a, .art-md a {
 #pill-mic:hover,
 #composer-actions .composer-mic:hover,
 .composer-mic:hover {
-  background: var(--om-surface-hover) !important;
-  border-color: var(--om-muted) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-hover) !important;
+  border-color:var(--om-muted) !important;
+  color:var(--om-ink) !important;
 }
 
 .composer-mic.rec,
 #composer-actions .composer-mic.rec {
-  background: #dc2626 !important;
-  border-color: #dc2626 !important;
-  color: #ffffff !important;
+  background:var(--om-surface-2) !important;
+  border-color:var(--om-border) !important;
+  color:var(--om-ink) !important;
 }
 
 /* 发送按钮 */
 #send {
-  background: var(--om-btn-primary-bg) !important;
-  color: var(--om-btn-primary-ink) !important;
-  border: 1px solid var(--om-btn-primary-border) !important;
-  box-shadow: none !important;
+  background:var(--om-btn-primary-bg) !important;
+  color:var(--om-btn-primary-ink) !important;
+  border:1px solid var(--om-btn-primary-border) !important;
+  box-shadow:none !important;
 }
 
 #send:hover {
-  background: var(--accent-strong) !important;
+  background:var(--accent-strong) !important;
 }
 
 #send::before {
-  color: var(--om-btn-primary-ink) !important;
+  color:var(--om-btn-primary-ink) !important;
 }
 
 #send.is-stop {
-  background: #dc2626 !important;
-  border-color: #dc2626 !important;
+  background:var(--om-surface-2) !important;
+  border-color:var(--om-border) !important;
 }
 
 /* 输入框上方工具栏（定位、语音、代码模式、同时启动、工具集、Direct/Plan 统一样式） */
@@ -908,13 +901,13 @@ a, .bub a, .art-md a {
 .composer-toolbar #toolhub-chip,
 .intent-toolhub-btn {
   height: 30px !important;
-  border: 1px solid var(--om-border-strong) !important;
+  border:1px solid var(--om-border-strong) !important;
   border-radius: 10px !important;
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
   font-size: 12px !important;
   font-weight: 600 !important;
-  box-shadow: none !important;
+  box-shadow:none !important;
 }
 
 .composer-toolbar #loc-toggle:hover,
@@ -924,98 +917,98 @@ a, .bub a, .art-md a {
 .composer-toolbar .om-refresh:hover,
 .composer-toolbar #toolhub-chip:hover,
 .intent-toolhub-btn:hover {
-  background: var(--om-surface-3) !important;
-  border-color: var(--om-muted) !important;
+  background:var(--om-surface-3) !important;
+  border-color:var(--om-muted) !important;
 }
 
 .om-chip.om-on,
 .composer-toolbar .om-chip.om-on {
-  background: var(--om-ok-bg) !important;
-  border-color: var(--om-ok-border) !important;
-  color: var(--om-ok-ink) !important;
+  background:var(--om-ok-bg) !important;
+  border-color:var(--om-ok-border) !important;
+  color:var(--om-ok-ink) !important;
 }
 
 .om-chip.om-on i {
-  background: #22c55e !important;
+  background:var(--om-surface) !important;
 }
 
 .loc-t i {
-  background: var(--om-subtle) !important;
+  background:var(--om-subtle) !important;
 }
 
 .loc-t.on {
-  background: var(--om-ok-bg) !important;
-  border-color: var(--om-ok-border) !important;
-  color: var(--om-ok-ink) !important;
+  background:var(--om-ok-bg) !important;
+  border-color:var(--om-ok-border) !important;
+  color:var(--om-ok-ink) !important;
 }
 
 .loc-t.on i {
-  background: #22c55e !important;
+  background:var(--om-surface) !important;
 }
 
 .loc-t.ping i {
-  background: #f59e0b !important;
+  background:var(--om-surface) !important;
 }
 
 .loc-t.err {
-  background: var(--om-err-bg) !important;
-  border-color: var(--om-err-border) !important;
-  color: var(--om-err-ink) !important;
+  background:var(--om-err-bg) !important;
+  border-color:var(--om-err-border) !important;
+  color:var(--om-err-ink) !important;
 }
 
 .loc-t.err i {
-  background: #ef4444 !important;
+  background:var(--om-surface) !important;
 }
 
 .intent-mode-switch {
-  border: 1px solid var(--om-border-strong) !important;
+  border:1px solid var(--om-border-strong) !important;
   border-radius: 10px !important;
-  background: var(--om-surface-2) !important;
+  background:var(--om-surface-2) !important;
 }
 
 .intent-mode-switch button {
-  color: var(--om-muted) !important;
+  color:var(--om-muted) !important;
   border-radius: 8px !important;
 }
 
 .intent-mode-switch button:hover {
-  background: var(--om-surface-3) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-3) !important;
+  color:var(--om-ink) !important;
 }
 
 .intent-mode-switch button[aria-pressed="true"] {
-  background: var(--om-surface) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  box-shadow: none !important;
+  background:var(--om-surface) !important;
+  color:var(--om-ink) !important;
+  border:1px solid var(--om-border-strong) !important;
+  box-shadow:none !important;
 }
 
 /* Tool Hub 弹出卡片 & 翻译/文件预览条 */
 .toolhub-popover,
 #tr-tray,
 #fp-tray {
-  background: var(--om-surface) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
-  box-shadow: var(--om-shadow-lg) !important;
+  background:var(--om-surface) !important;
+  border:1px solid var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
+  box-shadow:none !important;
 }
 
 .toolhub-pop-head,
 .tr-bh {
-  background: var(--om-surface-2) !important;
-  border-bottom: 1px solid var(--om-border) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  border-bottom:1px solid var(--om-border) !important;
+  color:var(--om-ink) !important;
 }
 
 .toolhub-pop-head strong,
 .toolhub-row span,
 .tr-h b {
-  color: var(--om-ink) !important;
+  color:var(--om-ink) !important;
 }
 
 .toolhub-quick-row,
 .tr-blk {
-  border-color: var(--om-border) !important;
+  border-color:var(--om-border) !important;
 }
 
 .toolhub-quick-btn,
@@ -1023,32 +1016,32 @@ a, .bub a, .art-md a {
 .tr-seg,
 .tr-b,
 #tr-x {
-  background: var(--om-surface-2) !important;
-  border-color: var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  border-color:var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
 }
 
 .toolhub-quick-btn.on,
 .tr-seg button.on,
 .tr-b.pri {
-  background: var(--om-btn-primary-bg) !important;
-  border-color: var(--om-btn-primary-border) !important;
-  color: var(--om-btn-primary-ink) !important;
+  background:var(--om-btn-primary-bg) !important;
+  border-color:var(--om-btn-primary-border) !important;
+  color:var(--om-btn-primary-ink) !important;
 }
 
 .toolhub-row em {
-  color: var(--om-muted) !important;
+  color:var(--om-muted) !important;
 }
 
 .toolhub-row em.ok {
-  color: var(--om-ok-ink) !important;
+  color:var(--om-ok-ink) !important;
 }
 
 #tobottom {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  box-shadow: var(--om-shadow) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
+  border:1px solid var(--om-border-strong) !important;
+  box-shadow:none !important;
 }
 
 /* ==================== + 添加到对话弹窗 & 连接器 & 全部模态框（对齐设置风格） ==================== */
@@ -1062,7 +1055,7 @@ a, .bub a, .art-md a {
 #nb-mask,
 #tk-mask,
 #hard-mask {
-  background: var(--om-backdrop) !important;
+  background:var(--om-backdrop) !important;
   backdrop-filter: blur(6px) !important;
 }
 
@@ -1076,14 +1069,14 @@ a, .bub a, .art-md a {
 #nb-card,
 #tk-mask .tk-card,
 #hard-mask .hard-card {
-  background: var(--om-surface) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
-  box-shadow: var(--om-shadow-lg) !important;
+  background:var(--om-surface) !important;
+  border:1px solid var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
+  box-shadow:none !important;
 }
 
 .attach-grip {
-  background: var(--om-border-strong) !important;
+  background:var(--om-border-strong) !important;
 }
 
 .attach-head,
@@ -1095,8 +1088,8 @@ a, .bub a, .art-md a {
 #rt-line-card header,
 #nb-card header,
 .tk-h {
-  border-color: var(--om-border) !important;
-  color: var(--om-ink) !important;
+  border-color:var(--om-border) !important;
+  color:var(--om-ink) !important;
 }
 
 .sheet-close,
@@ -1108,10 +1101,10 @@ a, .bub a, .art-md a {
 #nb-card .rt-x,
 .tk-x,
 #sum-x {
-  background: var(--om-surface-2) !important;
-  color: var(--om-muted) !important;
-  border: 1px solid var(--om-border) !important;
-  box-shadow: none !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-muted) !important;
+  border:1px solid var(--om-border) !important;
+  box-shadow:none !important;
 }
 
 .sheet-close:hover,
@@ -1123,8 +1116,8 @@ a, .bub a, .art-md a {
 #nb-card .rt-x:hover,
 .tk-x:hover,
 #sum-x:hover {
-  background: var(--om-surface-3) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-3) !important;
+  color:var(--om-ink) !important;
 }
 
 /* 「添加到对话」内容区：只作用于此弹窗，不污染其他页面组件 */
@@ -1139,7 +1132,7 @@ a, .bub a, .art-md a {
 #attach-sheet .attach-head {
   min-height: 44px;
   padding: 0 0 12px;
-  border-bottom: 1px solid var(--om-border);
+  border-bottom:1px solid var(--om-border);
   font-size: 16px;
   font-weight: 650;
 }
@@ -1158,19 +1151,19 @@ a, .bub a, .art-md a {
   gap: 2px 11px;
   min-height: 68px;
   padding: 12px;
-  border: 1px solid var(--om-border);
+  border:1px solid var(--om-border);
   border-radius: 14px;
-  background: var(--om-surface-2);
-  color: var(--om-ink);
+  background:var(--om-surface-2);
+  color:var(--om-ink);
   text-align: left;
-  box-shadow: none;
+  box-shadow:none;
   transition: background .16s ease, border-color .16s ease;
 }
 
 #attach-sheet .media-tile:hover {
-  background: var(--om-surface-3);
-  border-color: var(--om-border-strong);
-  box-shadow: none;
+  background:var(--om-surface-3);
+  border-color:var(--om-border-strong);
+  box-shadow:none;
 }
 
 #attach-sheet .media-tile > span {
@@ -1179,16 +1172,16 @@ a, .bub a, .art-md a {
   place-items: center;
   width: 38px;
   height: 38px;
-  border: 0;
+  border:0;
   border-radius: 11px;
-  background: var(--om-surface-3);
-  color: var(--om-ink);
+  background:var(--om-surface-3);
+  color:var(--om-ink);
   font-size: 16px;
 }
 
 #attach-sheet .media-tile b {
   align-self: end;
-  color: var(--om-ink);
+  color:var(--om-ink);
   font-size: 13px;
   font-weight: 650;
 }
@@ -1197,7 +1190,7 @@ a, .bub a, .art-md a {
   align-self: start;
   width: auto;
   padding: 0;
-  color: var(--om-muted);
+  color:var(--om-muted);
   font-size: 11px;
   line-height: 1.35;
 }
@@ -1206,7 +1199,7 @@ a, .bub a, .art-md a {
   display: grid;
   gap: 2px;
   padding-top: 10px;
-  border-top: 1px solid var(--om-border);
+  border-top:1px solid var(--om-border);
 }
 
 #attach-sheet .sheet-list button {
@@ -1218,17 +1211,17 @@ a, .bub a, .art-md a {
   min-height: 54px;
   padding: 8px 10px;
   border-radius: 11px;
-  background: transparent;
-  color: var(--om-ink);
+  background:transparent;
+  color:var(--om-ink);
   text-align: left;
-  box-shadow: none;
+  box-shadow:none;
   transition: background .16s ease;
 }
 
 #attach-sheet .sheet-list button:hover {
-  background: var(--om-surface-2);
-  color: var(--om-ink);
-  box-shadow: none;
+  background:var(--om-surface-2);
+  color:var(--om-ink);
+  box-shadow:none;
 }
 
 #attach-sheet .sheet-list button > span {
@@ -1237,16 +1230,16 @@ a, .bub a, .art-md a {
   place-items: center;
   width: 32px;
   height: 32px;
-  border: 0;
+  border:0;
   border-radius: 10px;
-  background: var(--om-surface-2);
-  color: var(--om-muted);
+  background:var(--om-surface-2);
+  color:var(--om-muted);
   font-size: 15px;
 }
 
 #attach-sheet .sheet-list button b {
   align-self: end;
-  color: var(--om-ink);
+  color:var(--om-ink);
   font-size: 13px;
   font-weight: 600;
 }
@@ -1254,7 +1247,7 @@ a, .bub a, .art-md a {
 #attach-sheet .sheet-list button small {
   align-self: start;
   margin-top: 2px;
-  color: var(--om-muted);
+  color:var(--om-muted);
   font-size: 11px;
   line-height: 1.4;
 }
@@ -1265,7 +1258,7 @@ a, .bub a, .art-md a {
   gap: 8px;
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid var(--om-border);
+  border-top:1px solid var(--om-border);
 }
 
 #attach-sheet .create-grid button {
@@ -1277,31 +1270,31 @@ a, .bub a, .art-md a {
   justify-content: center;
   gap: 6px;
   padding: 9px 5px;
-  border: 1px solid var(--om-border);
+  border:1px solid var(--om-border);
   border-radius: 11px;
-  background: var(--om-surface-2);
-  color: var(--om-ink);
+  background:var(--om-surface-2);
+  color:var(--om-ink);
   font-size: 11px;
   font-weight: 550;
-  box-shadow: none;
+  box-shadow:none;
   transition: background .16s ease, border-color .16s ease;
 }
 
 #attach-sheet .create-grid button:hover {
-  background: var(--om-surface-3);
-  border-color: var(--om-border-strong);
-  color: var(--om-ink);
-  box-shadow: none;
+  background:var(--om-surface-3);
+  border-color:var(--om-border-strong);
+  color:var(--om-ink);
+  box-shadow:none;
 }
 
 #attach-sheet .create-grid button > span {
-  color: var(--om-muted);
+  color:var(--om-muted);
   font-size: 17px;
   line-height: 1;
 }
 
 #attach-sheet .create-grid.flash {
-  outline: 2px solid var(--om-border-strong);
+  outline:2px solid var(--om-border-strong);
 }
 
 @media (max-width: 560px) {
@@ -1315,77 +1308,77 @@ a, .bub a, .art-md a {
 }
 
 #connector-items button {
-  background: var(--om-surface-2) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
-  box-shadow: none !important;
+  background:var(--om-surface-2) !important;
+  border:1px solid var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
+  box-shadow:none !important;
 }
 
 #connector-items button:hover {
-  background: var(--om-surface-3) !important;
-  border-color: var(--om-muted) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-3) !important;
+  border-color:var(--om-muted) !important;
+  color:var(--om-ink) !important;
 }
 
 .connector-copy,
 #connector-items em,
 #connector-items .conn-group small {
-  color: var(--om-muted) !important;
+  color:var(--om-muted) !important;
 }
 
 .connector-items .conn-group,
 #atg-opts label {
-  color: var(--om-ink) !important;
+  color:var(--om-ink) !important;
 }
 
 #atg-opts {
-  border-top: 1px solid var(--om-border) !important;
+  border-top:1px solid var(--om-border) !important;
 }
 
 #atg-opts input {
-  accent-color: var(--om-ink) !important;
+  accent-color:var(--om-ink) !important;
 }
 
 /* 设置面板内部细节 */
 .settings-row {
-  border-bottom-color: var(--om-border) !important;
-  color: var(--om-ink) !important;
+  border-bottom-color:var(--om-border) !important;
+  color:var(--om-ink) !important;
 }
 
 .settings-row:hover {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
 }
 
 .settings-row small,
 .settings-row .arrow,
 .settings-subtitle,
 .settings-note {
-  color: var(--om-muted) !important;
+  color:var(--om-muted) !important;
 }
 
 .settings-control {
-  color: var(--om-ink) !important;
+  color:var(--om-ink) !important;
 }
 
 .settings-control select,
 .settings-token-value {
-  background: var(--om-surface-2) !important;
-  border-color: var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  border-color:var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
 }
 
 .settings-token-section {
-  border-color: var(--om-border) !important;
-  background: var(--om-surface-2) !important;
+  border-color:var(--om-border) !important;
+  background:var(--om-surface-2) !important;
 }
 
 .settings-toggle {
-  background: var(--om-surface-3) !important;
+  background:var(--om-surface-3) !important;
 }
 
 .settings-toggle.on {
-  background: #22c55e !important;
+  background:var(--om-surface) !important;
 }
 
 /* 知识库 / 定时任务 / 热榜 / 路线 / 天气 / 信息查询 弹窗统一表面 */
@@ -1400,9 +1393,9 @@ a, .bub a, .art-md a {
 #nb-body .rt-row input,
 .inf-bar input,
 .hard-ta {
-  background: var(--om-surface-2) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  border:1px solid var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
 }
 
 #kb-bar button,
@@ -1420,9 +1413,9 @@ a, .bub a, .art-md a {
 .inf-tabs button,
 .inf-chips a,
 .hard-btns button {
-  background: var(--om-surface-2) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  border:1px solid var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
 }
 
 #kb-bar button.on,
@@ -1434,9 +1427,9 @@ a, .bub a, .art-md a {
 .inf-tabs button.on,
 .hard-btns button.pri,
 .tk-actions button:not(.sec) {
-  background: var(--om-btn-primary-bg) !important;
-  border-color: var(--om-btn-primary-border) !important;
-  color: var(--om-btn-primary-ink) !important;
+  background:var(--om-btn-primary-bg) !important;
+  border-color:var(--om-btn-primary-border) !important;
+  color:var(--om-btn-primary-ink) !important;
 }
 
 .kb-it,
@@ -1451,9 +1444,9 @@ a, .bub a, .art-md a {
 .hot-li,
 .hard-sug,
 #kb-wrap > summary {
-  background: var(--om-surface-2) !important;
-  border-color: var(--om-border) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  border-color:var(--om-border) !important;
+  color:var(--om-ink) !important;
 }
 
 .kb-it p,
@@ -1467,7 +1460,7 @@ a, .bub a, .art-md a {
 .inf-tip,
 .inf-src,
 .hard-step {
-  color: var(--om-muted) !important;
+  color:var(--om-muted) !important;
 }
 
 #kb-count,
@@ -1476,119 +1469,119 @@ a, .bub a, .art-md a {
 .inf-now b,
 .inf-blk h4,
 .inf-sec {
-  color: var(--om-ink) !important;
+  color:var(--om-ink) !important;
 }
 
 .rt-nav, .rt-go, .api-link, a.map-nav-btn {
-  background: var(--om-btn-primary-bg) !important;
-  color: var(--om-btn-primary-ink) !important;
+  background:var(--om-btn-primary-bg) !important;
+  color:var(--om-btn-primary-ink) !important;
 }
 
 .om-cand {
-  background: var(--om-surface-2) !important;
-  border-color: var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  border-color:var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
 }
 
 .om-cand small, .om-note, .om-near-s, .om-alt {
-  color: var(--om-muted) !important;
+  color:var(--om-muted) !important;
 }
 
 .om-gps,
 .om-chip:not(.om-on) {
-  background: var(--om-surface-2) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  border:1px solid var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
 }
 
-.om-row { border-top-color: var(--om-border) !important; }
-.om-meta { color: var(--om-ok-ink) !important; }
-.om-ph .om-meta { color: var(--om-muted) !important; }
+.om-row { border-top-color:var(--om-border) !important; }
+.om-meta { color:var(--om-ok-ink) !important; }
+.om-ph .om-meta { color:var(--om-muted) !important; }
 
 /* 右侧文件预览区 */
 #preview-pane {
-  background: var(--om-surface) !important;
-  border-left: 1px solid var(--om-border) !important;
-  color: var(--om-ink) !important;
-  box-shadow: none !important;
+  background:var(--om-surface) !important;
+  border-left:1px solid var(--om-border) !important;
+  color:var(--om-ink) !important;
+  box-shadow:none !important;
 }
 
 .preview-head,
 #art-bar,
 .preview-actions,
 .mm-dl {
-  background: var(--om-surface) !important;
-  border-color: var(--om-border) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface) !important;
+  border-color:var(--om-border) !important;
+  color:var(--om-ink) !important;
 }
 
 .art-tabs {
-  background: var(--om-surface-2) !important;
+  background:var(--om-surface-2) !important;
 }
 
 .art-tab {
-  color: var(--om-muted) !important;
+  color:var(--om-muted) !important;
 }
 
 .art-tab.on {
-  background: var(--om-surface) !important;
-  color: var(--om-ink) !important;
-  box-shadow: none !important;
+  background:var(--om-surface) !important;
+  color:var(--om-ink) !important;
+  box-shadow:none !important;
 }
 
 .art-chip,
 .art-ver,
 .art-mini {
-  background: var(--om-surface-2) !important;
-  border: 1px solid var(--om-border) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  border:1px solid var(--om-border) !important;
+  color:var(--om-ink) !important;
 }
 
 .art-chip.on {
-  background: var(--om-btn-primary-bg) !important;
-  border-color: var(--om-btn-primary-border) !important;
-  color: var(--om-btn-primary-ink) !important;
+  background:var(--om-btn-primary-bg) !important;
+  border-color:var(--om-btn-primary-border) !important;
+  color:var(--om-btn-primary-ink) !important;
 }
 
 .art-md,
 .art-table-wrap,
 .preview-text {
-  background: var(--om-bg) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-bg) !important;
+  color:var(--om-ink) !important;
 }
 
 .art-md h1, .art-md h2, .art-md h3 {
-  color: var(--om-ink) !important;
+  color:var(--om-ink) !important;
 }
 
 .preview-download,
 .preview-head-download {
-  background: var(--om-btn-primary-bg) !important;
-  color: var(--om-btn-primary-ink) !important;
+  background:var(--om-btn-primary-bg) !important;
+  color:var(--om-btn-primary-ink) !important;
 }
 
 #msel-bar,
 #msel-exp {
-  background: var(--om-surface) !important;
-  border-color: var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface) !important;
+  border-color:var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
 }
 
 #msel-bar button,
 #msel-exp button {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
 }
 
 #msel-bar .ms-done {
-  background: var(--om-btn-primary-bg) !important;
-  color: var(--om-btn-primary-ink) !important;
+  background:var(--om-btn-primary-bg) !important;
+  color:var(--om-btn-primary-ink) !important;
 }
 
 /* ==================== 开发台（统一顶栏按钮尺寸/颜色，修掉关闭键重叠，全系统色跟随） ==================== */
 #wb {
-  background: var(--om-bg) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-bg) !important;
+  color:var(--om-ink) !important;
   color-scheme: dark !important;
 }
 
@@ -1598,9 +1591,9 @@ a, .bub a, .art-md a {
   max-height: 48px !important;
   padding: 0 12px !important;
   gap: 6px !important;
-  background: var(--om-surface) !important;
-  color: var(--om-ink) !important;
-  border-bottom: 1px solid var(--om-border) !important;
+  background:var(--om-surface) !important;
+  color:var(--om-ink) !important;
+  border-bottom:1px solid var(--om-border) !important;
   align-items: center !important;
   flex-wrap: nowrap !important;
   overflow-x: auto !important;
@@ -1621,15 +1614,15 @@ a, .bub a, .art-md a {
 }
 
 #wb-bar strong {
-  color: var(--om-ink) !important;
+  color:var(--om-ink) !important;
   font-size: 13px !important;
   font-weight: 700 !important;
 }
 
 #wb-bar #wb-file {
-  background: var(--om-surface-2) !important;
-  border: 1px solid var(--om-border) !important;
-  color: var(--om-muted) !important;
+  background:var(--om-surface-2) !important;
+  border:1px solid var(--om-border) !important;
+  color:var(--om-muted) !important;
   padding: 4px 8px !important;
   border-radius: 7px !important;
   font-size: 11px !important;
@@ -1637,12 +1630,12 @@ a, .bub a, .art-md a {
 
 #wb-bar #wb-branch,
 #wb-bar #wb-state {
-  color: var(--om-muted) !important;
+  color:var(--om-muted) !important;
   font-size: 11px !important;
 }
 
 #wb-bar #wb-state.warn {
-  color: var(--om-warn-ink) !important;
+  color:var(--om-warn-ink) !important;
 }
 
 /* 顶栏按钮与项目下拉完全统一为 32px 中性控件 */
@@ -1653,9 +1646,9 @@ a, .bub a, .art-md a {
   max-height: 32px !important;
   padding: 0 8px !important;
   border-radius: 8px !important;
-  background: var(--om-surface-2) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  border:1px solid var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
   font-size: 12px !important;
   font-weight: 550 !important;
 }
@@ -1667,9 +1660,9 @@ a, .bub a, .art-md a {
   box-sizing: border-box !important;
   padding: 0 10px !important;
   border-radius: 8px !important;
-  border: 1px solid var(--om-border-strong) !important;
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
+  border:1px solid var(--om-border-strong) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
   font-size: 12px !important;
   font-weight: 550 !important;
   line-height: 1 !important;
@@ -1677,25 +1670,25 @@ a, .bub a, .art-md a {
   align-items: center !important;
   justify-content: center !important;
   white-space: nowrap !important;
-  box-shadow: none !important;
+  box-shadow:none !important;
   margin: 0 !important;
 }
 
 #wb-bar button:hover {
-  background: var(--om-surface-3) !important;
-  border-color: var(--om-muted) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-3) !important;
+  border-color:var(--om-muted) !important;
+  color:var(--om-ink) !important;
 }
 
 #wb-bar #wb-save {
-  background: var(--om-btn-primary-bg) !important;
-  border-color: var(--om-btn-primary-border) !important;
-  color: var(--om-btn-primary-ink) !important;
+  background:var(--om-btn-primary-bg) !important;
+  border-color:var(--om-btn-primary-border) !important;
+  color:var(--om-btn-primary-ink) !important;
   font-weight: 650 !important;
 }
 
 #wb-bar #wb-save:hover {
-  background: var(--accent-strong) !important;
+  background:var(--accent-strong) !important;
 }
 
 #wb-bar #wb-push,
@@ -1709,19 +1702,19 @@ a, .bub a, .art-md a {
 #wb-bar #wb-lint,
 #wb-bar #wb-new-branch,
 #wb-bar #wb-branch-preview {
-  background: var(--om-surface-2) !important;
-  border-color: var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  border-color:var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
 }
 
 #wb-bar #wb-discard {
-  background: var(--om-surface-2) !important;
-  border-color: var(--om-err-border) !important;
-  color: var(--om-err-ink) !important;
+  background:var(--om-surface-2) !important;
+  border-color:var(--om-err-border) !important;
+  color:var(--om-err-ink) !important;
 }
 
 #wb-bar #wb-discard:hover {
-  background: var(--om-err-bg) !important;
+  background:var(--om-err-bg) !important;
 }
 
 /* 彻底取消 position: fixed，杜绝挡住「重新读取」按钮 */
@@ -1738,16 +1731,16 @@ a, .bub a, .art-md a {
   max-height: 32px !important;
   padding: 0 !important;
   border-radius: 8px !important;
-  background: var(--om-surface-2) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  color: var(--om-muted) !important;
+  background:var(--om-surface-2) !important;
+  border:1px solid var(--om-border-strong) !important;
+  color:var(--om-muted) !important;
   font-size: 16px !important;
-  box-shadow: none !important;
+  box-shadow:none !important;
 }
 
 #wb-bar #wb-close:hover {
-  background: var(--om-surface-3) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-3) !important;
+  color:var(--om-ink) !important;
 }
 
 @media (max-width: 1100px) {
@@ -1764,246 +1757,246 @@ a, .bub a, .art-md a {
 
 /* 开发台三栏主体与底部运行日志 */
 #wb-studio-tabs {
-  background: var(--om-surface) !important;
-  border-bottom: 1px solid var(--om-border) !important;
+  background:var(--om-surface) !important;
+  border-bottom:1px solid var(--om-border) !important;
 }
 
 #wb-studio-tabs button {
-  background: var(--om-surface-2) !important;
-  border: 1px solid var(--om-border) !important;
-  color: var(--om-muted) !important;
-  box-shadow: none !important;
+  background:var(--om-surface-2) !important;
+  border:1px solid var(--om-border) !important;
+  color:var(--om-muted) !important;
+  box-shadow:none !important;
 }
 
 #wb-studio-tabs button[aria-pressed="true"] {
-  background: var(--om-btn-primary-bg) !important;
-  border-color: var(--om-btn-primary-border) !important;
-  color: var(--om-btn-primary-ink) !important;
+  background:var(--om-btn-primary-bg) !important;
+  border-color:var(--om-btn-primary-border) !important;
+  color:var(--om-btn-primary-ink) !important;
 }
 
 #wb-main {
-  background: var(--om-bg) !important;
+  background:var(--om-bg) !important;
 }
 
 #wb-chat {
-  background: var(--om-bg) !important;
-  border-right: 1px solid var(--om-border) !important;
+  background:var(--om-bg) !important;
+  border-right:1px solid var(--om-border) !important;
 }
 
 .wb-studio-panel-head {
-  background: var(--om-surface) !important;
-  border-bottom: 1px solid var(--om-border) !important;
+  background:var(--om-surface) !important;
+  border-bottom:1px solid var(--om-border) !important;
 }
 
-.wb-studio-panel-head strong { color: var(--om-ink) !important; }
-.wb-studio-panel-head span { color: var(--om-muted) !important; }
+.wb-studio-panel-head strong { color:var(--om-ink) !important; }
+.wb-studio-panel-head span { color:var(--om-muted) !important; }
 
 #wb-chat #msgs {
-  background: var(--om-bg) !important;
+  background:var(--om-bg) !important;
 }
 
 #wb-chat #comp {
-  background: var(--om-bg) !important;
-  border-top: 1px solid var(--om-border) !important;
+  background:var(--om-bg) !important;
+  border-top:1px solid var(--om-border) !important;
 }
 
 #wb-left,
 #wb-files,
 #wb-editor,
 #wb-editor textarea {
-  background: var(--om-surface) !important;
-  color: var(--om-ink) !important;
-  border-color: var(--om-border) !important;
+  background:var(--om-surface) !important;
+  color:var(--om-ink) !important;
+  border-color:var(--om-border) !important;
 }
 
 .wb-files-head,
 #wb-change-details summary,
 #wb-version-details summary,
 .wb-change-path {
-  color: var(--om-ink) !important;
+  color:var(--om-ink) !important;
 }
 
 #wb-file-search {
-  background: var(--om-surface-2) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  border:1px solid var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
 }
 
 #wb-file-list button {
-  color: var(--om-muted) !important;
+  color:var(--om-muted) !important;
 }
 
 #wb-file-list button:hover,
 #wb-file-list button.on {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
 }
 
 #wb-change-details,
 #wb-version-details,
 .wb-change-row,
 .wb-version-row {
-  border-color: var(--om-border) !important;
+  border-color:var(--om-border) !important;
 }
 
 .wb-change-meta,
 #wb-change-list,
 #wb-version-list,
 .wb-file-diff {
-  color: var(--om-muted) !important;
+  color:var(--om-muted) !important;
 }
 
 .wb-file-diff pre {
-  background: var(--om-code-bg) !important;
-  color: var(--om-code-ink) !important;
-  border: 1px solid var(--om-code-border) !important;
+  background:var(--om-code-bg) !important;
+  color:var(--om-code-ink) !important;
+  border:1px solid var(--om-code-border) !important;
 }
 
 #wb-right {
-  background: var(--om-surface) !important;
-  color: var(--om-ink) !important;
-  border-left: 1px solid var(--om-border) !important;
+  background:var(--om-surface) !important;
+  color:var(--om-ink) !important;
+  border-left:1px solid var(--om-border) !important;
 }
 
 #wb-right .wb-rhead,
 .wb-rhead {
-  background: var(--om-surface) !important;
-  border-bottom: 1px solid var(--om-border) !important;
+  background:var(--om-surface) !important;
+  border-bottom:1px solid var(--om-border) !important;
 }
 
 #wb-right .wb-tab,
 .wb-tab {
-  color: var(--om-muted) !important;
-  border-color: transparent !important;
-  background: transparent !important;
+  color:var(--om-muted) !important;
+  border-color:transparent !important;
+  background:transparent !important;
 }
 
 #wb-right .wb-tab.on,
 .wb-tab.on {
-  background: var(--om-surface-2) !important;
-  border-color: var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  border-color:var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
 }
 
 .wb-rhead .wb-mini {
-  background: var(--om-surface-2) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  border:1px solid var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
 }
 
 .wb-pane,
 #wb-res,
 #wb-trace,
 #wb-artifacts {
-  background: var(--om-bg) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-bg) !important;
+  color:var(--om-ink) !important;
 }
 
 .wb-studio-card,
 .wb-art-row {
-  background: var(--om-surface) !important;
-  border: 1px solid var(--om-border) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface) !important;
+  border:1px solid var(--om-border) !important;
+  color:var(--om-ink) !important;
 }
 
 .wb-studio-card-head strong,
 .wb-trace-row b,
-.wb-art-meta b { color: var(--om-ink) !important; }
+.wb-art-meta b { color:var(--om-ink) !important; }
 
 .wb-studio-card-head span,
 .wb-trace-row small,
 .wb-trace-row p,
-.wb-art-meta small { color: var(--om-muted) !important; }
+.wb-art-meta small { color:var(--om-muted) !important; }
 
-.wb-trace-row { border-top-color: var(--om-border) !important; }
-.wb-trace-stage { background: var(--om-surface-2) !important; color: var(--om-muted) !important; }
-.wb-trace-stage.on { background: var(--om-info-bg) !important; color: var(--om-info-ink) !important; }
-.wb-trace-stage.ok { background: var(--om-ok-bg) !important; color: var(--om-ok-ink) !important; }
-.wb-trace-details summary { color: var(--om-link) !important; }
+.wb-trace-row { border-top-color:var(--om-border) !important; }
+.wb-trace-stage { background:var(--om-surface-2) !important; color:var(--om-muted) !important; }
+.wb-trace-stage.on { background:var(--om-info-bg) !important; color:var(--om-info-ink) !important; }
+.wb-trace-stage.ok { background:var(--om-ok-bg) !important; color:var(--om-ok-ink) !important; }
+.wb-trace-details summary { color:var(--om-link) !important; }
 
 #wb-term,
 #wb-runlogs,
 #wb-terminal,
 #wb-terminal-output {
-  background: var(--om-surface) !important;
-  color: var(--om-ink) !important;
-  border-color: var(--om-border) !important;
+  background:var(--om-surface) !important;
+  color:var(--om-ink) !important;
+  border-color:var(--om-border) !important;
 }
 
 #wb-runlogs > summary,
 .wb-runlogs-title,
 .wb-terminal-head {
-  background: var(--om-surface-2) !important;
-  border: 1px solid var(--om-border) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  border:1px solid var(--om-border) !important;
+  color:var(--om-ink) !important;
 }
 
 #wb-runlogs .wb-logbox {
-  background: var(--om-surface-2) !important;
-  border-color: var(--om-border-strong) !important;
+  background:var(--om-surface-2) !important;
+  border-color:var(--om-border-strong) !important;
 }
 
 #wb-runlogs .wb-logtitle {
-  background: var(--om-surface-3) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-3) !important;
+  color:var(--om-ink) !important;
 }
 
 #wb-runlogs pre {
-  color: var(--om-text) !important;
+  color:var(--om-text) !important;
 }
 
 #wb-lint-panel {
-  background: var(--om-surface) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border-strong) !important;
+  background:var(--om-surface) !important;
+  color:var(--om-ink) !important;
+  border:1px solid var(--om-border-strong) !important;
 }
 
 #wb-lint-panel button {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border-strong) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
+  border:1px solid var(--om-border-strong) !important;
 }
 
 /* ==================== 登录页统一中性卡片 ==================== */
 #auth-mask {
-  background: var(--om-bg) !important;
+  background:var(--om-bg) !important;
 }
 
 #auth-card {
-  background: var(--om-surface) !important;
-  border: 1px solid var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
-  box-shadow: var(--om-shadow-lg) !important;
+  background:var(--om-surface) !important;
+  border:1px solid var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
+  box-shadow:none !important;
 }
 
 .auth-mark {
-  background: var(--om-surface-3) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-3) !important;
+  color:var(--om-ink) !important;
 }
 
 .auth-sub, .auth-switch {
-  color: var(--om-muted) !important;
+  color:var(--om-muted) !important;
 }
 
 .auth-switch button {
-  color: var(--om-link) !important;
+  color:var(--om-link) !important;
 }
 
 #auth-card .auth-field {
-  background: #242428 !important;
-  border: 1px solid var(--om-border-strong) !important;
-  color: var(--om-ink) !important;
+  background:var(--om-surface-2) !important;
+  border:1px solid var(--om-border-strong) !important;
+  color:var(--om-ink) !important;
 }
 
 .auth-actions button:not(.sec) {
-  background: var(--om-btn-primary-bg) !important;
-  color: var(--om-btn-primary-ink) !important;
+  background:var(--om-btn-primary-bg) !important;
+  color:var(--om-btn-primary-ink) !important;
 }
 
 .auth-actions button.sec {
-  background: var(--om-surface-2) !important;
-  color: var(--om-ink) !important;
-  border: 1px solid var(--om-border-strong) !important;
+  background:var(--om-surface-2) !important;
+  color:var(--om-ink) !important;
+  border:1px solid var(--om-border-strong) !important;
 }
 
 /* Workbench connection and branch labels remain fully readable; the toolbar scrolls horizontally on narrow screens. */
@@ -2017,7 +2010,7 @@ a, .bub a, .art-md a {
   flex: 0 0 auto !important;
 }
 #wb-bar #wb-github-state {
-  color: var(--om-muted) !important;
+  color:var(--om-muted) !important;
   font-size: 11px !important;
 }
 
@@ -2028,7 +2021,7 @@ a, .bub a, .art-md a {
   max-width: min(46vw, 480px);
   flex: 1 1 180px;
   overflow: hidden;
-  color: var(--om-muted) !important;
+  color:var(--om-muted) !important;
   font-size: 10px;
   line-height: 1.35;
   text-overflow: ellipsis;
@@ -2052,25 +2045,25 @@ a, .bub a, .art-md a {
 /* Shared fixed-dark compatibility rules: chat, Workbench and workspace shell. */
 html,body,#main,#msgs{background:var(--om-bg)!important;color:var(--om-ink)!important;color-scheme:dark!important}
 body{color-scheme:dark!important}
-#head,#side,#status,#auth-card,#settings-mask .settings-card,#sum-card,#preview-pane,#attach-sheet,#connector-card,#msel-bar,#msel-exp,.more-menu,.hard-card{background:var(--om-surface)!important;color:var(--om-ink)!important;border-color:var(--om-border)!important;box-shadow:none!important}
+#head,#side,#status,#auth-card,#settings-mask .settings-card,#sum-card,#preview-pane,#attach-sheet,#connector-card,#msel-bar,#msel-exp,.more-menu,.hard-card{background:var(--om-surface)!important;color:var(--om-ink)!important;border-color:var(--om-border)!important;box-shadow:none !important}
 #head{border-bottom:1px solid var(--om-surface-2)!important}#side{border-right:1px solid var(--om-surface-2)!important}
 #auth-mask,#settings-mask{background:var(--om-bg)cc!important}#settings-mask{background:var(--om-bg)cc!important}
-#auth-card{border:1px solid var(--om-border)!important;border-radius:16px!important;box-shadow:0 20px 60px var(--om-shadow-lg)!important}
+#auth-card{border:1px solid var(--om-border)!important;border-radius:16px!important;box-shadow:none !important}
 .auth-title,.auth-brand,#head h3,.brand-name,#side strong,#side b,.settings-head strong{color:var(--om-ink)!important}
 .auth-sub,.auth-switch,.settings-row small,.om-side-heading,.om-library-empty,#status{color:var(--om-muted)!important}
 .auth-mark,.om-avatar,.om-model-list button span{background:var(--om-surface-2)!important;color:var(--om-text)!important}
-.auth-field,input,textarea,select,#box,.composer-box,#comp,.search-input,.om-search-wrap input{background:var(--om-code-bg)!important;color:var(--om-ink)!important;border-color:var(--om-border-strong)!important;box-shadow:none!important}
+.auth-field,input,textarea,select,#box,.composer-box,#comp,.search-input,.om-search-wrap input{background:var(--om-code-bg)!important;color:var(--om-ink)!important;border-color:var(--om-border-strong)!important;box-shadow:none !important}
 .auth-field::placeholder,input::placeholder,textarea::placeholder{color:var(--om-subtle)!important}
-button,.composer-tool,.composer-attach,.menu-button,.header-action,.more-button,.om-mini-btn,.om-view-all,.om-project-item,.om-model-list button,.om-library-item,.tools button,.art-chip,.art-ver,.map-chips button,.wb-tab,.wb-rhead button{background:var(--om-surface-2)!important;color:var(--om-text)!important;border-color:var(--om-border-strong)!important;box-shadow:none!important}
-button:hover,.composer-tool:hover,.composer-attach:hover,.menu-button:hover,.header-action:hover,.more-button:hover,.om-project-item:hover,.om-project-item.on,.om-model-list button:hover,.om-model-list button.on,.om-library-item:hover,.tools button:hover,.map-chips button:hover{background:var(--om-surface-hover)!important;color:var(--om-ink)!important;border-color:var(--om-border-strong)!important;box-shadow:none!important}
+button,.composer-tool,.composer-attach,.menu-button,.header-action,.more-button,.om-mini-btn,.om-view-all,.om-project-item,.om-model-list button,.om-library-item,.tools button,.art-chip,.art-ver,.map-chips button,.wb-tab,.wb-rhead button{background:var(--om-surface-2)!important;color:var(--om-text)!important;border-color:var(--om-border-strong)!important;box-shadow:none !important}
+button:hover,.composer-tool:hover,.composer-attach:hover,.menu-button:hover,.header-action:hover,.more-button:hover,.om-project-item:hover,.om-project-item.on,.om-model-list button:hover,.om-model-list button.on,.om-library-item:hover,.tools button:hover,.map-chips button:hover{background:var(--om-surface-hover)!important;color:var(--om-ink)!important;border-color:var(--om-border-strong)!important;box-shadow:none !important}
 button:disabled{opacity:.48!important}
 a,.om-project-dot,.om-current-model{color:var(--om-text)!important}
 #box,.composer-box{border:1px solid var(--om-border-strong)!important}
 .row.user .bub,.user .bub{background:var(--om-surface-2)!important;color:var(--om-ink)!important;border-color:var(--om-border-strong)!important}
 .row.assistant .bub,.assistant .bub{background:var(--om-surface)!important;color:var(--om-ink)!important;border-color:var(--om-border)!important}
-.suggestion,.suggestion:hover,.suggestion-icon,.map-panel,.map-card,.art-card,.art-bundle,.trans-box,.message-file,.att-chip-image,.att-chip-file{background:var(--om-surface)!important;color:var(--om-text)!important;border-color:var(--om-border)!important;box-shadow:none!important}
+.suggestion,.suggestion:hover,.suggestion-icon,.map-panel,.map-card,.art-card,.art-bundle,.trans-box,.message-file,.att-chip-image,.att-chip-file{background:var(--om-surface)!important;color:var(--om-text)!important;border-color:var(--om-border)!important;box-shadow:none !important}
 #wb,#wb-main,#wb-left,#wb-center,#wb-right,#wb-bar,#wb-chain,#wb-term,#wb-runlogs,#wb-logs-dialog,#wb-logs-dialog #wb-runlogs{background:var(--om-bg)!important;color:var(--om-ink)!important;border-color:var(--om-border)!important}
-#wb button,#wb-logs-dialog button,#wb input,#wb textarea,#wb select{background:var(--om-surface-2)!important;color:var(--om-text)!important;border-color:var(--om-border-strong)!important;box-shadow:none!important}
+#wb button,#wb-logs-dialog button,#wb input,#wb textarea,#wb select{background:var(--om-surface-2)!important;color:var(--om-text)!important;border-color:var(--om-border-strong)!important;box-shadow:none !important}
 #wb .wb-tab.on,#wb .wb-chain-step,#wb-term-tabs,#wb-logs-dialog .wb-logtitle{background:var(--om-surface-2)!important;color:var(--om-ink)!important;border-color:var(--om-border-strong)!important}
 *{accent-color:var(--om-muted)}
 
@@ -2084,7 +2077,7 @@ a,.om-project-dot,.om-current-model{color:var(--om-text)!important}
 #wb-file{color:var(--om-muted)!important;background:var(--om-surface-2);padding:5px 8px;border:1px solid var(--om-surface-3);border-radius:6px}
 #wb-state{color:var(--om-link)!important}
 #wb-state.warn{color:var(--om-warn-ink)!important}
-#wb-bar button{min-height:36px;padding:7px 12px!important;border:1px solid var(--om-border-strong)!important;border-radius:8px!important;background:var(--om-surface-2)!important;color:var(--om-text)!important;font-size:12px!important;box-shadow:none!important}
+#wb-bar button{min-height:36px;padding:7px 12px!important;border:1px solid var(--om-border-strong)!important;border-radius:8px!important;background:var(--om-surface-2)!important;color:var(--om-text)!important;font-size:12px!important;box-shadow:none !important}
 #wb-bar button:hover{background:var(--om-surface-3)!important;border-color:var(--om-border-strong)!important}
 #wb-bar #wb-save,#wb-bar #wb-both{background:var(--om-btn-primary-bg)!important;border-color:var(--om-btn-primary-bg)!important;color:var(--om-ink)!important}
 #wb-bar #wb-save:hover,#wb-bar #wb-both:hover{background:var(--om-surface-hover)!important}
@@ -2100,9 +2093,9 @@ a,.om-project-dot,.om-current-model{color:var(--om-text)!important}
 #wb-editor textarea{background:var(--om-surface)!important;color:var(--om-text)!important;caret-color:var(--om-border-strong)!important;selection-background-color:var(--om-surface-3)}
 #wb-right{background:var(--om-surface)!important;color:var(--om-ink)!important;border-left:1px solid var(--om-border)!important}
 .wb-rhead{background:var(--om-surface-2)!important;border-bottom:1px solid var(--om-border)!important;padding:5px 9px!important;gap:6px!important}
-.wb-tab{background:transparent!important;color:var(--om-muted)!important;border:1px solid transparent!important;border-radius:7px!important;box-shadow:none!important}
+.wb-tab{background:transparent!important;color:var(--om-muted)!important;border:1px solid transparent!important;border-radius:7px!important;box-shadow:none !important}
 .wb-tab:hover{background:var(--om-surface-3)!important;color:var(--om-ink)!important}
-.wb-tab.on{background:var(--om-surface)!important;color:var(--om-ink)!important;border-color:var(--om-border)!important;box-shadow:var(--om-shadow)!important}
+.wb-tab.on{background:var(--om-surface)!important;color:var(--om-ink)!important;border-color:var(--om-border)!important;box-shadow:none !important}
 .wb-rhead .wb-mini{background:var(--om-surface)!important;color:var(--om-muted)!important;border:1px solid var(--om-border)!important}
 .wb-pane{background:var(--om-surface)!important;color:var(--om-ink)!important}
 #wb-res{background:var(--om-surface)!important;color:var(--om-ink)!important}
@@ -2245,7 +2238,7 @@ html, body, #main, #msgs, #comp, #wb, #wb-main, #wb-chat, #wb-left, #wb-right {
 #settings-mask .settings-card, #auth-card, #sum-card, #attach-sheet, #connector-card,
 .hard-card, #wb-logs-dialog, #workspace-agent-dialog {
   background:var(--om-surface) !important; color:var(--om-ink) !important; border:1px solid var(--om-border) !important;
-  box-shadow:0 24px 80px var(--om-shadow-modal) !important;
+  box-shadow:none !important;
 }
 #auth-card .auth-title, #auth-card .auth-brand, #auth-card label,
 #settings-mask .settings-card, #sum-card, #attach-sheet, #connector-card,
@@ -2281,5 +2274,5 @@ html, body, #main, #msgs, #comp, #wb, #wb-main, #wb-chat, #wb-left, #wb-right {
 
 
 /* Workspace hero: flat neutral surface, independent of OS color preference. */
-.workspace-hero,.workspace-command-center .workspace-hero{background:var(--om-surface)!important;border-color:var(--om-border)!important;box-shadow:none!important;color:var(--om-ink)!important}
-.workspace-eyebrow,.workspace-copy{color:var(--om-muted)!important}.workspace-command-center .workspace-title{color:var(--om-ink)!important}.workspace-status-dot{background:var(--om-muted)!important;box-shadow:0 0 0 4px var(--om-border)!important}
+.workspace-hero,.workspace-command-center .workspace-hero{background:var(--om-surface)!important;border-color:var(--om-border)!important;box-shadow:none !important;color:var(--om-ink)!important}
+.workspace-eyebrow,.workspace-copy{color:var(--om-muted)!important}.workspace-command-center .workspace-title{color:var(--om-ink)!important}.workspace-status-dot{background:var(--om-muted)!important;box-shadow:none !important}
