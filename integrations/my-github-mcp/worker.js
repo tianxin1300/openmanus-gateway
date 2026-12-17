@@ -92,13 +92,28 @@ function workbenchSourceContractValid(source) {
   ];
   return checks.every(pattern => pattern.test(source)) && (source.match(/^\s+contents:\s*write\s*$/gm) || []).length === 1;
 }
+function workflowRunCorrelationValid(source) {
+  const start = String(source || "").indexOf("workflow_dispatch:");
+  if (start < 0) return false;
+  const tail = String(source || "").slice(start);
+  const permissions = tail.search(/^permissions:/m);
+  const jobs = tail.search(/^jobs:/m);
+  const end = [permissions, jobs].filter(value => value >= 0).sort((a, b) => a - b)[0];
+  const dispatch = end >= 0 ? tail.slice(0, end) : tail;
+  const hasInput = /^\s{4}request_id:\s*$/m.test(dispatch);
+  const runName = (String(source || "").match(/^run-name:\s*(.+)$/m) || [])[1] || "";
+  return hasInput && /(?:inputs|github\.event\.inputs)\.request_id/.test(runName);
+}
 async function assertDispatchContracts(token, repo, targetWorkflow) {
   const relay = await workflowSource(token, repo, RELAY);
   if (!relaySourceContractValid(relay)) throw new Error("relay_workflow_contract_invalid");
+  const target = await workflowSource(token, repo, targetWorkflow);
   if (targetWorkflow === "workbench-github-write.yml") {
-    const target = await workflowSource(token, repo, targetWorkflow);
     if (!workbenchSourceContractValid(target)) throw new Error("workbench_write_workflow_contract_invalid");
+  } else if (!workflowRunCorrelationValid(target)) {
+    throw new Error("target_workflow_missing_request_id_correlation_contract");
   }
+  return target;
 }
 async function verifyContext(request, env) {
   const payload = request.headers.get("X-Openmanus-Context") || "";
@@ -198,8 +213,9 @@ async function fetchRunJobs(token, repo, runId) {
   }
 }
 async function findRun(token, repo, workflow, requestId, branch = "main") {
+  const branchFilter = branch ? "&branch=" + encodeURIComponent(branch) : "";
   const path = "/repos/" + repo + "/actions/workflows/" + encodeURIComponent(workflow) +
-    "/runs?event=workflow_dispatch&branch=" + encodeURIComponent(branch) + "&per_page=100";
+    "/runs?event=workflow_dispatch" + branchFilter + "&per_page=100";
   const result = await gh(path, token);
   if (!result.response.ok) throw new Error("workflow_run_lookup_failed_http_" + result.response.status);
   return (result.data?.workflow_runs || []).find(run => String(run.display_title || "").includes(requestId)) || null;
@@ -213,6 +229,10 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
   await assertDispatchContracts(context.installation_token, repo, targetWorkflow);
   if (targetWorkflow === "workbench-github-write.yml" && repo !== REPO) throw new Error("workbench_write_is_fixed_to_gateway_repository");
   const inputs = { ...targetInputs };
+  if (targetWorkflow !== "workbench-github-write.yml") {
+    if (inputs.request_id && inputs.request_id !== context.request_id) throw new Error("request_id_mismatch");
+    inputs.request_id = context.request_id;
+  }
   if (targetWorkflow === "workbench-github-write.yml") {
     if (context.operation !== "update_file" && context.internal_workbench !== true) throw new Error("workbench_target_requires_server_generated_operation");
     if (inputs.request_id && inputs.request_id !== context.request_id) throw new Error("request_id_mismatch");
@@ -275,15 +295,16 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
       await new Promise(resolve => setTimeout(resolve, 750));
     }
   }
+  const targetBranchFilter = /^[0-9a-f]{40}$/i.test(targetRef) ? "" : targetRef;
+  for (let i = 0; i < 8; i++) {
+    targetRun = await findRun(context.installation_token, repo, targetWorkflow, context.request_id, targetBranchFilter);
+    if (targetRun) break;
+    await new Promise(resolve => setTimeout(resolve, 750));
+  }
   if (targetWorkflow === "workbench-github-write.yml") {
-    for (let i = 0; i < 8; i++) {
-      targetRun = await findRun(context.installation_token, repo, targetWorkflow, context.request_id, targetRef);
-      if (targetRun) break;
-      await new Promise(resolve => setTimeout(resolve, 750));
-    }
     for (let i = 0; i < 8 && targetRun && targetRun.status !== "completed"; i++) {
       await new Promise(resolve => setTimeout(resolve, 750));
-      targetRun = await findRun(context.installation_token, repo, targetWorkflow, context.request_id, targetRef);
+      targetRun = await findRun(context.installation_token, repo, targetWorkflow, context.request_id, targetBranchFilter);
     }
   }
   let artifact = null;
@@ -307,13 +328,15 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
     artifactLog.includes("RESULT_REQUEST_ID=" + context.request_id);
   const targetJobsValid = targetJobs.available && targetJobs.jobs.length > 0 &&
     targetJobs.jobs.every(job => job.status === "completed" && job.conclusion === "success");
-  const evidenceValid = targetWorkflow !== "workbench-github-write.yml" ||
-    !(targetRun && targetRun.status === "completed" && targetRun.conclusion === "success") ||
-    (artifactValid && targetJobsValid);
-  const evidenceError = evidenceValid ? "" : [
-    !artifactValid ? "artifact_result_or_log_mismatch" : "",
-    !targetJobsValid ? (targetJobs.error || "target_jobs_missing_or_not_successful") : ""
-  ].filter(Boolean).join(";");
+  const evidenceValid = targetWorkflow === "workbench-github-write.yml"
+    ? (!(targetRun && targetRun.status === "completed" && targetRun.conclusion === "success") || (artifactValid && targetJobsValid))
+    : !!targetRun;
+  const evidenceError = evidenceValid ? "" : targetWorkflow === "workbench-github-write.yml"
+    ? [
+        !artifactValid ? "artifact_result_or_log_mismatch" : "",
+        !targetJobsValid ? (targetJobs.error || "target_jobs_missing_or_not_successful") : ""
+      ].filter(Boolean).join(";")
+    : "target_run_not_correlated";
   let status = targetRun?.status || "running";
   let conclusion = targetRun?.conclusion || null;
   if (!targetRun && relayRun?.status === "completed" && relayRun.conclusion && relayRun.conclusion !== "success") {
