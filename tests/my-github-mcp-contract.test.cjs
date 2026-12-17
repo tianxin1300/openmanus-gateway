@@ -115,7 +115,9 @@ test('my-github-mcp update_file uses Installation Token and the original Relay, 
       return new Response(null, { status: 204 });
     }
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/runs')) {
-      return new Response(JSON.stringify({ workflow_runs: [{ id: 10, display_title: 'Dispatch relay · ' + requestId, html_url: 'https://github.com/actions/runs/10', status: 'completed', conclusion: 'success' }] }), { status: 200 });
+      const dispatched = calls.some(call => call.path.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && call.method === 'POST');
+      const workflow_runs = dispatched ? [{ id: 10, display_title: 'Dispatch relay · ' + requestId, html_url: 'https://github.com/actions/runs/10', status: 'completed', conclusion: 'success' }] : [];
+      return new Response(JSON.stringify({ workflow_runs }), { status: 200 });
     }
     if (url.pathname.endsWith('/actions/workflows/workbench-github-write.yml/runs')) {
       return new Response(JSON.stringify({ workflow_runs: [{ id: 11, display_title: 'Workbench Git write · ' + requestId, html_url: 'https://github.com/actions/runs/11', status: 'completed', conclusion: 'success', head_sha: 'c'.repeat(40) }] }), { status: 200 });
