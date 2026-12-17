@@ -7051,7 +7051,8 @@ async function loadGitHubAppWorkbenchStatus() {
   const status = g("wb-github-state");
   if (status) {
     const repoNames = selectedRepositories.map(repo => repo.full_name);
-    const capabilities = data.capabilities || {};\n    status.textContent = "GitHub 已连接 · @" + String(data.account && data.account.login || "unknown") + " · Contents：" + (capabilities.contents_read ? "只读" : "不可读") + " · 写入：" + (capabilities.write_via_relay ? "受控 Relay" : "不可用") + " · 授权仓库：" + (repoNames.join("、") || "无");
+    const capabilities = data.capabilities || {};
+    status.textContent = "GitHub 已连接 · @" + String(data.account && data.account.login || "unknown") + " · Contents：" + (capabilities.contents_read ? "只读" : "不可读") + " · 写入：" + (capabilities.write_via_relay ? "受控 Relay" : "不可用") + " · 授权仓库：" + (repoNames.join("、") || "无");
     status.title = status.textContent;
   }
   if (!selectedRepositories.length) throw new Error("GitHub 已连接，但尚未选择授权仓库；请在主聊天页的 GitHub 仓库面板勾选仓库。");
