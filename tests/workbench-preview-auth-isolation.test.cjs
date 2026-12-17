@@ -32,7 +32,14 @@ test('Workbench preview mode never reads the production Gateway base or sends au
   assert.match(html.slice(authStart, authEnd), /__OM_WORKBENCH_PREVIEW__[\s\S]*?new Response[\s\S]*?status: 503/);
 });
 
-test('removing the preview login overlay does not abort application initialization', () => {\n  assert.match(html, /const previewAuthForm = \\\$(\\\"auth-form\\\");\\s*if \\(previewAuthForm\\) previewAuthForm\\.onsubmit/);\n  assert.match(html, /const previewAuthRegister = \\\$(\\\"auth-register\\\");\\s*if \\(previewAuthRegister\\) previewAuthRegister\\.onclick/);\n});\n\ntest('Workbench preview mode cannot show the unauthenticated login overlay', () => {
+test('removing the preview login overlay does not abort application initialization', () => {
+  assert.ok(html.includes('const previewAuthForm = $("auth-form");'));
+  assert.ok(html.includes('if (previewAuthForm) previewAuthForm.onsubmit'));
+  assert.ok(html.includes('const previewAuthRegister = $("auth-register");'));
+  assert.ok(html.includes('if (previewAuthRegister) previewAuthRegister.onclick'));
+});
+
+test('Workbench preview mode cannot show the unauthenticated login overlay', () => {
   const start = html.indexOf('function showAuth(message = "")');
   const end = html.indexOf('\nfunction hideAuth()', start);
   assert.ok(start >= 0 && end > start);
