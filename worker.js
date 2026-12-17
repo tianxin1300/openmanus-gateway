@@ -1630,7 +1630,7 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   const mergeContext = typeof codeWorkbenchExecutionContext === "function" ? codeWorkbenchExecutionContext(user, repo, record.branch, taskId, "workbench.branch.merge", pathPolicy) : null;
   if (taskId && mergeContext && typeof codeTaskRecord === "function" && typeof codeExecutionContextNormalize === "function") {
     let mergeAuthorized;
-    try { mergeAuthorized = await codeTaskRecord(env, user, repo, taskId, { status: "authorizing", stage: "merge_authorized", branch: record.branch, execution_context: mergeContext, event: { type: "merge_authorized", branch: record.branch, paths: mergePaths, policy: pathPolicy } }); }
+    try { mergeAuthorized = await codeTaskRecord(env, user, repo, taskId, { status: "authorizing", stage: "pr_creation_authorized", branch: record.branch, execution_context: mergeContext, event: { type: "pr_creation_authorized", branch: record.branch, paths: mergePaths, policy: pathPolicy } }); }
     catch (_) { mergeAuthorized = null; }
     if (!mergeAuthorized) return { ok: false, status: 503, audit_failed: true, msg: "合并授权审计未能持久化，已拒绝执行 GitHub 合并。" };
   }
@@ -1651,51 +1651,80 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   if (!branchHead.ok || !/^[0-9a-f]{40}$/i.test(expectedHeadSha)) {
     return { ok: false, msg: "读取临时分支当前版本失败：" + (branchHead.msg || "缺少有效 head SHA") };
   }
-  const merged = await codeMergeTempBranch(env, repo, record.branch, record.baseBranch, String(body.summary || "Workbench: merge " + record.project), previousSha, expectedHeadSha);
-  if (!merged.ok) return { ok: false, conflict: !!merged.conflict || merged.status === 409, files, msg: "合并失败，临时分支保留：" + merged.msg };
-  let commitSha = String(merged.data && merged.data.sha || "");
-  if (!commitSha) {
-    const after = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + record.baseBranch));
-    commitSha = String(after.data && after.data.object && after.data.object.sha || "");
+  const prTitle = String(body.summary || ("Workbench: " + manifest.objective)).trim().slice(0, 200) || ("Workbench: " + record.project);
+  const prBody = [
+    "## Workbench change",
+    "- Task: " + taskId,
+    "- Repository: " + repo,
+    "- Branch: " + record.branch,
+    "- Base: main @ " + previousSha,
+    "- Head: " + expectedHeadSha,
+    "- Objective: " + manifest.objective,
+    "- Allowed paths: " + files.join(", "),
+    "",
+    "This pull request was created by the protected Workbench Relay. It will not be merged until the repository owner explicitly approves it and the exact-head validation evidence is rechecked."
+  ].join("\\n");
+  const dispatchArgs = {
+    target_workflow: "workbench-github-write.yml",
+    target_ref: "main",
+    target_inputs: {
+      operation: "create_pr", repo, branch: record.branch, base_ref: "main",
+      expected_head_sha: expectedHeadSha, expected_base_sha: previousSha,
+      allowed_paths_json: JSON.stringify(manifest.allowed_paths),
+      pr_title: prTitle, pr_body: prBody,
+      message: "Workbench: create PR for " + record.branch
+    }
+  };
+  const requestId = await codeMcpRequestId(user, taskId, "dispatch_workflow", dispatchArgs);
+  const dispatched = await codeMcpCall(env, user, repo, taskId, "dispatch_workflow", dispatchArgs, {
+    internalWorkbench: true, requestId
+  });
+  if (!dispatched.ok) return { ok: false, status: dispatched.status || 502, files, msg: "创建 PR 的受控 Relay 调度失败；临时分支保留：" + (dispatched.msg || "MCP 调度失败") };
+  let prInfo = null;
+  try { prInfo = JSON.parse(String(dispatched.text || "{}").split("\n")[0] || "{}"); } catch {}
+  if (!prInfo || prInfo.status !== "completed" || prInfo.conclusion !== "success" ||
+      String(prInfo.commit_sha || "") !== expectedHeadSha || !/^[1-9][0-9]{0,8}$/.test(String(prInfo.pr_number || "")) ||
+      !/^https:\/\/github\.com\/tianxin1300\/openmanus-gateway\/pull\/[1-9][0-9]{0,8}$/.test(String(prInfo.pr_url || ""))) {
+    if (!prInfo || prInfo.status !== "completed") {
+      record.status = "pr_creation_pending";
+      record.pr_request_id = requestId; record.pr_head_sha = expectedHeadSha; record.pr_base_sha = previousSha;
+      record.updated_at = new Date().toISOString();
+      await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }).catch(() => null);
+      await codeTaskRecord(env, user, repo, taskId, {
+        status: "running", stage: "pr_creation_pending",
+        mcp_request: { request_id: requestId, task_id: taskId, repo, tool: "dispatch_workflow", target_workflow: "workbench-github-write.yml", target_ref: "main", target_inputs: dispatchArgs.target_inputs, status: "running" },
+        event: { type: "pr_creation_pending", request_id: requestId, branch: record.branch, head_sha: expectedHeadSha }
+      }).catch(() => null);
+      return { ok: true, pending: true, awaiting_approval: false, request_id: requestId, branch: record.branch, files, msg: "PR 创建已进入受控 Relay；目标 Job 尚未完成，分支与检查点已保留。" };
+    }
+    return { ok: false, status: 502, files, msg: "PR 创建目标 Job 未返回可核验的 PR 编号、URL 或精确 head SHA；临时分支保留。" };
   }
-  if (!commitSha) return { ok: false, merged: true, msg: "GitHub 已合并，但读取合并提交 SHA 失败；临时分支保留，需人工核对。" };
-  const history = await codeHistoryLoad(env, user, repo);
-  let checkpoint = null, checkpointError = "";
-  if (codeTaskId(record.task_id)) {
-    try { checkpoint = await codeTaskCheckpointSnapshot(env, user, repo, record.task_id, files); }
-    catch { checkpointError = "task_record_read_failed"; }
+  const prRead = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/pulls/" + prInfo.pr_number);
+  const prData = prRead.data || {};
+  if (!prRead.ok || prData.state !== "open" || String(prData.base && prData.base.ref || "") !== "main" ||
+      String(prData.head && prData.head.ref || "") !== record.branch || String(prData.head && prData.head.sha || "") !== expectedHeadSha) {
+    return { ok: false, status: 503, pr_created: true, pr_number: prInfo.pr_number, pr_url: prInfo.pr_url, files,
+      msg: "PR 已创建，但独立回读未能确认 open/main/branch/head SHA 完全匹配；没有执行合并。" };
   }
-  const row = { id: "workbench-" + Date.now().toString(36), task_id: record.task_id || "", kind: "commit", actor: String(user), repo, project: record.project, baseBranch: record.baseBranch, commit_sha: commitSha, previous_sha: previousSha, checkpoint, ...(checkpointError ? { checkpoint_status: "unavailable", checkpoint_error: checkpointError } : {}), at: new Date().toISOString(), summary: String(body.summary || "开发台推送"), files, preview_url: record.preview_url || "" };
-  try {
-    await codeHistorySave(env, user, [row, ...history]);
-  } catch (historyError) {
-    record.status = "merged_history_failed"; record.commit_sha = commitSha; record.history_row = row; record.updated_at = new Date().toISOString();
-    try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); } catch (_) {}
-    return { ok: false, merged: true, history_saved: false, branch_deleted: false, commit_sha: commitSha, files, msg: "GitHub 已合并，但历史记录保存失败；临时分支已保留，重试将先补写历史，不会再次合并：" + (historyError && historyError.message || "历史写入失败") };
-  }
-  let deleted;
-  try { deleted = await codeDeleteBranch(env, repo, record.branch, user, taskId); }
-  catch (cleanupError) { deleted = { ok: false, msg: cleanupError && cleanupError.message || "GitHub 清理请求异常" }; }
-  if (!deleted.ok && deleted.status !== 404) {
-    record.status = "merged_cleanup_failed"; record.commit_sha = commitSha; record.updated_at = new Date().toISOString();
-    try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); } catch (_) {}
-    return { ok: false, merged: true, branch_deleted: false, commit_sha: commitSha, files, msg: "已合并到 main，但删除临时分支失败：" + deleted.msg };
-  }
-  const taskStateSaved = await persistCommittedTaskState(commitSha);
-  if (!taskStateSaved) {
-    record.status = "merged_task_record_failed"; record.commit_sha = commitSha; record.task_state_error = "task_record_write_failed"; record.updated_at = new Date().toISOString();
-    try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); } catch (_) {}
-    return { ok: false, status: 503, merged: true, history_saved: true, branch_deleted: true, task_state_saved: false, commit_sha: commitSha, files,
-      msg: "GitHub 合并和历史记录已完成，但任务提交状态未能持久化；恢复记录已保留，请重试任务状态收敛。" };
-  }
-  try {
-    await env.KV.delete(key);
-  } catch (recordError) {
-    record.status = "merged_record_cleanup_failed"; record.commit_sha = commitSha; record.updated_at = new Date().toISOString();
-    try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); } catch (_) {}
-    return { ok: false, merged: true, branch_deleted: true, record_cleanup_failed: true, commit_sha: commitSha, files, msg: "临时分支已删除，但本地状态记录清理失败；可重试清理记录：" + (recordError && recordError.message || "KV 删除失败") };
-  }
-  return { ok: true, merged: true, branch_deleted: true, task_state_saved: true, commit_sha: commitSha, files, task_id: codeTaskId(record.task_id) || "", history_id: row.id, preview_url: row.preview_url, reply: "已合并到 " + record.baseBranch + "，临时分支已删除。" };
+  record.status = "awaiting_approval";
+  record.pr_number = Number(prInfo.pr_number);
+  record.pr_url = String(prData.html_url || prInfo.pr_url);
+  record.pr_head_sha = expectedHeadSha;
+  record.pr_base_sha = previousSha;
+  record.approval_status = "pending";
+  record.pr_created_at = new Date().toISOString();
+  record.updated_at = record.pr_created_at;
+  try { await codeTaskRecord(env, user, repo, taskId, {
+    status: "awaiting_approval", stage: "awaiting_approval", branch: record.branch,
+    pr_number: record.pr_number, pr_url: record.pr_url, pr_head_sha: expectedHeadSha, pr_base_sha: previousSha,
+    mcp_request: null,
+    event: { type: "pull_request_created", request_id: requestId, pr_number: record.pr_number, pr_url: record.pr_url, head_sha: expectedHeadSha, base_sha: previousSha, files }
+  }); } catch { return { ok: false, status: 503, pr_created: true, pr_number: record.pr_number, pr_url: record.pr_url, msg: "PR 已创建，但任务审批状态未能持久化；禁止合并，请重试状态收敛。" }; }
+  try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); }
+  catch { return { ok: false, status: 503, pr_created: true, pr_number: record.pr_number, pr_url: record.pr_url, msg: "PR 已创建且任务审批状态已持久化，但分支审批记录写入失败；禁止合并。" }; }
+  return { ok: true, awaiting_approval: true, pr_number: record.pr_number, pr_url: record.pr_url, branch: record.branch,
+    head_sha: expectedHeadSha, base_sha: previousSha, files, task_id: taskId,
+    reply: "已创建 PR，当前状态为 awaiting_approval。只有仓库所有者显式批准并通过精确 SHA/验证证据复核后，才会合并 main。" };
 }
 async function codeWorkbenchBranchMerge(env, user, body = {}) {
   const repo = String(body.repo || "");
