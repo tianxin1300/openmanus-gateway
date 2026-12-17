@@ -4485,11 +4485,15 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
         await codeDeleteBranch(env, proj.repo, temp.branch);
         return { ok: false, task_id: taskId, reply: "❌ patch_file Relay 写入失败：" + (dispatched.msg || "MCP 调度失败") + "；临时分支已清理。" };
       }
-      try { lastPatch = JSON.parse(String(dispatched.text || "{}")); } catch { lastPatch = null; }
+      try { lastPatch = JSON.parse(String(dispatched.text || "{}").split("\n")[0] || "{}"); } catch { lastPatch = null; }
       const commitSha = String(lastPatch && lastPatch.commit_sha || "");
       if (lastPatch && lastPatch.status === "completed" && lastPatch.conclusion === "success" && /^[0-9a-f]{40}$/i.test(commitSha)) {
         completedPatch = lastPatch;
         break;
+      }
+      if (lastPatch && lastPatch.status === "completed" && lastPatch.conclusion === "success" && !/^[0-9a-f]{40}$/i.test(commitSha)) {
+        await codeDeleteBranch(env, proj.repo, temp.branch);
+        return { ok: false, task_id: taskId, request_id: requestId, reply: "❌ patch_file Job 虽返回 success，但缺少可核验 commit SHA / artifact 证据；按失败处理，临时分支已清理。" };
       }
       if (lastPatch && lastPatch.status === "completed" && lastPatch.conclusion && lastPatch.conclusion !== "success") {
         await codeDeleteBranch(env, proj.repo, temp.branch);
@@ -13007,10 +13011,13 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   if (name !== "get_file") {
     let runInfo = {};
     if (name === "dispatch_workflow") { try { runInfo = JSON.parse(content[0] && content[0].text || "{}"); } catch {} }
+    const workbenchRelayDispatch = name === "dispatch_workflow" && args.target_workflow === "workbench-github-write.yml";
+    const runHasCommitEvidence = /^[0-9a-f]{40}$/i.test(String(runInfo.commit_sha || ""));
     const terminalSuccess = /^Update committed: [0-9a-f]{40}$/i.test(text.split("\n")[0].trim()) ||
-      (runInfo.status === "completed" && runInfo.conclusion === "success");
+      (runInfo.status === "completed" && runInfo.conclusion === "success" && (!workbenchRelayDispatch || runHasCommitEvidence));
     const terminalFailure = /^Update failed:/i.test(text.split("\n")[0].trim()) ||
-      (runInfo.status === "completed" && runInfo.conclusion && runInfo.conclusion !== "success");
+      (runInfo.status === "completed" && ((runInfo.conclusion && runInfo.conclusion !== "success") ||
+        (workbenchRelayDispatch && runInfo.conclusion === "success" && !runHasCommitEvidence)));
     await codeRunnerCall(env, principal, requestId, "update", {
       kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, tool: name,
       status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running",
