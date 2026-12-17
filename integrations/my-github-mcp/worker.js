@@ -42,7 +42,7 @@ async function gh(path, token, options = {}) {
 }
 
 function decodeWorkflowContent(encoded) {
-  const binary = atob(String(encoded || "").replace(/\\s/g, ""));
+  const binary = atob(String(encoded || "").replace(/\s/g, ""));
   return Uint8Array.from(binary, char => char.charCodeAt(0));
 }
 async function workflowSource(token, repo, filename) {
@@ -51,7 +51,7 @@ async function workflowSource(token, repo, filename) {
     throw new Error("workflow_source_unavailable:" + filename);
   }
   const bytes = decodeWorkflowContent(result.data.content);
-  const prefix = enc.encode("blob " + bytes.length + "\\0");
+  const prefix = enc.encode("blob " + bytes.length + "\0");
   const payload = new Uint8Array(prefix.length + bytes.length);
   payload.set(prefix); payload.set(bytes, prefix.length);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-1", payload));
@@ -59,38 +59,38 @@ async function workflowSource(token, repo, filename) {
   if (!/^[0-9a-f]{40}$/.test(String(result.data.sha || "")) || blobSha !== result.data.sha) {
     throw new Error("workflow_blob_sha_mismatch:" + filename);
   }
-  return new TextDecoder().decode(bytes).replace(/\\r\\n/g, "\\n").replace(/\\\\n/g, "\\n");
+  return new TextDecoder().decode(bytes).replace(/\r\n/g, "\n").replace(/\\n/g, "\n");
 }
 function relaySourceContractValid(source) {
   const checks = [
-    /on:\\s*\\n\\s+workflow_dispatch:/,
+    /on:\s*\n\s+workflow_dispatch:/,
     /target_workflow:/, /target_ref:/, /target_inputs:/, /issue_comment:/,
-    /github\\.event\\.issue\\.number\\s*==\\s*77/,
-    /startsWith\\(github\\.event\\.comment\\.body,\\s*['"]\\/dispatch\\s+['"]\\)/,
-    /permissions:\\s*\\n\\s+actions:\\s*write/,
-    /TRIGGER_ACTOR:\\s*\\$\\{\\{\\s*github\\.actor\\s*\\}\\}/,
-    /if lower == ["']workbench-github-write\\.yml["']:\\s*if os\\.environ\\["EVENT_NAME"\\] != ["']workflow_dispatch["']/,
-    /os\\.environ\\.get\\(["']TRIGGER_ACTOR["']\\) != ["']openmanus-gateway-app\\[bot\\]["']/,
-    /mcp-\\[0-9a-f\\]\\{48\\}/,
-    /inputs\\.get\\(["']operation["']\\) not in \\{"create_branch",\\s*"update_file",\\s*"patch_file",\\s*"delete_file",\\s*"delete_branch",\\s*"merge_branch",\\s*"rollback"\\}/,
-    /SKIP_DUPLICATE_REQUEST_ID/, /RELAY_ACTIONS_TOKEN:/, /expected_branch_sha/, /patch_file/, /diff_paths != \\[\\(path, path\\)\\]/
+    /github\.event\.issue\.number\s*==\s*77/,
+    /startsWith\(github\.event\.comment\.body,\s*['"]\/dispatch\s+['"]\)/,
+    /permissions:\s*\n\s+actions:\s*write/,
+    /TRIGGER_ACTOR:\s*\$\{\{\s*github\.actor\s*\}\}/,
+    /if lower == ["']workbench-github-write\.yml["']:\s*if os\.environ\["EVENT_NAME"\] != ["']workflow_dispatch["']/,
+    /os\.environ\.get\(["']TRIGGER_ACTOR["']\) != ["']openmanus-gateway-app\[bot\]["']/,
+    /mcp-\[0-9a-f\]\{48\}/,
+    /inputs\.get\(["']operation["']\) not in \{"create_branch",\s*"update_file",\s*"patch_file",\s*"delete_file",\s*"delete_branch",\s*"merge_branch",\s*"rollback"\}/,
+    /SKIP_DUPLICATE_REQUEST_ID/, /RELAY_ACTIONS_TOKEN:/, /expected_branch_sha/, /patch_file/, /diff_paths != \[\(path, path\)\]/
   ];
-  return checks.every(pattern => pattern.test(source)) && !/^\\s+contents:\\s*write\\s*$/m.test(source);
+  return checks.every(pattern => pattern.test(source)) && !/^\s+contents:\s*write\s*$/m.test(source);
 }
 function workbenchSourceContractValid(source) {
   const checks = [
-    /permissions:\\s*\\{\\}/,
-    /name:\\s*write/,
-    /contents:\\s*write/,
-    /actions:\\s*read/,
-    /TRIGGER_ACTOR:\\s*\\$\\{\\{\\s*github\\.actor\\s*\\}\\}/,
-    /v\\["TRIGGER_ACTOR"\\] != ["']github-actions\\[bot\\]["']/,
-    /mcp-\\[0-9a-f\\]\\{48\\}/,
+    /permissions:\s*\{\}/,
+    /name:\s*write/,
+    /contents:\s*write/,
+    /actions:\s*read/,
+    /TRIGGER_ACTOR:\s*\$\{\{\s*github\.actor\s*\}\}/,
+    /v\["TRIGGER_ACTOR"\] != ["']github-actions\[bot\]["']/,
+    /mcp-\[0-9a-f\]\{48\}/,
     /"patch_file"/, /"delete_branch"/, /expected_branch_sha/,
-    /git apply --check/, /diff_paths != \\[\\(path, path\\)\\]/,
-    /git push origin --delete/, /actions\\/upload-artifact@v4/
+    /git apply --check/, /diff_paths != \[\(path, path\)\]/,
+    /git push origin --delete/, /actions\/upload-artifact@v4/
   ];
-  return checks.every(pattern => pattern.test(source)) && (source.match(/^\\s+contents:\\s*write\\s*$/gm) || []).length === 1;
+  return checks.every(pattern => pattern.test(source)) && (source.match(/^\s+contents:\s*write\s*$/gm) || []).length === 1;
 }
 async function assertDispatchContracts(token, repo, targetWorkflow) {
   const relay = await workflowSource(token, repo, RELAY);
