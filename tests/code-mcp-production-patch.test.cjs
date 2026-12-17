@@ -82,7 +82,7 @@ test("legacy Gateway codeUpdateFile calls use the existing MCP update_file Relay
     const line = worker.slice(lineStart, worker.indexOf("\n", match.index));
     return !/^\s*async function codeUpdateFile\(/.test(line);
   });
-  assert.equal(callsites.length, 7);
+  assert.equal(callsites.length, 8);
   for (const match of callsites) {
     const line = worker.slice(match.index, worker.indexOf("\n", match.index));
     assert.match(line, /, user, (?:taskId|scopedTaskId)\)/);
