@@ -12793,9 +12793,47 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       return { ok: false, status: 409, confirmation_required: true, msg: "合并或回滚 main 必须先完成当前任务的明确确认。" };
     }
   }
-  const requestId = await codeMcpRequestId(principal, taskId, name, args);
   let expectedHeadSha = "", expectedBlobSha = "";
-  if (name === "update_file") {
+  const workbenchInputs = name === "dispatch_workflow" && args.target_workflow === "workbench-github-write.yml"
+    ? (args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : null)
+    : null;
+  const workbenchOperation = workbenchInputs ? String(workbenchInputs.operation || "") : "";
+  if (workbenchInputs && workbenchOperation === "patch_file") {
+    const patchPath = String(workbenchInputs.path || "");
+    const baseRef = String(checkpoint && checkpoint.base_ref || "main");
+    let suppliedAllowedPaths = [];
+    try { suppliedAllowedPaths = JSON.parse(String(workbenchInputs.allowed_paths_json || "[]")); } catch {}
+    if (options.internalWorkbench !== true || workbenchInputs.repo !== scope || workbenchInputs.branch !== branch ||
+        String(workbenchInputs.base_ref || "main") !== baseRef || !codePathOk(patchPath) || codePathProtected(patchPath) ||
+        !allowedPaths.includes(patchPath) || !Array.isArray(suppliedAllowedPaths) ||
+        JSON.stringify([...suppliedAllowedPaths].sort()) !== JSON.stringify([...allowedPaths].sort())) {
+      return { ok: false, status: 403, msg: "patch_file 必须绑定当前任务分支、仓库、Manifest.allowed_paths 和 base_ref。" };
+    }
+    const branchPath = "/repos/" + scope + "/git/ref/heads/" + branch.split("/").map(encodeURIComponent).join("/");
+    const refResult = await codeGhApi(requestEnv, "https://api.github.com" + branchPath);
+    if (!refResult.ok || !/^[0-9a-f]{40}$/i.test(String(refResult.data && refResult.data.object && refResult.data.object.sha || ""))) {
+      return { ok: false, status: refResult.status || 503, msg: "无法读取 patch_file 当前分支 HEAD SHA，已拒绝写入。" };
+    }
+    expectedHeadSha = String(refResult.data.object.sha);
+    if (workbenchInputs.expected_head_sha && String(workbenchInputs.expected_head_sha) !== expectedHeadSha) {
+      return { ok: false, status: 409, msg: "patch_file 分支 HEAD SHA 已变化；拒绝使用过期补丁。" };
+    }
+    const filePath = "/repos/" + scope + "/contents/" + patchPath.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
+    const fileResult = await codeGhApi(requestEnv, "https://api.github.com" + filePath);
+    if (!fileResult.ok || !/^[0-9a-f]{40}$/i.test(String(fileResult.data && fileResult.data.sha || ""))) {
+      return { ok: false, status: fileResult.status === 404 ? 409 : (fileResult.status || 503), msg: "无法读取 patch_file 当前文件 Blob SHA，已拒绝写入。" };
+    }
+    expectedBlobSha = String(fileResult.data.sha);
+    if (workbenchInputs.expected_blob_sha && String(workbenchInputs.expected_blob_sha) !== expectedBlobSha) {
+      return { ok: false, status: 409, msg: "patch_file 文件 Blob SHA 已变化；拒绝使用过期补丁。" };
+    }
+    args = { ...args, target_inputs: {
+      ...workbenchInputs,
+      expected_head_sha: expectedHeadSha,
+      expected_blob_sha: expectedBlobSha,
+      allowed_paths_json: JSON.stringify(allowedPaths)
+    } };
+  } else if (name === "update_file") {
     const branchPath = "/repos/" + scope + "/git/ref/heads/" + branch.split("/").map(encodeURIComponent).join("/");
     const refResult = await codeGhApi(requestEnv, "https://api.github.com" + branchPath);
     if (!refResult.ok || !/^[0-9a-f]{40}$/i.test(String(refResult.data && refResult.data.object && refResult.data.object.sha || ""))) {
@@ -12810,6 +12848,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       return { ok: false, status: 409, msg: "文件 Blob SHA 已变化；拒绝覆盖，请重新读取后再保存。" };
     }
   }
+  const requestId = await codeMcpRequestId(principal, taskId, name, args);
   const now = Math.floor(Date.now() / 1000);
   const context = {
     aud: "my-github-mcp", iat: now, exp: now + 60,
