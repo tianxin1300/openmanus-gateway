@@ -1,5 +1,5 @@
 /* 聚合体全局视觉系统（固定深色，统一对齐「用户设置」中性风格）
- * 1. 全局跟随系统浅色/深色模式，去除非语义的绿/紫装饰色块；
+ * 1. 全站固定深色，中性灰作为唯一非语义色彩；
  * 2. 对话展示区跟随背景、字色清晰、输入框与日常对话卡片采用中性灰；
  * 3. 保留代码改动差异、警告提示、链接与状态的语义区分色彩；
  * 4. 统一「+ 添加到对话」面板、顶部栏及右上角弹窗、开发台顶栏按钮尺寸与配色。
@@ -2055,7 +2055,7 @@ body{color-scheme:dark!important}
 #head,#side,#status,#auth-card,#settings-mask .settings-card,#sum-card,#preview-pane,#attach-sheet,#connector-card,#msel-bar,#msel-exp,.more-menu,.hard-card{background:var(--om-surface)!important;color:var(--om-ink)!important;border-color:var(--om-border)!important;box-shadow:none!important}
 #head{border-bottom:1px solid var(--om-surface-2)!important}#side{border-right:1px solid var(--om-surface-2)!important}
 #auth-mask,#settings-mask{background:var(--om-bg)cc!important}#settings-mask{background:var(--om-bg)cc!important}
-#auth-card{border:1px solid var(--om-border)!important;border-radius:16px!important;box-shadow:0 20px 60px #0009!important}
+#auth-card{border:1px solid var(--om-border)!important;border-radius:16px!important;box-shadow:0 20px 60px var(--om-shadow-lg)!important}
 .auth-title,.auth-brand,#head h3,.brand-name,#side strong,#side b,.settings-head strong{color:var(--om-ink)!important}
 .auth-sub,.auth-switch,.settings-row small,.om-side-heading,.om-library-empty,#status{color:var(--om-muted)!important}
 .auth-mark,.om-avatar,.om-model-list button span{background:var(--om-surface-2)!important;color:var(--om-text)!important}
@@ -2084,26 +2084,26 @@ a,.om-project-dot,.om-current-model{color:var(--om-text)!important}
 #wb-file{color:var(--om-muted)!important;background:var(--om-surface-2);padding:5px 8px;border:1px solid var(--om-surface-3);border-radius:6px}
 #wb-state{color:var(--om-link)!important}
 #wb-state.warn{color:var(--om-warn-ink)!important}
-#wb-bar button{min-height:36px;padding:7px 12px!important;border:1px solid var(--om-border-strong)!important;border-radius:8px!important;background:var(--om-surface-2)!important;color:#e7edf7!important;font-size:12px!important;box-shadow:none!important}
+#wb-bar button{min-height:36px;padding:7px 12px!important;border:1px solid var(--om-border-strong)!important;border-radius:8px!important;background:var(--om-surface-2)!important;color:var(--om-text)!important;font-size:12px!important;box-shadow:none!important}
 #wb-bar button:hover{background:var(--om-surface-3)!important;border-color:var(--om-border-strong)!important}
 #wb-bar #wb-save,#wb-bar #wb-both{background:var(--om-btn-primary-bg)!important;border-color:var(--om-btn-primary-bg)!important;color:var(--om-ink)!important}
 #wb-bar #wb-save:hover,#wb-bar #wb-both:hover{background:var(--om-surface-hover)!important}
 #wb-bar #wb-close{min-width:36px;font-size:18px!important}
 #wb-chain{background:var(--om-surface)!important;border-bottom:1px solid #354052!important;padding:8px 12px!important;gap:7px!important}
-#wb-chain .wb-chain-step{background:#2b3545!important;border-color:var(--om-border-strong)!important;color:var(--om-muted)!important;border-radius:7px!important;padding:5px 9px!important}
+#wb-chain .wb-chain-step{background:var(--om-surface-2)!important;border-color:var(--om-border-strong)!important;color:var(--om-muted)!important;border-radius:7px!important;padding:5px 9px!important}
 #wb-chain .wb-chain-step.ok{background:var(--om-surface-2)!important;border-color:var(--om-border-strong)!important;color:var(--om-text)!important}
 #wb-chain .wb-chain-step.bad{background:var(--om-surface-2)!important;border-color:var(--om-border-strong)!important;color:var(--om-text)!important}
 #wb-chain .wb-chain-step.now{background:var(--om-surface-2)!important;border-color:var(--om-border-strong)!important;color:var(--om-text)!important}
 #wb-main{background:var(--om-bg)!important}
 #wb-left{background:var(--om-surface)!important;border-right:1px solid var(--om-border)!important;border-bottom-color:var(--om-border)!important}
 #wb-editor{background:var(--om-surface)!important;color:var(--om-text)!important}
-#wb-editor textarea{background:var(--om-surface)!important;color:var(--om-text)!important;caret-color:var(--om-border-strong)!important;selection-background-color:#344b6c}
+#wb-editor textarea{background:var(--om-surface)!important;color:var(--om-text)!important;caret-color:var(--om-border-strong)!important;selection-background-color:var(--om-surface-3)}
 #wb-right{background:var(--om-surface)!important;color:var(--om-ink)!important;border-left:1px solid var(--om-border)!important}
 .wb-rhead{background:var(--om-surface-2)!important;border-bottom:1px solid var(--om-border)!important;padding:5px 9px!important;gap:6px!important}
 .wb-tab{background:transparent!important;color:var(--om-muted)!important;border:1px solid transparent!important;border-radius:7px!important;box-shadow:none!important}
 .wb-tab:hover{background:var(--om-surface-3)!important;color:var(--om-ink)!important}
 .wb-tab.on{background:var(--om-surface)!important;color:var(--om-ink)!important;border-color:var(--om-border)!important;box-shadow:var(--om-shadow)!important}
-.wb-rhead .wb-mini{background:var(--om-surface)!important;color:#4b5c75!important;border:1px solid #d3dbe7!important}
+.wb-rhead .wb-mini{background:var(--om-surface)!important;color:var(--om-muted)!important;border:1px solid var(--om-border)!important}
 .wb-pane{background:var(--om-surface)!important;color:var(--om-ink)!important}
 #wb-res{background:var(--om-surface)!important;color:var(--om-ink)!important}
 #wb-res h4{color:var(--om-ink)!important}
@@ -2111,12 +2111,12 @@ a,.om-project-dot,.om-current-model{color:var(--om-text)!important}
 #wb-term{border-top:1px solid #354052!important;background:var(--om-surface)!important;color:var(--om-text)!important}
 #wb-runlogs{background:var(--om-surface)!important;color:var(--om-text)!important}
 #wb-runlogs>summary{background:var(--om-surface-2)!important;border-color:var(--om-border-strong)!important;color:var(--om-text)!important}
-#wb-runlogs .wb-logbox{background:#1c2330!important;border-color:#39465b!important}
+#wb-runlogs .wb-logbox{background:var(--om-surface)!important;border-color:var(--om-border-strong)!important}
 #wb-runlogs .wb-logtitle{background:var(--om-surface-3)!important;color:var(--om-text)!important}
 #wb-runlogs .wb-logtitle a{color:var(--om-link)!important}
 #wb-runlogs pre{color:var(--om-text)!important}
 #wb-terminal{background:var(--om-surface)!important;color:var(--om-text)!important;border-top:1px solid #354052!important}
-.wb-terminal-head{background:var(--om-surface-2)!important;color:#dce4ef!important}
+.wb-terminal-head{background:var(--om-surface-2)!important;color:var(--om-text)!important}
 .wb-terminal-hint{color:var(--om-muted)!important}
 .wb-touch-btn{background:var(--om-surface-3)!important;color:var(--om-text)!important;border-color:var(--om-border-strong)!important}
 .wb-touch-btn:hover{background:var(--om-surface-hover)!important}
@@ -2139,7 +2139,7 @@ a,.om-project-dot,.om-current-model{color:var(--om-text)!important}
  .wb-rhead{min-height:42px}
 }
 
-#wb-bar #wb-local-preview{background:#34465f!important;border-color:#536985!important;color:#f2f6fc!important}
+#wb-bar #wb-local-preview{background:var(--om-surface-3)!important;border-color:var(--om-border-strong)!important;color:var(--om-ink)!important}
 #wb-right{display:flex!important;flex:0 0 25%!important;width:100%!important;min-height:120px!important;max-height:25%!important;overflow:hidden!important;border-left:0!important}
 #wb-left{flex:1 1 0!important;width:100%!important;min-height:0!important;border-right:0!important;border-bottom:0!important}
 #wb-editor textarea{white-space:pre-wrap!important;overflow-wrap:anywhere!important;word-break:break-word!important;overflow-x:hidden!important}
