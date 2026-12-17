@@ -41,7 +41,7 @@ function makeSubject(overrides = {}) {
     codeTaskLoad: async () => ({
       status: "running",
       task_manifest: { version: 1, allowed_paths: [allowedPath] },
-      checkpoint: { version: 1, branch, base_ref: "main", files: { [allowedPath]: { base_blob_sha: blobSha } } },
+      checkpoint: { version: 1, branch, base_ref: "main", base_sha: headSha, files: { [allowedPath]: { base_blob_sha: blobSha } } },
       ...(overrides.task || {})
     }),
     githubAppAccess: async () => ({
@@ -269,7 +269,7 @@ test("MCP-PATCH-SHA-11: running duplicate patch_file rechecks reuse the original
     expected_blob_sha: priorBlob, confirmed: false, internal_workbench: true };
   const { subject, calls } = makeSubject({
     claimResult: { ok: true, duplicate: true, runner: { status: "running", dispatch_args: priorArgs, dispatch_context: priorContext } },
-    replayResult: { ok: true, status: 202, pending: true, request_id: "mcp-" + "c".repeat(48) }
+    replayResult: null
   });
   const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId, "dispatch_workflow", patchArgs(), { internalWorkbench: true });
   assert.equal(result.ok, true);
@@ -328,7 +328,7 @@ test("MCP-PATCH-SHA-14: running update_file retries reuse original SHA context i
     fileResult: { ok: true, data: { sha: "9".repeat(40) } },
     claimResult: { ok: true, duplicate: true, runner: { status: "running", tool: "update_file",
       dispatch_args: priorArgs, dispatch_context: priorContext } },
-    replayResult: { ok: true, status: 202, pending: true, request_id: "mcp-" + "c".repeat(48) }
+    replayResult: null
   });
   const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
     "update_file", { ...priorArgs }, { expectedBlobSha: blobSha });
