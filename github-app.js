@@ -512,27 +512,27 @@ async function saveSelection(env, user, request) {
 function relayWorkflowContractValid(encodedContent) {
   let source = "";
   try {
-    source = atob(String(encodedContent || "").replace(/\\s/g, ""));
+    source = atob(String(encodedContent || "").replace(/\s/g, ""));
   } catch {
     return false;
   }
   if (!source || source.length > 128000) return false;
-  source = source.replace(/\\r\\n/g, "\\n");
+  source = source.replace(/\r\n/g, "\n").replace(/\\n/g, "\n");
   const contract = [
-    /(?:^|\\n)on:\\s*\\n\\s+workflow_dispatch:\\s*\\n\\s+inputs:/,
-    /(?:^|\\n)\\s+target_workflow:\\s*\\n/,
-    /(?:^|\\n)\\s+target_ref:\\s*\\n/,
-    /(?:^|\\n)\\s+target_inputs:\\s*\\n/,
-    /(?:^|\\n)\\s+issue_comment:\\s*\\n\\s+types:\\s*\\[created\\]/,
-    /github\\.event\\.issue\\.number\\s*==\\s*77/,
-    /github\\.event\\.comment\\.author_association/,
-    /startsWith\\(github\\.event\\.comment\\.body,\\s*['"]\\/dispatch\\s+['"]\\)/,
-    /(?:^|\\n)permissions:\\s*\\n\\s+actions:\\s*write(?:\\s|$)/,
-    /workbench-github-write\\.yml/,
+    /(?:^|\n)on:\s*\n\s+workflow_dispatch:\s*\n\s+inputs:/,
+    /(?:^|\n)\s+target_workflow:\s*\n/,
+    /(?:^|\n)\s+target_ref:\s*\n/,
+    /(?:^|\n)\s+target_inputs:\s*\n/,
+    /(?:^|\n)\s+issue_comment:\s*\n\s+types:\s*\[created\]/,
+    /github\.event\.issue\.number\s*==\s*77/,
+    /github\.event\.comment\.author_association/,
+    /startsWith\(github\.event\.comment\.body,\s*['"]\/dispatch\s+['"]\)/,
+    /(?:^|\n)permissions:\s*\n\s+actions:\s*write(?:\s|$)/,
+    /workbench-github-write\.yml/,
     /SKIP_DUPLICATE_REQUEST_ID/,
-    /RELAY_ACTIONS_TOKEN:\\s*\\$\\{\\{\\s*github\\.token\\s*\\}\\}/,
-    /Authorization:\\s*["']Bearer ["']\\s*\\+\\s*token/,
-    /actions\\/workflows\\/.*\\/dispatches/,
+    /RELAY_ACTIONS_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}/,
+    /Authorization:\s*["']Bearer ["']\s*\+\s*token/,
+    /actions\/workflows\/.*\/dispatches/,
     /method=["']POST["']/
   ];
   return contract.every(pattern => pattern.test(source));
