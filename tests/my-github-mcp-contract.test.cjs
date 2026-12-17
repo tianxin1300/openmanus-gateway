@@ -247,4 +247,14 @@ test('Workbench write workflows reject public PR-comment and direct human dispat
   assert.match(write, /TRIGGER_ACTOR:\s*\$\{\{\s*github\.actor\s*\}\}/);
   assert.match(write, /v\["TRIGGER_ACTOR"\] != "github-actions\[bot\]"/);
   assert.match(write, /mcp-\[0-9a-f\]\{48\}/);
+  assert.match(relay, /"patch_file"/);
+  assert.match(relay, /"delete_branch"/);
+  assert.match(relay, /expected_branch_sha/);
+  assert.match(write, /PATCH_B64/);
+  assert.match(write, /git apply --check/);
+  assert.match(write, /diff_paths != \[\(path, path\)\]/);
+  assert.match(write, /"delete_branch"/);
+  assert.match(write, /ACTUAL_BRANCH.*EXPECTED_BRANCH_SHA/);
+  const mcpWorker = fs.readFileSync(path.join(__dirname, '../integrations/my-github-mcp/worker.js'), 'utf8');
+  assert.match(mcpWorker, /workbench_expected_branch_sha_mismatch/);
 });
