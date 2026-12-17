@@ -15062,6 +15062,23 @@ export class CodeRunnerDO {
     const action = new URL(request.url).pathname.replace(/^\//, "") || "state";
     if (request.method === "GET" || action === "state") return this.response({ ok: true, runner: await this.load() });
     const body = await request.json().catch(() => ({}));
+    if (action === "mcp-claim") {
+      const now = Date.now();
+      const result = await this.storage.transaction(async (txn) => {
+        const active = await txn.get("active");
+        const runner = await txn.get("runner");
+        if (runner && runner.request_id === body.request_id) return { ok: true, duplicate: true, runner };
+        if (active && Number(active.lease_expires_at || 0) > now) {
+          if (active.request_id === body.request_id && active.dispatching === true) return { ok: true, duplicate: true, dispatching: true };
+          return { ok: false, msg: "同一 MCP request_id 已被其他执行占用", active };
+        }
+        const next = { ...body, dispatching: true, claimed_at: new Date().toISOString(), lease_expires_at: now + 120000 };
+        await txn.put("active", next);
+        return { ok: true, claimed: true, active: next };
+      });
+      if (result.ok && result.claimed) await this.scheduleWatch();
+      return this.response(result, result.ok ? 200 : 409);
+    }
     if (action === "claim") {
       const now = Date.now();
       const result = await this.storage.transaction(async (txn) => {
