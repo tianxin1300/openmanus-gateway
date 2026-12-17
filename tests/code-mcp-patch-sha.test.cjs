@@ -128,7 +128,20 @@ test("MCP-PATCH-SHA-02: stale caller SHA is rejected before MCP dispatch", async
   assert.equal(calls.fetch.length, 0);
 });
 
-test("MCP-PATCH-SHA-03: patch_file cannot resolve a missing live Blob SHA", async () => {
+test("MCP-PATCH-SHA-03: stale caller branch HEAD is rejected before MCP dispatch", async () => {
+  const { subject, calls } = makeSubject();
+  const result = await subject(
+    { MCP_DISPATCH_TOKEN: "test-dispatch-secret" },
+    user, repo, taskId, "dispatch_workflow", patchArgs({ expected_head_sha: "e".repeat(40) }),
+    { internalWorkbench: true }
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 409);
+  assert.match(result.msg, /HEAD SHA 已变化/);
+  assert.equal(calls.fetch.length, 0);
+});
+
+test("MCP-PATCH-SHA-04: patch_file cannot resolve a missing live Blob SHA", async () => {
   const { subject, calls } = makeSubject({ fileResult: { ok: false, status: 404 } });
   const result = await subject(
     { MCP_DISPATCH_TOKEN: "test-dispatch-secret" },
@@ -141,7 +154,7 @@ test("MCP-PATCH-SHA-03: patch_file cannot resolve a missing live Blob SHA", asyn
   assert.equal(calls.fetch.length, 0);
 });
 
-test("MCP-PATCH-SHA-04: patch_file rejects paths outside the task Manifest before GitHub lookup", async () => {
+test("MCP-PATCH-SHA-05: patch_file rejects paths outside the task Manifest before GitHub lookup", async () => {
   const { subject, calls } = makeSubject();
   const args = patchArgs();
   args.target_inputs.path = "src/other.js";
