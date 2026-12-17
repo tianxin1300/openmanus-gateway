@@ -3843,38 +3843,81 @@ function codeEditProposalNormalize(reply) {
   return { schema_version: 1, edits: normalized };
 }
 
+function codePatchDiffOperations(oldLines, newLines) {
+  const n = oldLines.length, m = newLines.length, max = n + m, distanceLimit = Math.min(max, 1000);
+  let v = new Map([[1, 0]]); const trace = [];
+  for (let distance = 0; distance <= distanceLimit; distance++) {
+    trace.push(new Map(v));
+    for (let k = -distance; k <= distance; k += 2) {
+      let x = k === -distance || (k !== distance && (v.get(k - 1) ?? -1) < (v.get(k + 1) ?? -1)) ? (v.get(k + 1) ?? 0) : (v.get(k - 1) ?? 0) + 1;
+      let y = x - k;
+      while (x < n && y < m && oldLines[x] === newLines[y]) { x++; y++; }
+      v.set(k, x);
+      if (x >= n && y >= m) {
+        const operations = []; let oldIndex = n, newIndex = m;
+        for (let depth = distance; depth > 0; depth--) {
+          const previous = trace[depth], diagonal = oldIndex - newIndex;
+          const previousDiagonal = diagonal === -depth || (diagonal !== depth && (previous.get(diagonal - 1) ?? -1) < (previous.get(diagonal + 1) ?? -1)) ? diagonal + 1 : diagonal - 1;
+          const previousX = previous.get(previousDiagonal) ?? 0, previousY = previousX - previousDiagonal;
+          while (oldIndex > previousX && newIndex > previousY) { operations.push({ type: " ", line: oldLines[oldIndex - 1] }); oldIndex--; newIndex--; }
+          if (oldIndex === previousX) { operations.push({ type: "+", line: newLines[newIndex - 1] }); newIndex--; }
+          else { operations.push({ type: "-", line: oldLines[oldIndex - 1] }); oldIndex--; }
+        }
+        while (oldIndex > 0 && newIndex > 0) { operations.push({ type: " ", line: oldLines[oldIndex - 1] }); oldIndex--; newIndex--; }
+        while (oldIndex > 0) operations.push({ type: "-", line: oldLines[--oldIndex] });
+        while (newIndex > 0) operations.push({ type: "+", line: newLines[--newIndex] });
+        return operations.reverse();
+      }
+    }
+  }
+  throw new Error("patch complexity exceeds the safe generation limit");
+}
 function codeUnifiedPatch(path, beforeValue, afterValue) {
   const name = String(path || "");
   if (!name || name.startsWith("/") || name.split("/").some(part => !part || part === "." || part === "..") ||
-      /[\r]/.test(String(beforeValue) + String(afterValue))) return null;
-  const before = String(beforeValue), after = String(afterValue);
-  if (!before.endsWith("\n") || !after.endsWith("\n")) return null;
-  const oldLines = before.slice(0, -1).split("\n");
-  const newLines = after.slice(0, -1).split("\n");
-  if (oldLines.length === newLines.length && oldLines.every((line, i) => line === newLines[i])) return "";
-  let prefix = 0;
-  while (prefix < oldLines.length && prefix < newLines.length && oldLines[prefix] === newLines[prefix]) prefix++;
-  let suffix = 0;
-  while (suffix < oldLines.length - prefix && suffix < newLines.length - prefix &&
-      oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]) suffix++;
-  const oldEnd = oldLines.length - suffix;
-  const newEnd = newLines.length - suffix;
-  const contextStart = Math.max(0, prefix - 3);
-  const contextAfter = Math.min(3, suffix);
-  const oldHunkEnd = oldEnd + contextAfter;
-  const newHunkEnd = newEnd + contextAfter;
-  const patchLines = [
-    "diff --git a/" + name + " b/" + name,
-    "--- a/" + name,
-    "+++ b/" + name,
-    "@@ -" + (contextStart + 1) + "," + (oldHunkEnd - contextStart) +
-      " +" + (contextStart + 1) + "," + (newHunkEnd - contextStart) + " @@"
-  ];
-  for (let i = contextStart; i < prefix; i++) patchLines.push(" " + oldLines[i]);
-  for (let i = prefix; i < oldEnd; i++) patchLines.push("-" + oldLines[i]);
-  for (let i = prefix; i < newEnd; i++) patchLines.push("+" + newLines[i]);
-  for (let i = 0; i < contextAfter; i++) patchLines.push(" " + oldLines[oldEnd + i]);
-  return patchLines.join("\n") + "\n";
+      /[\\r\\n\\0]/.test(name)) return null;
+  const oldText = String(beforeValue == null ? "" : beforeValue);
+  const newText = String(afterValue == null ? "" : afterValue);
+  if (oldText === newText) return "";
+  if (oldText.includes("\\r") || newText.includes("\\r") || !oldText.endsWith("\\n") || !newText.endsWith("\\n")) return null;
+  const oldLines = oldText.slice(0, -1).split("\\n");
+  const newLines = newText.slice(0, -1).split("\\n");
+  if (oldLines.length > 30000 || newLines.length > 30000) return null;
+  let operations;
+  try { operations = codePatchDiffOperations(oldLines, newLines); }
+  catch { return null; }
+  const changed = [];
+  for (let i = 0; i < operations.length; i++) if (operations[i].type !== " ") changed.push(i);
+  if (!changed.length) return "";
+  const groups = [];
+  for (const index of changed) {
+    const start = Math.max(0, index - 3), end = Math.min(operations.length, index + 4), last = groups[groups.length - 1];
+    if (last && start <= last.end) last.end = Math.max(last.end, end); else groups.push({ start, end });
+  }
+  let oldBefore = 0, newBefore = 0, previousEnd = 0;
+  const hunks = [];
+  for (const group of groups) {
+    for (let i = previousEnd; i < group.start; i++) {
+      if (operations[i].type !== "+") oldBefore++;
+      if (operations[i].type !== "-") newBefore++;
+    }
+    let oldCount = 0, newCount = 0;
+    for (let i = group.start; i < group.end; i++) {
+      if (operations[i].type !== "+") oldCount++;
+      if (operations[i].type !== "-") newCount++;
+    }
+    hunks.push("@@ -" + (oldCount ? oldBefore + 1 : oldBefore) + "," + oldCount +
+      " +" + (newCount ? newBefore + 1 : newBefore) + "," + newCount + " @@");
+    for (let i = group.start; i < group.end; i++) hunks.push(operations[i].type + operations[i].line);
+    for (let i = group.start; i < group.end; i++) {
+      if (operations[i].type !== "+") oldBefore++;
+      if (operations[i].type !== "-") newBefore++;
+    }
+    previousEnd = group.end;
+  }
+  const patch = "diff --git a/" + name + " b/" + name + "\\n--- a/" + name + "\\n+++ b/" + name + "\\n" + hunks.join("\\n") + "\\n";
+  if (new TextEncoder().encode(patch).length > 37500) return null;
+  return patch;
 }
 function codeMcpBase64(value) {
   const bytes = new TextEncoder().encode(String(value || ""));

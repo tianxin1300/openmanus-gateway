@@ -11,7 +11,7 @@ const { spawnSync } = require("node:child_process");
 const worker = fs.readFileSync(path.resolve(__dirname, "../worker.js"), "utf8");
 
 function loadPatchBuilder() {
-  const start = worker.indexOf("function codeUnifiedPatch(");
+  const start = worker.indexOf("function codePatchDiffOperations(");
   const end = worker.indexOf("\nfunction codeMcpBase64(", start);
   assert.ok(start >= 0 && end > start, "codeUnifiedPatch must exist in worker.js");
   const sandbox = {};
