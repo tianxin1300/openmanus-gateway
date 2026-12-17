@@ -54,6 +54,11 @@ on:
         required: false
         default: ""
         type: string
+      confirm_main_write:
+        description: Explicit one-operation confirmation for merge/rollback
+        required: false
+        default: ""
+        type: string
       allowed_paths_json:
         description: Server-validated task Manifest allowed_paths JSON array
         required: true
@@ -89,6 +94,7 @@ jobs:
           EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
           EXPECTED_BLOB_SHA: ${{ inputs.expected_blob_sha }}
           COMMIT_SHA: ${{ inputs.commit_sha }}
+          CONFIRM_MAIN_WRITE: ${{ inputs.confirm_main_write }}
           ALLOWED_PATHS_JSON: ${{ inputs.allowed_paths_json }}
         shell: bash
         run: |
@@ -106,8 +112,8 @@ jobs:
               raise SystemExit("expected_head_sha must be a full commit SHA")
           if not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", v["BRANCH"]) or v["BRANCH"].startswith("/") or v["BRANCH"].endswith("/") or "//" in v["BRANCH"] or any(x in {"", ".", ".."} for x in v["BRANCH"].split("/")):
               raise SystemExit("Invalid branch")
-          if v["OPERATION"] != "create_branch" and not v["BRANCH"].startswith("code/"):
-              raise SystemExit("Workbench mutations are restricted to code/* branches")
+          if not v["BRANCH"].startswith("code/"):
+              raise SystemExit("Workbench operations are restricted to code/* branches")
           if not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", v["BASE_REF"]) or v["BASE_REF"].startswith("/") or ".." in v["BASE_REF"].split("/"):
               raise SystemExit("Invalid base_ref")
           try:
@@ -134,8 +140,9 @@ jobs:
                   raise SystemExit("Invalid expected_blob_sha")
           if v["OPERATION"] == "delete_file" and not re.fullmatch(r"[0-9a-f]{40}", v["EXPECTED_BLOB_SHA"]):
               raise SystemExit("delete_file requires expected_blob_sha")
-          if v["OPERATION"] in {"merge_branch", "rollback"} and v["BASE_REF"] != "main":
-              raise SystemExit("Merge and rollback are restricted to main")
+          if v["OPERATION"] in {"merge_branch", "rollback"}:
+              if v["BASE_REF"] != "main" or v["CONFIRM_MAIN_WRITE"] != "yes":
+                  raise SystemExit("Merge and rollback require main ref and explicit confirmation")
           if v["OPERATION"] == "rollback" and not re.fullmatch(r"[0-9a-f]{40}", v["COMMIT_SHA"]):
               raise SystemExit("rollback requires a full commit_sha")
           if len(v["MESSAGE"]) > 500 or any(ord(c) < 32 for c in v["MESSAGE"]):
@@ -163,6 +170,7 @@ jobs:
           EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
           EXPECTED_BLOB_SHA: ${{ inputs.expected_blob_sha }}
           COMMIT_SHA: ${{ inputs.commit_sha }}
+          CONFIRM_MAIN_WRITE: ${{ inputs.confirm_main_write }}
           ALLOWED_PATHS_JSON: ${{ inputs.allowed_paths_json }}
           REQUEST_ID: ${{ inputs.request_id }}
         shell: bash
@@ -235,6 +243,13 @@ jobs:
               ACTUAL_HEAD="$(git rev-parse HEAD)"
               test "$ACTUAL_HEAD" = "$EXPECTED_HEAD_SHA" || { echo "main head changed; refusing stale rollback."; exit 1; }
               git cat-file -e "$COMMIT_SHA^{commit}"
+              python3 - <<'PY'
+          import json, os, subprocess
+          allowed = set(json.loads(os.environ["ALLOWED_PATHS_JSON"]))
+          changed = subprocess.check_output(["git","diff-tree","--no-commit-id","--name-only","-r",os.environ["COMMIT_SHA"]], text=True).splitlines()
+          if not changed or any(path not in allowed for path in changed):
+              raise SystemExit("Rollback commit contains paths outside task Manifest allowed_paths")
+          PY
               git revert --no-edit "$COMMIT_SHA"
               git push origin HEAD:refs/heads/main
               RESULT_SHA="$(git rev-parse HEAD)"
