@@ -162,11 +162,22 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
     if (!Array.isArray(allowed) || JSON.stringify([...allowed].sort()) !== JSON.stringify([...context.allowed_paths].sort())) {
       throw new Error("workbench_allowed_paths_mismatch");
     }
-    if (["update_file", "delete_file"].includes(String(inputs.operation || ""))) {
-      if (!context.allowed_paths.includes(String(inputs.path || ""))) throw new Error("workbench_path_outside_manifest");
+    if (!["create_branch", "update_file", "patch_file", "delete_file", "delete_branch", "merge_branch", "rollback"].includes(String(inputs.operation || ""))) {
+      throw new Error("unsupported_workbench_operation");
     }
-    if (inputs.operation === "update_file" && String(inputs.expected_blob_sha || "") !== String(context.expected_blob_sha || "")) {
-      throw new Error("workbench_blob_sha_mismatch");
+    if (!/^[0-9a-f]{40}$/.test(String(inputs.expected_head_sha || "")) ||
+        String(inputs.expected_head_sha) !== String(context.expected_head_sha || "")) {
+      throw new Error("workbench_expected_head_sha_mismatch");
+    }
+    if (["update_file", "patch_file", "delete_file"].includes(String(inputs.operation || ""))) {
+      if (!context.allowed_paths.includes(String(inputs.path || ""))) throw new Error("workbench_path_outside_manifest");
+      if (String(inputs.expected_blob_sha || "") !== String(context.expected_blob_sha || "")) throw new Error("workbench_blob_sha_mismatch");
+    }
+    if (inputs.operation === "merge_branch") {
+      if (!/^[0-9a-f]{40}$/.test(String(inputs.expected_branch_sha || "")) ||
+          String(inputs.expected_branch_sha) !== String(context.expected_branch_sha || "")) {
+        throw new Error("workbench_expected_branch_sha_mismatch");
+      }
     }
     if (["merge_branch", "rollback"].includes(String(inputs.operation || "")) && context.confirmed !== true) {
       throw new Error("explicit_main_write_confirmation_required");
@@ -227,7 +238,7 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
     result.operation === expectedOperation &&
     result.branch === context.branch &&
     /^[0-9a-f]{40}$/.test(String(result.commit_sha || "")) &&
-    (expectedOperation !== "update_file" || artifactPaths.includes(expectedPath)) &&
+    (!["update_file", "patch_file", "delete_file"].includes(expectedOperation) || artifactPaths.includes(expectedPath)) &&
     artifactLog.includes("RESULT_COMMIT_SHA=" + String(result.commit_sha || "")) &&
     artifactLog.includes("RESULT_REQUEST_ID=" + context.request_id);
   const targetJobsValid = targetJobs.available && targetJobs.jobs.length > 0 &&
