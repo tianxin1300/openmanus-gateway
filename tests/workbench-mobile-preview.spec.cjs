@@ -221,7 +221,7 @@ test('WB3-MOBILE-020: close control remains reachable after opening workbench', 
 });
 
 
-test('WB3-P0-810x1080: production login shell and current static assets render in a real browser', async ({ page }) => {
+test('WB3-P0-810x1080: Pages Preview login shell and shared visual system render in a real browser', async ({ page }) => {
   const baseUrl = process.env.PLAYWRIGHT_BASE_URL;
   if (!baseUrl) throw new Error('PLAYWRIGHT_BASE_URL is required for P0 production rendering checks.');
   await page.setViewportSize({ width: 810, height: 1080 });
