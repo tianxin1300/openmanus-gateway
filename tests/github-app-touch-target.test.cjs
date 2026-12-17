@@ -67,8 +67,8 @@ test("composer toolbar is a swipeable single row and keeps each control at its f
   assert.match(styles, /#composer-toolbar #om-code-bar > \*[\s\S]*?flex:\s*0 0 auto !important/);
   assert.match(styles, /#composer-toolbar \.intent-router-controls[\s\S]*?display:\s*inline-flex !important/);
   assert.match(styles, /#composer-toolbar \.om-hint[\s\S]*?display:\s*none !important/);
-  assert.ok(styles.includes("background:var(--om-surface-2) !important;") || styles.includes("background: var(--om-surface-2) !important;"));
-  assert.ok(styles.includes("background: var(--om-surface-3) !important;"));
+  assert.ok(styles.includes("background:var(--om-surface-2) !important;") || styles.includes("background:var(--om-surface-2) !important;"));
+  assert.ok(styles.includes("background:var(--om-surface-3) !important;"));
   assert.ok(styles.includes("border: 1px solid var(--om-border-strong) !important;"));
   assert.ok(styles.includes('button[aria-pressed="true"]'));
   assert.ok(studio.includes('"GitHub 仓库 " + selectedCount'));
