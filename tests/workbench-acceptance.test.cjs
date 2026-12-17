@@ -204,35 +204,44 @@ test('ACCEPTANCE MAIN-01: direct main write is rejected by the workbench write g
   await assert.rejects(() => put('frontend/index.html', 'bad', 'direct-main-write', 'blob'), /当前分支不可保存/);
 });
 
-test('ACCEPTANCE REVIEW-01: rejected file is absent from the final merge diff', async () => {
+test('ACCEPTANCE REVIEW-01: rejected file is absent from the created PR diff', async () => {
+  const repo = 'tianxin1300/openmanus-gateway';
   const main = { 'keep.txt': 'main-keep', 'reject.txt': 'base-value' };
   const branch = { ...main, 'keep.txt': 'accepted-value', 'reject.txt': 'rejected-value' };
-  const record = { project: 'acceptance', repo: 'tianxin1300/openmanus-gateway', branch: 'code/acceptance-001', task_id: 'task-acceptance-0001', baseBranch: 'main', baseCommit: 'a'.repeat(40) };
-  const history = [];
-  let mergedFiles;
+  const record = { project: 'acceptance', repo, branch: 'code/acceptance-001', task_id: 'task-acceptance-0001', baseBranch: 'main', baseCommit: 'a'.repeat(40) };
+  const taskRecord = {
+    owner_user: 'owner', repo, task_id: record.task_id,
+    task_manifest: { version: 1, objective: 'acceptance review', base_ref: 'main', allowed_paths: ['keep.txt', 'reject.txt'], expected_outputs: ['accepted file only'], exit_checks: ['rejected file absent'] },
+    checkpoint: { version: 1, branch: record.branch, base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'keep.txt': { base_blob_sha: 'b'.repeat(40) }, 'reject.txt': { base_blob_sha: 'c'.repeat(40) } } }
+  };
   const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeMemoryAppend('), 'codeWorkbenchBranchMerge', {
     codeRepoOk: () => true, codePushGuard: () => '', codeWorkbenchBranchKey: () => 'branch-key',
+    codeTaskLoad: async () => taskRecord,
+    codeTaskManifestAllowsPath: (manifest, target) => manifest.allowed_paths.includes(target),
     codeGhApi: async (_env, url) => {
       if (url.includes('/compare/')) return { ok: true, data: { files: Object.keys(branch).filter(k => branch[k] !== main[k]).map(filename => ({ filename })) } };
       if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'a'.repeat(40) } } };
       if (url.includes('/heads/code/')) return { ok: true, data: { object: { sha: 'b'.repeat(40) } } };
+      if (url.includes('/pulls/1')) return { ok: true, data: { state: 'open', merged: false, head: { ref: record.branch, sha: 'b'.repeat(40) }, base: { ref: 'main' }, html_url: 'https://github.com/tianxin1300/openmanus-gateway/pull/1' } };
       throw new Error('unexpected API ' + url);
     },
     codeWorkbenchBranchRejectFileUnlocked: async (_env, _user, body) => { branch[body.path] = main[body.path]; return { ok: true }; },
-    codeMergeTempBranch: async () => { mergedFiles = { ...branch }; Object.assign(main, branch); return { ok: true, data: { sha: 'merged-sha' } }; },
-    codeDeleteBranch: async () => ({ ok: true }),
-    codeHistoryLoad: async () => history,
-    codeHistorySave: async (_env, _user, rows) => { history.splice(0, history.length, ...rows); },
-    codeGitRefUrl: (repo, ref) => 'https://api.github.com/repos/' + repo + '/git/ref/' + ref,
+    codeMcpRequestId: async () => 'mcp-' + 'e'.repeat(48),
+    codeMcpCall: async (_env, _user, _repo, _taskId, _name, args) => ({ ok: true, status: 200, text: JSON.stringify({
+      status: 'completed', conclusion: 'success', commit_sha: args.target_inputs.expected_head_sha,
+      pr_number: 1, pr_url: 'https://github.com/tianxin1300/openmanus-gateway/pull/1'
+    }) }),
+    codeGitRefUrl: (r, ref) => 'https://api.github.com/repos/' + r + '/git/ref/' + ref,
     codeVerifyRef: x => x
   });
   const env = { KV: { get: async () => record, delete: async () => true, put: async () => {} } };
-  const result = await merge(env, 'owner', { repo: record.repo, branch: record.branch, task_id: record.task_id, accepted_paths: ['keep.txt'] });
-  assert.equal(result.ok, true);
-  assert.equal(main['keep.txt'], 'accepted-value');
-  assert.equal(main['reject.txt'], 'base-value');
-  assert.equal(mergedFiles['reject.txt'], 'base-value');
+  const result = await merge(env, 'owner', { repo, branch: record.branch, task_id: record.task_id, accepted_paths: ['keep.txt'] });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.awaiting_approval, true);
   assert.deepEqual(Array.from(result.files), ['keep.txt']);
+  assert.equal(main['keep.txt'], 'main-keep', 'PR creation does not merge main');
+  assert.equal(main['reject.txt'], 'base-value');
+  assert.equal(branch['reject.txt'], 'base-value', 'rejected file is restored before PR creation');
 });
 
 test('ACCEPTANCE CONFLICT-01: concurrent same-file edit blocks merge and preserves main', async () => {
