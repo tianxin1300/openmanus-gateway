@@ -266,6 +266,9 @@ jobs:
           git fetch --no-tags origin
           RESULT_SHA=""
           CHANGED_PATHS="[]"
+          PR_NUMBER=""
+          PR_URL=""
+          MERGED="false"
           case "$OPERATION" in
             create_branch)
               if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
@@ -332,6 +335,7 @@ jobs:
                 PR_NUMBER="$(printf '%s' "$EXISTING_PR" | jq -r '.number')"
                 PR_URL="$(printf '%s' "$EXISTING_PR" | jq -r '.url')"
               else
+                PR_BODY="$(python3 -c 'import os; print(os.environ["PR_BODY"].replace("\\\\n", "\\n"))')"
                 GH_TOKEN="$GITHUB_TOKEN" gh pr create --head "$BRANCH" --base "$BASE_REF" --title "$PR_TITLE" --body "$PR_BODY"
                 PR_JSON="$(GH_TOKEN="$GITHUB_TOKEN" gh pr view "$BRANCH" --json number,url,headRefOid)"
                 PR_HEAD="$(printf '%s' "$PR_JSON" | jq -r '.headRefOid // empty')"
