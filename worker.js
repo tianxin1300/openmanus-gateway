@@ -1043,7 +1043,7 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
     if (!base.ok || !staged.ok) return { ok: false, msg: "读取文件失败：" + (base.msg || staged.msg) };
     if (!base.exists && !staged.exists) continue;
     if (base.exists) {
-      const restored = await codeUpdateFile(env, repo, target, base.text, "Workbench: reject " + target, current.branch, staged.exists ? staged.sha : undefined);
+      const restored = await codeUpdateFile(env, repo, target, base.text, "Workbench: reject " + target, current.branch, staged.exists ? staged.sha : undefined, user, taskId);
       if (!restored.ok) return { ok: false, msg: "恢复基线文件失败：" + restored.msg };
     } else if (staged.exists) {
       const deleted = await codeGhApi(env, codeGhUrl(repo, target), { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: "Workbench: reject " + target, sha: staged.sha, branch: current.branch }) });
@@ -3229,13 +3229,30 @@ async function codeMemoryManage(env, user, repo, method, body = {}) {
     return { ok: true, memories: next.slice(0, 20) };
   } catch { return { ok: false, status: 503, msg: "保存项目记忆失败" }; }
 }
-async function codeUpdateFile(env, repo, path, text, message, branch, sha) {   // = MCP update_file（文件不存在就新建）
-  const access = await codeRepoReadAccess(env, env.__codeGithubUser, repo);
-  if (!access.ok) return { ok: false, status: access.status || 403, msg: access.msg || "GitHub App 未授权此仓库" };
+async function codeUpdateFile(env, repo, path, text, message, branch, sha, userValue, taskIdValue) {
+  const principal = String(userValue || env.__codeGithubUser || "").trim();
+  const taskId = codeTaskId(taskIdValue);
   if (!codeRepoOk(env, repo)) return { ok: false, msg: "仓库标识不合法" };
   if (!codePathOk(path) || codePathProtected(path)) return { ok: false, status: 403, msg: "文件路径不合法或属于受保护文件" };
   const safeBranch = codeVerifyRef(branch);
   if (!safeBranch) return { ok: false, msg: "GitHub 文件写入分支不合法" };
+  if (String(repo).trim().toLowerCase() === "tianxin1300/openmanus-gateway") {
+    if (!principal || !taskId) return { ok: false, status: 403, msg: "Gateway Relay 写入缺少已认证用户或 task_id，已拒绝直写回退。" };
+    const saved = await codeMcpCall(env, principal, repo, taskId, "update_file", {
+      repo, path, branch: safeBranch, content: String(text), message: String(message || "Workbench update").slice(0, 500)
+    }, { expectedBlobSha: String(sha || "") });
+    if (!saved.ok) return { ok: false, status: saved.status || 502, msg: saved.msg || "受控 Relay update_file 失败", request_id: saved.request_id || "" };
+    const firstLine = String(saved.text || "").split("\n")[0].trim();
+    const committed = /^Update committed: ([0-9a-f]{40})$/i.exec(firstLine);
+    if (committed) return { ok: true, commit_sha: committed[1], request_id: saved.request_id || "", url: "" };
+    const pending = /^Update pending:/i.test(firstLine) || saved.pending === true || saved.status === 202;
+    return {
+      ok: false, status: pending ? 202 : 502, pending, request_id: saved.request_id || "",
+      msg: String(firstLine || "Relay 未返回可核验的提交证据").slice(0, 300)
+    };
+  }
+  const access = await codeRepoReadAccess(env, principal, repo);
+  if (!access.ok) return { ok: false, status: access.status || 403, msg: access.msg || "GitHub App 未授权此仓库" };
   const bytes = new TextEncoder().encode(text); let s = "";
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   const body = { message, content: btoa(s), branch: safeBranch }; if (sha) body.sha = sha;
@@ -3778,7 +3795,7 @@ async function codeAutoDebugRepair(env, user, pending) {
       return { ok: false, status: 403, manifest_violation: true, msg: "自动修复提案超出任务锁定路径，已在 GitHub 写入前拒绝。" };
     }
     for (const path of changedPaths) {
-      const saved = await codeUpdateFile(env, repo, path, applied.out[path], "OpenManus auto-debug repair " + Number(auto.attempts || 0), branch, shas[path]);
+      const saved = await codeUpdateFile(env, repo, path, applied.out[path], "OpenManus auto-debug repair " + Number(auto.attempts || 0), branch, shas[path], user, scopedTaskId);
       if (!saved.ok) return { ok: false, msg: "自动修复写入临时分支失败：" + path + "：" + saved.msg };
     }
     const ref = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + branch));
@@ -4452,7 +4469,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       return { ok: false, task_id: taskId, conflict: true, reply: "❌ 仓库文件在任务分析后发生变化（" + path + "），与不可变检查点不一致；已清理临时分支，避免覆盖新改动。" };
     }
     if (proj.repo !== "tianxin1300/openmanus-gateway") {
-      const staged = await codeUpdateFile(env, proj.repo, path, final.out[path], "OpenManus preview: " + summary, temp.branch, current.sha);
+      const staged = await codeUpdateFile(env, proj.repo, path, final.out[path], "OpenManus preview: " + summary, temp.branch, current.sha, user, taskId);
       if (!staged.ok) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, reply: "❌ 临时分支暂存失败：" + path + "：" + staged.msg + "；临时分支已清理。" }; }
       continue;
     }
@@ -4639,7 +4656,7 @@ async function codeConfirm(env, user, yes, input = {}) {
         const base = await codeGetFile(env, pend.repo, path, pend.baseCommit || pend.baseBranch, user);
         const current = await codeGetFile(env, pend.repo, path, pend.branch, user);
         if (!base.ok || !base.exists || !current.ok || !current.exists) return await finish("failed", { ok: false, pending: true, reply: "拒绝文件 " + path + " 时无法安全恢复基线内容，临时分支仍保留。" }, claim.pending.edits);
-        const restored = await codeUpdateFile(env, pend.repo, path, base.text, "OpenManus: reject " + path, pend.branch, current.sha);
+        const restored = await codeUpdateFile(env, pend.repo, path, base.text, "OpenManus: reject " + path, pend.branch, current.sha, user, taskId);
         if (!restored.ok) return await finish("failed", { ok: false, pending: true, reply: "恢复被拒绝文件失败：" + path + "：" + restored.msg }, claim.pending.edits);
       }
       const conflicts = [];
@@ -4661,7 +4678,7 @@ async function codeConfirm(env, user, yes, input = {}) {
         if (choice.choice === "merge") content = String(choice.content || "");
         else if (choice.choice === "mine") content = c.mine;
         if (!content) return await finish("conflict", { ok: false, pending: true, conflict: true, reply: "文件 " + c.path + " 的合并内容为空，请重新选择。" }, claim.pending.edits);
-        const up = await codeUpdateFile(env, pend.repo, c.path, content, "OpenManus: resolve " + c.path, pend.branch, current.sha);
+        const up = await codeUpdateFile(env, pend.repo, c.path, content, "OpenManus: resolve " + c.path, pend.branch, current.sha, user, taskId);
         if (!up.ok) return await finish("conflict", { ok: false, pending: true, conflict: true, reply: "文件 " + c.path + " 写入临时分支失败：" + up.msg }, claim.pending.edits);
       }
       editsForApply = [];
@@ -4680,7 +4697,7 @@ async function codeConfirm(env, user, yes, input = {}) {
         content = mine.out[path];
       }
       if (!content) return await finish("conflict", { ok: false, pending: true, conflict: true, reply: "文件 " + path + " 的合并内容为空，请重新选择。" }, pend.edits);
-      const up = await codeUpdateFile(env, pend.repo, path, content, "AI: resolve conflict", pend.branch, shas[path]);
+      const up = await codeUpdateFile(env, pend.repo, path, content, "AI: resolve conflict", pend.branch, shas[path], user, taskId);
       if (!up.ok) return await finish("conflict", { ok: false, pending: true, conflict: true, reply: "文件 " + path + " 写入临时分支失败：" + up.msg }, pend.edits);
       resolved.add(path);
     }
@@ -4703,7 +4720,7 @@ async function codeConfirm(env, user, yes, input = {}) {
     const lines = [], failed = [], succeeded = [];
     for (const path of paths) {
       let up;
-      try { up = await codeUpdateFile(env, pend.repo, path, applied.out[path], "AI: " + pend.summary, pend.branch, shas[path]); }
+      try { up = await codeUpdateFile(env, pend.repo, path, applied.out[path], "AI: " + pend.summary, pend.branch, shas[path], user, taskId); }
       catch (e) { up = { ok: false, msg: String(e && e.message || e).slice(0, 160) }; }
       if (up.ok) { succeeded.push(path); lines.push("✅ 已推送 " + pend.repo + "@" + pend.branch + "：" + path + (up.url ? "\n" + up.url : "")); }
       else { failed.push(path); lines.push("❌ " + path + " 推送失败：" + up.msg); }
