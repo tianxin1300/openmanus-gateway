@@ -556,20 +556,28 @@ async function dispatch(env, user, request) {
     }
     const targetRef = repo.default_branch;
     if (!validRef(targetRef)) return json({ ok: false, msg: "仓库默认分支 ref 格式无效" }, 409);
-    const requestId = "github-app-" + Date.now() + "-" + randomHex(8);
-    const targetInputs = JSON.stringify({ ref: targetRef, request_id: requestId });
-    const result = await githubRequest("/repos/" + repo.full_name + "/actions/workflows/" + RELAY_WORKFLOW + "/dispatches", live.token, {
-      method: "POST",
-      body: { ref: repo.default_branch, inputs: { target_workflow: TARGET_WORKFLOW, target_ref: targetRef, target_inputs: targetInputs } }
-    });
-    if (result.status !== 200 && result.status !== 204) return json({ ok: false, msg: "GitHub Relay dispatch returned an unexpected HTTP status" }, 502);
+    const requestId = String(body.request_id || ("github-app-" + Date.now() + "-" + randomHex(8))).slice(0, 160);
+    if (typeof env.__codeMcpCall !== "function") return json({ ok: false, msg: "统一 MCP Relay 执行器不可用，拒绝直接 workflow_dispatch。" }, 503);
+    const dispatched = await env.__codeMcpCall(user, repo.full_name, body.task_id || "", "dispatch_workflow", {
+      target_workflow: TARGET_WORKFLOW,
+      target_ref: targetRef,
+      target_inputs: { ref: targetRef, request_id: requestId }
+    }, { confirmed: false });
+    if (!dispatched || !dispatched.ok) return json({ ok: false, msg: String(dispatched && (dispatched.msg || dispatched.text) || "MCP Relay dispatch 失败").slice(0, 300) }, dispatched && dispatched.status || 502);
+    let result = {};
+    try { result = JSON.parse(String(dispatched.text || "{}")); } catch {}
     return json({
       ok: true, dispatched: true, repository: repo.full_name,
       relay_workflow: RELAY_WORKFLOW, target_workflow: TARGET_WORKFLOW,
       relay_ref: repo.default_branch, target_ref: targetRef,
-      relay_run_id: result.data.workflow_run_id ? String(result.data.workflow_run_id) : "",
-      relay_run_url: String(result.data.html_url || result.data.run_url || ""),
-      message: "GitHub 已接受 Relay workflow_dispatch（HTTP " + result.status + "）；目标验证 Run 的最终结果仍需回读确认。"
+      relay_run_id: result.run_id ? String(result.run_id) : "",
+      relay_run_url: String(result.run_url || ""),
+      target_run_id: result.target_run_id ? String(result.target_run_id) : "",
+      target_run_url: String(result.target_run_url || ""),
+      request_id: dispatched.request_id || "",
+      status: result.status || "running",
+      conclusion: result.conclusion || null,
+      message: "已通过原 my-github-mcp dispatch_workflow 工具调用受控 Relay；目标 Run 尚未完成时保持 running。"
     }, 202);
   } catch (error) {
     return json({ ok: false, msg: "GitHub dispatch 被拒绝或上游失败：" + String(error.message || "request failed").slice(0, 220) }, error.status || 502);
