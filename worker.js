@@ -13102,34 +13102,61 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       return { ok: false, status: 403, direct_main_write_denied: true, msg: "Gateway 已封禁 merge_branch/rollback 直写 main；必须生成 PR 并等待仓库所有者批准。" };
     }
   }
-  let expectedHeadSha = "", expectedBlobSha = "";
+  let expectedHeadSha = "", expectedBlobSha = "", expectedBaseSha = "";
   const workbenchInputs = name === "dispatch_workflow" && args.target_workflow === "workbench-github-write.yml"
     ? (args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : null)
     : null;
   const workbenchOperation = workbenchInputs ? String(workbenchInputs.operation || "") : "";
-  if (workbenchInputs && ["create_branch", "delete_branch"].includes(workbenchOperation)) {
+  if (workbenchInputs && ["create_branch", "delete_branch", "create_pr", "merge_pr"].includes(workbenchOperation)) {
     const targetBranch = String(workbenchInputs.branch || "");
     const baseRef = String(workbenchInputs.base_ref || "main");
     const expectedInputSha = String(workbenchInputs.expected_head_sha || "");
+    const isPrOperation = ["create_pr", "merge_pr"].includes(workbenchOperation);
     let suppliedAllowedPaths = [];
     try { suppliedAllowedPaths = JSON.parse(String(workbenchInputs.allowed_paths_json || "[]")); } catch {}
     if (workbenchInputs.repo !== scope || targetBranch !== String(checkpoint && checkpoint.branch || "") ||
         branch !== targetBranch || baseRef !== String(checkpoint && checkpoint.base_ref || "main") ||
         !/^[0-9a-f]{40}$/i.test(expectedInputSha) || !Array.isArray(suppliedAllowedPaths) ||
         JSON.stringify([...suppliedAllowedPaths].sort()) !== JSON.stringify([...allowedPaths].sort())) {
-      return { ok: false, status: 403, msg: "create_branch/delete_branch 必须绑定当前任务仓库、分支、base_ref、Manifest 和检查点。" };
+      return { ok: false, status: 403, msg: "分支/PR 操作必须绑定当前任务仓库、分支、base_ref、Manifest 和检查点。" };
+    }
+    if (isPrOperation && (baseRef !== "main" || !/^[0-9a-f]{40}$/i.test(String(workbenchInputs.expected_base_sha || "")))) {
+      return { ok: false, status: 403, msg: "PR 操作仅允许绑定 main 和完整 expected_base_sha。" };
     }
     if (workbenchOperation === "create_branch" && expectedInputSha !== String(checkpoint && checkpoint.base_sha || "")) {
       return { ok: false, status: 409, msg: "create_branch expected_head_sha 与服务端任务检查点不一致。" };
     }
+    if (workbenchOperation === "create_pr" &&
+        (!String(workbenchInputs.pr_title || "").trim() || String(workbenchInputs.pr_title).length > 200 ||
+         String(workbenchInputs.pr_body || "").length > 8000)) {
+      return { ok: false, status: 400, msg: "create_pr 标题或正文超出允许范围。" };
+    }
+    if (workbenchOperation === "merge_pr") {
+      const ownerError = codeOwnerGuard(env, principal, "批准并合并 Workbench PR");
+      if (ownerError || options.confirmed !== true || workbenchInputs.confirm_main_write !== "yes" ||
+          String(workbenchInputs.approver || "") !== principal || !/^[1-9][0-9]{0,8}$/.test(String(workbenchInputs.pr_number || ""))) {
+        return { ok: false, status: 403, msg: ownerError || "merge_pr 必须绑定当前仓库所有者的显式批准和确认。" };
+      }
+    }
     const refToCheck = workbenchOperation === "create_branch" ? baseRef : targetBranch;
     const refResult = await codeGhApi(requestEnv, "https://api.github.com/repos/" + scope + "/git/ref/heads/" + refToCheck.split("/").map(encodeURIComponent).join("/"));
     if (!refResult.ok || !/^[0-9a-f]{40}$/i.test(String(refResult.data && refResult.data.object && refResult.data.object.sha || ""))) {
-      return { ok: false, status: refResult.status || 503, msg: "无法读取 create_branch/delete_branch 的当前基线 SHA，已拒绝写入。" };
+      return { ok: false, status: refResult.status || 503, msg: "无法读取分支操作的当前 HEAD SHA，已拒绝写入。" };
     }
     expectedHeadSha = String(refResult.data.object.sha);
-    if (expectedHeadSha !== expectedInputSha) return { ok: false, status: 409, msg: "create_branch/delete_branch 的目标 ref SHA 已变化，拒绝过期写入。" };
-    args = { ...args, target_inputs: { ...workbenchInputs, expected_head_sha: expectedHeadSha, allowed_paths_json: JSON.stringify(allowedPaths) } };
+    if (expectedHeadSha !== expectedInputSha) return { ok: false, status: 409, msg: "分支操作的目标 HEAD SHA 已变化，拒绝过期写入。" };
+    if (isPrOperation) {
+      const baseResult = await codeGhApi(requestEnv, "https://api.github.com/repos/" + scope + "/git/ref/heads/" + baseRef);
+      expectedBaseSha = String(baseResult.data && baseResult.data.object && baseResult.data.object.sha || "");
+      if (!baseResult.ok || !/^[0-9a-f]{40}$/i.test(expectedBaseSha) || expectedBaseSha !== String(workbenchInputs.expected_base_sha)) {
+        return { ok: false, status: 409, msg: "main 基线 SHA 已变化，拒绝创建或合并过期 PR。" };
+      }
+    }
+    args = { ...args, target_inputs: {
+      ...workbenchInputs, expected_head_sha: expectedHeadSha,
+      ...(isPrOperation ? { expected_base_sha: expectedBaseSha } : {}),
+      allowed_paths_json: JSON.stringify(allowedPaths)
+    } };
   }
   if (workbenchInputs && workbenchOperation === "patch_file") {
     const patchPath = String(workbenchInputs.path || "");
@@ -13196,6 +13223,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     base_ref: checkpoint && checkpoint.base_ref || "main",
     allowed_paths: allowedPaths,
     expected_head_sha: expectedHeadSha,
+    expected_base_sha: expectedBaseSha,
     expected_blob_sha: expectedBlobSha,
     confirmed: options.confirmed === true,
     internal_workbench: options.internalWorkbench === true
