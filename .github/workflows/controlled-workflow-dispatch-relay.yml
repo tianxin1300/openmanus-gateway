@@ -119,8 +119,8 @@ jobs:
           if lower == "workbench-github-write.yml":
               if os.environ["EVENT_NAME"] != "workflow_dispatch":
                   raise SystemExit("Workbench writes cannot be dispatched through the public PR comment relay")
-              if os.environ.get("TRIGGER_ACTOR") != "github-actions[bot]":
-                  raise SystemExit("Workbench writes require the Gateway Actions bot dispatch identity")
+              if os.environ.get("TRIGGER_ACTOR") != "openmanus-gateway-app[bot]":
+                  raise SystemExit("Workbench writes require the OpenManus GitHub App Installation identity")
               if not re.fullmatch(r"mcp-[0-9a-f]{48}", request_id):
                   raise SystemExit("Workbench writes require a Gateway-generated MCP request_id")
           # Production deployment is a narrow, explicitly authorized exception:
