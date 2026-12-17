@@ -5,7 +5,7 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
 const studio = fs.readFileSync(path.join(root, "frontend/studio.js"), "utf8");
-const styles = fs.readFileSync(path.join(root, "frontend/studio-components.css"), "utf8");
+const styles = fs.readFileSync(path.join(root, "frontend/studio-components.css"), "utf8") + "\\n" + fs.readFileSync(path.join(root, "frontend/visual-system.css"), "utf8");
 
 
 test("GitHub repository state is fetched on every composer initialization, independent of callback query parameters", () => {
