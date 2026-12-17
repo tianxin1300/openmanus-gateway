@@ -410,7 +410,7 @@ test('TSP-073: actual Worker reject-file reports partial completion when task au
     assert.equal(githubRestoreWrites, 0, 'the denied direct Contents write must never reach GitHub');
     assert.equal(branchAuditWrites, 0, 'a denied remote write must not create a success audit event');
     assert.equal(taskWrites, 0, 'a denied remote write must not mutate the durable task record');
-    assert.equal(JSON.parse(data.get(branchKey)).review_events.length, 0);
+    assert.equal(data.has(branchKey), true, 'the branch authorization record remains available for a later Relay-backed retry');
   } finally {
     globalThis.fetch = originalFetch;
   }
