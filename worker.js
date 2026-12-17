@@ -13677,15 +13677,25 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     const terminalFailure = /^Update failed:/i.test(text.split("\n")[0].trim()) ||
       (runInfo.status === "completed" && ((runInfo.conclusion && runInfo.conclusion !== "success") ||
         (workbenchRelayDispatch && runInfo.conclusion === "success" && !runHasCommitEvidence)));
+    const monitorTarget = name === "dispatch_workflow" && !!args.target_workflow &&
+      (!runInfo.target_run_id || runInfo.target_run_pending === true || runInfo.status !== "completed");
     await codeRunnerCall(env, principal, requestId, "update", {
       kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId, tool: name,
-      status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running",
+      target_workflow: name === "dispatch_workflow" ? String(args.target_workflow || "") : "",
+      target_ref: name === "dispatch_workflow" ? String(args.target_ref || "") : "",
+      ref: branch, dispatch_ref: runInfo.dispatch_ref || "main",
+      status: terminalSuccess ? "completed" : terminalFailure ? "failed" : monitorTarget && runInfo.status === "queued" ? "queued" : "running",
       conclusion: terminalSuccess ? "success" : terminalFailure ? "failure" : null,
-      run_id: runInfo.run_id || "", run_url: runInfo.run_url || "",
+      run_id: runInfo.target_run_id || runInfo.run_id || "", run_url: runInfo.target_run_url || runInfo.run_url || "",
+      relay_run_id: runInfo.relay_run_id || "", relay_run_url: runInfo.relay_run_url || "",
+      relay_status: runInfo.relay_status || "", relay_conclusion: runInfo.relay_conclusion || null,
       target_run_id: runInfo.target_run_id || "", target_run_url: runInfo.target_run_url || "",
+      target_run_pending: !!runInfo.target_run_pending, head_sha: runInfo.head_sha || runInfo.commit_sha || "",
+      jobs: Array.isArray(runInfo.jobs) ? runInfo.jobs : [], jobs_available: runInfo.jobs_available,
+      evidence_valid: runInfo.evidence_valid === true, evidence_error: runInfo.evidence_error || "",
       text: text.slice(0, 12000)
     }).catch(() => null);
-    await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
+    if (!monitorTarget) await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
   }
   return { ok: true, status: 200, request_id: requestId, text, result: rpc.result, expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha };
 }
@@ -15981,6 +15991,131 @@ export class CodeRunnerDO {
   async scheduleWatch() {
     if (this.state && this.state.storage && this.state.storage.setAlarm) await this.state.storage.setAlarm(Date.now() + 15000);
   }
+  async watchMcp(record) {
+    if (!record.target_workflow || !/^[A-Za-z0-9._-]+\\.ya?ml$/.test(String(record.target_workflow))) {
+      record.watch_error = "target_workflow_missing_or_invalid";
+      await this.storage.put("runner", record);
+      await this.scheduleWatch();
+      return;
+    }
+    const appAccess = await githubAppAccess(this.env, record.owner_user, record.repo);
+    if (!appAccess.ok || !appAccess.token) {
+      record.watch_error = appAccess.msg || "GitHub App Installation 未授权，Target Run 监控已拒绝请求";
+      await this.storage.put("runner", record);
+      await this.scheduleWatch();
+      return;
+    }
+    const base = "https://api.github.com/repos/" + record.repo;
+    const headers = codeGhHeaders(appAccess.token);
+    try {
+      if (!record.target_run_id) {
+        const targetRef = String(record.target_ref || record.ref || "");
+        let query = "event=workflow_dispatch&per_page=50";
+        if (targetRef && !/^[0-9a-f]{40}$/i.test(targetRef)) query += "&branch=" + encodeURIComponent(targetRef);
+        const listed = await fetch(base + "/actions/workflows/" + encodeURIComponent(record.target_workflow) + "/runs?" + query, { headers, redirect: "error" });
+        if (listed.ok) {
+          const data = await listed.json();
+          const found = (data.workflow_runs || []).find(item =>
+            String(item.display_title || "").includes(record.request_id) ||
+            String(item.name || "").includes(record.request_id) ||
+            String(item.run_name || "").includes(record.request_id));
+          if (found) {
+            record.target_run_id = String(found.id);
+            record.target_run_url = found.html_url || "";
+            record.head_sha = found.head_sha || record.head_sha || "";
+            record.target_run_pending = false;
+          }
+        } else {
+          record.watch_error = "target_run_lookup_http_" + listed.status;
+        }
+      }
+      if (!record.target_run_id) {
+        record.status = "queued";
+        record.state = "queued";
+        record.updated_at = new Date().toISOString();
+        record.watch_updated_at = record.updated_at;
+        await this.storage.put("runner", record);
+        await this.scheduleWatch();
+        return;
+      }
+      const response = await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.target_run_id)), { headers, redirect: "error" });
+      if (!response.ok) throw new Error("target_run_status_http_" + response.status);
+      const live = await response.json();
+      record.target_run_url = live.html_url || record.target_run_url || "";
+      record.head_sha = live.head_sha || record.head_sha || "";
+      record.status = live.status || record.status || "queued";
+      record.conclusion = live.conclusion || null;
+      record.state = record.conclusion
+        ? (record.conclusion === "success" ? "success" : record.conclusion === "cancelled" ? "cancelled" : "failure")
+        : (record.status || "running");
+      record.run_id = String(record.target_run_id);
+      record.run_url = record.target_run_url;
+      record.watch_error = "";
+      const jobsResponse = await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.target_run_id)) + "/jobs?per_page=100", { headers, redirect: "error" });
+      if (jobsResponse.ok) {
+        const jobsData = await jobsResponse.json();
+        record.jobs = (jobsData.jobs || []).map(job => ({
+          id: String(job.id), name: String(job.name || ""), status: job.status || "queued",
+          conclusion: job.conclusion || null,
+          steps: (job.steps || []).map(step => ({
+            name: String(step.name || ""), status: step.status || "queued",
+            conclusion: step.conclusion || null, number: step.number || null
+          }))
+        }));
+        record.jobs_available = true;
+      } else {
+        record.jobs_available = false;
+        record.jobs_error = "target_jobs_http_" + jobsResponse.status;
+      }
+      const artifactsResponse = await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.target_run_id)) + "/artifacts?per_page=100", { headers, redirect: "error" });
+      if (artifactsResponse.ok) {
+        const artifactsData = await artifactsResponse.json();
+        record.artifacts = (artifactsData.artifacts || []).map(item => ({
+          id: String(item.id), name: String(item.name || ""), expired: !!item.expired,
+          size_in_bytes: Number(item.size_in_bytes || 0), created_at: item.created_at || ""
+        }));
+      } else {
+        record.artifacts_error = "target_artifacts_http_" + artifactsResponse.status;
+      }
+      if (record.relay_run_id) {
+        const relayResponse = await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.relay_run_id)), { headers, redirect: "error" });
+        if (relayResponse.ok) {
+          const relay = await relayResponse.json();
+          record.relay_status = relay.status || record.relay_status || "queued";
+          record.relay_conclusion = relay.conclusion || null;
+          record.relay_run_url = relay.html_url || record.relay_run_url || "";
+        }
+      }
+      record.updated_at = new Date().toISOString();
+      record.watch_updated_at = record.updated_at;
+      record.target_run_pending = false;
+      const terminal = record.status === "completed" && !!record.conclusion;
+      const phase = codeTaskPhase(record);
+      const history = Array.isArray(record.phase_history) ? record.phase_history.slice() : [];
+      if (!history.length || history[history.length - 1].phase !== phase) history.push({ phase, at: record.updated_at, status: record.status, conclusion: record.conclusion });
+      record.phase = phase;
+      record.phase_history = history.slice(-30);
+      await this.storage.put("runner", record);
+      if (this.env.KV) {
+        const user = record.owner_user;
+        const runId = String(record.target_run_id || record.request_id);
+        record.log_key = codeRunLogKey(runId, user, record.repo);
+        await this.env.KV.put(record.log_key, JSON.stringify({ ok: true, ...record }), { expirationTtl: 31536000 });
+        await codeRunIndexSave(this.env, user, record);
+      }
+      if (terminal) {
+        await this.storage.delete("active");
+        if (this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
+      } else {
+        await this.scheduleWatch();
+      }
+    } catch (error) {
+      record.watch_error = String(error && error.message || error).slice(0, 300);
+      record.updated_at = new Date().toISOString();
+      await this.storage.put("runner", record);
+      await this.scheduleWatch();
+    }
+  }
   async alarm() {
     const active = await this.storage.get("active");
     if (active && Number(active.lease_expires_at || 0) <= Date.now()) {
@@ -15989,7 +16124,9 @@ export class CodeRunnerDO {
       await this.storage.setAlarm(Number(active.lease_expires_at));
     }
     const record = await this.load();
-    if (!record || record.kind !== "both" || !record.owner_user || !record.repo || !Array.isArray(record.runs)) return;
+    if (!record || !record.owner_user || !record.repo) return;
+    if (record.kind === "mcp") { await this.watchMcp(record); return; }
+    if (record.kind !== "both" || !Array.isArray(record.runs)) return;
     if (record.dispatching && Date.now() - Date.parse(record.started_at || 0) < 60000) { await this.scheduleWatch(); return; }
     record.dispatching = false;
     const appAccess = await githubAppAccess(this.env, record.owner_user, record.repo);
@@ -16129,14 +16266,57 @@ export class CodeRunnerDO {
       if (result.ok && result.released && this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
       return this.response(result, result.ok ? 200 : 409);
     }
+    if (action === "append-log") {
+      const result = await this.storage.transaction(async (txn) => {
+        const current = await txn.get("runner");
+        if (!current || current.kind !== "mcp" || current.request_id !== body.request_id) return { ok: false, msg: "runner_request_not_found" };
+        if (String(current.repo || "") !== String(body.repo || "") ||
+            String(current.target_workflow || "") !== String(body.workflow || "") ||
+            String(current.target_run_id || "") !== String(body.run_id || "") ||
+            String(current.head_sha || "") !== String(body.sha || "")) return { ok: false, msg: "runner_log_identity_mismatch" };
+        const jobId = String(body.job_id || "").slice(0, 160);
+        const sourceSequence = Number(body.source_sequence);
+        const line = String(body.line || "").slice(0, 8000);
+        if (!jobId || !Number.isSafeInteger(sourceSequence) || sourceSequence < 1 || !line) return { ok: false, msg: "runner_log_entry_invalid" };
+        const sources = await txn.get("log_sources") || {};
+        const sourceKey = String(body.run_id) + ":" + jobId;
+        if (sourceSequence <= Number(sources[sourceKey] || 0)) return { ok: true, duplicate: true, sequence: Number(await txn.get("log_sequence") || 0) };
+        const sequence = Number(await txn.get("log_sequence") || 0) + 1;
+        const entry = {
+          sequence, request_id: body.request_id, repo: body.repo, workflow: body.workflow,
+          run_id: String(body.run_id), sha: String(body.sha), job_id: jobId,
+          step: String(body.step || "").slice(0, 200), line, at: new Date().toISOString()
+        };
+        const logs = await txn.get("logs") || [];
+        logs.push(entry);
+        if (logs.length > 2000) logs.splice(0, logs.length - 2000);
+        sources[sourceKey] = sourceSequence;
+        await txn.put("logs", logs);
+        await txn.put("log_sources", sources);
+        await txn.put("log_sequence", sequence);
+        await txn.put("runner", { ...current, log_sequence: sequence, updated_at: entry.at });
+        return { ok: true, duplicate: false, sequence, entry };
+      });
+      return this.response(result, result.ok ? 200 : 403);
+    }
+    if (action === "events") {
+      const after = Math.max(0, Number(body.after || 0));
+      const runner = await this.load();
+      const logs = (await this.storage.get("logs") || []).filter(entry => Number(entry.sequence || 0) > after).slice(0, 250);
+      return this.response({ ok: true, runner, logs, sequence: Number(await this.storage.get("log_sequence") || 0) });
+    }
     if (action === "update") {
       const current = { ...(await this.load() || {}), ...body, updated_at: new Date().toISOString() };
       await this.storage.put("runner", current);
-      if (current.kind === "both" && current.state !== "success" && current.state !== "failure") await this.scheduleWatch();
+      if ((current.kind === "both" && current.state !== "success" && current.state !== "failure") ||
+          (current.kind === "mcp" && !["completed", "failed", "cancelled"].includes(String(current.status || "").toLowerCase()))) await this.scheduleWatch();
       return this.response({ ok: true, runner: current });
     }
     if (action === "clear") {
       await this.storage.delete("runner");
+      await this.storage.delete("logs");
+      await this.storage.delete("log_sources");
+      await this.storage.delete("log_sequence");
       if (this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
       return this.response({ ok: true });
     }
