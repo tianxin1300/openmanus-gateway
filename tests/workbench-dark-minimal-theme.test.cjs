@@ -21,6 +21,9 @@ test('one shared fixed-dark token system owns chat and Workbench surfaces',()=>{
  assert.match(visual,/#wb-right[\s\S]*?background:\s*var\(--om-surface\)\s*!important/);
  assert.doesNotMatch(visual+workspace+studio,/prefers-color-scheme/);
  assert.ok(styles.every(css=>!css.includes('prefers-color-scheme')),'inline styles must not branch on device theme');
+ assert.doesNotMatch(styles.join('\\n'),/#[0-9a-f]{3,8}\\b|rgba?\\(/i,'inline UI styles must consume shared tokens, not hard-coded colors');
+ assert.equal((visual.match(/:root\\s*\\{/g)||[]).length,1,'visual-system.css must own one palette root');
+ assert.doesNotMatch(workspace+studio+components,/#[0-9a-f]{3,8}\\b|rgba?\\(/i,'component styles must not define a competing color palette');
  assert.equal((styles[0].match(/:root\s*\{/g)||[]).length,1,'legacy global style must alias the canonical palette only once');
  assert.ok(styles[0].includes('--box-bg:var(--om-surface-2)'));
  assert.doesNotMatch(visual,/color-scheme:\s*light dark/);
