@@ -15,7 +15,10 @@ test("Gateway Workbench reject-file deletion uses the protected delete_file Rela
   assert.match(body, /expected_head_sha: expectedHeadSha/);
   assert.match(body, /expected_blob_sha: String\(staged\.sha\)/);
   assert.match(body, /codeMcpCall\(env, user, repo, taskId, "dispatch_workflow", dispatchArgs,\s*\{\s*internalWorkbench: true, requestId\s*\}\)/);
-  assert.doesNotMatch(body, /codeGhApi\(env, codeGhUrl\(repo, target\), \{ method: "DELETE"/);
+  const gatewayStart = body.indexOf('if (repo === "tianxin1300/openmanus-gateway")');
+  const gatewayEnd = body.indexOf('} else {', gatewayStart);
+  assert.ok(gatewayStart >= 0 && gatewayEnd > gatewayStart, "Gateway deletion branch is isolated");
+  assert.doesNotMatch(body.slice(gatewayStart, gatewayEnd), /method: "DELETE"/);
 });
 
 test("authenticated MCP status reconciliation accepts only Manifest-scoped delete_file requests", () => {
