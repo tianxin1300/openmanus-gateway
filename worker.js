@@ -14399,6 +14399,7 @@ async function handle(request, env, ctx) {
       if (raw.length > 400000) return json({ error: "请求太大", choices: [{ message: { role: "assistant", content: "❌ 请求太大" } }] }, 413);
       let b = {}; try { b = JSON.parse(raw); } catch {}
       const apiTaskId = codeTaskId(b.task_id) || codeNewTaskId();
+      env = { ...env, __codeTaskId: apiTaskId };
       const apiRequestId = String(request.headers.get("x-request-id") || b.request_id || ("openai-" + apiTaskId)).slice(0, 160);
       let apiPrincipal = "anonymous", apiExecution = null, apiAuditReady = false;
       let apiOutcome = "completed";
@@ -14531,6 +14532,7 @@ async function handle(request, env, ctx) {
               const cu = await userFromReq(request, env, url, String(b.token || ""));
               if (!cu) { if (codeForced || codeIn || codeKind === "edit") { await emit("请先登录后再用代码助手。"); handled = true; } }
               else {
+                env = { ...env, __codeGithubUser: String(cu), __codeTaskId: apiTaskId };
                 const cr = await codeChatEntry(env, cu, (codeForced || codeKind) ? rawMsg : lastText, msgs, { inCode: codeIn || codeForced, forced: codeForced, project: String(b.code_project || ""), ui: codeForced, budgetMs: Math.min(420000, Math.max(15000, Number(b.code_budget_ms) || 110000)) });
                 if (cr) { await emit(cr.reply); handled = true; }
               }
