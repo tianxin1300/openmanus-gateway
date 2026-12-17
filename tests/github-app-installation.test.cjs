@@ -64,7 +64,6 @@ function githubMock({ repositories = repoRows, failInstall = false, oauthError =
         '    types: [created]',
         'permissions:',
         '  actions: write',
-        '  contents: read',
         '  workbench-github-write.yml',
         '  SKIP_DUPLICATE_REQUEST_ID',
         'github.event.issue.number == 77',
