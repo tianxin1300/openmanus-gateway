@@ -1082,6 +1082,9 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   let branchRecord;
   try { branchRecord = await env.KV.get(branchKey, "json"); }
   catch { return { ok: false, status: 503, msg: "临时分支幂等记录读取失败，拒绝继续写入。" }; }
+  if (!branchRecord || branchRecord.branch !== branch || String(branchRecord.task_id || "") !== taskId) {
+    return { ok: false, status: 503, msg: "临时分支持久化记录与当前任务不一致，拒绝继续写入。" };
+  }
   const contentHash = await codeMcpHash(body.content);
   const pendingWrite = branchRecord && branchRecord.pending_write;
   const samePending = !!(pendingWrite && pendingWrite.task_id === taskId && pendingWrite.branch === branch &&
@@ -1095,7 +1098,7 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
       status: "running", stage: "editing", branch,
       checkpoint_files: [{ path, base_blob_sha: previousSha }],
       ...(typeof codeWorkbenchExecutionContext === "function" ? { execution_context: codeWorkbenchExecutionContext(user, repo, branch, taskId, "workbench.branch.save_file", policy) } : {}),
-      event: samePending ? undefined : { type: "file_checkpointed", path, base_blob_sha: previousSha, actor: String(user) }
+      ...(!samePending ? { event: { type: "file_checkpointed", path, base_blob_sha: previousSha, actor: String(user) } } : {})
     });
   } catch (checkpointError) {
     return { ok: false, checkpoint_failed: true, msg: "文件原始版本检查点保存失败，未写入文件：" + (checkpointError && checkpointError.message || "KV 写入失败") };
