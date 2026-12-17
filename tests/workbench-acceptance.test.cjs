@@ -440,6 +440,17 @@ test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser runtime libraries are fail-closed v
   }
 });
 
+test('ACCEPTANCE L4-IPAD-09: WebKit project uses the actual iPad 9 portrait descriptor', () => {
+  const config = fs.readFileSync(path.join(root, 'playwright.config.cjs'), 'utf8');
+  assert.match(config, /devices\["iPad \(gen 9\)"\]/);
+  assert.doesNotMatch(config, /devices\["iPad \(gen 7\)"\]/);
+  assert.match(config, /name: "webkit-ipad9"/);
+  const ipad9 = require('@playwright/test').devices["iPad (gen 9)"];
+  assert.ok(ipad9, "Playwright must expose the iPad 9 device descriptor");
+  assert.deepEqual(ipad9.viewport, { width: 810, height: 1080 });
+  assert.equal(ipad9.deviceScaleFactor, 2);
+});
+
 test('ACCEPTANCE L3-WORKBENCH-CAS-01: live GitHub merge E2E waits for the expected compare diff', () => {
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/test-project.yml'), 'utf8');
   assert.match(workflow, /const waitForComparePath = async \(base, head, expectedPath\) =>/);

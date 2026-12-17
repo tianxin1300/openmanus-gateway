@@ -1,7 +1,7 @@
 const { defineConfig, devices } = require("@playwright/test");
 const { defaultBrowserType: _iphone14Default, ...iphone14 } = devices["iPhone 14"];
 const { defaultBrowserType: _iphone13Default, ...iphone13Pro } = devices["iPhone 13 Pro"];
-const { defaultBrowserType: _ipadDefault, ...ipad9 } = devices["iPad (gen 7)"];
+const { defaultBrowserType: _ipadDefault, ...ipad9 } = devices["iPad (gen 9)"];
 
 module.exports = defineConfig({
   testDir: "./tests",
