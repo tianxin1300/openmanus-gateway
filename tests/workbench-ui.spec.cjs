@@ -1027,8 +1027,10 @@ test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob res
   const previewBranch = process.env.WORKBENCH_PREVIEW_TEST_BRANCH;
   if (!/^[a-f0-9]{40}$/i.test(String(commitSha || ""))) throw new Error("WORKBENCH_PREVIEW_TEST_REF must be the exact PR head SHA.");
   if (!previewBranch || previewBranch.includes("..") || previewBranch.startsWith("/") || previewBranch.endsWith("/")) throw new Error("WORKBENCH_PREVIEW_TEST_BRANCH must identify the active PR branch.");
+  const githubToken = process.env.WORKBENCH_GITHUB_TOKEN;
+  if (!githubToken) throw new Error("WORKBENCH_GITHUB_TOKEN is required for authenticated exact-commit tree reads.");
   const treeResponse = await fetch(`https://api.github.com/repos/${REPO}/git/trees/${commitSha}?recursive=1`, {
-    headers: { accept: "application/vnd.github+json", "user-agent": "openmanus-workbench-preview-l4" }
+    headers: { accept: "application/vnd.github+json", "user-agent": "openmanus-workbench-preview-l4", authorization: `Bearer ${githubToken}` }
   });
   if (!treeResponse.ok) throw new Error(`GitHub tree for exact PR head failed: HTTP ${treeResponse.status}`);
   const tree = await treeResponse.json();
