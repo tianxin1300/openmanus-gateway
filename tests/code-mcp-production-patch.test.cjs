@@ -84,3 +84,24 @@ test("legacy Gateway codeUpdateFile calls use the existing MCP update_file Relay
     assert.match(line, /, user, (?:taskId|scopedTaskId)\)/);
   }
 });
+
+test("running patch_file requests can be rechecked only through the authenticated task record", () => {
+  const start = worker.indexOf('if (path === "/api/code/mcp/status"');
+  const end = worker.indexOf('if (path === "/api/code/pending"', start);
+  assert.ok(start >= 0 && end > start);
+  const route = worker.slice(start, end);
+  assert.match(route, /userFromReq\(request, env, url/);
+  assert.match(route, /codeOwnerGuard/);
+  assert.match(route, /codeTaskLoad\(env, user, repo, taskId, \{ strictRead: true \}\)/);
+  assert.match(route, /saved\.request_id/);
+  assert.match(route, /internalWorkbench: true, requestId: saved\.request_id, reconcile: true/);
+  assert.match(route, /manifest\.allowed_paths\.includes\(patchPath\)/);
+});
+
+test("Workbench Studio rechecks a pending patch_file request for the active authenticated task", () => {
+  const studio = fs.readFileSync(path.resolve(__dirname, "../frontend/studio.js"), "utf8");
+  assert.match(studio, /function refreshMcpStatus\(\)/);
+  assert.match(studio, /window\.__omActiveTaskId/);
+  assert.match(studio, /\/api\/code\/mcp\/status/);
+  assert.match(studio, /setTimeout\(function \(\) \{ mcpPollTimer = 0; refreshMcpStatus\(\); \}, 2500\)/);
+});
