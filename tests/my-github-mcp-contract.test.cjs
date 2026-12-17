@@ -197,6 +197,51 @@ test('my-github-mcp dispatch correlates the target workflow Run separately from 
   }
 });
 
+test('my-github-mcp never treats Relay success as target workflow success when Target Run is missing', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const targetRequestId = 'mcp-target-missing-0001';
+  const targetContext = { ...context, operation: 'dispatch_workflow', request_id: targetRequestId, branch: 'main' };
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = String(init.method || 'GET').toUpperCase();
+    const workflowResponse = await workflowContentResponse(url);
+    if (workflowResponse) return workflowResponse;
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') {
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/runs')) {
+      return new Response(JSON.stringify({ workflow_runs: [{
+        id: 210, display_title: 'Dispatch relay · ' + targetRequestId, status: 'completed', conclusion: 'success'
+      }] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/workflows/verify-project.yml/runs')) {
+      return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/runs/210/jobs')) {
+      return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ message: 'unexpected request: ' + url.pathname }), { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'dispatch_workflow',
+      arguments: { target_workflow: 'verify-project.yml', target_ref: 'main', target_inputs: { ref: 'main' } }
+    }, signedHeaders(targetContext)), { MCP_DISPATCH_TOKEN: secret }, {});
+    const payload = await response.json();
+    const result = JSON.parse(payload.result.content[0].text);
+    assert.equal(result.relay_run_id, 210);
+    assert.equal(result.target_run_id, null);
+    assert.equal(result.target_run_pending, true);
+    assert.equal(result.status, 'queued');
+    assert.equal(result.conclusion, null);
+    assert.equal(result.evidence_valid, false);
+    assert.equal(result.evidence_error, 'target_run_not_correlated');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('my-github-mcp rejects tool calls without a signed Gateway identity context', async () => {
   const worker = await workerPromise;
   const response = await worker.fetch(rpc('tools/call', { name: 'get_file', arguments: { repo: context.repo, path: 'README.md' } }, {
