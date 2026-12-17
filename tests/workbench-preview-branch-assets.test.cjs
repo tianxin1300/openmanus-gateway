@@ -97,10 +97,10 @@ test('Workbench preview hashes actual response bytes and recursively verifies CS
   };
   const snapshot = { repo: 'tianxin1300/openmanus-gateway', commitSha: 'a'.repeat(40), fileShas };
   const cssUrl = await context.verifiedPreviewAsset('./main.css', 'frontend/index.html', snapshot, { urls: new Map() });
-  assert.match(cssUrl, /^data:text\\/css;base64,/);
+  assert.ok(cssUrl.startsWith("data:text/css;base64,"));
   assert.deepEqual([...new Set(fetched)].sort(), ['frontend/font.woff2', 'frontend/image.svg', 'frontend/main.css', 'frontend/nested.css'].sort());
   const moduleUrl = await context.verifiedPreviewAsset('./main.js', 'frontend/index.html', snapshot, { urls: new Map() });
-  assert.match(moduleUrl, /^data:text\\/javascript;base64,/);
+  assert.ok(moduleUrl.startsWith("data:text/javascript;base64,"));
   assert.ok(fetched.includes('frontend/module.js'));
   const wrongShaSnapshot = { ...snapshot, fileShas: { ...fileShas, 'frontend/main.css': 'c'.repeat(40) } };
   await assert.rejects(context.verifiedPreviewAsset('./main.css', 'frontend/index.html', wrongShaSnapshot, { urls: new Map() }), /Git Blob SHA 不匹配/);
