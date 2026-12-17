@@ -1,4 +1,5 @@
 name: test-project
+run-name: test-project · ${{ inputs.request_id || 'manual' }}
 
 on:
   # Disposable lifecycle-E2E PRs target e2e/workbench-* base branches.
@@ -9,6 +10,10 @@ on:
       - 'e2e/workbench-*'
   workflow_dispatch:
     inputs:
+      request_id:
+        description: "OpenManus workflow correlation id"
+        required: false
+        type: string
       ref:
         description: "Authorized same-repository branch to validate"
         required: true
