@@ -232,6 +232,36 @@ jobs:
           path: .ci-evidence/layered-validation
           key: layered-validation-v1-${{ runner.os }}-${{ runner.arch }}-node22-${{ github.sha }}-${{ steps.plan.outputs.scope_hash }}
 
+  target-job-negative-merge-branch:
+    name: Target workflow runtime rejection · merge_branch
+    needs: fast-validation
+    if: ${{ needs.fast-validation.result == 'success' }}
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+      id-token: write
+    uses: ./.github/workflows/workbench-github-write.yml
+    with:
+      validation_only: true
+      request_id: mcp-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      operation: merge_branch
+
+  target-job-negative-rollback:
+    name: Target workflow runtime rejection · rollback
+    needs: fast-validation
+    if: ${{ needs.fast-validation.result == 'success' }}
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+      id-token: write
+    uses: ./.github/workflows/workbench-github-write.yml
+    with:
+      validation_only: true
+      request_id: mcp-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      operation: rollback
+
   l3-e2e:
     name: L3 integration E2E (GitHub PR lifecycle and approval authorization)
     needs: fast-validation

@@ -10,6 +10,8 @@ const root = path.resolve(__dirname, "..");
 // that GitHub Actions has executed the target Job; that remains a separate gate.
 const validator = path.join(root, "scripts", "workbench-github-write-validate.py");
 const relay = fs.readFileSync(path.join(root, ".github", "workflows", "controlled-workflow-dispatch-relay.yml"), "utf8");
+const targetWorkflow = fs.readFileSync(path.join(root, ".github", "workflows", "workbench-github-write.yml"), "utf8");
+const testProject = fs.readFileSync(path.join(root, ".github", "workflows", "test-project.yml"), "utf8");
 
 function envFor(operation) {
   return {
@@ -71,6 +73,17 @@ test("shared validator accepts a bounded patch_file request with the Gateway Act
   const result = execute("patch_file");
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.match(result.stdout, /Workbench request passed repository, branch, task-path, and SHA validation/);
+});
+
+test("reusable Target workflow calls are validation-only and exercise the real validator job", () => {
+  assert.match(targetWorkflow, /workflow_call:/);
+  assert.match(targetWorkflow, /validation_only:/);
+  assert.match(targetWorkflow, /Validate negative operation in the reusable Target workflow Job/);
+  assert.match(targetWorkflow, /needs: validate/);
+  assert.match(targetWorkflow, /github\.workflow_ref == format\('\{0\}\/\.github\/workflows\/workbench-github-write\.yml@refs\/heads\/main'/);
+  assert.match(testProject, /uses: \.\/\.github\/workflows\/workbench-github-write\.yml/);
+  assert.match(testProject, /operation: merge_branch/);
+  assert.match(testProject, /operation: rollback/);
 });
 
 test("Relay still requires the OpenManus GitHub App Installation identity", () => {

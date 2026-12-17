@@ -98,6 +98,20 @@ on:
         description: Server-validated task Manifest allowed_paths JSON array
         required: true
         type: string
+  workflow_call:
+    inputs:
+      request_id:
+        description: Server-generated negative-validation correlation id
+        required: true
+        type: string
+      operation:
+        description: Negative operation under validation
+        required: true
+        type: string
+      validation_only:
+        description: Must be true; reusable calls can only test denied operations
+        required: true
+        type: boolean
 
 permissions: {}
 
@@ -106,26 +120,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  write:
-    name: Execute one authorized Workbench Git operation
+  validate:
+    name: Validate Workbench write request
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
       actions: read
-      id-token: write
     steps:
-      - name: Checkout trusted repository scripts
+      - name: Checkout trusted validator source
         uses: actions/checkout@v4
         with:
           repository: ${{ github.repository }}
-          ref: main
+          ref: ${{ github.workflow_ref == format('{0}/.github/workflows/workbench-github-write.yml@refs/heads/main', github.repository) && 'main' || github.sha }}
           fetch-depth: 0
-          persist-credentials: true
+          persist-credentials: false
 
       - name: Validate request and task scope
-        id: validate
+        if: ${{ github.workflow_ref == format('{0}/.github/workflows/workbench-github-write.yml@refs/heads/main', github.repository) }}
         env:
           REQUEST_ID: ${{ inputs.request_id }}
           TRIGGER_ACTOR: ${{ github.actor }}
@@ -153,6 +165,76 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/workbench-github-write-validate.py
+
+      - name: Reject reusable calls that are not validation-only
+        if: ${{ github.workflow_ref != format('{0}/.github/workflows/workbench-github-write.yml@refs/heads/main', github.repository) && inputs.validation_only != true }}
+        shell: bash
+        run: |
+          echo "Reusable Workbench workflow calls are validation-only." >&2
+          exit 1
+
+      - name: Validate negative operation in the reusable Target workflow Job
+        if: ${{ github.workflow_ref != format('{0}/.github/workflows/workbench-github-write.yml@refs/heads/main', github.repository) && inputs.validation_only == true }}
+        env:
+          REQUEST_ID: ${{ inputs.request_id }}
+          TRIGGER_ACTOR: github-actions[bot]
+          OPERATION: ${{ inputs.operation }}
+          REPOSITORY: ${{ github.repository }}
+          CURRENT_REPOSITORY: ${{ github.repository }}
+          BRANCH: code/negative-validation
+          BASE_REF: main
+          PATH_VALUE: README.md
+          CONTENT_B64: ""
+          PATCH_B64: ""
+          MESSAGE: Target workflow negative validation
+          EXPECTED_HEAD_SHA: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          EXPECTED_BRANCH_SHA: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+          EXPECTED_BLOB_SHA: cccccccccccccccccccccccccccccccccccccccc
+          COMMIT_SHA: dddddddddddddddddddddddddddddddddddddddd
+          EXPECTED_BASE_SHA: eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+          PR_TITLE: ""
+          PR_BODY: ""
+          PR_NUMBER: ""
+          APPROVER: ""
+          CONFIRM_MAIN_WRITE: ""
+          ALLOWED_PATHS_JSON: '["README.md"]'
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$OPERATION" in
+            merge_branch|rollback) ;;
+            *) echo "Only merge_branch and rollback negative cases are permitted." >&2; exit 1 ;;
+          esac
+          set +e
+          python3 scripts/workbench-github-write-validate.py >/tmp/workbench-negative-validator.log 2>&1
+          validator_status=$?
+          set -e
+          cat /tmp/workbench-negative-validator.log
+          if [ "$validator_status" -eq 0 ] || ! grep -Fq "Direct main mutation via merge_branch/rollback is forbidden" /tmp/workbench-negative-validator.log; then
+            echo "Target workflow did not reject $OPERATION at runtime." >&2
+            exit 1
+          fi
+          echo "TARGET_WORKFLOW_NEGATIVE_PASS: $OPERATION was rejected before the write job."
+
+  write:
+    name: Execute one authorized Workbench Git operation
+    needs: validate
+    if: ${{ github.workflow_ref == format('{0}/.github/workflows/workbench-github-write.yml@refs/heads/main', github.repository) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+      id-token: write
+    steps:
+      - name: Checkout trusted repository scripts
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
 
       - name: Execute Git operation with optimistic concurrency
         id: write
