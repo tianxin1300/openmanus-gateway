@@ -64,3 +64,23 @@ test("stable request IDs are accepted for server-side reconciliation only", () =
   assert.match(worker, /codeMcpClaimReplay\(claim, requestId, options\)/);
   assert.match(worker, /options\.reconcile === true[\s\S]{0,120}return null/);
 });
+
+test("legacy Gateway codeUpdateFile calls use the existing MCP update_file Relay, not Contents PUT", () => {
+  const start = worker.indexOf("async function codeUpdateFile(");
+  const end = worker.indexOf("\nfunction codePathProtected(", start);
+  assert.ok(start >= 0 && end > start);
+  const body = worker.slice(start, end);
+  const relayStart = body.indexOf('if (String(repo).trim().toLowerCase() === "tianxin1300/openmanus-gateway")');
+  const fallbackStart = body.indexOf("  const access = await codeRepoReadAccess", relayStart);
+  assert.ok(relayStart >= 0 && fallbackStart > relayStart);
+  const gatewayPath = body.slice(relayStart, fallbackStart);
+  assert.match(gatewayPath, /codeMcpCall\(env, principal, repo, taskId, "update_file"/);
+  assert.doesNotMatch(gatewayPath, /method:\s*"PUT"/);
+  assert.match(gatewayPath, /expectedBlobSha/);
+  const callsites = [...worker.matchAll(/codeUpdateFile\(/g)].filter(match => match.index !== start);
+  assert.equal(callsites.length, 7);
+  for (const match of callsites) {
+    const line = worker.slice(match.index, worker.indexOf("\n", match.index));
+    assert.match(line, /, user, (?:taskId|scopedTaskId)\)/);
+  }
+});
