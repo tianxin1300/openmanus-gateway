@@ -656,7 +656,7 @@ async function codeCreateTempBranch(env, repo, project, base = "main", options =
     if (!saved || !saved.checkpoint || !saved.task_manifest || saved.checkpoint.branch !== branch) return { ok: false, status: 503, checkpoint_failed: true, msg: "临时分支创建前无法持久化任务 Manifest/检查点；未发起 GitHub 写入。" };
     const createPolicy = codeWorkbenchPolicyEvaluate({
       operation: "workbench.branch.create", user: principal, repo: scopeRepo, ref: branch,
-      taskId, taskRecord: saved, manifest, paths: manifest.allowed_paths
+      taskId, taskRecord: saved, manifest, paths: manifest.allowed_paths, requireCheckpointPaths: false
     });
     if (!createPolicy || !createPolicy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝创建 Gateway 临时分支：" + (createPolicy && createPolicy.reason || "policy_unavailable") };
     const dispatchArgs = priorRequest && priorInputs && priorInputs.operation === "create_branch"
