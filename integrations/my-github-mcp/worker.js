@@ -115,6 +115,22 @@ async function downloadWorkbenchArtifact(token, repo, runId, requestId) {
   try { result = JSON.parse(files["workbench-result.json"] || "null"); } catch {}
   return { result, log: String(files["workbench-run.log"] || "").slice(-12000) };
 }
+async function fetchRunJobs(token, repo, runId) {
+  if (!runId) return [];
+  try {
+    const result = await gh("/repos/" + repo + "/actions/runs/" + encodeURIComponent(runId) + "/jobs?per_page=100", token);
+    if (!result.response.ok) return [];
+    return (result.data?.jobs || []).slice(0, 100).map(job => ({
+      id: job.id, name: String(job.name || ""), status: String(job.status || ""),
+      conclusion: job.conclusion || null,
+      steps: (Array.isArray(job.steps) ? job.steps : []).map(step => ({
+        name: String(step.name || ""), status: String(step.status || ""), conclusion: step.conclusion || null
+      }))
+    }));
+  } catch {
+    return [];
+  }
+}
 async function findRun(token, repo, workflow, requestId, branch = "main") {
   const path = "/repos/" + repo + "/actions/workflows/" + encodeURIComponent(workflow) +
     "/runs?event=workflow_dispatch&branch=" + encodeURIComponent(branch) + "&per_page=100";
@@ -196,6 +212,7 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
   if (targetRun && targetRun.status === "completed" && targetWorkflow === "workbench-github-write.yml") {
     try { artifact = await downloadWorkbenchArtifact(context.installation_token, repo, targetRun.id, context.request_id); } catch {}
   }
+  const jobs = await fetchRunJobs(context.installation_token, repo, targetRun?.id || relayRun?.id);
   return {
     accepted: true,
     repository: repo,
@@ -215,7 +232,8 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
     head_sha: targetRun?.head_sha || null,
     commit_sha: artifact?.result?.commit_sha || null,
     artifact_result: artifact?.result || null,
-    artifact_log: artifact?.log || ""
+    artifact_log: artifact?.log || "",
+    jobs
   };
 }
 async function callTool(name, args, context) {
@@ -223,7 +241,7 @@ async function callTool(name, args, context) {
   if (name === "dispatch_workflow") {
     const result = await dispatchThroughRelay(context, args.target_workflow, args.target_ref, args.target_inputs);
     return { content: [
-      { type: "text", text: JSON.stringify({ accepted: result.accepted, repository: result.repository, workflow: result.workflow, dispatch_ref: result.dispatch_ref, target_ref: result.target_ref, run_id: result.run_id, run_url: result.run_url, relay_run_id: result.relay_run_id, target_run_id: result.target_run_id, target_run_url: result.target_run_url, status: result.status, conclusion: result.conclusion, commit_sha: result.commit_sha }) },
+      { type: "text", text: JSON.stringify({ accepted: result.accepted, repository: result.repository, workflow: result.workflow, dispatch_ref: result.dispatch_ref, target_ref: result.target_ref, run_id: result.run_id, run_url: result.run_url, relay_run_id: result.relay_run_id, target_run_id: result.target_run_id, target_run_url: result.target_run_url, status: result.status, conclusion: result.conclusion, commit_sha: result.commit_sha, head_sha: result.head_sha, jobs: result.jobs || [] }) },
       ...(result.artifact_log ? [{ type: "text", text: "Run logs (tail):\n" + result.artifact_log }] : [])
     ] };
   }
@@ -232,7 +250,7 @@ async function callTool(name, args, context) {
     const branch = args.branch || context.branch || "main";
     if (!validRef(branch)) throw new Error("invalid_branch");
     if (context.branch && branch !== context.branch && branch !== (context.base_ref || "main")) throw new Error("branch_outside_task_scope");
-    if (context.allowed_paths.length && !context.allowed_paths.includes(args.path)) throw new Error("path_outside_task_manifest");
+    if (!context.allowed_paths.length || !context.allowed_paths.includes(args.path)) throw new Error("path_outside_task_manifest");
     const path = "/repos/" + REPO + "/contents/" + args.path.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
     const result = await gh(path, token);
     if (!result.response.ok || result.data?.encoding !== "base64") throw new Error("github_read_failed_http_" + result.response.status);
@@ -266,12 +284,13 @@ async function callTool(name, args, context) {
       return { content: [
         { type: "text", text: "Update committed: " + result.commit_sha },
         ...(result.artifact_log ? [{ type: "text", text: "Run logs (tail):\\n" + result.artifact_log }] : [])
+        { type: "text", text: "Run evidence: " + JSON.stringify({ relay_run_id: result.relay_run_id, target_run_id: result.target_run_id, head_sha: result.head_sha, commit_sha: result.commit_sha, jobs: result.jobs || [] }) }
       ] };
     }
     if (result.status === "completed" && result.conclusion !== "success") {
       return { content: [{ type: "text", text: "Update failed: " + String(result.conclusion || "unknown") + " (Relay Run " + String(result.run_id || "pending") + "; target Run " + String(result.target_run_id || "pending") + ")" }] };
     }
-    return { content: [{ type: "text", text: "Update pending: " + result.request_id + " (Relay Run " + String(result.run_id || "pending") + "; target Run " + String(result.target_run_id || "pending") + ")" }] };
+    return { content: [{ type: "text", text: "Update pending: " + result.request_id + " (Relay Run " + String(result.run_id || "pending") + "; target Run " + String(result.target_run_id || "pending") + ")" }, { type: "text", text: "Run evidence: " + JSON.stringify({ relay_run_id: result.relay_run_id, target_run_id: result.target_run_id, head_sha: result.head_sha, jobs: result.jobs || [] }) }] };
   }
   throw new Error("tool_not_allowlisted");
 }
