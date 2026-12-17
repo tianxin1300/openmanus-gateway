@@ -145,8 +145,8 @@ test('cleanup runs automatically after merged PRs and successful production depl
 test('automated cleanup keeps immediate merge cleanup separate from aged scheduled/deploy sweeps', () => {
   assert.match(cleanupWorkflow, /github\.event_name == 'workflow_dispatch' && format\('\{0\}', inputs\.min_age_days\) \|\| '30'/);
   assert.match(cleanupWorkflow, /branchCommitDate <= cutoff/);
-  assert.match(cleanupWorkflow, /pr\.number === eventPayload\.pull_request\.number/);
-  assert.match(cleanupWorkflow, /pr\.head\.sha === eventPayload\.pull_request\.head\.sha/);
+  assert.match(cleanupWorkflow, /immediatePRNumber: automaticPR \? eventPayload\.pull_request\.number : null/);
+  assert.match(cleanupWorkflow, /immediateHeadSha: automaticPR \? eventPayload\.pull_request\.head\.sha : null/);
   assert.match(cleanupWorkflow, /referencesOpenPullRequest\(openPRs, repository, name\)/);
   assert.match(cleanupWorkflow, /latest\.data\.commit\.sha !== item\.sha/);
 });
