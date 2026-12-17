@@ -473,9 +473,9 @@ test('Workbench write workflows reject public PR-comment and direct human dispat
   assert.match(write, /"delete_branch"/);
   assert.match(write, /ACTUAL_BRANCH/);
   assert.match(write, /EXPECTED_BRANCH_SHA/);
-  assert.match(write, /id-token:\\s*write/);
-  assert.match(write, /python3 scripts\\/workbench-github-write-validate\\.py/);
-  assert.match(write, /python3 scripts\\/runner-log-stream\\.py/);
+  assert.match(write, /id-token:\s*write/);
+  assert.match(write, /python3 scripts\/workbench-github-write-validate\.py/);
+  assert.match(write, /python3 scripts\/runner-log-stream\.py/);
   assert.match(runnerLogScript, /ACTIONS_ID_TOKEN_REQUEST_TOKEN/);
   assert.match(runnerLogScript, /openmanus-runner-log-v1/);
   const mcpWorker = fs.readFileSync(path.join(__dirname, '../integrations/my-github-mcp/worker.js'), 'utf8');

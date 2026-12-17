@@ -1259,7 +1259,9 @@ test('workbench exposes one Pages/Worker log panel and no fake terminal command 
   assert.match(frontendSource, /id="wb-pages-run-link"/);
   assert.match(frontendSource, /id="wb-worker-run-link"/);
   assert.match(frontendSource, /id="wb-open-logs"/);
-  assert.doesNotMatch(frontendSource, /id="wb-terminal-command-form"|id="wb-terminal-command"|id="wb-terminal-tab"|id="wb-terminal-shortcuts"|id="wb-terminal-output"/);
+  assert.doesNotMatch(frontendSource, /id="wb-terminal-command-form"|id="wb-terminal-command"|id="wb-terminal-shortcuts"/);
+  assert.match(frontendSource, /id="wb-terminal"/);
+  assert.match(frontendSource, /id="wb-terminal-output"/);
   assert.doesNotMatch(frontendSource, /function appendTerminalCommand|function setTerminalPanel|terminalCommandInput/);
   assert.doesNotMatch(frontendSource, /xterm\.js|xterm\.css|WebContainer|WC_MODULES|localWc/);
 });
@@ -1499,7 +1501,9 @@ test("devbench standalone preview keeps independent preview/result and the Pages
   assert.match(frontendSource, /id="wb-res"/);
   assert.match(frontendSource, /id="wb-runlogs" aria-label="Pages 与 Worker 运行日志"/);
   assert.equal(frontendSource.includes('id="wb-runframe"'), false);
-  assert.doesNotMatch(frontendSource, /id="wb-terminal-command-form"|id="wb-terminal-tab"|id="wb-terminal-output"/);
+  assert.doesNotMatch(frontendSource, /id="wb-terminal-command-form"|id="wb-terminal-command"|id="wb-terminal-shortcuts"/);
+  assert.match(frontendSource, /id="wb-terminal"/);
+  assert.match(frontendSource, /id="wb-terminal-output"/);
 });
 
 function renderAcceptanceDeliveryChain(data, health = { run_id: '', state: 'idle', status: null, error: '', promise: null }) {

@@ -13457,17 +13457,6 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     : null;
   const workbenchOperation = workbenchInputs ? String(workbenchInputs.operation || "") : "";
   const requestId = /^mcp-[0-9a-f]{48}$/.test(String(options.requestId || "")) ? String(options.requestId) : await codeMcpRequestId(principal, taskId, name, args);
-  if (name === "dispatch_workflow" && String(args.target_workflow || "") === "workbench-github-write.yml") {
-    if (!env.KV) return { ok: false, status: 503, msg: "Runner request correlation storage is unavailable; dispatch refused." };
-    try {
-      await env.KV.put("code:mcp-runner:" + requestId, JSON.stringify({
-        owner_user: principal, repo: scope, task_id: taskId,
-        target_workflow: String(args.target_workflow || ""), created_at: new Date().toISOString()
-      }), { expirationTtl: 2592000 });
-    } catch {
-      return { ok: false, status: 503, msg: "Runner request correlation could not be persisted; dispatch refused." };
-    }
-  }
   const savedMcpRequest = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
   const reconcileSaved = options.reconcile === true && !!savedMcpRequest &&
     savedMcpRequest.request_id === requestId && savedMcpRequest.task_id === taskId && savedMcpRequest.repo === scope &&
@@ -13635,6 +13624,17 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     internal_workbench: options.internalWorkbench === true
   };
   if (!context.installation_id) return { ok: false, status: 503, msg: "当前用户 Installation ID 不可用，已拒绝 MCP 转发。" };
+  if (name === "dispatch_workflow" && String(args.target_workflow || "") === "workbench-github-write.yml") {
+    if (!env.KV) return { ok: false, status: 503, msg: "Runner request correlation storage is unavailable; dispatch refused." };
+    try {
+      await env.KV.put("code:mcp-runner:" + requestId, JSON.stringify({
+        owner_user: principal, repo: scope, task_id: taskId,
+        target_workflow: String(args.target_workflow || ""), created_at: new Date().toISOString()
+      }), { expirationTtl: 2592000 });
+    } catch {
+      return { ok: false, status: 503, msg: "Runner request correlation could not be persisted; dispatch refused." };
+    }
+  }
   if (name !== "get_file") {
     const claim = await codeRunnerCall(env, principal, requestId, "mcp-claim", {
       kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, ref: branch, task_id: taskId, tool: name
@@ -16182,7 +16182,7 @@ export class CodeRunnerDO {
     if (this.state && this.state.storage && this.state.storage.setAlarm) await this.state.storage.setAlarm(Date.now() + 15000);
   }
   async watchMcp(record) {
-    if (!record.target_workflow || !/^[A-Za-z0-9._-]+\\.ya?ml$/.test(String(record.target_workflow))) {
+    if (!record.target_workflow || !/^[A-Za-z0-9._-]+\.ya?ml$/.test(String(record.target_workflow))) {
       record.watch_error = "target_workflow_missing_or_invalid";
       await this.storage.put("runner", record);
       await this.scheduleWatch();

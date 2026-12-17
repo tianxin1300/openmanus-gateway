@@ -89,7 +89,7 @@ test("Runner OIDC verifier rejects invalid signatures, audience and expired toke
 
 test("Runner log uploader has valid Python syntax and does not depend on a long-lived PAT", () => {
   const script = path.join(__dirname, "../scripts/runner-log-stream.py");
-  const compile = spawnSync("python3", ["-m", "py_compile", script], { encoding: "utf8" });
+  const compile = spawnSync("python3", ["-c", "import ast,sys; ast.parse(open(sys.argv[1], encoding='utf-8').read())", script], { encoding: "utf8" });
   assert.equal(compile.status, 0, compile.stderr || compile.stdout);
   const source = fs.readFileSync(script, "utf8");
   assert.match(source, /ACTIONS_ID_TOKEN_REQUEST_TOKEN/);
