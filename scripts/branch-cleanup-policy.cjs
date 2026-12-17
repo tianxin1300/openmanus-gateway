@@ -98,6 +98,15 @@ function hasRunOwnershipEvidence({
     ownerCommit.parents[0].sha === run.head_sha;
 }
 
+function isEligibleMergedPR({ mergedAt, cutoff, prNumber, prHeadSha, immediatePRNumber, immediateHeadSha }) {
+  if (!mergedAt || !Number.isFinite(Date.parse(mergedAt))) return false;
+  if (Date.parse(mergedAt) <= cutoff) return true;
+  return immediatePRNumber != null &&
+    Number(prNumber) === Number(immediatePRNumber) &&
+    !!immediateHeadSha &&
+    prHeadSha === immediateHeadSha;
+}
+
 function isIntegratedBranch({ comparisonStatus, aheadBy, behindBy, branchTreeSha, mainTreeSha }) {
   const status = String(comparisonStatus || '').toLowerCase();
   const ahead = Number(aheadBy);
@@ -116,6 +125,7 @@ function referencesOpenPullRequest(pullRequests, repository, branchName) {
 
 module.exports = {
   hasRunOwnershipEvidence,
+  isEligibleMergedPR,
   isIntegratedBranch,
   parseE2ERef,
   referencesOpenPullRequest
