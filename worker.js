@@ -10854,6 +10854,27 @@ function fsSourceBlock(cx) {      // 读文件 / 读邮箱的来源信息：来�
     + "【文档结构】建文档 / 建知识库页面只有三个字段：[库名、标题、正文]。正文有没有、写没写完由你自己判断：一两句话的便条也是正文，照建；只有标题、没有正文，就回“正文是空的，我没法建”，不要调工具。\n"
 }
 
+async function fsTMcpCall(cx, name, args) {
+  if (!cx || cx.channel !== "web_chat" || !cx.memoryUser || !cx.repo || !cx.task_id) {
+    return { ok: false, text: "MCP 工具仅在已登录的网页聊天/开发台任务中开放；当前入口或任务身份不可用。" };
+  }
+  const result = await codeMcpCall(cx.env, cx.memoryUser, cx.repo, cx.task_id, name, args, { confirmed: cx.pendUsed === true });
+  if (!result.ok) return { ok: false, text: result.msg || "MCP 调用失败", status: result.status, request_id: result.request_id };
+  return { ok: true, text: result.text || "MCP 已返回空结果", request_id: result.request_id, result: result.result };
+}
+async function fsTDispatchWorkflow(cx, args) {
+  const result = await fsTMcpCall(cx, "dispatch_workflow", args);
+  return { ok: result.ok, text: result.text, request_id: result.request_id };
+}
+async function fsTGetFile(cx, args) {
+  const result = await fsTMcpCall(cx, "get_file", args);
+  return { ok: result.ok, text: result.text, request_id: result.request_id };
+}
+async function fsTUpdateFile(cx, args) {
+  const result = await fsTMcpCall(cx, "update_file", args);
+  const pending = /^Update pending:/i.test(String(result.text || ""));
+  return { ok: result.ok, text: result.text, pending: pending ? result.request_id : null, request_id: result.request_id };
+}
 const FS_TOOLS = [
   { name: "create_doc", write: true, slow: true, ack: "…正在建文档", desc: "新建一篇飞书文档，建完自动授权给发消息的人，返回链接。建 + 写内容 + 回读核对一起做完才算成功：只建了空壳 / 只写一半，系统会如实回“只建了空壳 / 只建了半截”；建完系统把标题、链接和正文原样回给用户，你不用再复述。", params: "title: 文档标题; content: 文档正文（Markdown，你自己写好；需要材料就先调 hotlist / search 拿到再写。一两句话的便条也是正文）", run: fsTCreateDoc },
   { name: "write_tables", write: true, slow: true, ack: "…正在写表", desc: "往多维表格追加一行（第一列写内容，另写一列时间）。不指定表 = 写配置里的全部表。", params: "text: 要写入的内容; tables: \"all\"（默认）或表名 / 组名，多张用数组", run: fsTWrite },
@@ -10882,6 +10903,9 @@ const FS_TOOLS = [
   { name: "my_calendar", desc: "读用户本人的个人日历（要用户授权；没授权时工具会直接回授权链接，你不用写）。和 list_calendar 不同：list_calendar 只看我（机器人）建的日程；用户说“我的日程 / 我今天有什么会 / 我下周的安排”用这个。没给时间范围不默认今天，按通用规则先问或先查更宽的范围列出来确认。", params: "from: \"YYYY-MM-DD\" 或 \"YYYY-MM-DD HH:mm\"（必填）; to: 同上（必填；只给日期含当天；一次最多 40 天）", run: fsTMyCal },
   { name: "my_drive", slow: true, ack: "…正在查你的云盘", desc: "搜 / 读用户个人云盘里的文件和文档（要授权；没授权时工具会直接回授权链接）。和 search_drive 不同：search_drive 只看机器人能访问的；用户说“我云盘里的 / 我自己的文件”用这个。先带 query 搜，列给用户选定后，再带 file_token + type 读内容。", params: "query: 关键词（搜用）; file_token: 文件 token（读用，来自搜索结果）; type: 搜索结果里的类型（file / docx / wiki）; name: 文件名（可选）", run: fsTMyDrive },
   { name: "read_chat_file", slow: true, ack: "…正在读文件", desc: "读用户在聊天里直接上传的本地文件（.docx / .xlsx / .pdf / 文本）。系统自己定位那份文件（被回复的那条，或这个聊天最近上传的），不用传任何参数，不要向用户要文件名 / ID。用户说“读一下刚才那个文件 / 这个文件”、且这个聊天里有上传的文件时用它；下载走聊天消息的资源接口，不是云盘接口。读完直接回内容（第一段 / 要点），不要先问确认。", params: "（无）", run: fsTReadChatFile },
+  { name: "dispatch_workflow", write: true, danger: (a) => /cleanup|deploy|production|release/i.test(String(a && a.target_workflow || "")) || ["merge_branch", "rollback"].includes(String(a && a.target_inputs && a.target_inputs.operation || "")), desc: "调用原始 my-github-mcp dispatch_workflow 工具；服务端只使用当前登录用户的 GitHub App Installation Token，通过原 controlled-workflow-dispatch-relay.yml workflow_dispatch 执行。相同参数在同一任务中重复调用会复用 request_id，不得改参数重试以制造第二次执行。", params: "target_workflow: 原目标 workflow 文件名; target_ref: 目标 ref; target_inputs: workflow 输入对象（只允许标量值）", run: fsTDispatchWorkflow },
+  { name: "get_file", desc: "调用原始 my-github-mcp get_file 工具，读取当前用户 Installation 已授权仓库中的文件；路径受任务 Manifest 限制。", params: "repo: 固定仓库 tianxin1300/openmanus-gateway; path: 文件路径; branch: 分支（可选，默认当前任务分支）", run: fsTGetFile },
+  { name: "update_file", write: true, desc: "调用原始 my-github-mcp update_file 工具。文件写入不会直写 Contents，而是通过原 Relay 派发 workbench-github-write.yml；同一任务、同一参数重试会复用幂等 request_id。若返回 Update pending，保持参数不变再次调用以查询同一 Run，不能宣称已提交。", params: "repo: 固定仓库 tianxin1300/openmanus-gateway; path: 必须在当前任务 Manifest.allowed_paths; content: 文件完整 UTF-8 内容; branch: 当前任务分支（可选）; message: commit message（可选）", run: fsTUpdateFile },
   { name: "ask", direct: true, slow: true, ack: "想一想…", desc: "回答上面工具都不适合的问题：天气、地图 / 附近、汇率 / 股价 / 金价、普通知识、闲聊。结果会原样回给用户。", params: "question: 把用户原话放这里", run: fsTAsk }
 ];
 
@@ -11160,7 +11184,10 @@ const FS_TOOL_ARGUMENT_SCHEMAS = Object.freeze({
   my_calendar:{required:["from","to"],fields:{from:"string",to:"string"}},
   my_drive:{required:[],fields:{query:"string",file_token:"string",type:"enum:file|docx|wiki",name:"string"},anyOf:["query","file_token"]},
   read_chat_file:{required:[],fields:{}},
-  ask:{required:["question"],fields:{question:"string"}}
+  ask:{required:["question"],fields:{question:"string"}},
+  dispatch_workflow:{required:["target_workflow","target_ref","target_inputs"],fields:{target_workflow:"string",target_ref:"string",target_inputs:"jsonObject"}},
+  get_file:{required:["repo","path"],fields:{repo:"string",path:"string",branch:"string"}},
+  update_file:{required:["repo","path","content"],fields:{repo:"string",path:"string",branch:"string",content:"longString",message:"string"}}
 });
 function fsToolArgsValidate(tool,args){
   if(!args||typeof args!=="object"||Array.isArray(args))return{ok:false,reason:"args_not_object"};
@@ -11186,6 +11213,8 @@ function fsToolArgsValidate(tool,args){
     else if(type==="positiveInteger")valid=Number.isSafeInteger(value)&&value>0;
     else if(type==="stringArray")valid=Array.isArray(value)&&value.length>0&&value.length<=50&&value.every(x=>typeof x==="string"&&x.trim().length>0&&x.length<=512);
     else if(type==="tableSelection")valid=value==="all"||(typeof value==="string"&&value.trim().length>0&&value.length<=256)||(Array.isArray(value)&&value.length>0&&value.length<=50&&value.every(x=>typeof x==="string"&&x.trim().length>0&&x.length<=256));
+    else if(type==="jsonObject")valid=!!value&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).length<=25&&Object.values(value).every(x=>["string","number","boolean"].includes(typeof x)&&String(x).length<=10000);
+    else if(type==="longString")valid=typeof value==="string"&&value.length<=1000000;
     else if(type.startsWith("enum:"))valid=typeof value==="string"&&type.slice(5).split("|").includes(value);
     if(!valid)return{ok:false,reason:"arg_type_or_value_invalid",fields:[key]};
   }
