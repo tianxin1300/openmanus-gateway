@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { webcrypto, createHmac } = require('node:crypto');
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const workerPromise = import('../integrations/my-github-mcp/worker.js').then(m => m.default);
@@ -82,6 +83,36 @@ function storedZip(entries) {
   return Buffer.concat([localBuffer, centralBuffer, end]);
 }
 
+function runRelayValidation(overrides = {}) {
+  const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
+  const match = relay.match(/python3 - <<'PY'\n([\s\S]*?)\n\s+PY/);
+  assert.ok(match, 'the real Relay validation script must be present in the workflow');
+  const script = match[1].replace(/^          /gm, '');
+  const output = require('node:os').tmpdir() + '/relay-validation-' + process.pid + '-' + Math.random().toString(16).slice(2);
+  const env = {
+    ...process.env,
+    EVENT_NAME: 'workflow_dispatch',
+    CURRENT_REPOSITORY: 'tianxin1300/openmanus-gateway',
+    MANUAL_WORKFLOW: 'verify-project.yml',
+    MANUAL_REF: 'main',
+    MANUAL_INPUTS: JSON.stringify({ ref: 'main' }),
+    MANUAL_REQUEST_ID: 'relay-test-0001',
+    GITHUB_RUN_ID: '123456789',
+    TRIGGER_ACTOR: 'tianxin1300',
+    COMMENT_BODY: '',
+    COMMENT_NUMBER: '',
+    COMMENT_IS_PULL_REQUEST: '',
+    COMMENT_ASSOCIATION: '',
+    GITHUB_OUTPUT: output,
+    ...overrides
+  };
+  try {
+    const result = spawnSync('python3', ['-c', script], { encoding: 'utf8', env, timeout: 5000 });
+    return { status: result.status, stdout: result.stdout || '', stderr: result.stderr || '' };
+  } finally {
+    try { fs.unlinkSync(output); } catch {}
+  }
+}
 function signedHeaders(value = context) {
   const payload = Buffer.from(JSON.stringify(value)).toString('base64url');
   const signature = createHmac('sha256', secret).update(payload).digest('base64url');
@@ -257,6 +288,63 @@ test('my-github-mcp does not report Workbench write success when target job evid
     globalThis.fetch = originalFetch;
   }
 });
+test('Relay accepts an allowlisted verification workflow with its exact input schema', () => {
+  const result = runRelayValidation();
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+});
+
+test('Relay rejects unlisted workflow names, unsafe refs, and unexpected workflow inputs', () => {
+  const unknown = runRelayValidation({ MANUAL_WORKFLOW: 'arbitrary-script.yml' });
+  assert.notEqual(unknown.status, 0);
+  assert.match(unknown.stderr, /outside the test\/preview\/E2E\/verification allowlist/);
+
+  const unsafeRef = runRelayValidation({ MANUAL_REF: '../main', MANUAL_INPUTS: JSON.stringify({ ref: '../main' }) });
+  assert.notEqual(unsafeRef.status, 0);
+  assert.match(unsafeRef.stderr, /Invalid target ref/);
+
+  const extraInput = runRelayValidation({ MANUAL_INPUTS: JSON.stringify({ ref: 'main', arbitrary_command: 'echo unsafe' }) });
+  assert.notEqual(extraInput.status, 0);
+  assert.match(extraInput.stderr, /verify-project requires only ref\/request_id and matching ref/);
+});
+
+test('Relay rejects production dispatch without explicit authorization and exact inputs', () => {
+  const result = runRelayValidation({
+    MANUAL_WORKFLOW: 'deploy-worker.yml',
+    MANUAL_INPUTS: JSON.stringify({ ref: 'main', request_id: 'agentos-main-test-0001' })
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Production deployment dispatch is restricted to main with exact ref\/request_id\/authorize_deploy inputs/);
+});
+
+test('Relay rejects Workbench writes from human actors and the public PR-comment route', () => {
+  const requestId = 'mcp-' + 'a'.repeat(48);
+  const inputs = {
+    request_id: requestId, operation: 'update_file', repo: 'tianxin1300/openmanus-gateway',
+    branch: 'code/relay-test', base_ref: 'main', expected_head_sha: 'a'.repeat(40),
+    allowed_paths_json: JSON.stringify(['README.md']), path: 'README.md',
+    content_b64: 'bmV3', expected_blob_sha: 'b'.repeat(40), message: 'negative validation'
+  };
+  const human = runRelayValidation({
+    MANUAL_WORKFLOW: 'workbench-github-write.yml',
+    MANUAL_INPUTS: JSON.stringify(inputs),
+    MANUAL_REQUEST_ID: requestId,
+    TRIGGER_ACTOR: 'tianxin1300'
+  });
+  assert.notEqual(human.status, 0);
+  assert.match(human.stderr, /require the OpenManus GitHub App Installation identity/);
+
+  const publicComment = runRelayValidation({
+    EVENT_NAME: 'issue_comment',
+    COMMENT_NUMBER: '77',
+    COMMENT_IS_PULL_REQUEST: 'true',
+    COMMENT_ASSOCIATION: 'OWNER',
+    COMMENT_BODY: '/dispatch ' + JSON.stringify({ workflow: 'workbench-github-write.yml', ref: 'main', inputs }),
+    TRIGGER_ACTOR: 'openmanus-gateway-app[bot]'
+  });
+  assert.notEqual(publicComment.status, 0);
+  assert.match(publicComment.stderr, /cannot be dispatched through the public PR comment relay/);
+});
+
 test('Workbench write workflows reject public PR-comment and direct human dispatch paths', () => {
   const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
   const write = fs.readFileSync(path.join(__dirname, '../.github/workflows/workbench-github-write.yml'), 'utf8');
