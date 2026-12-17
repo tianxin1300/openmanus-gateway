@@ -160,9 +160,9 @@ export async function githubAppAccess(env, user, repositoryFullName = "") {
       const requested = String(repositoryFullName).trim().toLowerCase();
       const found = repositories.find(repo => String(repo.full_name || "").toLowerCase() === requested);
       if (!found) return { ok: false, status: 403, msg: "该仓库未在当前用户 GitHub App Installation 的已授权仓库中，Default Deny" };
-      return { ok: true, token: live.token, account: { login: live.record.account_login, id: live.record.account_id }, repository: found, repositories };
+      return { ok: true, token: live.token, installation_id: String(live.record.installation_id), account: { login: live.record.account_login, id: live.record.account_id }, repository: found, repositories };
     }
-    return { ok: true, token: live.token, account: { login: live.record.account_login, id: live.record.account_id }, repositories };
+    return { ok: true, token: live.token, installation_id: String(live.record.installation_id), account: { login: live.record.account_login, id: live.record.account_id }, repositories };
   } catch (error) {
     return { ok: false, status: error.status || 503, msg: "GitHub App Installation 无法实时验证，已拒绝访问：" + String(error.message || "request failed").slice(0, 180) };
   }
