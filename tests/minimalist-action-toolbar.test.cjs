@@ -7,7 +7,7 @@ const path = require("node:path");
 const root = path.resolve(__dirname, "..");
 const html = fs.readFileSync(path.join(root, "frontend/index.html"), "utf8");
 const messageStyles = fs.readFileSync(path.join(root, "frontend/visual-system.css"), "utf8");
-const composerStyles = fs.readFileSync(path.join(root, "frontend/studio-components.css"), "utf8");
+const composerStyles = fs.readFileSync(path.join(root, "frontend/studio-components.css"), "utf8") + "\\n" + fs.readFileSync(path.join(root, "frontend/visual-system.css"), "utf8");
 
 test("restore the previous chat action row and remove emoji only from feedback/save", () => {
   for (const label of ['mk("📋 复制"', 'mk("🔊 朗读"', 'mk("🌐 翻译"', 'mk("🔁 重新生成"']) {
@@ -43,7 +43,8 @@ test("composer toolbar remains unchanged at its existing neutral dimensions", ()
   assert.match(composerStyles, /\.composer-toolbar button,[\s\S]*?\.composer-toolbar select/);
   assert.match(composerStyles, /height: 30px !important/);
   assert.match(composerStyles, /border-radius: 9px !important/);
-  assert.match(composerStyles, /background: #f3f4f6 !important/);
+  assert.match(composerStyles, /background: var\\(--om-surface-2\\) !important/);
+  assert.doesNotMatch(composerStyles, /#f3f4f6/);
   assert.match(composerStyles, /#om-code-project\[hidden\]/);
   assert.match(composerStyles, /#intent-mode-switch > button\[aria-pressed="true"\]/);
   assert.match(html, /studio-components\.css\?v=[a-f0-9]{40}/);
