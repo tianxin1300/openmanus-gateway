@@ -3229,6 +3229,68 @@ async function codeMemoryManage(env, user, repo, method, body = {}) {
     return { ok: true, memories: next.slice(0, 20) };
   } catch { return { ok: false, status: 503, msg: "保存项目记忆失败" }; }
 }
+function codePatchDiffOperations(oldLines, newLines) {
+  const n = oldLines.length, m = newLines.length, max = n + m, distanceLimit = Math.min(max, 1000);
+  let v = new Map([[1, 0]]); const trace = [];
+  for (let distance = 0; distance <= distanceLimit; distance++) {
+    trace.push(new Map(v));
+    for (let k = -distance; k <= distance; k += 2) {
+      let x = k === -distance || (k !== distance && (v.get(k - 1) ?? -1) < (v.get(k + 1) ?? -1)) ? (v.get(k + 1) ?? 0) : (v.get(k - 1) ?? 0) + 1;
+      let y = x - k;
+      while (x < n && y < m && oldLines[x] === newLines[y]) { x++; y++; }
+      v.set(k, x);
+      if (x >= n && y >= m) {
+        const operations = []; let oldIndex = n, newIndex = m;
+        for (let depth = distance; depth > 0; depth--) {
+          const previous = trace[depth], diagonal = oldIndex - newIndex;
+          const previousDiagonal = diagonal === -depth || (diagonal !== depth && (previous.get(diagonal - 1) ?? -1) < (previous.get(diagonal + 1) ?? -1)) ? diagonal + 1 : diagonal - 1;
+          const previousX = previous.get(previousDiagonal) ?? 0, previousY = previousX - previousDiagonal;
+          while (oldIndex > previousX && newIndex > previousY) { operations.push({ type: " ", line: oldLines[oldIndex - 1] }); oldIndex--; newIndex--; }
+          if (oldIndex === previousX) { operations.push({ type: "+", line: newLines[newIndex - 1] }); newIndex--; }
+          else { operations.push({ type: "-", line: oldLines[oldIndex - 1] }); oldIndex--; }
+        }
+        while (oldIndex > 0 && newIndex > 0) { operations.push({ type: " ", line: oldLines[oldIndex - 1] }); oldIndex--; newIndex--; }
+        while (oldIndex > 0) operations.push({ type: "-", line: oldLines[--oldIndex] });
+        while (newIndex > 0) operations.push({ type: "+", line: newLines[--newIndex] });
+        return operations.reverse();
+      }
+    }
+  }
+  throw new Error("patch complexity exceeds the safe generation limit");
+}
+function codePatchUnifiedDiff(path, before, after) {
+  const oldText = String(before == null ? "" : before), newText = String(after == null ? "" : after);
+  if (oldText === newText) return "";
+  if (!oldText.endsWith("\n") || !newText.endsWith("\n")) throw new Error("patch_file requires files with a final newline");
+  const oldLines = oldText.split("\n"), newLines = newText.split("\n"); oldLines.pop(); newLines.pop();
+  if (oldLines.length > 30000 || newLines.length > 30000) throw new Error("patch_file file exceeds the safe line limit");
+  const operations = codePatchDiffOperations(oldLines, newLines), changed = [];
+  for (let i = 0; i < operations.length; i++) if (operations[i].type !== " ") changed.push(i);
+  if (!changed.length) return "";
+  const groups = [];
+  for (const index of changed) {
+    const start = Math.max(0, index - 3), end = Math.min(operations.length, index + 4), last = groups[groups.length - 1];
+    if (last && start <= last.end) last.end = Math.max(last.end, end); else groups.push({ start, end });
+  }
+  let oldBefore = 0, newBefore = 0, previousEnd = 0; const hunks = [];
+  for (const group of groups) {
+    for (let i = previousEnd; i < group.start; i++) { if (operations[i].type !== "+") oldBefore++; if (operations[i].type !== "-") newBefore++; }
+    let oldCount = 0, newCount = 0;
+    for (let i = group.start; i < group.end; i++) { if (operations[i].type !== "+") oldCount++; if (operations[i].type !== "-") newCount++; }
+    hunks.push("@@ -" + (oldCount ? oldBefore + 1 : oldBefore) + "," + oldCount + " +" + (newCount ? newBefore + 1 : newBefore) + "," + newCount + " @@");
+    for (let i = group.start; i < group.end; i++) hunks.push(operations[i].type + operations[i].line);
+    for (let i = group.start; i < group.end; i++) { if (operations[i].type !== "+") oldBefore++; if (operations[i].type !== "-") newBefore++; }
+    previousEnd = group.end;
+  }
+  const patch = "diff --git a/" + path + " b/" + path + "\n--- a/" + path + "\n+++ b/" + path + "\n" + hunks.join("\n") + "\n";
+  if (new TextEncoder().encode(patch).length > 37500) throw new Error("generated patch exceeds the Relay payload limit");
+  return patch;
+}
+function codePatchBase64(value) {
+  const bytes = new TextEncoder().encode(String(value || "")); let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
 async function codeUpdateFile(env, repo, path, text, message, branch, sha) {   // = MCP update_file（文件不存在就新建）
   const access = await codeRepoReadAccess(env, env.__codeGithubUser, repo);
   if (!access.ok) return { ok: false, status: access.status || 403, msg: access.msg || "GitHub App 未授权此仓库" };
@@ -4408,8 +4470,41 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       }).catch(() => null);
       return { ok: false, task_id: taskId, conflict: true, reply: "❌ 仓库文件在任务分析后发生变化（" + path + "），与不可变检查点不一致；已清理临时分支，避免覆盖新改动。" };
     }
-    const staged = await codeUpdateFile(env, proj.repo, path, final.out[path], "OpenManus preview: " + summary, temp.branch, current.sha);
-    if (!staged.ok) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, reply: "❌ 临时分支暂存失败：" + path + "：" + staged.msg + "；临时分支已清理。" }; }
+    let patch = "";
+    try { patch = codePatchUnifiedDiff(path, files[path], final.out[path]); }
+    catch (error) {
+      await codeDeleteBranch(env, proj.repo, temp.branch);
+      await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "patch_generation_failed", event: { type: "patch_generation_failed", path, error: String(error && error.message || error).slice(0, 160) } }).catch(() => null);
+      return { ok: false, task_id: taskId, reply: "❌ 无法安全生成 " + path + " 的最小补丁：" + String(error && error.message || error).slice(0, 160) + "；临时分支已清理。" };
+    }
+    if (!patch) continue;
+    const patchInputs = { operation: "patch_file", repo: proj.repo, branch: temp.branch, base_ref: temp.base, path,
+      patch_b64: codePatchBase64(patch), message: "OpenManus preview: " + summary, allowed_paths_json: JSON.stringify(taskManifest.allowed_paths) };
+    const staged = await codeMcpCall(env, user, scopeRepo, taskId, "dispatch_workflow", {
+      target_workflow: "workbench-github-write.yml", target_ref: "main", target_inputs: patchInputs
+    }, { internalWorkbench: true });
+    if (!staged.ok) {
+      await codeDeleteBranch(env, proj.repo, temp.branch);
+      await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "patch_dispatch_failed", event: { type: "patch_dispatch_failed", path, request_id: staged.request_id || "", error: String(staged.msg || "").slice(0, 240) } }).catch(() => null);
+      return { ok: false, task_id: taskId, reply: "❌ patch_file Relay 调度失败：" + path + "：" + String(staged.msg || "未知错误").slice(0, 160) + "；临时分支已清理。" };
+    }
+    let patchRun = {};
+    try { patchRun = JSON.parse(String(staged.text || "").split("\n")[0]); } catch {}
+    if (patchRun.status !== "completed" || patchRun.conclusion !== "success" || !/^[0-9a-f]{40}$/i.test(String(patchRun.commit_sha || ""))) {
+      await codeTaskRecord(env, user, scopeRepo, taskId, { status: "running", stage: "patch_write_pending", branch: temp.branch,
+        event: { type: "patch_write_pending", path, request_id: staged.request_id || "", relay_run_id: patchRun.relay_run_id || patchRun.run_id || "", target_run_id: patchRun.target_run_id || "", status: patchRun.status || "unknown" }
+      }).catch(() => null);
+      return { ok: false, pending: true, task_id: taskId, request_id: staged.request_id || "", branch: temp.branch,
+        reply: "⏳ patch_file 已交给 Relay，目标 Job 尚未提供完整成功证据；临时分支已保留，未创建待审核交付，也未报告写入成功。请保留 request_id 并回查该请求。" };
+    }
+    const verifiedFile = await codeGetFile(env, proj.repo, path, temp.branch, user);
+    if (!verifiedFile.ok || !verifiedFile.exists || String(verifiedFile.text || "") !== String(final.out[path])) {
+      await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "patch_post_write_verification_failed",
+        event: { type: "patch_post_write_verification_failed", path, request_id: staged.request_id || "", commit_sha: patchRun.commit_sha || "" }
+      }).catch(() => null);
+      return { ok: false, pending: true, task_id: taskId, request_id: staged.request_id || "", branch: temp.branch,
+        reply: "⚠️ patch_file 已返回成功证据，但回读文件与预期内容不一致；保留临时分支，未继续自动验证或发布。" };
+    }
   }
   const autoDebugEnabled = proj.repo === "tianxin1300/openmanus-gateway";
   let autoDebug = null, pendingStatus = "awaiting_approval";
