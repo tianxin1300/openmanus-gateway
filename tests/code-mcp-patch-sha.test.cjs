@@ -124,7 +124,7 @@ test("MCP-PATCH-SHA-02: stale caller SHA is rejected before MCP dispatch", async
   );
   assert.equal(result.ok, false);
   assert.equal(result.status, 409);
-  assert.match(result.msg, /Blob SHA 已变化/);
+  assert.match(result.msg, /patch_file 请求 SHA 与服务端检查点不一致/);
   assert.equal(calls.fetch.length, 0);
 });
 
