@@ -118,7 +118,10 @@ async function verifyContext(request, env) {
         typeof context.installation_token !== "string" || !context.installation_token ||
         typeof context.task_id !== "string" || !context.task_id ||
         typeof context.request_id !== "string" || !/^[A-Za-z0-9._:-]{8,160}$/.test(context.request_id) ||
-        !Array.isArray(context.allowed_paths) || context.allowed_paths.length > 500) {
+        !Array.isArray(context.allowed_paths) || context.allowed_paths.length > 500 ||
+        context.allowed_paths.some(path => !validPath(path)) ||
+        (context.expected_branch_sha !== undefined && !/^[0-9a-f]{40}$/.test(String(context.expected_branch_sha))) ||
+        (context.internal_workbench === true && context.repo !== REPO)) {
       throw new Error("gateway_context_invalid");
     }
     return context;
