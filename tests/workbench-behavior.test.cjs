@@ -119,7 +119,7 @@ function loadRepoPolicy() {
   return sandbox.policy;
 }
 
-const repo = "owner/project";
+const repo = "tianxin1300/openmanus-gateway";
 const user = "owner-user";
 const branch = "code/project-work";
 const baseSha = "a".repeat(40);
