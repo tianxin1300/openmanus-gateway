@@ -264,3 +264,33 @@ test("MCP-PATCH-SHA-11: AI code branch creation occurs only after its task check
   assert.match(helper, /internalWorkbench: true/);
   assert.doesNotMatch(helper, /method: "POST"/);
 });
+
+
+test("MCP-PATCH-SHA-12: running update_file retries reuse original SHA context instead of dispatching a new write", async () => {
+  const priorHead = "d".repeat(40), priorBlob = "e".repeat(40);
+  const priorArgs = { repo, path: allowedPath, branch, content: "const safe = true;\\n", message: "retry update" };
+  const priorContext = { branch, base_ref: "main", allowed_paths: [allowedPath], expected_head_sha: priorHead,
+    expected_blob_sha: priorBlob, confirmed: false, internal_workbench: false };
+  const { subject, calls } = makeSubject({
+    claimResult: { ok: true, duplicate: true, runner: { status: "running", tool: "update_file",
+      dispatch_args: priorArgs, dispatch_context: priorContext } },
+    replayResult: { ok: true, status: 202, pending: true, request_id: "mcp-" + "c".repeat(48) }
+  });
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
+    "update_file", { ...priorArgs }, { expectedBlobSha: blobSha });
+  assert.equal(result.ok, true);
+  assert.equal(calls.fetch.length, 1);
+  const request = calls.fetch[0].init;
+  const signedContext = JSON.parse(Buffer.from(request.headers["X-Openmanus-Context"], "base64url").toString("utf8"));
+  const rpc = JSON.parse(request.body);
+  assert.equal(signedContext.internal_workbench, false);
+  assert.equal(signedContext.expected_head_sha, priorHead);
+  assert.equal(signedContext.expected_blob_sha, priorBlob);
+  assert.equal(rpc.params.arguments.content, priorArgs.content);
+});
+
+test("MCP-PATCH-SHA-13: legacy codeUpdateFile helper uses MCP update_file and no direct Contents PUT", () => {
+  const helper = sourceFor("codeUpdateFile");
+  assert.match(helper, /codeMcpCall\(env, user, repo, taskId, "update_file"/);
+  assert.doesNotMatch(helper, /method:\s*"PUT"/);
+});
