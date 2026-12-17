@@ -175,7 +175,11 @@ test('OAuth callback rejects mismatched GitHub App identity before exchanging th
 
 test('existing App Installation is bound after OAuth without opening the installation/update page', async () => {
   const { githubAppRoute } = await githubAppModule;
-  const kv = memoryKV(), e = env(kv), mock = githubMock();
+  const kv = memoryKV(), e = env(kv), mock = githubMock(), mcpCalls = [];
+  e.__codeMcpCall = async (...args) => {
+    mcpCalls.push(args);
+    return { ok: true, request_id: "mcp-github-app-test-0001", text: JSON.stringify({ run_id: "555", run_url: "https://github.com/alice/alpha/actions/runs/555", status: "running" }) };
+  };
   const originalFetch = globalThis.fetch; globalThis.fetch = mock.fetchMock;
   try {
     const started = await startConnect(githubAppRoute, e, 'product-user-existing-install');
@@ -411,14 +415,16 @@ test('repository selection is a server-side subset of the live installation and 
     assert.equal(result.target_workflow, 'verify-project.yml');
     assert.equal(result.relay_run_id, '555');
     assert.equal(result.relay_run_url, 'https://github.com/alice/alpha/actions/runs/555');
-    const post = mock.calls.find(call => call.method === 'POST' && call.path.endsWith('/dispatches'));
-    assert.ok(post);
-    assert.equal(post.authorization, 'Bearer installation-token-test');
+    assert.equal(mcpCalls.length, 1);
+    assert.equal(mcpCalls[0][3], 'dispatch_workflow');
+    assert.deepEqual(mcpCalls[0][4], {
+      target_workflow: 'verify-project.yml',
+      target_ref: 'main',
+      target_inputs: { ref: 'main', request_id: result.request_id }
+    });
     const tokenMint = mock.calls.find(call => call.method === 'POST' && call.path.endsWith('/access_tokens'));
     assert.equal(tokenMint.body, null, 'Installation Token inherits only the permissions already granted to the GitHub App Installation');
-    assert.equal(post.body.ref, 'main');
-    assert.equal(post.body.inputs.target_workflow, 'verify-project.yml');
-    assert.deepEqual(JSON.parse(post.body.inputs.target_inputs).ref, 'main');
+    assert.equal(mock.calls.some(call => call.method === 'POST' && call.path.endsWith('/dispatches')), false, 'GitHub App route must not dispatch Relay directly');
     assert.ok(mock.calls.every(call => call.authorization !== 'Bearer legacy-global-token-must-not-be-used'));
     assert.ok(mock.calls.some(call => call.authorization === 'Bearer user-access-token-test' && call.path.startsWith('/user/installations')));
   } finally { globalThis.fetch = originalFetch; }
@@ -472,7 +478,11 @@ test('stateless 520-character GitHub App installation tokens pass through unchan
   const statelessToken = 'ghs_1234567890_' + 'a'.repeat(160) + '.' + 'b'.repeat(160) + '.' + 'c'.repeat(183);
   assert.equal(statelessToken.length, 520);
   assert.equal(statelessToken.split('.').length - 1, 2);
-  const kv = memoryKV(), e = env(kv), mock = githubMock({ installationToken: statelessToken });
+  const kv = memoryKV(), e = env(kv), mock = githubMock({ installationToken: statelessToken }), mcpCalls = [];
+  e.__codeMcpCall = async (...args) => {
+    mcpCalls.push(args);
+    return { ok: true, request_id: "mcp-stateless-test-0001", text: JSON.stringify({ run_id: "556", run_url: "https://github.com/alice/alpha/actions/runs/556", status: "running" }) };
+  };
   const originalFetch = globalThis.fetch;
   globalThis.fetch = mock.fetchMock;
   try {
@@ -492,7 +502,10 @@ test('stateless 520-character GitHub App installation tokens pass through unchan
     const dispatch = await githubAppRoute(request('/api/github/app/dispatch', 'POST', { repository_id: '101', target_ref: 'main' }), e, 'product-user-stateless-token');
     assert.equal(dispatch.status, 202);
     const installationCalls = mock.calls.filter(call => call.host === 'api.github.com' && call.authorization === 'Bearer ' + statelessToken);
-    assert.ok(installationCalls.length >= 3, 'repository listing and dispatch must receive the complete stateless token');
+    assert.ok(installationCalls.length >= 3, 'repository listing and Relay contract reads must receive the complete stateless token');
+    assert.equal(mcpCalls.length, 1);
+    assert.equal(mcpCalls[0][3], 'dispatch_workflow');
+    assert.equal(mock.calls.some(call => call.method === 'POST' && call.path.endsWith('/dispatches')), false, 'Installation Token must reach Relay only through original MCP tool');
     assert.ok([...kv.values.values()].every(value => !String(value).includes(statelessToken)),
       'Installation tokens must never be persisted in KV');
   } finally { globalThis.fetch = originalFetch; }
