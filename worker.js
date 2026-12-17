@@ -1205,8 +1205,55 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
       const restored = await codeUpdateFile(env, repo, target, base.text, "Workbench: reject " + target, current.branch, staged.exists ? staged.sha : undefined, user, taskId);
       if (!restored.ok) return { ok: false, msg: "恢复基线文件失败：" + restored.msg };
     } else if (staged.exists) {
-      const deleted = await codeGhApi(env, codeGhUrl(repo, target), { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: "Workbench: reject " + target, sha: staged.sha, branch: current.branch }) });
-      if (!deleted.ok) return { ok: false, msg: "删除新增文件失败：" + deleted.msg };
+      if (repo === "tianxin1300/openmanus-gateway") {
+        const branchRef = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + current.branch));
+        const expectedHeadSha = String(branchRef.data && branchRef.data.object && branchRef.data.object.sha || "");
+        if (!branchRef.ok || !/^[0-9a-f]{40}$/i.test(expectedHeadSha) || !/^[0-9a-f]{40}$/i.test(String(staged.sha || ""))) {
+          return { ok: false, status: 503, msg: "无法核验新增文件删除前的分支 HEAD/Blob SHA，已拒绝删除。" };
+        }
+        const dispatchArgs = {
+          target_workflow: "workbench-github-write.yml",
+          target_ref: "main",
+          target_inputs: {
+            operation: "delete_file", repo, branch: current.branch, base_ref: checkpoint.base_ref,
+            path: target, expected_head_sha: expectedHeadSha, expected_blob_sha: String(staged.sha),
+            allowed_paths_json: JSON.stringify(manifest.allowed_paths),
+            message: "Workbench: reject " + target
+          }
+        };
+        const requestId = await codeMcpRequestId(user, taskId, "dispatch_workflow", dispatchArgs);
+        const dispatched = await codeMcpCall(env, user, repo, taskId, "dispatch_workflow", dispatchArgs, {
+          internalWorkbench: true, requestId
+        });
+        if (!dispatched.ok) return { ok: false, status: dispatched.status || 502, request_id: requestId, msg: dispatched.msg || "受控 Relay 删除新增文件失败。" };
+        let info = null;
+        try { info = JSON.parse(String(dispatched.text || "").split("\n")[0] || "{}"); } catch {}
+        const commitSha = String(info && info.commit_sha || "");
+        if (info && info.status === "completed" && info.conclusion === "success" && /^[0-9a-f]{40}$/i.test(commitSha)) {
+          const afterRef = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + current.branch));
+          const afterFile = await codeGetFile(env, repo, target, current.branch, user);
+          const afterHeadSha = String(afterRef.data && afterRef.data.object && afterRef.data.object.sha || "");
+          if (!afterRef.ok || afterHeadSha !== commitSha || (afterFile.ok && afterFile.exists)) {
+            return { ok: false, status: 409, partial: true, request_id: requestId, commit_sha: commitSha, msg: "Relay 报告删除成功，但分支 HEAD/文件回读不一致；保留任务供人工核验。" };
+          }
+        } else if (info && info.status === "completed") {
+          return { ok: false, status: 502, request_id: requestId, msg: "Relay 删除新增文件目标 Job 未成功或缺少可核验 commit SHA。" };
+        } else {
+          await codeTaskRecord(env, user, repo, taskId, {
+            status: "running", stage: "mcp_delete_file_pending",
+            mcp_request: {
+              request_id: requestId, task_id: taskId, repo, tool: "dispatch_workflow",
+              target_workflow: "workbench-github-write.yml", target_ref: "main",
+              target_inputs: dispatchArgs.target_inputs, status: "running"
+            },
+            event: { type: "mcp_delete_file_pending", request_id: requestId, path: target, branch: current.branch }
+          }).catch(() => null);
+          return { ok: false, status: 202, pending: true, request_id: requestId, msg: "delete_file 已由受控 Relay 接受，目标 Job 尚未完成；请回查同一 request_id，不要重复删除。" };
+        }
+      } else {
+        const deleted = await codeGhApi(env, codeGhUrl(repo, target), { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: "Workbench: reject " + target, sha: staged.sha, branch: current.branch }) });
+        if (!deleted.ok) return { ok: false, msg: "删除新增文件失败：" + deleted.msg };
+      }
     }
   }
   let auditSaved = false, taskEventSaved = false;
@@ -15055,7 +15102,7 @@ async function handle(request, env, ctx) {
         tool = "dispatch_workflow";
         args = { target_workflow: saved.target_workflow, target_ref: saved.target_ref || "main", target_inputs: saved.target_inputs };
         const inputs = saved.target_inputs && typeof saved.target_inputs === "object" ? saved.target_inputs : null;
-        if (!inputs || !["patch_file", "create_branch", "delete_branch"].includes(inputs.operation) || inputs.repo !== repo) return json({ ok: false, msg: "持久化 Workbench 写入请求契约不匹配。" }, 403);
+        if (!inputs || !["patch_file", "create_branch", "delete_branch", "delete_file"].includes(inputs.operation) || inputs.repo !== repo) return json({ ok: false, msg: "持久化 Workbench 写入请求契约不匹配。" }, 403);
         pathValue = String(inputs.path || "");
         branchValue = String(inputs.branch || "");
         if (String(inputs.base_ref || "main") !== String(checkpoint.base_ref || "main")) return json({ ok: false, msg: "Workbench 写入 base_ref 与任务检查点不一致。" }, 403);
@@ -15067,9 +15114,10 @@ async function handle(request, env, ctx) {
         branchValue = String(args.branch || "");
         if (args.repo !== repo) return json({ ok: false, msg: "持久化 update_file 请求仓库不匹配。" }, 403);
       } else return json({ ok: false, msg: "不支持回查该 MCP 请求类型。" }, 403);
-      if (checkpoint.branch !== branchValue || (saved.target_inputs && saved.target_inputs.operation === "patch_file" &&
-          (!codePathOk(pathValue) || codePathProtected(pathValue) || !manifest.allowed_paths.includes(pathValue) ||
-           !checkpoint.files || !Object.prototype.hasOwnProperty.call(checkpoint.files, pathValue)))) {
+      if (checkpoint.branch !== branchValue || (saved.target_inputs && ["patch_file", "delete_file"].includes(saved.target_inputs.operation) &&
+          (!codePathOk(pathValue) || codePathProtected(pathValue) || !manifest.allowed_paths.includes(pathValue))) ||
+          (saved.target_inputs && saved.target_inputs.operation === "patch_file" &&
+           (!checkpoint.files || !Object.prototype.hasOwnProperty.call(checkpoint.files, pathValue)))) {
         return json({ ok: false, msg: "持久化 MCP 请求与任务分支、Manifest.allowed_paths 或 checkpoint 不一致，已拒绝回查。" }, 403);
       }
       const dispatched = await codeMcpCall(env, user, repo, taskId, tool, args, {
@@ -15129,7 +15177,7 @@ async function handle(request, env, ctx) {
         target_run_id: runInfo.target_run_id || null, target_run_url: runInfo.target_run_url || null,
         needs_resume: status === "completed" && tool === "dispatch_workflow" && info && info.operation === "patch_file",
         message: status === "completed"
-          ? (tool === "update_file" ? "update_file 已通过 Relay 完成并取得 commit SHA。" : "patch_file 已完成并取得 commit SHA；若原多文件请求在 pending 时提前返回，剩余文件阶段尚未自动恢复。")
+          ? (tool === "update_file" ? "update_file 已通过 Relay 完成并取得 commit SHA。" : (saved.target_inputs && saved.target_inputs.operation === "delete_file" ? "delete_file 已通过 Relay 完成并取得 commit SHA。" : "patch_file 已完成并取得 commit SHA；若原多文件请求在 pending 时提前返回，剩余文件阶段尚未自动恢复。"))
           : status === "failed" ? "MCP 写入已终止且没有可核验的成功证据。" : "MCP 写入仍在运行；可以安全重复回查同一 request_id。"
       });
     }

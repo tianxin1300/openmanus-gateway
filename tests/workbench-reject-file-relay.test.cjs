@@ -1,0 +1,29 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const worker = fs.readFileSync(path.resolve(__dirname, "../worker.js"), "utf8");
+
+test("Gateway Workbench reject-file deletion uses the protected delete_file Relay", () => {
+  const start = worker.indexOf("async function codeWorkbenchBranchRejectFileUnlocked(");
+  const end = worker.indexOf("\nasync function codeWorkbenchBranchRejectFile(", start);
+  assert.ok(start >= 0 && end > start, "reject-file production handler exists");
+  const body = worker.slice(start, end);
+  assert.match(body, /operation: "delete_file"/);
+  assert.match(body, /expected_head_sha: expectedHeadSha/);
+  assert.match(body, /expected_blob_sha: String\(staged\.sha\)/);
+  assert.match(body, /codeMcpCall\(env, user, repo, taskId, "dispatch_workflow", dispatchArgs,\s*\{\s*internalWorkbench: true, requestId\s*\}\)/);
+  assert.doesNotMatch(body, /codeGhApi\(env, codeGhUrl\(repo, target\), \{ method: "DELETE"/);
+});
+
+test("authenticated MCP status reconciliation accepts only Manifest-scoped delete_file requests", () => {
+  const start = worker.indexOf('if (path === "/api/code/mcp/status" && request.method === "GET")');
+  const end = worker.indexOf("// ---- v105：代码助手的预览面板接口", start);
+  assert.ok(start >= 0 && end > start, "MCP status route exists");
+  const body = worker.slice(start, end);
+  assert.match(body, /"patch_file", "create_branch", "delete_branch", "delete_file"/);
+  assert.match(body, /\["patch_file", "delete_file"\]\.includes\(saved\.target_inputs\.operation\)/);
+  assert.match(body, /manifest\.allowed_paths\.includes\(pathValue\)/);
+});
