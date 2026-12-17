@@ -155,44 +155,30 @@ function installGitHub(branchState) {
   return { calls, restore() { globalThis.fetch = originalFetch; } };
 }
 
-test('S4-DISCARD-RUNTIME-01: task terminal audit failure preserves recovery state and retry converges without duplicate history', async () => {
+test('S4-DISCARD-RUNTIME-01: direct GitHub ref deletion is denied before task audit mutation', async () => {
   const worker = await workerPromise;
   const KV = makeKV({
     ['token:owner-token']: user,
     [branchKey]: branchRecord(),
     [taskKey]: taskRecord()
   });
-  KV.setFailTaskDiscardWrite(true);
   const branchState = { deleted: false };
   const github = installGitHub(branchState);
   try {
-    const first = await worker.fetch(request({ repo, branch, task_id: taskId, confirm_delete: true }), makeEnvironment(KV), {});
-    assert.equal(first.status, 503);
-    const firstBody = await first.json();
-    assert.equal(firstBody.branch_deleted, true);
-    assert.equal(firstBody.task_event_saved, false);
-    assert.equal(firstBody.recovery_record_saved, true);
-    assert.equal(JSON.parse(KV.values.get(branchKey)).status, 'discard_task_record_failed');
-    assert.deepEqual(JSON.parse(KV.values.get(historyKey)).map(row => row.id), ['workbench-discard-' + branch]);
+    const response = await worker.fetch(request({ repo, branch, task_id: taskId, confirm_delete: true }), makeEnvironment(KV), {});
+    assert.equal(response.status, 400);
+    const payload = await response.json();
+    assert.equal(payload.ok, false);
+    assert.match(payload.msg, /GitHub Contents\/Git Data 直写已禁用/);
+    assert.equal(branchState.deleted, false, 'the branch must remain untouched until the Relay write path is available');
+    assert.equal(github.calls.filter(call => call.method === 'DELETE').length, 0, 'direct GitHub ref deletion must never be attempted');
+    assert.equal(JSON.parse(KV.values.get(branchKey)).status, 'discard_delete_failed');
     assert.equal(JSON.parse(KV.values.get(taskKey)).status, 'authorizing');
-    assert.equal(JSON.parse(KV.values.get(taskKey)).events.some(event => event.type === 'discarded'), false);
-
-    KV.setFailTaskDiscardWrite(false);
-    const second = await worker.fetch(request({ repo, branch, task_id: taskId, confirm_delete: true }), makeEnvironment(KV), {});
-    assert.equal(second.status, 200);
-    const secondBody = await second.json();
-    assert.equal(secondBody.ok, true);
-    assert.equal(secondBody.discarded, true);
-    assert.equal(KV.values.has(branchKey), false, 'successful retry must clear the recovery record');
-    assert.equal(JSON.parse(KV.values.get(taskKey)).status, 'discarded');
-    assert.deepEqual(JSON.parse(KV.values.get(historyKey)).map(row => row.id), ['workbench-discard-' + branch]);
-    assert.equal(github.calls.filter(call => call.method === 'DELETE').length, 2, 'retry should recheck deletion through the idempotent remote path');
-    assert.equal(branchState.deleteSuccesses, 1, 'only the first remote DELETE may succeed');
+    assert.equal(KV.values.has(historyKey), false, 'a denied remote mutation must not create a success history row');
   } finally {
     github.restore();
   }
 });
-
 test('S4-DISCARD-RUNTIME-02: branch-record KV read failure fails closed before GitHub or lock side effects', async () => {
   const worker = await workerPromise;
   const KV = makeKV({ ['token:owner-token']: user });
