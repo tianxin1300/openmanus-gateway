@@ -14633,7 +14633,7 @@ async function handle(request, env, ctx) {
         event: { type: "mcp_request_reconciled", request_id: saved.request_id, status, commit_sha: status === "completed" ? commitSha : "" }
       }).catch(() => null);
       return json({
-        ok: true, found: true, request_id: saved.request_id, status,
+        ok: true, found: true, request_id: saved.request_id, tool, status,
         conclusion: runInfo.conclusion || null, commit_sha: status === "completed" ? commitSha : "",
         run_id: runInfo.run_id || null, run_url: runInfo.run_url || null,
         target_run_id: runInfo.target_run_id || null, target_run_url: runInfo.target_run_url || null,
