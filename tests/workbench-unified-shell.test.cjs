@@ -55,7 +55,7 @@ test("pending changes expose one canonical same-origin preview instead of stale 
 test("shared interface styles are forced to black, white and gray regardless of device theme", () => {
   const css = read("frontend/visual-system.css");
   const components = read("frontend/studio-components.css");
-  assert.match(css, /color-scheme:\\s*dark\\s*!important/);
+  assert.ok(css.includes('color-scheme:dark!important'));
   assert.match(css, /#composer-toolbar button, #composer-toolbar select/);
   assert.match(css, /#om-dev-panel/);
   assert.match(css, /#om-task-panel/);
