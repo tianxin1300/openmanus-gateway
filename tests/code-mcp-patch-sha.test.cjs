@@ -41,7 +41,8 @@ function makeSubject(overrides = {}) {
     codeTaskLoad: async () => ({
       status: "running",
       task_manifest: { version: 1, allowed_paths: [allowedPath] },
-      checkpoint: { version: 1, branch, base_ref: "main", files: { [allowedPath]: { base_blob_sha: blobSha } } }
+      checkpoint: { version: 1, branch, base_ref: "main", files: { [allowedPath]: { base_blob_sha: blobSha } } },
+      ...(overrides.task || {})
     }),
     githubAppAccess: async () => ({
       ok: true, token: "installation-token", installation_id: "123",
@@ -53,8 +54,8 @@ function makeSubject(overrides = {}) {
       if (url.includes("/git/ref/heads/")) return overrides.refResult || { ok: true, data: { object: { sha: headSha } } };
       return overrides.fileResult || { ok: true, data: { sha: blobSha } };
     },
-    codeRunnerCall: async (...args) => { calls.runner.push(args); return { ok: true }; },
-    codeMcpClaimReplay: () => null,
+    codeRunnerCall: async (...args) => { calls.runner.push(args); return overrides.claimResult || { ok: true }; },
+    codeMcpClaimReplay: () => overrides.replayResult || null,
     codeMcpB64url: bytes => Buffer.from(bytes).toString("base64url"),
     fetch: async (url, init) => {
       calls.fetch.push({ url, init });
@@ -83,6 +84,20 @@ function patchArgs(extra = {}) {
       patch_b64: Buffer.from("diff --git a/src/app.js b/src/app.js\\n").toString("base64"),
       allowed_paths_json: JSON.stringify([allowedPath]),
       message: "patch one file",
+      ...extra
+    }
+  };
+}
+
+ 
+function deleteArgs(extra = {}) {
+  return {
+    target_workflow: "workbench-github-write.yml",
+    target_ref: "main",
+    target_inputs: {
+      operation: "delete_file", repo, branch, base_ref: "main", path: allowedPath,
+      expected_head_sha: headSha, expected_blob_sha: blobSha,
+      allowed_paths_json: JSON.stringify([allowedPath]), message: "reject generated file",
       ...extra
     }
   };
@@ -167,4 +182,70 @@ test("MCP-PATCH-SHA-05: patch_file rejects paths outside the task Manifest befor
   assert.equal(result.status, 403);
   assert.match(result.msg, /Manifest.allowed_paths/);
   assert.equal(calls.github.length, 0);
+});
+
+test("MCP-PATCH-SHA-06: internal delete_file dispatch signs live branch HEAD and file Blob SHA", async () => {
+  const { subject, calls } = makeSubject();
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
+    "dispatch_workflow", deleteArgs(), { internalWorkbench: true });
+  assert.equal(result.ok, true);
+  assert.equal(calls.github.length, 2);
+  assert.equal(calls.fetch.length, 1);
+  const request = calls.fetch[0].init;
+  const signedContext = JSON.parse(Buffer.from(request.headers["X-Openmanus-Context"], "base64url").toString("utf8"));
+  const rpc = JSON.parse(request.body);
+  assert.equal(signedContext.expected_head_sha, headSha);
+  assert.equal(signedContext.expected_blob_sha, blobSha);
+  assert.equal(rpc.params.arguments.target_inputs.expected_head_sha, headSha);
+  assert.equal(rpc.params.arguments.target_inputs.expected_blob_sha, blobSha);
+});
+
+test("MCP-PATCH-SHA-07: completed patch_file recheck reuses persisted SHA context without rereading the mutated file", async () => {
+  const args = patchArgs({ expected_head_sha: headSha, expected_blob_sha: blobSha });
+  const requestId = "mcp-" + "c".repeat(48);
+  const { subject, calls } = makeSubject({
+    task: { mcp_request: { request_id: requestId, task_id: taskId, repo, tool: "dispatch_workflow",
+      target_workflow: "workbench-github-write.yml", target_ref: "main", target_inputs: args.target_inputs, status: "running" } },
+    replayResult: { ok: true, status: 200, request_id: requestId, replayed: true,
+      text: JSON.stringify({ status: "completed", conclusion: "success", commit_sha: "f".repeat(40) }) }
+  });
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
+    "dispatch_workflow", args, { internalWorkbench: true, requestId, reconcile: true });
+  assert.equal(result.ok, true);
+  assert.equal(result.replayed, true);
+  assert.equal(calls.github.length, 0);
+  assert.equal(calls.fetch.length, 0);
+});
+
+test("MCP-PATCH-SHA-08: completed delete_file recheck reuses persisted SHA context after the file is gone", async () => {
+  const args = deleteArgs();
+  const requestId = "mcp-" + "c".repeat(48);
+  const { subject, calls } = makeSubject({
+    task: { mcp_request: { request_id: requestId, task_id: taskId, repo, tool: "dispatch_workflow",
+      target_workflow: "workbench-github-write.yml", target_ref: "main", target_inputs: args.target_inputs, status: "running" } },
+    replayResult: { ok: true, status: 200, request_id: requestId, replayed: true,
+      text: JSON.stringify({ status: "completed", conclusion: "success", commit_sha: "f".repeat(40) }) }
+  });
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
+    "dispatch_workflow", args, { internalWorkbench: true, requestId, reconcile: true });
+  assert.equal(result.ok, true);
+  assert.equal(result.replayed, true);
+  assert.equal(calls.github.length, 0);
+  assert.equal(calls.fetch.length, 0);
+});
+
+test("MCP-PATCH-SHA-09: completed update_file recheck reuses persisted SHA context after the file changes", async () => {
+  const args = { repo, path: allowedPath, branch, content: "const safe = true;\\n", message: "write file" };
+  const requestId = "mcp-" + "c".repeat(48);
+  const { subject, calls } = makeSubject({
+    task: { mcp_request: { request_id: requestId, task_id: taskId, repo, tool: "update_file",
+      args, expected_head_sha: headSha, expected_blob_sha: blobSha, status: "running" } },
+    replayResult: { ok: true, status: 200, request_id: requestId, replayed: true, text: "Update committed: " + "f".repeat(40) }
+  });
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
+    "update_file", args, { requestId, reconcile: true });
+  assert.equal(result.ok, true);
+  assert.equal(result.replayed, true);
+  assert.equal(calls.github.length, 0);
+  assert.equal(calls.fetch.length, 0);
 });

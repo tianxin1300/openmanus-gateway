@@ -12,6 +12,12 @@ test("Gateway Workbench reject-file deletion uses the protected delete_file Rela
   assert.ok(start >= 0 && end > start, "reject-file production handler exists");
   const body = worker.slice(start, end);
   assert.match(body, /operation: "delete_file"/);
+  const mcpCallStart = worker.indexOf("async function codeMcpCall(");
+  const mcpCallEnd = worker.indexOf("\\nasync function handle(", mcpCallStart);
+  const mcpCall = worker.slice(mcpCallStart, mcpCallEnd);
+  assert.match(mcpCall, /workbenchOperation === "delete_file"/);
+  assert.match(mcpCall, /reconcileSaved/);
+  assert.match(mcpCall, /expected_blob_sha: expectedBlobSha/);
   assert.match(body, /expected_head_sha: expectedHeadSha/);
   assert.match(body, /expected_blob_sha: String\(staged\.sha\)/);
   assert.match(body, /codeMcpCall\(env, user, repo, taskId, "dispatch_workflow", dispatchArgs,\s*\{\s*internalWorkbench: true, requestId\s*\}\)/);
