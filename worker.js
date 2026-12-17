@@ -533,7 +533,7 @@ async function codeGhApi(env, api, options = {}) {
     }
     const taskId = codeTaskId(env.__codeTaskId) || await codeMcpSyntheticTaskId(user, repoMatch[1], { workflow, ref: body.ref, inputs: body.inputs });
     const dispatched = await codeMcpCall(env, user, repoMatch[1], taskId, "dispatch_workflow", {
-      target_workflow: workflow, target_ref: String(body.inputs.ref || body.ref), target_inputs: body.inputs
+      target_workflow: workflow, target_ref: String(body.ref), target_inputs: body.inputs
     });
     if (!dispatched.ok) return { ok: false, status: dispatched.status || 502, msg: dispatched.msg || dispatched.text || "MCP Relay dispatch 失败", request_id: dispatched.request_id };
     let data = {};
