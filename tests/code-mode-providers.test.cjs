@@ -182,7 +182,7 @@ test('editor delivery: pending work is resumable and deployment state is not ove
 });
 
 test('project isolation: code edits use a temporary branch before merging to the base branch', () => {
-  assert.match(workerSource, /async function codeCreateTempBranch\(env, repo, project, base = "main"\)/);
+  assert.match(workerSource, /async function codeCreateTempBranch\(env, repo, project, base = "main", options = \{\}\)/);
   assert.match(workerSource, /ref: "refs\/heads\/" \+ branch/);
   assert.match(workerSource, /async function codeMergeTempBranch\(env, repo, branch, base, message, expectedBaseSha, expectedHeadSha\)/);
   assert.match(workerSource, /await codeMergeTempBranch\(env, pend\.repo, pend\.branch/);
@@ -329,7 +329,7 @@ test('workbench branch lookup preserves KV records on transient GitHub errors', 
 
 test('project temp branches use readable repo names and decimal timestamps', () => {
   assert.match(workerSource, /return "code\/" \+ tag \+ "-" \+ Date\.now\(\) \+ "-" \+ rand\(8\)/);
-  assert.match(workerSource, /codeCreateTempBranch\(env, proj\.repo, proj\.repo\.split\("\/"\)\.pop\(\), branch\)/);
+  assert.match(workerSource, /codeCreateTempBranch\(env, proj\.repo, proj\.repo\.split\("\/"\)\.pop\(\), branch, \{/);
 });
 
 test('workbench change review exposes per-file patches and guards branch mutations', () => {

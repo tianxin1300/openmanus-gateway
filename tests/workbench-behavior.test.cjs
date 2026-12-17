@@ -56,6 +56,8 @@ function loadFunction(name, deps = {}) {
 
     codeWorkbenchPolicyEvaluate: () => ({ ok: true }), workbenchPolicyDecision: () => ({ ok: true }),
     ...scopedDeps,
+    codeMcpRequestId: scopedDeps.codeMcpRequestId || (async () => "mcp-" + "c".repeat(48)),
+    codeGitRefUrl: scopedDeps.codeGitRefUrl || ((repo, ref) => "https://api.github.com/repos/" + repo + "/git/ref/" + String(ref).split("/").map(encodeURIComponent).join("/")),
     codeMcpCall: async (env, owner, repository, id, name, args, options = {}) => {
       if (name !== "update_file" || typeof scopedDeps.codeUpdateFile !== "function") {
         return { ok: false, status: 501, msg: "unexpected MCP test call" };

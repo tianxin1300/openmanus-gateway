@@ -35,7 +35,7 @@ test('TASK-LINEAGE-03: Workbench branch ownership is bound to task_id', () => {
   assert.match(worker, /task_id 与当前临时分支不匹配，已拒绝保存/);
   assert.match(worker, /task_id 与当前临时分支不匹配，已拒绝审核操作/);
   assert.match(worker, /task_id 与当前临时分支不匹配，已拒绝合并/);
-  assert.match(worker, /task_id: record\.task_id \|\| "", kind: "commit"/);
+  assert.match(worker, /task_id: taskId, kind: "commit"/);
 });
 
 test('TASK-LINEAGE-04: verify/deploy/parallel runs and run index keep task_id distinct from request_id', () => {

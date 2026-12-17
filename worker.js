@@ -13529,7 +13529,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       const fileResult = await codeGhApi(requestEnv, "https://api.github.com" + filePath);
       const liveBlobSha = String(fileResult.data && fileResult.data.sha || "");
       if (!fileResult.ok || !/^[0-9a-f]{40}$/i.test(liveBlobSha)) {
-        return { ok: false, status: fileResult.status || 409, msg: "无法读取 patch_file 当前文件 Blob SHA，已拒绝写入。" };
+        return { ok: false, status: fileResult.status === 404 ? 409 : (fileResult.status || 503), msg: "无法读取 patch_file 当前文件 Blob SHA，已拒绝写入。" };
       }
       expectedBlobSha = liveBlobSha;
       if (expectedBlobSha !== checkpointBlobSha || (workbenchInputs.expected_blob_sha && String(workbenchInputs.expected_blob_sha) !== expectedBlobSha)) {

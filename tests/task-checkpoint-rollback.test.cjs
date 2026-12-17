@@ -184,7 +184,9 @@ test('P2-CHECKPOINT-012: all post-merge history paths preserve checkpoint eviden
   const mergeEnd = worker.indexOf('async function codeWorkbenchBranchMerge(', mergeStart);
   assert.ok(mergeStart >= 0 && mergeEnd > mergeStart);
   const workbenchMerge = worker.slice(mergeStart, mergeEnd);
-  assert.match(workbenchMerge, /try \{ checkpoint = await codeTaskCheckpointSnapshot\(env, user, repo, record\.task_id, files\); \}\s*catch \{ checkpointError = "task_record_read_failed"; \}/);
+  assert.match(workbenchMerge, /taskRecord = taskId \? await codeTaskLoad\(env, user, repo, taskId, \{ strictRead: true \}\) : null/);
+  assert.match(workbenchMerge, /taskRecord\.checkpoint/);
+  assert.doesNotMatch(workbenchMerge, /codeTaskCheckpointSnapshot/);
   assert.match(workbenchMerge, /checkpoint_status: "unavailable"/);
   assert.match(workbenchMerge, /checkpoint_error: checkpointError/);
 

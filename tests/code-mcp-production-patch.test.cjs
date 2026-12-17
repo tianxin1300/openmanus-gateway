@@ -14,7 +14,7 @@ function loadPatchBuilder() {
   const start = worker.indexOf("function codePatchDiffOperations(");
   const end = worker.indexOf("\nfunction codeMcpBase64(", start);
   assert.ok(start >= 0 && end > start, "codeUnifiedPatch must exist in worker.js");
-  const sandbox = {};
+  const sandbox = { TextEncoder };
   vm.runInNewContext(worker.slice(start, end) + "\nglobalThis.codeUnifiedPatch = codeUnifiedPatch;", sandbox);
   return sandbox.codeUnifiedPatch;
 }
@@ -196,8 +196,8 @@ test("patch_file binds checkpoint SHA, compares Gateway live SHA, and forwards c
   const mcp = worker.slice(mcpStart, mcpEnd > mcpStart ? mcpEnd : undefined);
   assert.match(mcp, /checkpointBlobSha = String\(checkpoint\.files && checkpoint\.files\[patchPath\] && checkpoint\.files\[patchPath\]\.base_blob_sha/);
   assert.match(mcp, /expectedBlobSha !== checkpointBlobSha/);
-  assert.match(mcp, /expected_blob_sha: checkpointBlobSha/);
-  assert.match(mcp, /expected_blob_sha: checkpointBlobSha[\s\S]{0,100}allowed_paths_json/);
+  assert.match(mcp, /expected_blob_sha: expectedBlobSha/);
+  assert.match(mcp, /expected_blob_sha: expectedBlobSha[\s\S]{0,100}allowed_paths_json/);
 });
 
 test("Gateway and Actions independently reject direct merge_branch and rollback main writes", () => {
@@ -253,7 +253,7 @@ test("codeMcpCall revalidates create/delete branch operations against the immuta
   const start = worker.indexOf("async function codeMcpCall(");
   const end = worker.indexOf("\nfunction ", start + 10);
   const body = worker.slice(start, end > start ? end : undefined);
-  assert.match(body, /\["create_branch", "delete_branch"\]\.includes\(workbenchOperation\)/);
+  assert.match(body, /\\["create_branch", "delete_branch", "create_pr", "merge_pr"\\]\\.includes\\(workbenchOperation\\)/);
   assert.match(body, /targetBranch !== String\(checkpoint && checkpoint\.branch/);
   assert.match(body, /expectedInputSha !== String\(checkpoint && checkpoint\.base_sha/);
   assert.match(body, /allowed_paths_json: JSON\.stringify\(allowedPaths\)/);

@@ -161,7 +161,7 @@ test('P2-AUTO-010: isolated Worker preview can use its own verified base branch 
   assert.match(project, /const branch = String\(env\.CODE_BASE_BRANCH \|\| "main"\)/);
   assert.ok(project.includes('codeFileTree(env, proj.repo, branch, user)'));
   assert.ok(project.includes('codeProjectOverview(env, proj.repo, branch, tree, codeGetFile, user)'));
-  assert.ok(project.includes('codeCreateTempBranch(env, proj.repo, proj.repo.split("/") .pop(), branch)') || project.includes('codeCreateTempBranch(env, proj.repo, proj.repo.split("/").pop(), branch)'));
+  assert.ok(project.includes('codeCreateTempBranch(env, proj.repo, proj.repo.split("/").pop(), branch, {'));
 });
 
 test('P2-AUTO-011: isolated real Worker E2E provisions and deletes CodeRunnerDO', () => {
