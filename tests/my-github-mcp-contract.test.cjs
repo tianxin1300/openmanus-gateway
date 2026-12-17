@@ -7,6 +7,23 @@ const path = require('node:path');
 const workerPromise = import('../integrations/my-github-mcp/worker.js').then(m => m.default);
 const secret = 'mcp-dispatch-test-secret';
 const requestId = 'mcp-test-req-0001';
+async function workflowContentResponse(url) {
+  const files = {
+    "controlled-workflow-dispatch-relay.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8'),
+    "workbench-github-write.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/workbench-github-write.yml'), 'utf8')
+  };
+  const filename = Object.keys(files).find(name => url.pathname.endsWith('/contents/.github/workflows/' + name));
+  if (!filename) return null;
+  const bytes = new TextEncoder().encode(files[filename]);
+  const prefix = new TextEncoder().encode('blob ' + bytes.length + String.fromCharCode(0));
+  const payload = new Uint8Array(prefix.length + bytes.length);
+  payload.set(prefix); payload.set(bytes, prefix.length);
+  const digest = new Uint8Array(await webcrypto.subtle.digest('SHA-1', payload));
+  const sha = Array.from(digest, value => value.toString(16).padStart(2, '0')).join('');
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return new Response(JSON.stringify({ encoding: 'base64', content: btoa(binary), sha }), { status: 200 });
+}
 const context = {
   aud: 'my-github-mcp',
   iat: Math.floor(Date.now() / 1000),
@@ -110,6 +127,8 @@ test('my-github-mcp update_file uses Installation Token and the original Relay, 
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
     const method = String(init.method || 'GET').toUpperCase();
+    const workflowResponse = await workflowContentResponse(url);
+    if (workflowResponse) return workflowResponse;
     calls.push({ path: url.pathname, method, authorization: new Headers(init.headers || {}).get('Authorization'), body: init.body ? JSON.parse(init.body) : null });
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') {
       return new Response(null, { status: 204 });
@@ -199,6 +218,8 @@ test('my-github-mcp does not report Workbench write success when target job evid
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
     const method = String(init.method || 'GET').toUpperCase();
+    const workflowResponse = await workflowContentResponse(url);
+    if (workflowResponse) return workflowResponse;
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') {
       return new Response(null, { status: 204 });
     }
