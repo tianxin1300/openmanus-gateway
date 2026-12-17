@@ -24,7 +24,7 @@
   var KEY_ON = "om_code_mode", KEY_PROJ = "om_code_project", PROJECTS = [];
   var state = { on: false, project: window.OM_CODE_PROJECT || "聚合体" };
   var panelState = "";   // "" | "pending"（等你点推/不推）| "result"（已出结果，等你关掉）
-  var autoDebugTimer = null;
+  var autoDebugTimer = null, mcpPollTimer = 0, mcpLastNotice = "";
 
   function ls(k, v) {
     try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {}
@@ -687,9 +687,33 @@
   }
 
   /* ---------- 读取待推送的修改 ---------- */
+  function refreshMcpStatus() {
+    if (!state.on || !loggedIn()) { if (mcpPollTimer) clearTimeout(mcpPollTimer); mcpPollTimer = 0; return Promise.resolve(null); }
+    var taskId = String(window.__omActiveTaskId || "");
+    if (!taskId || !state.project) return Promise.resolve(null);
+    return api("/api/code/mcp/status?repo=" + encodeURIComponent(state.project) + "&task_id=" + encodeURIComponent(taskId), { cache: "no-store" })
+      .then(function (r) { return r.json().catch(function () { return { ok: false }; }); })
+      .then(function (j) {
+        if (!j || j.ok !== true || j.found !== true) return null;
+        if (j.status === "running") {
+          if (!mcpPollTimer) mcpPollTimer = setTimeout(function () { mcpPollTimer = 0; refreshMcpStatus(); }, 2500);
+          return j;
+        }
+        if (mcpPollTimer) clearTimeout(mcpPollTimer); mcpPollTimer = 0;
+        var noticeKey = String(j.request_id || "") + ":" + String(j.status || "") + ":" + String(j.commit_sha || "");
+        if (noticeKey !== mcpLastNotice) {
+          mcpLastNotice = noticeKey;
+          if (j.status === "completed") toast("patch_file Relay 已完成 · commit " + String(j.commit_sha || "").slice(0, 12) + (j.needs_resume ? "；原多文件请求的后续阶段尚未自动恢复。" : ""));
+          else toast("patch_file Relay 失败：" + String(j.message || "未取得成功证据"));
+        }
+        return j;
+      })
+      .catch(function () { return null; });
+  }
   function check() {
     if (!state.on || !loggedIn()) return;
     refreshPending(true);
+    refreshMcpStatus();
   }
 
   function init() { mountToggle(); var ready = loadProjects(); if (typeof document.getElementById === "function") { bothButton = document.getElementById("om-both-start"); bothStatusNode = document.getElementById("om-both-status"); if (bothStatusNode) refreshBothStatus(true); } Promise.resolve(ready).then(function () { if (state.on && PROJECTS.length) setTimeout(check, 800); }); }
