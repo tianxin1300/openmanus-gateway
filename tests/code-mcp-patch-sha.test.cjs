@@ -272,6 +272,7 @@ test("MCP-PATCH-SHA-12: running update_file retries reuse original SHA context i
   const priorContext = { branch, base_ref: "main", allowed_paths: [allowedPath], expected_head_sha: priorHead,
     expected_blob_sha: priorBlob, confirmed: false, internal_workbench: false };
   const { subject, calls } = makeSubject({
+    fileResult: { ok: true, data: { sha: "9".repeat(40) } },
     claimResult: { ok: true, duplicate: true, runner: { status: "running", tool: "update_file",
       dispatch_args: priorArgs, dispatch_context: priorContext } },
     replayResult: { ok: true, status: 202, pending: true, request_id: "mcp-" + "c".repeat(48) }
