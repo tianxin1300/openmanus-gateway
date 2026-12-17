@@ -100,9 +100,9 @@ function workflowRunCorrelationValid(source) {
   const jobs = tail.search(/^jobs:/m);
   const end = [permissions, jobs].filter(value => value >= 0).sort((a, b) => a - b)[0];
   const dispatch = end >= 0 ? tail.slice(0, end) : tail;
-  const hasInput = /^\s{4}request_id:\s*$/m.test(dispatch);
-  const runName = (String(source || "").match(/^run-name:\s*(.+)$/m) || [])[1] || "";
-  return hasInput && /(?:inputs|github\.event\.inputs)\.request_id/.test(runName);
+  const hasInput = /^\s{4,}request_id:\s*$/m.test(dispatch);
+  const hasRunName = /^run-name:[^\n]*request_id/m.test(String(source || ""));
+  return hasInput && hasRunName;
 }
 async function assertDispatchContracts(token, repo, targetWorkflow) {
   const relay = await workflowSource(token, repo, RELAY);
