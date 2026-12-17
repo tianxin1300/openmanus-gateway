@@ -12955,7 +12955,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       return { ok: false, status: 409, confirmation_required: true, msg: "合并或回滚 main 必须先完成当前任务的明确确认。" };
     }
   }
-  let expectedHeadSha = "", expectedBlobSha = "", staleExpectedBlob = false;
+  let expectedHeadSha = "", expectedBlobSha = "", expectedBranchSha = "", staleExpectedBlob = false;
   const workbenchInputs = name === "dispatch_workflow" && args.target_workflow === "workbench-github-write.yml"
     ? (args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : null)
     : null;
@@ -13011,6 +13011,33 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     expectedHeadSha = baseSha;
     if (workbenchInputs.expected_head_sha && String(workbenchInputs.expected_head_sha) !== expectedHeadSha) return { ok: false, status: 409, msg: "create_branch expected_head_sha 与任务基线不一致。" };
     args = { ...args, target_inputs: { ...workbenchInputs, expected_head_sha: expectedHeadSha, allowed_paths_json: JSON.stringify(allowedPaths) } };
+  } else if (workbenchInputs && workbenchOperation === "merge_branch") {
+    const baseRefName = String(workbenchInputs.base_ref || "main");
+    let suppliedAllowedPaths = [];
+    try { suppliedAllowedPaths = JSON.parse(String(workbenchInputs.allowed_paths_json || "[]")); } catch {}
+    if (options.internalWorkbench !== true || options.confirmed !== true || workbenchInputs.repo !== scope ||
+        workbenchInputs.branch !== branch || branch !== String(checkpoint && checkpoint.branch || "") ||
+        baseRefName !== "main" || String(checkpoint && checkpoint.base_ref || "main") !== "main" ||
+        !Array.isArray(suppliedAllowedPaths) ||
+        JSON.stringify([...suppliedAllowedPaths].sort()) !== JSON.stringify([...allowedPaths].sort())) {
+      return { ok: false, status: 403, msg: "merge_branch 必须绑定当前任务临时分支、main、Manifest.allowed_paths 和明确确认。" };
+    }
+    const baseResult = await codeGhApi(requestEnv, codeGitRefUrl(scope, "heads/main"));
+    const branchResult = await codeGhApi(requestEnv, codeGitRefUrl(scope, "heads/" + branch));
+    const liveBaseSha = String(baseResult.data && baseResult.data.object && baseResult.data.object.sha || "");
+    const liveBranchSha = String(branchResult.data && branchResult.data.object && branchResult.data.object.sha || "");
+    if (!baseResult.ok || !branchResult.ok || !/^[0-9a-f]{40}$/i.test(liveBaseSha) || !/^[0-9a-f]{40}$/i.test(liveBranchSha)) {
+      return { ok: false, status: 503, msg: "merge_branch 无法读取 main/任务分支实时 SHA。" };
+    }
+    if (workbenchInputs.expected_head_sha && String(workbenchInputs.expected_head_sha) !== liveBaseSha) {
+      return { ok: false, status: 409, msg: "main SHA 已变化，必须重新审核后才能合并。" };
+    }
+    if (workbenchInputs.expected_branch_sha && String(workbenchInputs.expected_branch_sha) !== liveBranchSha) {
+      return { ok: false, status: 409, msg: "任务分支 SHA 已变化，必须重新审核后才能合并。" };
+    }
+    expectedHeadSha = liveBaseSha; expectedBranchSha = liveBranchSha;
+    args = { ...args, target_inputs: { ...workbenchInputs, expected_head_sha: expectedHeadSha,
+      expected_branch_sha: expectedBranchSha, allowed_paths_json: JSON.stringify(allowedPaths) } };
   } else if (name === "update_file") {
     const branchPath = "/repos/" + scope + "/git/ref/heads/" + branch.split("/").map(encodeURIComponent).join("/");
     const refResult = await codeGhApi(requestEnv, "https://api.github.com" + branchPath);
@@ -13035,6 +13062,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     allowed_paths: allowedPaths,
     expected_head_sha: expectedHeadSha,
     expected_blob_sha: expectedBlobSha,
+    expected_branch_sha: expectedBranchSha,
     confirmed: options.confirmed === true,
     internal_workbench: options.internalWorkbench === true
   };
@@ -13044,7 +13072,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, ref: branch, tool: name,
       dispatch_args: args,
       dispatch_context: { branch, base_ref: context.base_ref, allowed_paths: allowedPaths, expected_head_sha: expectedHeadSha,
-        expected_blob_sha: expectedBlobSha, confirmed: context.confirmed, internal_workbench: context.internal_workbench }
+        expected_blob_sha: expectedBlobSha, expected_branch_sha: expectedBranchSha, confirmed: context.confirmed, internal_workbench: context.internal_workbench }
     }).catch(() => null);
     if (!claim || claim.ok !== true) return { ok: false, status: 503, msg: claim && claim.msg || "MCP 幂等 Durable Object 不可用，拒绝无锁 dispatch。" };
     const replay = codeMcpClaimReplay(claim, requestId);
@@ -13056,9 +13084,10 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       branch = String(priorContext.branch || branch);
       expectedHeadSha = String(priorContext.expected_head_sha || "");
       expectedBlobSha = String(priorContext.expected_blob_sha || "");
+      expectedBranchSha = String(priorContext.expected_branch_sha || "");
       context = { ...context, branch, base_ref: String(priorContext.base_ref || "main"),
         allowed_paths: Array.isArray(priorContext.allowed_paths) ? priorContext.allowed_paths : allowedPaths,
-        expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha,
+        expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha, expected_branch_sha: expectedBranchSha,
         confirmed: priorContext.confirmed === true, internal_workbench: priorContext.internal_workbench === true };
     } else if (replay) return replay;
     else if (staleExpectedBlob) {
@@ -13116,7 +13145,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       target_run_id: runInfo.target_run_id || "", target_run_url: runInfo.target_run_url || "",
       dispatch_args: terminalSuccess || terminalFailure ? null : args,
       dispatch_context: terminalSuccess || terminalFailure ? null : { branch: context.branch, base_ref: context.base_ref, allowed_paths: context.allowed_paths,
-        expected_head_sha: context.expected_head_sha, expected_blob_sha: context.expected_blob_sha,
+        expected_head_sha: context.expected_head_sha, expected_blob_sha: context.expected_blob_sha, expected_branch_sha: context.expected_branch_sha,
         confirmed: context.confirmed, internal_workbench: context.internal_workbench },
       text: text.slice(0, 12000)
     }).catch(() => null);
