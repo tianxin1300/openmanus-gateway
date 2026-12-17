@@ -16,6 +16,7 @@ test('one shared fixed-dark token system owns chat and Workbench surfaces',()=>{
  assert.match(visual,/--om-surface:\s*#18181b/);
  assert.match(visual,/--om-ink:\s*#f4f4f5/);
  assert.match(visual,/--om-muted:\s*#a1a1aa/);
+ assert.match(visual,/--om-focus:\s*var\(--om-muted\)/,'keyboard focus must use a declared canonical token');
  assert.match(visual,/--agg-canvas:\s*var\(--om-bg\)/);
  assert.match(visual,/#auth-card[\s\S]*?background:\s*var\(--om-surface\)\s*!important/);
  assert.match(visual,/#wb-right[\s\S]*?background:\s*var\(--om-surface\)\s*!important/);
