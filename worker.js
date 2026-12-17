@@ -4521,6 +4521,11 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     if (!completedPatch) {
       await codeTaskRecord(env, user, scopeRepo, taskId, {
         status: "running", stage: "patch_file_pending", branch: temp.branch, mcp_request_id: requestId,
+        mcp_request: {
+          request_id: requestId, task_id: taskId, repo: proj.repo, tool: "dispatch_workflow",
+          target_workflow: "workbench-github-write.yml", target_ref: "main",
+          target_inputs: dispatchArgs.target_inputs, status: "running"
+        },
         event: { type: "patch_file_pending", request_id: requestId, path, relay_run_id: lastPatch && lastPatch.run_id || "", target_run_id: lastPatch && lastPatch.target_run_id || "" }
       }).catch(() => null);
       return {
@@ -12984,7 +12989,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   if (!context.installation_id) return { ok: false, status: 503, msg: "当前用户 Installation ID 不可用，已拒绝 MCP 转发。" };
   if (name !== "get_file") {
     const claim = await codeRunnerCall(env, principal, requestId, "mcp-claim", {
-      kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, ref: branch, tool: name
+      kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, ref: branch, task_id: taskId, tool: name
     }).catch(() => null);
     if (!claim || claim.ok !== true) return { ok: false, status: 503, msg: claim && claim.msg || "MCP 幂等 Durable Object 不可用，拒绝无锁 dispatch。" };
     const replay = codeMcpClaimReplay(claim, requestId, options);
@@ -13009,7 +13014,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     });
   } catch {
     if (name !== "get_file") {
-      await codeRunnerCall(env, principal, requestId, "update", { kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, tool: name, status: "failed", error: "mcp_transport_failed" }).catch(() => null);
+      await codeRunnerCall(env, principal, requestId, "update", { kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId, tool: name, status: "failed", error: "mcp_transport_failed" }).catch(() => null);
       await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
     }
     return { ok: false, status: 502, msg: "独立 MCP 服务不可达或签名转发失败；没有报告执行成功。" };
@@ -14540,6 +14545,63 @@ async function handle(request, env, ctx) {
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeBothStatus(env, user);
       return json(r, r.ok ? 200 : (r.status || 400));
+    }
+
+    if (path === "/api/code/mcp/status" && request.method === "GET") {
+      const user = await userFromReq(request, env, url, "");
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const repo = String(url.searchParams.get("repo") || "").trim().toLowerCase();
+      const taskId = codeTaskId(url.searchParams.get("task_id"));
+      if (!repo || !taskId) return json({ ok: false, msg: "缺少 repo 或 task_id" }, 400);
+      const ownerGuard = codeOwnerGuard(env, user, "回查 Workbench patch_file 请求");
+      if (ownerGuard) return json({ ok: false, msg: ownerGuard }, 403);
+      const access = await codeRepoReadAccess(env, user, repo);
+      if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
+      let task;
+      try { task = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
+      catch { return json({ ok: false, msg: "读取 patch_file 任务状态失败，拒绝按不存在处理。" }, 503); }
+      const saved = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
+      if (!saved || saved.task_id !== taskId || String(saved.repo || "").toLowerCase() !== repo ||
+          saved.tool !== "dispatch_workflow" || saved.target_workflow !== "workbench-github-write.yml" ||
+          !/^mcp-[0-9a-f]{48}$/.test(String(saved.request_id || ""))) {
+        return json({ ok: true, found: false });
+      }
+      const manifest = task.task_manifest ? codeTaskManifestNormalize(task.task_manifest) : null;
+      const checkpoint = task.checkpoint && task.checkpoint.version === 1 ? task.checkpoint : null;
+      const inputs = saved.target_inputs && typeof saved.target_inputs === "object" ? saved.target_inputs : null;
+      const patchPath = String(inputs && inputs.path || "");
+      if (!manifest || !checkpoint || checkpoint.branch !== String(inputs && inputs.branch || "") ||
+          inputs.repo !== repo || inputs.operation !== "patch_file" ||
+          !manifest.allowed_paths.includes(patchPath) || !checkpoint.files ||
+          !Object.prototype.hasOwnProperty.call(checkpoint.files, patchPath)) {
+        return json({ ok: false, msg: "持久化 patch_file 请求与任务 Manifest/检查点不一致，已拒绝回查。" }, 403);
+      }
+      const dispatched = await codeMcpCall(env, user, repo, taskId, "dispatch_workflow", {
+        target_workflow: saved.target_workflow, target_ref: saved.target_ref || "main", target_inputs: inputs
+      }, { internalWorkbench: true, requestId: saved.request_id, reconcile: true });
+      if (!dispatched.ok) return json({ ok: false, request_id: saved.request_id, msg: dispatched.msg || "patch_file 回查失败" }, dispatched.status || 502);
+      let info = null;
+      try { info = JSON.parse(String(dispatched.text || "{}").split("\n")[0] || "{}"); } catch {}
+      if (!info || typeof info !== "object") return json({ ok: false, request_id: saved.request_id, msg: "Relay 回查未返回可解析状态。" }, 502);
+      const commitSha = String(info.commit_sha || "");
+      const status = info.status === "completed"
+        ? (info.conclusion === "success" && /^[0-9a-f]{40}$/i.test(commitSha) ? "completed" : "failed")
+        : "running";
+      await codeTaskRecord(env, user, repo, taskId, {
+        status: "running", stage: status === "running" ? "patch_file_pending" : "patch_file_" + status,
+        mcp_request: { ...saved, status, commit_sha: status === "completed" ? commitSha : "", relay_run_id: info.run_id || "", target_run_id: info.target_run_id || "", checked_at: new Date().toISOString() },
+        event: { type: "patch_file_reconciled", request_id: saved.request_id, status, commit_sha: status === "completed" ? commitSha : "" }
+      }).catch(() => null);
+      return json({
+        ok: true, found: true, request_id: saved.request_id, status,
+        conclusion: info.conclusion || null, commit_sha: status === "completed" ? commitSha : "",
+        run_id: info.run_id || null, run_url: info.run_url || null,
+        target_run_id: info.target_run_id || null, target_run_url: info.target_run_url || null,
+        needs_resume: status === "completed",
+        message: status === "completed"
+          ? "patch_file 已完成并取得 commit SHA；若原多文件请求在 pending 时提前返回，剩余文件阶段尚未自动恢复。"
+          : status === "failed" ? "patch_file 已终止但缺少成功证据或目标 Job 失败。" : "patch_file 仍在运行；可以安全重复回查同一 request_id。"
+      });
     }
 
     // ---- v105：代码助手的预览面板接口（全部要登录）----
