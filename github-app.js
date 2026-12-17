@@ -528,7 +528,6 @@ function relayWorkflowContractValid(encodedContent) {
     /github\.event\.comment\.author_association/,
     /startsWith\(github\.event\.comment\.body,\s*['"]\/dispatch\s+['"]\)/,
     /(?:^|\n)permissions:\s*\n\s+actions:\s*write(?:\s|$)/,
-    /(?:^|\n)\s+contents:\s*read(?:\s|$)/,
     /workbench-github-write\.yml/,
     /SKIP_DUPLICATE_REQUEST_ID/,
     /RELAY_ACTIONS_TOKEN:/,
