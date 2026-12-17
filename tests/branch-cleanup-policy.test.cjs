@@ -131,19 +131,19 @@ test('integrated branches are safe cleanup candidates only when their history is
 
 
 test('cleanup runs automatically after merged PRs and successful production deploys, plus a weekly sweep', () => {
-  assert.match(cleanupWorkflow, /pull_request:[\\s\\S]*?branches: \\[main\\][\\s\\S]*?types: \\[closed\\]/);
-  assert.match(cleanupWorkflow, /workflow_run:[\\s\\S]*?workflows: \\["deploy-project", "deploy-worker"\\][\\s\\S]*?types: \\[completed\\]/);
-  assert.match(cleanupWorkflow, /schedule:[\\s\\S]*?cron: "23 4 \\* \\* 1"/);
-  assert.match(cleanupWorkflow, /eventPayload\\.pull_request\\?\\.merged === true/);
-  assert.match(cleanupWorkflow, /eventPayload\\.workflow_run\\?\\.conclusion === "success"/);
-  assert.match(cleanupWorkflow, /allowedDeployWorkflows\\.has\\(eventPayload\\.workflow_run\\?\\.name\\)/);
+  assert.match(cleanupWorkflow, /pull_request:[\s\S]*?branches: \[main\][\s\S]*?types: \[closed\]/);
+  assert.match(cleanupWorkflow, /workflow_run:[\s\S]*?workflows: \["deploy-project", "deploy-worker"\][\s\S]*?types: \[completed\]/);
+  assert.match(cleanupWorkflow, /schedule:[\s\S]*?cron: "23 4 \* \* 1"/);
+  assert.match(cleanupWorkflow, /eventPayload\.pull_request\?\.merged === true/);
+  assert.match(cleanupWorkflow, /eventPayload\.workflow_run\?\.conclusion === "success"/);
+  assert.match(cleanupWorkflow, /allowedDeployWorkflows\.has\(eventPayload\.workflow_run\?\.name\)/);
   assert.match(cleanupWorkflow, /mode === "automatic"/);
-  assert.match(cleanupWorkflow, /CLEANUP_MODE: \\$\\{\\{ github\\.event_name ===?[^\\n]*automatic/);
+  assert.match(cleanupWorkflow, /CLEANUP_MODE: \$\{\{ github\.event_name ===?[^\n]*automatic/);
 });
 
 test('automated cleanup keeps immediate merge cleanup separate from aged scheduled/deploy sweeps', () => {
-  assert.match(cleanupWorkflow, /github\\.event_name == 'pull_request' && '0' \\|\\| '30'/);
+  assert.match(cleanupWorkflow, /github\.event_name == 'pull_request' && '0' \|\| '30'/);
   assert.match(cleanupWorkflow, /branchCommitDate <= cutoff/);
-  assert.match(cleanupWorkflow, /referencesOpenPullRequest\\(openPRs, repository, name\\)/);
-  assert.match(cleanupWorkflow, /latest\\.data\\.commit\\.sha !== item\\.sha/);
+  assert.match(cleanupWorkflow, /referencesOpenPullRequest\(openPRs, repository, name\)/);
+  assert.match(cleanupWorkflow, /latest\.data\.commit\.sha !== item\.sha/);
 });
