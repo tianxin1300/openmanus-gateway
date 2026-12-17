@@ -110,7 +110,7 @@ test('my-github-mcp update_file uses Installation Token and the original Relay, 
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
     const method = String(init.method || 'GET').toUpperCase();
-    calls.push({ path: url.pathname, method, authorization: new Headers(init.headers || {}).get('Authorization') });
+    calls.push({ path: url.pathname, method, authorization: new Headers(init.headers || {}).get('Authorization'), body: init.body ? JSON.parse(init.body) : null });
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') {
       return new Response(null, { status: 204 });
     }
@@ -150,6 +150,8 @@ test('my-github-mcp update_file uses Installation Token and the original Relay, 
     assert.match(payload.result.content[2].text, /"jobs_available":true/);
     assert.match(payload.result.content[2].text, /"relay_jobs_available":false/);
     assert.equal(calls.filter(call => call.path.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && call.method === 'POST').length, 1);
+    const relayDispatch = calls.find(call => call.path.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && call.method === 'POST');
+    assert.equal(relayDispatch.body.inputs.request_id, requestId, 'Relay and target must share the signed request_id');
     assert.ok(calls.every(call => call.authorization === 'Bearer installation-token-a'));
     assert.equal(calls.some(call => call.path.includes('/contents/') && call.method === 'PUT'), false);
   } finally {
@@ -233,4 +235,15 @@ test('my-github-mcp does not report Workbench write success when target job evid
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+test('Workbench write workflows reject public PR-comment and direct human dispatch paths', () => {
+  const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
+  const write = fs.readFileSync(path.join(__dirname, '../.github/workflows/workbench-github-write.yml'), 'utf8');
+  assert.match(relay, /TRIGGER_ACTOR:\s*\$\{\{\s*github\.actor\s*\}\}/);
+  assert.match(relay, /EVENT_NAME.*workflow_dispatch/);
+  assert.match(relay, /Workbench writes cannot be dispatched through the public PR comment relay/);
+  assert.match(relay, /mcp-\[0-9a-f\]\{48\}/);
+  assert.match(write, /TRIGGER_ACTOR:\s*\$\{\{\s*github\.actor\s*\}\}/);
+  assert.match(write, /v\["TRIGGER_ACTOR"\] != "github-actions\[bot\]"/);
+  assert.match(write, /mcp-\[0-9a-f\]\{48\}/);
 });
