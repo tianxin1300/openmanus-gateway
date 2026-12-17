@@ -53,6 +53,17 @@ function loadFunction(name, deps = {}) {
     codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target),
     codeTaskCheckpointSnapshot: async () => null,
     codeDeliveryEvidenceNormalize: value => value,
+    codeMcpCall: async (env, owner, repository, id, name, args, options = {}) => {
+      if (name !== "update_file" || typeof scopedDeps.codeUpdateFile !== "function") {
+        return { ok: false, status: 501, msg: "unexpected MCP test call" };
+      }
+      const saved = await scopedDeps.codeUpdateFile(env, repository, args.path, args.content, args.message, args.branch, options.expectedBlobSha);
+      return {
+        ok: !!saved.ok, status: saved.status || 200,
+        text: saved.ok ? "Update committed: " + headSha : String(saved.msg || "MCP update failed"),
+        request_id: "mcp-review-test-0001"
+      };
+    },
     codeWorkbenchPolicyEvaluate: () => ({ ok: true }), workbenchPolicyDecision: () => ({ ok: true }),
     ...scopedDeps
   };
