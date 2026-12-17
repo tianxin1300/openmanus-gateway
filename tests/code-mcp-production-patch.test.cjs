@@ -220,7 +220,8 @@ test("Gateway and Actions independently reject direct merge_branch and rollback 
   const body = worker.slice(start, end > start ? end : undefined);
   assert.match(body, /\["merge_branch", "rollback"\]\.includes\(operation\)[\s\S]{0,220}direct_main_write_denied/);
   const workflow = fs.readFileSync(path.resolve(__dirname, "../.github/workflows/workbench-github-write.yml"), "utf8");
-  assert.match(workflow, /if v\["OPERATION"\] in \{"merge_branch", "rollback"\}:[\s\S]{0,160}Direct main mutation/);
+  const validator = fs.readFileSync(path.resolve(__dirname, "../scripts/workbench-github-write-validate.py"), "utf8");
+  assert.match(validator, /if v\["OPERATION"\] in \{"merge_branch", "rollback"\}:[\s\S]{0,160}Direct main mutation/);
   assert.match(workflow, /merge_branch\)[\s\S]{0,180}Direct merge_branch is forbidden/);
   assert.match(workflow, /rollback\)[\s\S]{0,180}Direct rollback is forbidden/);
   assert.doesNotMatch(workflow, /git push origin HEAD:refs\/heads\/main/);
@@ -240,9 +241,10 @@ test("legacy merge and rollback helpers cannot mutate main outside the MCP workf
 test("Relay and Actions require and independently compare expected_blob_sha for patch_file", () => {
   const relay = fs.readFileSync(path.resolve(__dirname, "../.github/workflows/controlled-workflow-dispatch-relay.yml"), "utf8");
   const action = fs.readFileSync(path.resolve(__dirname, "../.github/workflows/workbench-github-write.yml"), "utf8");
+  const validator = fs.readFileSync(path.resolve(__dirname, "../scripts/workbench-github-write-validate.py"), "utf8");
   assert.match(relay, /"patch_file"/);
   assert.match(relay, /patch_file requires bounded patch_b64 and expected_blob_sha/);
-  assert.match(action, /patch_file requires bounded patch_b64 and expected_blob_sha/);
+  assert.match(validator, /patch_file requires bounded patch_b64 and expected_blob_sha/);
   assert.match(action, /ACTUAL_BLOB=.*git rev-parse/);
   assert.match(action, /test "\$ACTUAL_BLOB" = "\$EXPECTED_BLOB_SHA"/);
 });
