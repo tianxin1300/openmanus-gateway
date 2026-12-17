@@ -83,6 +83,7 @@ jobs:
         id: validate
         env:
           REQUEST_ID: ${{ inputs.request_id }}
+          TRIGGER_ACTOR: ${{ github.actor }}
           OPERATION: ${{ inputs.operation }}
           REPOSITORY: ${{ inputs.repo }}
           CURRENT_REPOSITORY: ${{ github.repository }}
@@ -104,6 +105,10 @@ jobs:
           v = os.environ
           if v["REPOSITORY"] != v["CURRENT_REPOSITORY"] or v["REPOSITORY"] != "tianxin1300/openmanus-gateway":
               raise SystemExit("Repository is outside the Relay's fixed write scope")
+          if v["TRIGGER_ACTOR"] != "github-actions[bot]":
+              raise SystemExit("Workbench writes must be dispatched by the Gateway Actions bot")
+          if not re.fullmatch(r"mcp-[0-9a-f]{48}", v["REQUEST_ID"]):
+              raise SystemExit("Workbench writes require a Gateway-generated MCP request_id")
           if not re.fullmatch(r"[A-Za-z0-9._:-]{8,160}", v["REQUEST_ID"]):
               raise SystemExit("Invalid request_id")
           if v["OPERATION"] not in {"create_branch", "update_file", "delete_file", "merge_branch", "rollback"}:
