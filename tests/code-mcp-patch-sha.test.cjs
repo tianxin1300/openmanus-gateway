@@ -249,3 +249,14 @@ test("MCP-PATCH-SHA-09: completed update_file recheck reuses persisted SHA conte
   assert.equal(calls.github.length, 0);
   assert.equal(calls.fetch.length, 0);
 });
+
+test("MCP-PATCH-SHA-10: changing live branch and Blob SHA does not create a second idempotency key for the same patch", async () => {
+  const sandbox = { crypto: webcrypto, TextEncoder };
+  vm.runInNewContext(sourceFor("codeMcpCanonicalJson") + "\\n" + sourceFor("codeMcpRequestId") +
+    "\\nglobalThis.makeId = codeMcpRequestId;", sandbox);
+  const first = patchArgs({ expected_head_sha: "1".repeat(40), expected_blob_sha: "2".repeat(40) });
+  const second = patchArgs({ expected_head_sha: "3".repeat(40), expected_blob_sha: "4".repeat(40) });
+  const firstId = await sandbox.makeId(user, taskId, "dispatch_workflow", first);
+  const secondId = await sandbox.makeId(user, taskId, "dispatch_workflow", second);
+  assert.equal(firstId, secondId);
+});
