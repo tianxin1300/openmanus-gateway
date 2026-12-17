@@ -13642,6 +13642,19 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     if (!claim || claim.ok !== true) return { ok: false, status: 503, msg: claim && claim.msg || "MCP 幂等 Durable Object 不可用，拒绝无锁 dispatch。" };
     const replay = codeMcpClaimReplay(claim, requestId, options);
     if (replay) return replay;
+    if (name === "dispatch_workflow") {
+      const initialRunner = await codeRunnerCall(env, principal, requestId, "update", {
+        kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId,
+        tool: name, target_workflow: String(args.target_workflow || ""),
+        target_ref: String(args.target_ref || ""), ref: branch, dispatch_ref: "main",
+        status: "queued", target_run_pending: true, target_run_id: "", relay_run_id: "",
+        head_sha: "", jobs: [], artifacts: [], created_at: new Date().toISOString()
+      }).catch(() => null);
+      if (!initialRunner || initialRunner.ok !== true) {
+        await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
+        return { ok: false, status: 503, msg: "Target Run 监控记录无法持久化；拒绝无关联记录 dispatch。" };
+      }
+    }
   }
   const payload = codeMcpB64url(new TextEncoder().encode(JSON.stringify(context)));
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.MCP_DISPATCH_TOKEN), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
