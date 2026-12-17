@@ -35,6 +35,16 @@ on:
         required: false
         default: ""
         type: string
+      patch_b64:
+        description: Single-file unified diff encoded as base64 (patch only)
+        required: false
+        default: ""
+        type: string
+      expected_branch_sha:
+        description: Required branch head SHA for merge optimistic locking
+        required: false
+        default: ""
+        type: string
       message:
         description: Commit message
         required: false
@@ -91,8 +101,10 @@ jobs:
           BASE_REF: ${{ inputs.base_ref }}
           PATH_VALUE: ${{ inputs.path }}
           CONTENT_B64: ${{ inputs.content_b64 }}
+          PATCH_B64: ${{ inputs.patch_b64 }}
           MESSAGE: ${{ inputs.message }}
           EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
+          EXPECTED_BRANCH_SHA: ${{ inputs.expected_branch_sha }}
           EXPECTED_BLOB_SHA: ${{ inputs.expected_blob_sha }}
           COMMIT_SHA: ${{ inputs.commit_sha }}
           CONFIRM_MAIN_WRITE: ${{ inputs.confirm_main_write }}
@@ -111,7 +123,7 @@ jobs:
               raise SystemExit("Workbench writes require a Gateway-generated MCP request_id")
           if not re.fullmatch(r"[A-Za-z0-9._:-]{8,160}", v["REQUEST_ID"]):
               raise SystemExit("Invalid request_id")
-          if v["OPERATION"] not in {"create_branch", "update_file", "delete_file", "merge_branch", "rollback"}:
+          if v["OPERATION"] not in {"create_branch", "update_file", "patch_file", "delete_file", "delete_branch", "merge_branch", "rollback"}:
               raise SystemExit("Unsupported Workbench operation")
           if not re.fullmatch(r"[0-9a-f]{40}", v["EXPECTED_HEAD_SHA"]):
               raise SystemExit("expected_head_sha must be a full commit SHA")
@@ -129,7 +141,7 @@ jobs:
               raise SystemExit("allowed_paths_json must be a bounded string array")
           protected = re.compile(r"(^|/)\.git(/|$)|(^|/)\.env($|[./])|(^|/)(secrets?|credentials?|private|certs?|keys?|tokens?)(/|$)|\.(pem|p12|pfx|key|keystore|jks)$", re.I)
           path = v["PATH_VALUE"]
-          if v["OPERATION"] in {"update_file", "delete_file"}:
+          if v["OPERATION"] in {"update_file", "patch_file", "delete_file"}:
               if not path or path.startswith("/") or len(path) > 500 or any(x in {"", ".", ".."} for x in path.split("/")) or protected.search(path):
                   raise SystemExit("Invalid or protected file path")
               if path not in allowed:
@@ -143,6 +155,19 @@ jobs:
                   raise SystemExit("content_b64 must encode valid UTF-8 text")
               if v["EXPECTED_BLOB_SHA"] and not re.fullmatch(r"[0-9a-f]{40}", v["EXPECTED_BLOB_SHA"]):
                   raise SystemExit("Invalid expected_blob_sha")
+          if v["OPERATION"] == "patch_file":
+              if len(v["PATCH_B64"]) > 50000 or not re.fullmatch(r"[0-9a-f]{40}", v["EXPECTED_BLOB_SHA"]):
+                  raise SystemExit("patch_file requires bounded patch_b64 and expected_blob_sha")
+              try:
+                  patch_text = base64.b64decode(v["PATCH_B64"], validate=True).decode("utf-8")
+              except Exception:
+                  raise SystemExit("patch_b64 must encode a UTF-8 unified diff")
+              if f"--- a/{path}" not in patch_text or f"+++ b/{path}" not in patch_text:
+                  raise SystemExit("patch_file diff must target exactly the allowed path")
+          if v["OPERATION"] == "delete_branch" and not re.fullmatch(r"[0-9a-f]{40}", v["EXPECTED_HEAD_SHA"]):
+              raise SystemExit("delete_branch requires expected_head_sha")
+          if v["OPERATION"] == "merge_branch" and not re.fullmatch(r"[0-9a-f]{40}", v["EXPECTED_BRANCH_SHA"]):
+              raise SystemExit("merge_branch requires expected_branch_sha")
           if v["OPERATION"] == "delete_file" and not re.fullmatch(r"[0-9a-f]{40}", v["EXPECTED_BLOB_SHA"]):
               raise SystemExit("delete_file requires expected_blob_sha")
           if v["OPERATION"] in {"merge_branch", "rollback"}:
@@ -171,8 +196,10 @@ jobs:
           BASE_REF: ${{ inputs.base_ref }}
           PATH_VALUE: ${{ inputs.path }}
           CONTENT_B64: ${{ inputs.content_b64 }}
+          PATCH_B64: ${{ inputs.patch_b64 }}
           MESSAGE: ${{ inputs.message }}
           EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
+          EXPECTED_BRANCH_SHA: ${{ inputs.expected_branch_sha }}
           EXPECTED_BLOB_SHA: ${{ inputs.expected_blob_sha }}
           COMMIT_SHA: ${{ inputs.commit_sha }}
           CONFIRM_MAIN_WRITE: ${{ inputs.confirm_main_write }}
@@ -194,11 +221,14 @@ jobs:
                 echo "Branch already exists; refusing to recreate it."
                 exit 1
               fi
+              git fetch origin "$BASE_REF"
+              ACTUAL_BASE="$(git rev-parse "refs/remotes/origin/$BASE_REF")"
+              test "$ACTUAL_BASE" = "$EXPECTED_HEAD_SHA" || { echo "Base ref changed; refusing stale branch creation."; exit 1; }
               git cat-file -e "$EXPECTED_HEAD_SHA^{commit}"
               git push origin "$EXPECTED_HEAD_SHA:refs/heads/$BRANCH"
               RESULT_SHA="$EXPECTED_HEAD_SHA"
               ;;
-            update_file|delete_file)
+            update_file|patch_file|delete_file)
               git fetch origin "$BRANCH"
               git checkout --detach "refs/remotes/origin/$BRANCH"
               ACTUAL_HEAD="$(git rev-parse HEAD)"
@@ -212,6 +242,12 @@ jobs:
               if test "$OPERATION" = "update_file"; then
                 mkdir -p "$(dirname "$PATH_VALUE")"
                 printf '%s' "$CONTENT_B64" | base64 --decode > "$PATH_VALUE"
+              elif test "$OPERATION" = "patch_file"; then
+                PATCH_FILE="$(mktemp)"
+                printf '%s' "$PATCH_B64" | base64 --decode > "$PATCH_FILE"
+                git apply --check "$PATCH_FILE"
+                git apply "$PATCH_FILE"
+                rm -f "$PATCH_FILE"
               else
                 git rm -- "$PATH_VALUE"
               fi
@@ -225,8 +261,17 @@ jobs:
               fi
               CHANGED_PATHS="$(python3 -c 'import json,os; print(json.dumps([os.environ["PATH_VALUE"]]))')"
               ;;
+            delete_branch)
+              git fetch origin "$BRANCH"
+              ACTUAL_BRANCH="$(git rev-parse "refs/remotes/origin/$BRANCH")"
+              test "$ACTUAL_BRANCH" = "$EXPECTED_HEAD_SHA" || { echo "Branch head changed; refusing stale deletion."; exit 1; }
+              git push origin --delete "$BRANCH"
+              RESULT_SHA="$ACTUAL_BRANCH"
+              ;;
             merge_branch)
               git fetch origin "$BRANCH" main
+              ACTUAL_BRANCH="$(git rev-parse "refs/remotes/origin/$BRANCH")"
+              test "$ACTUAL_BRANCH" = "$EXPECTED_BRANCH_SHA" || { echo "Branch head changed; refusing stale merge."; exit 1; }
               git checkout --detach refs/remotes/origin/main
               ACTUAL_HEAD="$(git rev-parse HEAD)"
               test "$ACTUAL_HEAD" = "$EXPECTED_HEAD_SHA" || { echo "main head changed; refusing stale merge."; exit 1; }
