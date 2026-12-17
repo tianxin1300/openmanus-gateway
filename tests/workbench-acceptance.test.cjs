@@ -75,22 +75,59 @@ function makeRejectHarness(overrides = {}) {
 
 function makeMergeHarness(options = {}) {
   const state = {
-    record: { project: 'p', repo: 'owner/repo', branch: 'code/p', task_id: 'task-acceptance-0001', baseBranch: 'main', baseCommit: 'a'.repeat(40), status: 'active' },
-    history: [], mergeCalls: 0, deleteCalls: 0, kvDeleteCalls: 0
-  };
-  const mergeImpl = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeWorkbenchBranchMerge('), 'codeWorkbenchBranchMergeUnlocked', {
-    codeRepoOk: () => true, codePushGuard: () => '', codeWorkbenchBranchKey: () => 'branch-key',
-    codeGhApi: async (_env, url) => {
-      if (url.includes('/compare/')) return { ok: true, data: { files: [{ filename: 'app.js' }] } };
-      if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'a'.repeat(40) } } };
-      if (url.includes('/heads/code/')) return { ok: true, data: { object: { sha: 'b'.repeat(40) } } };
-      throw new Error('unexpected merge API ' + url);
+    record: {
+      project: 'p', repo: 'tianxin1300/openmanus-gateway', branch: 'code/p',
+      task_id: 'task-acceptance-0001', baseBranch: 'main', baseCommit: 'a'.repeat(40),
+      status: 'awaiting_approval', pr_number: 1, pr_head_sha: 'b'.repeat(40), pr_base_sha: 'a'.repeat(40),
+      pr_url: 'https://github.com/tianxin1300/openmanus-gateway/pull/1', pr_files: ['app.js'], pr_title: 'Workbench acceptance'
     },
-    codeGitRefUrl: (_repo, ref) => 'https://api.github.com/repos/owner/repo/git/ref/' + ref,
-    codeMergeTempBranch: async () => { state.mergeCalls++; return { ok: true, data: { sha: 'merged-sha' } }; },
+    history: [], mergeCalls: 0, deleteCalls: 0, kvDeleteCalls: 0, merged: false
+  };
+  const taskRecord = {
+    owner_user: 'owner', repo: state.record.repo, task_id: state.record.task_id,
+    task_manifest: { version: 1, objective: 'acceptance merge', base_ref: 'main', allowed_paths: ['app.js'], expected_outputs: ['app.js'], exit_checks: ['scope'] },
+    checkpoint: { version: 1, branch: 'code/p', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'app.js': { base_blob_sha: 'b'.repeat(40) } } }
+  };
+  const mergeImpl = runFunction(sourceOf('async function codeWorkbenchBranchApproveUnlocked(', 'async function codeWorkbenchBranchApprove('), 'codeWorkbenchBranchApproveUnlocked', {
+    codeOwnerGuard: () => '',
+    codeRepoOk: () => true,
+    codeWorkbenchBranchKey: () => 'branch-key',
+    codeTaskLoad: async () => taskRecord,
+    codeTaskManifestAllowsPath: (manifest, target) => !!manifest && manifest.allowed_paths.includes(target),
+    codeWorkbenchPolicyEvaluate: () => ({ ok: true }),
+    codeWorkbenchExecutionContext: () => ({ operation: 'workbench.branch.approve_merge' }),
+    codeGitRefUrl: (_repo, ref) => 'ref:' + ref,
+    codeGhApi: async (_env, url) => {
+      if (url.includes('/pulls/1')) return { ok: true, data: {
+        state: state.merged ? 'closed' : 'open', merged: state.merged,
+        head: { ref: 'code/p', sha: 'b'.repeat(40) }, base: { ref: 'main' },
+        merge_commit_sha: state.merged ? 'c'.repeat(40) : null,
+        html_url: state.record && state.record.pr_url
+      } };
+      if (url.includes('/compare/')) return { ok: true, data: { files: [{ filename: 'app.js' }] } };
+      if (url === 'ref:heads/main') return { ok: true, data: { object: { sha: 'a'.repeat(40) } } };
+      if (url === 'ref:heads/code/p') return { ok: true, data: { object: { sha: 'b'.repeat(40) } } };
+      throw new Error('unexpected approval API ' + url);
+    },
+    codeMcpRequestId: async () => 'mcp-' + 'd'.repeat(48),
+    codeMcpCall: async (_env, _user, _repo, _taskId, _name, args) => {
+      if (args && args.target_inputs && args.target_inputs.operation === 'merge_pr') {
+        state.mergeCalls++;
+        state.merged = true;
+        return { ok: true, status: 200, text: JSON.stringify({
+          status: 'completed', conclusion: 'success', merged: true, commit_sha: 'c'.repeat(40)
+        }) };
+      }
+      return { ok: false, status: 501, msg: 'unexpected approval Relay operation' };
+    },
     codeHistoryLoad: async () => state.history,
-    codeHistorySave: async (_env, _user, rows) => { state.history = rows; },
-    codeDeleteBranch: async () => { state.deleteCalls++; return { ok: true }; },
+    codeHistorySave: options.globals && options.globals.codeHistorySave
+      ? options.globals.codeHistorySave
+      : async (_env, _user, rows) => { state.history = rows; },
+    codeDeleteBranch: options.globals && options.globals.codeDeleteBranch
+      ? options.globals.codeDeleteBranch
+      : async () => { state.deleteCalls++; return { ok: true }; },
+    codeTaskRecord: async (_env, _user, _repo, id, patch) => ({ ...taskRecord, task_id: id, ...patch }),
     ...options.globals
   });
   const env = { KV: {
@@ -100,8 +137,8 @@ function makeMergeHarness(options = {}) {
   } };
   if (options.kvDelete) env.KV.delete = options.kvDelete;
   const merge = (mergeEnv, owner, body = {}) => mergeImpl(mergeEnv, owner, {
-    ...body,
-    ...(body.task_id != null || !state.record || !state.record.task_id ? {} : { task_id: state.record.task_id })
+    ...body, repo: state.record && state.record.repo || 'tianxin1300/openmanus-gateway',
+    confirm_pr_merge: true, pr_number: 1, expected_head_sha: 'b'.repeat(40)
   });
   return { merge, env, state };
 }
@@ -1235,12 +1272,12 @@ test('ACCEPTANCE MERGE-HISTORY-RECOVERY-01: history failure is retried without m
   const first = await h.merge(h.env, 'owner', { repo: 'owner/repo', branch: 'code/p' });
   assert.equal(first.ok, false);
   assert.equal(first.merged, true);
-  assert.equal(h.state.record.status, 'merged_history_failed');
+  assert.equal(h.state.record.status, 'pr_merged_history_failed');
   assert.equal(deleteCalls, 0, 'branch is retained until history is safely saved');
   assert.equal(h.state.mergeCalls, 1);
   const second = await h.merge(h.env, 'owner', { repo: 'owner/repo', branch: 'code/p' });
   assert.equal(second.ok, true);
-  assert.equal(second.cleanup_retry, true);
+  assert.equal(second.branch_deleted, true);
   assert.equal(h.state.mergeCalls, 1, 'retry must not call GitHub merge again');
   assert.equal(savedHistory.length, 1, 'retry writes the missing history row');
   assert.equal(deleteCalls, 1);
@@ -1256,9 +1293,10 @@ test('ACCEPTANCE MERGE-CLEANUP-01: branch deletion failure is retried without a 
     }
   });
   const first = await h.merge(h.env, 'owner', { repo: 'owner/repo', branch: 'code/p' });
-  assert.equal(first.ok, false);
+  assert.equal(first.ok, true);
   assert.equal(first.merged, true);
-  assert.equal(h.state.record.status, 'merged_cleanup_failed');
+  assert.equal(first.cleanup_pending, true);
+  assert.equal(h.state.record.status, 'pr_merged_cleanup_pending');
   const second = await h.merge(h.env, 'owner', { repo: 'owner/repo', branch: 'code/p' });
   assert.equal(second.ok, true);
   assert.equal(second.cleanup_retry, true);
@@ -1280,7 +1318,7 @@ test('ACCEPTANCE MERGE-RECORD-CLEANUP-01: KV record deletion failure does not re
   assert.equal(first.ok, false);
   assert.equal(first.merged, true);
   assert.equal(first.record_cleanup_failed, true);
-  assert.equal(h.state.record.status, 'merged_record_cleanup_failed');
+  assert.equal(h.state.record.status, 'pr_merged_record_cleanup_failed');
   const second = await h.merge(h.env, 'owner', { repo: 'owner/repo', branch: 'code/p' });
   assert.equal(second.ok, true);
   assert.equal(second.cleanup_retry, true);
