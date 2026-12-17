@@ -25,6 +25,46 @@ const context = {
   allowed_paths: ['README.md'],
   confirmed: false
 };
+
+function storedZip(entries) {
+  const local = [], central = [];
+  let offset = 0;
+  for (const [name, value] of Object.entries(entries)) {
+    const nameBytes = Buffer.from(name);
+    const data = Buffer.from(value);
+    const localHeader = Buffer.alloc(30);
+    localHeader.writeUInt32LE(0x04034b50, 0);
+    localHeader.writeUInt16LE(20, 4);
+    localHeader.writeUInt16LE(0, 6);
+    localHeader.writeUInt16LE(0, 8);
+    localHeader.writeUInt32LE(data.length, 18);
+    localHeader.writeUInt32LE(data.length, 22);
+    localHeader.writeUInt16LE(nameBytes.length, 26);
+    local.push(localHeader, nameBytes, data);
+    const centralHeader = Buffer.alloc(46);
+    centralHeader.writeUInt32LE(0x02014b50, 0);
+    centralHeader.writeUInt16LE(20, 4);
+    centralHeader.writeUInt16LE(20, 6);
+    centralHeader.writeUInt16LE(0, 8);
+    centralHeader.writeUInt16LE(0, 10);
+    centralHeader.writeUInt32LE(data.length, 20);
+    centralHeader.writeUInt32LE(data.length, 24);
+    centralHeader.writeUInt16LE(nameBytes.length, 28);
+    centralHeader.writeUInt32LE(offset, 42);
+    central.push(centralHeader, nameBytes);
+    offset += localHeader.length + nameBytes.length + data.length;
+  }
+  const centralBuffer = Buffer.concat(central);
+  const localBuffer = Buffer.concat(local);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(Object.keys(entries).length, 8);
+  end.writeUInt16LE(Object.keys(entries).length, 10);
+  end.writeUInt32LE(centralBuffer.length, 12);
+  end.writeUInt32LE(localBuffer.length, 16);
+  return Buffer.concat([localBuffer, centralBuffer, end]);
+}
+
 function signedHeaders(value = context) {
   const payload = Buffer.from(JSON.stringify(value)).toString('base64url');
   const signature = createHmac('sha256', secret).update(payload).digest('base64url');
@@ -80,6 +120,16 @@ test('my-github-mcp update_file uses Installation Token and the original Relay, 
     if (url.pathname.endsWith('/actions/workflows/workbench-github-write.yml/runs')) {
       return new Response(JSON.stringify({ workflow_runs: [{ id: 11, display_title: 'Workbench Git write · ' + requestId, html_url: 'https://github.com/actions/runs/11', status: 'completed', conclusion: 'success', head_sha: 'c'.repeat(40) }] }), { status: 200 });
     }
+    if (url.pathname.endsWith('/actions/runs/11/artifacts')) {
+      return new Response(JSON.stringify({ artifacts: [{ id: 99, name: 'workbench-result-' + requestId, expired: false }] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/artifacts/99/zip')) {
+      const zip = storedZip({
+        'workbench-result.json': JSON.stringify({ request_id: requestId, operation: 'update_file', branch: context.branch, commit_sha: 'd'.repeat(40), changed_paths: ['README.md'] }),
+        'workbench-run.log': 'validated task scope\\nRESULT_COMMIT_SHA=' + 'd'.repeat(40) + '\\n'
+      });
+      return new Response(zip, { status: 200, headers: { 'Content-Type': 'application/zip' } });
+    }
     return new Response(JSON.stringify({ message: 'unexpected request' }), { status: 404 });
   };
   try {
@@ -88,8 +138,9 @@ test('my-github-mcp update_file uses Installation Token and the original Relay, 
       arguments: { repo: context.repo, path: 'README.md', branch: context.branch, content: 'new content', message: 'test update' }
     }), { MCP_DISPATCH_TOKEN: secret }, {});
     const payload = await response.json();
-    assert.equal(payload.result.content[0].text.startsWith('Update pending:'), true);
-    assert.ok(calls.some(call => call.path.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && call.method === 'POST'));
+    assert.equal(payload.result.content[0].text, 'Update committed: ' + 'd'.repeat(40));
+    assert.match(payload.result.content[1].text, /RESULT_COMMIT_SHA=/);
+    assert.equal(calls.filter(call => call.path.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && call.method === 'POST').length, 1);
     assert.ok(calls.every(call => call.authorization === 'Bearer installation-token-a'));
     assert.equal(calls.some(call => call.path.includes('/contents/') && call.method === 'PUT'), false);
   } finally {
