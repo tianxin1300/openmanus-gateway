@@ -907,6 +907,7 @@ jobs:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/chromium-iphone
           WORKBENCH_PREVIEW_TEST_REF: ${{ github.event.pull_request.head.sha || github.sha }}
           WORKBENCH_PREVIEW_TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
+          WORKBENCH_GITHUB_TOKEN: ${{ github.token }}
         run: ./node_modules/.bin/playwright test --project=chromium-iphone --output=test-results/chromium-iphone
 
       - name: Playwright UI E2E · WebKit · iPhone 14
@@ -915,6 +916,7 @@ jobs:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/webkit-iphone
           WORKBENCH_PREVIEW_TEST_REF: ${{ github.event.pull_request.head.sha || github.sha }}
           WORKBENCH_PREVIEW_TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
+          WORKBENCH_GITHUB_TOKEN: ${{ github.token }}
         run: ./node_modules/.bin/playwright test --project=webkit-iphone --output=test-results/webkit-iphone
 
       - name: Playwright UI E2E · WebKit · iPhone 13 Pro
@@ -923,6 +925,7 @@ jobs:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/webkit-iphone13pro
           WORKBENCH_PREVIEW_TEST_REF: ${{ github.event.pull_request.head.sha || github.sha }}
           WORKBENCH_PREVIEW_TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
+          WORKBENCH_GITHUB_TOKEN: ${{ github.token }}
         run: ./node_modules/.bin/playwright test --project=webkit-iphone13pro --output=test-results/webkit-iphone13pro
 
       - name: Playwright UI E2E · WebKit · iPad 9th generation
@@ -931,6 +934,7 @@ jobs:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/webkit-ipad9
           WORKBENCH_PREVIEW_TEST_REF: ${{ github.event.pull_request.head.sha || github.sha }}
           WORKBENCH_PREVIEW_TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
+          WORKBENCH_GITHUB_TOKEN: ${{ github.token }}
         run: ./node_modules/.bin/playwright test --project=webkit-ipad9 --output=test-results/webkit-ipad9
 
       - name: Scan summaries, Playwright outputs and preview logs before artifact publication
