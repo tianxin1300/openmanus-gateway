@@ -78,7 +78,7 @@ test("legacy Gateway codeUpdateFile calls use the existing MCP update_file Relay
   assert.doesNotMatch(gatewayPath, /method:\s*"PUT"/);
   assert.match(gatewayPath, /expectedBlobSha/);
   const callsites = [...worker.matchAll(/codeUpdateFile\(/g)].filter(match => match.index !== start);
-  assert.equal(callsites.length, 7);
+  assert.equal(callsites.length, 8);
   for (const match of callsites) {
     const line = worker.slice(match.index, worker.indexOf("\n", match.index));
     assert.match(line, /, user, (?:taskId|scopedTaskId)\)/);
