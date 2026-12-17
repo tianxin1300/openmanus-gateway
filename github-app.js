@@ -531,7 +531,7 @@ function relayWorkflowContractValid(encodedContent) {
     /workbench-github-write\.yml/,
     /SKIP_DUPLICATE_REQUEST_ID/,
     /RELAY_ACTIONS_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}/,
-    /Authorization:\s*["']Bearer ["']\s*\+\s*token/,
+    /["']Authorization["']:\s*["']Bearer ["']\s*\+\s*token/,
     /actions\/workflows\/.*\/dispatches/,
     /method=["']POST["']/
   ];
