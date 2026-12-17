@@ -13336,7 +13336,14 @@ function codeMcpCanonicalJson(value) {
   return JSON.stringify(value);
 }
 async function codeMcpRequestId(user, taskId, name, args) {
-  const material = String(user) + "\0" + String(taskId) + "\0" + String(name) + "\0" + codeMcpCanonicalJson(args || {});
+  let stableArgs = args || {};
+  if (name === "dispatch_workflow" && stableArgs.target_inputs && stableArgs.target_inputs.operation === "patch_file") {
+    const targetInputs = { ...stableArgs.target_inputs };
+    delete targetInputs.expected_head_sha;
+    delete targetInputs.expected_blob_sha;
+    stableArgs = { ...stableArgs, target_inputs: targetInputs };
+  }
+  const material = String(user) + "\0" + String(taskId) + "\0" + String(name) + "\0" + codeMcpCanonicalJson(stableArgs);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(material)));
   return "mcp-" + [...digest].slice(0, 24).map(value => value.toString(16).padStart(2, "0")).join("");
 }
