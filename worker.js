@@ -12615,6 +12615,117 @@ async function agentRegistryRoute(request, env, url) {
   catch { return json({ ok: false, msg: "Agent 注册信息持久化失败" }, 503); }
   return json({ ok: true, agent: { id, name, runtime, capabilities, description, state: record.state, verified: false, dispatchable: false, created_at: record.created_at, updated_at: now } }, existing ? 200 : 201);
 }
+function codeMcpB64url(bytes) {
+  let binary = "";
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  for (let i = 0; i < data.length; i += 0x8000) binary += String.fromCharCode(...data.subarray(i, i + 0x8000));
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+async function codeMcpRequestId(user, taskId, name, args) {
+  const material = String(user) + "\0" + String(taskId) + "\0" + String(name) + "\0" + JSON.stringify(args || {});
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(material)));
+  return "mcp-" + [...digest].slice(0, 24).map(value => value.toString(16).padStart(2, "0")).join("");
+}
+async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {}) {
+  const principal = String(user || "").trim();
+  const taskId = codeTaskId(taskIdValue);
+  const scope = String(repo || "").trim().toLowerCase();
+  if (!principal || !taskId || !scope || !["dispatch_workflow", "get_file", "update_file"].includes(name)) {
+    return { ok: false, status: 400, msg: "MCP 调用缺少有效的登录身份、任务或工具。" };
+  }
+  if (!env.MCP_DISPATCH_TOKEN) return { ok: false, status: 503, msg: "Gateway 未配置 MCP_DISPATCH_TOKEN，已拒绝转发。" };
+  const access = await githubAppAccess(env, principal, scope);
+  if (!access.ok) return { ok: false, status: access.status || 403, msg: access.msg || "当前用户 Installation 未授权此仓库。" };
+  const requestEnv = { ...env, __codeGithubUser: principal, __codeGithubRepos: access.repositories.map(item => String(item.full_name || "").toLowerCase()) };
+  let task = null;
+  try { task = await codeTaskLoad(requestEnv, principal, scope, taskId, { strictRead: true }); }
+  catch { return { ok: false, status: 503, msg: "任务 Manifest/检查点读取失败，MCP 调用已拒绝。" }; }
+  const manifest = task && task.task_manifest ? codeTaskManifestNormalize(task.task_manifest) : null;
+  const checkpoint = task && task.checkpoint && task.checkpoint.version === 1 ? task.checkpoint : null;
+  if (task && task.task_manifest && !manifest) return { ok: false, status: 403, msg: "任务 Manifest 无效，MCP 调用已拒绝。" };
+  const allowedPaths = manifest ? manifest.allowed_paths : [];
+  const requestedPath = String(args && args.path || "");
+  let branch = String((args && args.branch) || (checkpoint && checkpoint.branch) || "main");
+  if (!codeVerifyRef(branch)) return { ok: false, status: 400, msg: "MCP 分支名称不合法。" };
+  if (checkpoint && checkpoint.branch && branch !== checkpoint.branch && branch !== (checkpoint.base_ref || "main")) {
+    return { ok: false, status: 403, msg: "MCP 分支超出当前任务检查点范围。" };
+  }
+  if (name === "get_file") {
+    if (args.repo !== scope || !codePathOk(requestedPath) || codePathProtected(requestedPath)) return { ok: false, status: 403, msg: "MCP 文件读取路径或仓库不合法。" };
+    if (allowedPaths.length && !allowedPaths.includes(requestedPath)) return { ok: false, status: 403, msg: "文件不在当前任务 Manifest.allowed_paths 内。" };
+  }
+  if (name === "update_file") {
+    if (!task || !manifest || !checkpoint || args.repo !== scope || !codePathOk(requestedPath) || codePathProtected(requestedPath) ||
+        !allowedPaths.includes(requestedPath) || branch !== checkpoint.branch || !checkpoint.files ||
+        !Object.prototype.hasOwnProperty.call(checkpoint.files, requestedPath)) {
+      return { ok: false, status: 403, msg: "写入必须绑定当前用户的有效任务、检查点及 Manifest.allowed_paths。" };
+    }
+  }
+  if (name === "dispatch_workflow" && args.target_workflow === "workbench-github-write.yml") {
+    if (!task || !manifest || !checkpoint || !Array.isArray(allowedPaths) || !allowedPaths.length) {
+      return { ok: false, status: 403, msg: "Workbench 写入调度缺少有效任务 Manifest/检查点。" };
+    }
+    const operation = String(args.target_inputs && args.target_inputs.operation || "");
+    if (["merge_branch", "rollback"].includes(operation) && options.confirmed !== true) {
+      return { ok: false, status: 409, confirmation_required: true, msg: "合并或回滚 main 必须先完成当前任务的明确确认。" };
+    }
+  }
+  const requestId = await codeMcpRequestId(principal, taskId, name, args);
+  let expectedHeadSha = "", expectedBlobSha = "";
+  if (name === "update_file") {
+    const branchPath = "/repos/" + scope + "/git/ref/heads/" + branch.split("/").map(encodeURIComponent).join("/");
+    const refResult = await codeGhApi(requestEnv, "https://api.github.com" + branchPath);
+    if (!refResult.ok || !/^[0-9a-f]{40}$/i.test(String(refResult.data && refResult.data.object && refResult.data.object.sha || ""))) {
+      return { ok: false, status: refResult.status || 503, msg: "无法读取当前任务分支 HEAD SHA，已拒绝写入。" };
+    }
+    expectedHeadSha = String(refResult.data.object.sha);
+    const filePath = "/repos/" + scope + "/contents/" + requestedPath.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
+    const fileResult = await codeGhApi(requestEnv, "https://api.github.com" + filePath);
+    if (fileResult.ok) expectedBlobSha = String(fileResult.data && fileResult.data.sha || "");
+    else if (fileResult.status !== 404) return { ok: false, status: fileResult.status || 503, msg: "无法读取当前文件 Blob SHA，已拒绝写入。" };
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const context = {
+    aud: "my-github-mcp", iat: now, exp: now + 60,
+    user: principal, installation_id: String(access.installation_id || ""),
+    installation_token: access.token, repo: scope, task_id: taskId,
+    request_id: requestId, operation: name, branch,
+    base_ref: checkpoint && checkpoint.base_ref || "main",
+    allowed_paths: allowedPaths,
+    expected_head_sha: expectedHeadSha,
+    expected_blob_sha: expectedBlobSha,
+    confirmed: options.confirmed === true
+  };
+  if (!context.installation_id) return { ok: false, status: 503, msg: "当前用户 Installation ID 不可用，已拒绝 MCP 转发。" };
+  const payload = codeMcpB64url(new TextEncoder().encode(JSON.stringify(context)));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.MCP_DISPATCH_TOKEN), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = codeMcpB64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload))));
+  const endpoint = "https://my-github-mcp.tianxinyuan881.workers.dev/mcp?access_token=" + encodeURIComponent(env.MCP_DISPATCH_TOKEN);
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      redirect: "error",
+      headers: {
+        Authorization: "Bearer " + env.MCP_DISPATCH_TOKEN,
+        "Content-Type": "application/json",
+        "X-Openmanus-Context": payload,
+        "X-Openmanus-Signature": signature
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: requestId, method: "tools/call", params: { name, arguments: args } })
+    });
+  } catch {
+    return { ok: false, status: 502, msg: "独立 MCP 服务不可达或签名转发失败；没有报告执行成功。" };
+  }
+  const rpc = await response.json().catch(() => null);
+  if (!response.ok || !rpc || rpc.error) {
+    return { ok: false, status: response.status >= 400 ? response.status : 502, msg: String(rpc && rpc.error && rpc.error.message || "MCP 工具执行失败").slice(0, 300), request_id: requestId };
+  }
+  const content = rpc.result && Array.isArray(rpc.result.content) ? rpc.result.content : [];
+  const text = content.map(item => String(item && item.text || "")).filter(Boolean).join("\n");
+  return { ok: true, status: 200, request_id: requestId, text, result: rpc.result };
+}
+
 async function handle(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
