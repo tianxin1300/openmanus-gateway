@@ -13051,8 +13051,8 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       conclusion: terminalSuccess ? "success" : terminalFailure ? "failure" : null,
       run_id: runInfo.run_id || "", run_url: runInfo.run_url || "",
       target_run_id: runInfo.target_run_id || "", target_run_url: runInfo.target_run_url || "",
-      dispatch_args: args,
-      dispatch_context: { branch: context.branch, base_ref: context.base_ref, allowed_paths: context.allowed_paths,
+      dispatch_args: terminalSuccess || terminalFailure ? null : args,
+      dispatch_context: terminalSuccess || terminalFailure ? null : { branch: context.branch, base_ref: context.base_ref, allowed_paths: context.allowed_paths,
         expected_head_sha: context.expected_head_sha, expected_blob_sha: context.expected_blob_sha,
         confirmed: context.confirmed, internal_workbench: context.internal_workbench },
       text: text.slice(0, 12000)
