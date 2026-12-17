@@ -12861,13 +12861,14 @@ async function handle(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
     if (path === "/api/code" || path.startsWith("/api/code/")) {
-      let bodyToken = "";
+      let bodyToken = "", codeBody = {};
       if (request.method !== "GET" && request.method !== "HEAD") {
-        const body = await request.clone().json().catch(() => ({}));
-        bodyToken = String(body && body.token || "");
+        codeBody = await request.clone().json().catch(() => ({}));
+        bodyToken = String(codeBody && codeBody.token || "");
       }
       const codeUser = await userFromReq(request, env, url, bodyToken).catch(() => null);
-      if (codeUser) env = { ...env, __codeGithubUser: String(codeUser) };
+      const requestTaskId = codeTaskId(codeBody && codeBody.task_id || url.searchParams.get("task_id"));
+      if (codeUser) env = { ...env, __codeGithubUser: String(codeUser), ...(requestTaskId ? { __codeTaskId: requestTaskId } : {}) };
     }
     if (request.method === "OPTIONS") {
       if (url.pathname === "/api/github/app/repositories") {
@@ -13998,6 +13999,7 @@ async function handle(request, env, ctx) {
       const anonScope = "anon:" + ((typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2));
       const who = user ? String(user) : anonScope, chat = user ? String(b.chat || b.chat_id || ("web:" + who)) : anonScope;
       const taskId = codeTaskId(b.task_id) || codeNewTaskId();
+      env = { ...env, __codeTaskId: taskId };
       const requestId = String(b.request_id || request.headers.get("X-Request-ID") || "web-" + taskId).slice(0, 160);
       const traceId = String(b.trace_id || request.headers.get("X-Trace-ID") || requestId).slice(0, 160);
       const execution = codeChannelExecutionContext("web_chat", who, taskId, requestId, chat);
