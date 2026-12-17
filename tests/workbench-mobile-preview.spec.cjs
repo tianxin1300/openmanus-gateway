@@ -271,6 +271,73 @@ test('WB3-P0-810x1080: production login shell and current static assets render i
   expect(visual.subtitle.color).toBe('rgb(161, 161, 170)');
   expect(visual.field.background).toBe('rgb(36, 36, 40)');
 
+  // Compare actual computed styles under both OS color preferences. The app
+  // must remain fixed-dark; the test uses real DOM nodes and loaded CSS.
+  const readChatTheme = () => page.evaluate(() => {
+    const style = element => {
+      if (!element) return null;
+      const css = getComputedStyle(element);
+      return { background: css.backgroundColor, backgroundImage: css.backgroundImage, color: css.color, border: css.borderColor };
+    };
+    const messages = document.querySelector('#msgs');
+    const user = document.createElement('div'); user.className = 'row user';
+    const userBubble = document.createElement('div'); userBubble.className = 'bub'; user.appendChild(userBubble);
+    const assistant = document.createElement('div'); assistant.className = 'row assistant';
+    const assistantBubble = document.createElement('div'); assistantBubble.className = 'bub'; assistant.appendChild(assistantBubble);
+    messages.append(user, assistant);
+    const result = {
+      main: style(document.querySelector('#main')),
+      messages: style(messages),
+      header: style(document.querySelector('#head')),
+      userBubble: style(userBubble),
+      assistantBubble: style(assistantBubble),
+      composer: style(document.querySelector('#comp')),
+      toolbarButton: style(document.querySelector('#composer-toolbar button, .composer-toolbar button')),
+      attachSheet: style(document.querySelector('#attach-sheet')),
+      settingsCard: style(document.querySelector('#settings-mask .settings-card'))
+    };
+    user.remove(); assistant.remove();
+    return result;
+  });
+  await page.emulateMedia({ colorScheme: 'light' });
+  const lightChatTheme = await readChatTheme();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const darkChatTheme = await readChatTheme();
+  expect(darkChatTheme).toEqual(lightChatTheme);
+  expect(lightChatTheme.main.background).toBe('rgb(9, 9, 11)');
+  expect(lightChatTheme.header.background).toBe('rgb(24, 24, 27)');
+  expect(lightChatTheme.userBubble.background).toBe('rgb(32, 32, 36)');
+  expect(lightChatTheme.toolbarButton).not.toBeNull();
+  expect(lightChatTheme.toolbarButton.background).toBe('rgb(32, 32, 36)');
+
+  // Open the real Workbench and assert its surfaces use the same token palette.
+  await openMobileWorkbench(page);
+  const readWorkbenchTheme = () => page.evaluate(() => {
+    const style = selector => {
+      const element = document.querySelector(selector);
+      if (!element) return null;
+      const css = getComputedStyle(element);
+      return { background: css.backgroundColor, backgroundImage: css.backgroundImage, color: css.color };
+    };
+    return {
+      root: style('#wb'),
+      bar: style('#wb-bar'),
+      right: style('#wb-right'),
+      button: style('#wb-bar button'),
+      editor: style('#wb-editor')
+    };
+  });
+  await page.emulateMedia({ colorScheme: 'light' });
+  const lightWorkbenchTheme = await readWorkbenchTheme();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const darkWorkbenchTheme = await readWorkbenchTheme();
+  expect(darkWorkbenchTheme).toEqual(lightWorkbenchTheme);
+  expect(lightWorkbenchTheme.root.background).toBe('rgb(9, 9, 11)');
+  expect(lightWorkbenchTheme.bar.background).toBe('rgb(24, 24, 27)');
+  expect(lightWorkbenchTheme.right.background).toBe('rgb(24, 24, 27)');
+  expect(lightWorkbenchTheme.button.background).toBe('rgb(32, 32, 36)');
+
+
   const rootResponse = [...responses.values()].filter(response => new URL(response.url()).pathname === '/' && response.status() === 200).at(-1);
   expect(rootResponse, 'production root HTML response must be observable').toBeTruthy();
   const rootHeaders = await rootResponse.allHeaders();
