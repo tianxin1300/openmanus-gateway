@@ -264,16 +264,22 @@ test("MCP-PATCH-SHA-10: changing live branch and Blob SHA does not create a seco
 
 test("MCP-PATCH-SHA-11: running duplicate patch_file rechecks reuse the original signed SHA context", async () => {
   const priorHead = "f".repeat(40), priorBlob = "e".repeat(40);
-  const priorArgs = patchArgs({ expected_head_sha: priorHead, expected_blob_sha: priorBlob });
+  const args = patchArgs({ expected_head_sha: priorHead, expected_blob_sha: priorBlob });
+  const requestId = "mcp-" + "c".repeat(48);
   const priorContext = { branch, base_ref: "main", allowed_paths: [allowedPath], expected_head_sha: priorHead,
     expected_blob_sha: priorBlob, confirmed: false, internal_workbench: true };
+  const saved = { request_id: requestId, task_id: taskId, repo, tool: "dispatch_workflow",
+    target_workflow: "workbench-github-write.yml", target_ref: "main", target_inputs: args.target_inputs, status: "running" };
   const { subject, calls } = makeSubject({
-    claimResult: { ok: true, duplicate: true, runner: { status: "running", dispatch_args: priorArgs, dispatch_context: priorContext } },
+    task: { mcp_request: saved },
+    claimResult: { ok: true, duplicate: true, runner: { status: "running", dispatch_args: args, dispatch_context: priorContext } },
     replayResult: null
   });
-  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId, "dispatch_workflow", patchArgs(), { internalWorkbench: true });
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
+    "dispatch_workflow", args, { internalWorkbench: true, requestId, reconcile: true });
   assert.equal(result.ok, true);
   assert.equal(calls.fetch.length, 1);
+  assert.equal(calls.github.length, 0);
   const request = calls.fetch[0].init;
   const signedContext = JSON.parse(Buffer.from(request.headers["X-Openmanus-Context"], "base64url").toString("utf8"));
   const rpc = JSON.parse(request.body);
@@ -282,7 +288,6 @@ test("MCP-PATCH-SHA-11: running duplicate patch_file rechecks reuse the original
   assert.equal(rpc.params.arguments.target_inputs.expected_head_sha, priorHead);
   assert.equal(rpc.params.arguments.target_inputs.expected_blob_sha, priorBlob);
 });
-
 test("MCP-PATCH-SHA-12: internal create_branch dispatch is bound to the persisted base SHA", async () => {
   const { subject, calls } = makeSubject();
   const args = {
@@ -322,18 +327,22 @@ test("MCP-PATCH-SHA-13: create_branch rejects a changed base before Relay dispat
 test("MCP-PATCH-SHA-14: running update_file retries reuse original SHA context instead of dispatching a new write", async () => {
   const priorHead = "d".repeat(40), priorBlob = "e".repeat(40);
   const priorArgs = { repo, path: allowedPath, branch, content: "const safe = true;\\n", message: "retry update" };
+  const requestId = "mcp-" + "c".repeat(48);
   const priorContext = { branch, base_ref: "main", allowed_paths: [allowedPath], expected_head_sha: priorHead,
     expected_blob_sha: priorBlob, confirmed: false, internal_workbench: false };
+  const saved = { request_id: requestId, task_id: taskId, repo, tool: "update_file", args: priorArgs,
+    expected_head_sha: priorHead, expected_blob_sha: priorBlob, status: "running" };
   const { subject, calls } = makeSubject({
-    fileResult: { ok: true, data: { sha: "9".repeat(40) } },
+    task: { mcp_request: saved },
     claimResult: { ok: true, duplicate: true, runner: { status: "running", tool: "update_file",
       dispatch_args: priorArgs, dispatch_context: priorContext } },
     replayResult: null
   });
   const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
-    "update_file", { ...priorArgs }, { expectedBlobSha: blobSha });
+    "update_file", priorArgs, { requestId, reconcile: true });
   assert.equal(result.ok, true);
   assert.equal(calls.fetch.length, 1);
+  assert.equal(calls.github.length, 0);
   const request = calls.fetch[0].init;
   const signedContext = JSON.parse(Buffer.from(request.headers["X-Openmanus-Context"], "base64url").toString("utf8"));
   const rpc = JSON.parse(request.body);
