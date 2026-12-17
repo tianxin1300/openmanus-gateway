@@ -53,7 +53,7 @@ async function verifyContext(request, env) {
     const now = Math.floor(Date.now() / 1000);
     if (context.aud !== "my-github-mcp" || !Number.isInteger(context.exp) || context.exp < now || context.exp > now + 120 ||
         !Number.isInteger(context.iat) || context.iat > now + 10 || now - context.iat > 120 ||
-        context.repo !== REPO || typeof context.user !== "string" || !context.user ||
+        !/^[-A-Za-z0-9_.]+\\/[-A-Za-z0-9_.]+$/.test(String(context.repo || "")) || (["get_file", "update_file"].includes(String(context.operation || "")) && context.repo !== REPO) || typeof context.user !== "string" || !context.user ||
         typeof context.installation_id !== "string" || !context.installation_id ||
         typeof context.installation_token !== "string" || !context.installation_token ||
         typeof context.task_id !== "string" || !context.task_id ||
@@ -101,12 +101,12 @@ async function unzipTextEntries(arrayBuffer) {
   }
   return files;
 }
-async function downloadWorkbenchArtifact(token, runId, requestId) {
-  const listing = await gh("/repos/" + REPO + "/actions/runs/" + encodeURIComponent(runId) + "/artifacts?per_page=100", token);
+async function downloadWorkbenchArtifact(token, repo, runId, requestId) {
+  const listing = await gh("/repos/" + repo + "/actions/runs/" + encodeURIComponent(runId) + "/artifacts?per_page=100", token);
   if (!listing.response.ok) return null;
   const artifact = (listing.data?.artifacts || []).find(item => item.name === "workbench-result-" + requestId && !item.expired);
   if (!artifact) return null;
-  const response = await fetch(API + "/repos/" + REPO + "/actions/artifacts/" + encodeURIComponent(artifact.id) + "/zip", {
+  const response = await fetch(API + "/repos/" + repo + "/actions/artifacts/" + encodeURIComponent(artifact.id) + "/zip", {
     headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "my-github-mcp" }
   });
   if (!response.ok) return null;
@@ -115,8 +115,8 @@ async function downloadWorkbenchArtifact(token, runId, requestId) {
   try { result = JSON.parse(files["workbench-result.json"] || "null"); } catch {}
   return { result, log: String(files["workbench-run.log"] || "").slice(-12000) };
 }
-async function findRun(token, workflow, requestId, branch = "main") {
-  const path = "/repos/" + REPO + "/actions/workflows/" + encodeURIComponent(workflow) +
+async function findRun(token, repo, workflow, requestId, branch = "main") {
+  const path = "/repos/" + repo + "/actions/workflows/" + encodeURIComponent(workflow) +
     "/runs?event=workflow_dispatch&branch=" + encodeURIComponent(branch) + "&per_page=100";
   const result = await gh(path, token);
   if (!result.response.ok) throw new Error("workflow_run_lookup_failed_http_" + result.response.status);
@@ -127,6 +127,8 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
       !targetInputs || typeof targetInputs !== "object" || Array.isArray(targetInputs)) {
     throw new Error("invalid_dispatch_arguments");
   }
+  const repo = context.repo;
+  if (targetWorkflow === "workbench-github-write.yml" && repo !== REPO) throw new Error("workbench_write_is_fixed_to_gateway_repository");
   const inputs = { ...targetInputs };
   if (targetWorkflow === "workbench-github-write.yml") {
     if (context.operation !== "update_file" && context.internal_workbench !== true) throw new Error("workbench_target_requires_server_generated_operation");
@@ -154,7 +156,7 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
   }
   const serialized = JSON.stringify(inputs);
   if (serialized.length > 64000) throw new Error("target_inputs_exceed_workflow_dispatch_limit");
-  let relayRun = await findRun(context.installation_token, RELAY, context.request_id, "main");
+  let relayRun = await findRun(context.installation_token, repo, RELAY, context.request_id, "main");
   let targetRun = null;
   if (!relayRun) {
     const dispatched = await gh("/repos/" + REPO + "/actions/workflows/" + RELAY + "/dispatches", context.installation_token, {
@@ -181,7 +183,7 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
   }
   if (targetWorkflow === "workbench-github-write.yml") {
     for (let i = 0; i < 8; i++) {
-      targetRun = await findRun(context.installation_token, targetWorkflow, context.request_id, targetRef);
+      targetRun = await findRun(context.installation_token, repo, targetWorkflow, context.request_id, targetRef);
       if (targetRun) break;
       await new Promise(resolve => setTimeout(resolve, 750));
     }
@@ -192,11 +194,11 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
   }
   let artifact = null;
   if (targetRun && targetRun.status === "completed" && targetWorkflow === "workbench-github-write.yml") {
-    try { artifact = await downloadWorkbenchArtifact(context.installation_token, targetRun.id, context.request_id); } catch {}
+    try { artifact = await downloadWorkbenchArtifact(context.installation_token, repo, targetRun.id, context.request_id); } catch {}
   }
   return {
     accepted: true,
-    repository: REPO,
+    repository: repo,
     workflow: RELAY,
     dispatch_ref: "main",
     target_workflow: targetWorkflow,
