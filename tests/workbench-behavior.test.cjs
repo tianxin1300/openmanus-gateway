@@ -459,6 +459,7 @@ function mergeHarness(options = {}) {
     task_id: "task-12345678", branch, baseBranch: "workbench-candidate", baseCommit: baseSha, project: "project", preview_url: ""
   };
   if (!record.task_id && options.taskRecord !== null) record.task_id = "task-12345678";
+  const baseBranch = record.baseBranch || "workbench-candidate";
   const suppliedTaskRecord = options.taskRecord;
   const suppliedManifest = suppliedTaskRecord ? suppliedTaskRecord.task_manifest : {
     version: 1, objective: "merge test", base_ref: "workbench-candidate",
