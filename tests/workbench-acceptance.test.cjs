@@ -1172,7 +1172,8 @@ test('ACCEPTANCE RENAME-REJECT-RESTORE-FAIL-01: failed source restoration never 
     'new-name.js': { base: null, branch: 'renamed-content' }
   };
   let restoreFails = true;
-  let destinationDeleteCalls = 0;\n  let branchHeadSha = 'b'.repeat(40);
+  let destinationDeleteCalls = 0;
+  let branchHeadSha = 'b'.repeat(40);
   let auditWrites = 0;
   const reject = runFunction(
     sourceOf('async function codeWorkbenchBranchRejectFileUnlocked(', 'async function codeWorkbenchBranchPreview('),
