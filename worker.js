@@ -12738,6 +12738,15 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     }
   }
   const requestId = await codeMcpRequestId(principal, taskId, name, args);
+  if (name !== "get_file") {
+    const claim = await codeRunnerCall(env, principal, requestId, "mcp-claim", {
+      kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, ref: branch, tool: name
+    }).catch(() => null);
+    if (!claim || claim.ok !== true) return { ok: false, status: 503, msg: claim && claim.msg || "MCP 幂等 Durable Object 不可用，拒绝无锁 dispatch。" };
+    if (claim.duplicate && claim.dispatching) {
+      return { ok: true, status: 202, pending: true, request_id: requestId, text: "MCP request_id 已有同一请求正在派发；等待同一请求收敛，不创建第二次 dispatch。" };
+    }
+  }
   let expectedHeadSha = "", expectedBlobSha = "";
   if (name === "update_file") {
     const branchPath = "/repos/" + scope + "/git/ref/heads/" + branch.split("/").map(encodeURIComponent).join("/");
@@ -12790,10 +12799,32 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   }
   const rpc = await response.json().catch(() => null);
   if (!response.ok || !rpc || rpc.error) {
-    return { ok: false, status: response.status >= 400 ? response.status : 502, msg: String(rpc && rpc.error && rpc.error.message || "MCP 工具执行失败").slice(0, 300), request_id: requestId };
+    const message = String(rpc && rpc.error && rpc.error.message || "MCP 工具执行失败").slice(0, 300);
+    if (name !== "get_file") {
+      await codeRunnerCall(env, principal, requestId, "update", { kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, tool: name, status: "failed", error: message }).catch(() => null);
+      await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
+    }
+    return { ok: false, status: response.status >= 400 ? response.status : 502, msg: message, request_id: requestId };
   }
   const content = rpc.result && Array.isArray(rpc.result.content) ? rpc.result.content : [];
   const text = content.map(item => String(item && item.text || "")).filter(Boolean).join("\n");
+  if (name !== "get_file") {
+    let runInfo = {};
+    if (name === "dispatch_workflow") { try { runInfo = JSON.parse(content[0] && content[0].text || "{}"); } catch {} }
+    const terminalSuccess = /^Update committed: [0-9a-f]{40}$/i.test(text.split("\n")[0].trim()) ||
+      (runInfo.status === "completed" && runInfo.conclusion === "success");
+    const terminalFailure = /^Update failed:/i.test(text.split("\n")[0].trim()) ||
+      (runInfo.status === "completed" && runInfo.conclusion && runInfo.conclusion !== "success");
+    await codeRunnerCall(env, principal, requestId, "update", {
+      kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, tool: name,
+      status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running",
+      conclusion: terminalSuccess ? "success" : terminalFailure ? "failure" : null,
+      run_id: runInfo.run_id || "", run_url: runInfo.run_url || "",
+      target_run_id: runInfo.target_run_id || "", target_run_url: runInfo.target_run_url || "",
+      text: text.slice(0, 12000)
+    }).catch(() => null);
+    await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
+  }
   return { ok: true, status: 200, request_id: requestId, text, result: rpc.result };
 }
 
