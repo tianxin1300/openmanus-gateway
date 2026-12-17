@@ -708,7 +708,7 @@ test('ACCEPTANCE IDEMPOTENCY-01: repeated create reuses one branch and repeated 
   assert.equal(createdPRs.size, 1, 'the controlled Relay reuses the same open PR for the exact branch/head');
   assert.equal(mergeCalls, 0, 'PR requests never merge main before explicit owner approval');
 });
-test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and rejects rename/delete side effects', async () => {
+test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and excludes rejected rename/delete paths from the PR', async () => {
   const repo = 'tianxin1300/openmanus-gateway';
   const files = {
     'keep.js': { base: 'base-keep', branch: 'edited-keep' },
@@ -725,22 +725,32 @@ test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and rej
   const record = { repo, branch: 'code/mixed', baseBranch: 'main', baseCommit: 'a'.repeat(40), project: 'mixed', task_id: taskId };
   const kv = { async get() { return record; }, async put(_k, value) { Object.assign(record, JSON.parse(value)); }, async delete() {} };
   const deletedPaths = [], restored = [];
+  let branchHeadSha = 'b'.repeat(40);
   const reject = runFunction(sourceOf('async function codeWorkbenchBranchRejectFileUnlocked(', 'async function codeWorkbenchBranchPreview('), 'codeWorkbenchBranchRejectFile', {
     codeRepoOk: () => true, codePathOk: () => true, codePushGuard: () => '',
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, ...record }),
     codeTaskLoad: async () => task,
     codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
     codeWorkbenchBranchKey: () => 'key',
-    codeGhUrl: (r, p) => 'https://api.github.com/repos/' + r + '/contents/' + p,
+    codeGitRefUrl: (_r, ref) => 'https://api.github.com/repos/' + repo + '/git/ref/' + ref,
     codeGetFile: async (_e, _r, p, ref) => {
       const row = files[p]; if (!row) return { ok: true, exists: false };
       const value = ref === record.baseCommit ? row.base : row.branch;
       return value == null ? { ok: true, exists: false } : { ok: true, exists: true, text: value, sha: p + '-sha' };
     },
     codeUpdateFile: async (_e, _r, p, value) => { files[p].branch = value; restored.push(p); return { ok: true }; },
-    codeGhApi: async (_e, url, options) => {
-      const p = decodeURIComponent(url.split('/contents/')[1] || '');
-      deletedPaths.push(p); files[p].branch = null; return { ok: true };
+    codeGhApi: async (_e, url) => {
+      if (url.includes('/heads/code/')) return { ok: true, data: { object: { sha: branchHeadSha } } };
+      throw new Error('unexpected review API ' + url);
+    },
+    codeMcpRequestId: async () => 'mcp-' + 'e'.repeat(48),
+    codeMcpCall: async (_e, _u, _r, _id, _name, args) => {
+      const inputs = args.target_inputs || {};
+      if (inputs.operation !== 'delete_file') return { ok: false, status: 501, msg: 'unexpected review operation' };
+      deletedPaths.push(inputs.path);
+      files[inputs.path].branch = null;
+      branchHeadSha = 'c'.repeat(40);
+      return { ok: true, text: JSON.stringify({ status: 'completed', conclusion: 'success', commit_sha: branchHeadSha }) };
     }
   });
   const renameRejected = await reject({ KV: kv }, 'owner', { repo, path: 'new-name.js', previous_path: 'old-name.js', branch: record.branch, task_id: taskId });
@@ -748,43 +758,46 @@ test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and rej
   assert.equal(files['old-name.js'].branch, 'original-name', 'renamed source path is restored');
   assert.equal(files['new-name.js'].branch, null, 'renamed destination path is removed');
   assert.deepEqual(restored, ['old-name.js']);
-  assert.ok(deletedPaths.some(p => p.endsWith('new-name.js')));
+  assert.deepEqual(deletedPaths, ['new-name.js']);
   assert.equal(record.last_reviewed_by, 'owner');
   assert.equal(record.review_events[0].actor, 'owner', 'file review audit records the authenticated reviewer');
 
-  // The merge coordinator must pass previous_filename to the reject operation.
   const changes = [
     { filename: 'keep.js', status: 'modified' },
     { filename: 'add.js', status: 'added' },
     { filename: 'new-name.js', previous_filename: 'old-name.js', status: 'renamed' },
     { filename: 'deleted.js', status: 'removed' }
   ];
-  let compareCount = 0, mergeFiles = [], rejected = [];
+  let compareCount = 0, rejected = [];
   const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeMemoryAppend('), 'codeWorkbenchBranchMerge', {
     codeRepoOk: () => true, codePushGuard: () => '', codeWorkbenchBranchKey: () => 'key',
     codeGhApi: async (_env, url) => {
       if (url.includes('/compare/')) return { ok: true, data: { files: compareCount++ === 0 ? changes : [{ filename: 'keep.js' }, { filename: 'add.js' }] } };
       if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'a'.repeat(40) } } };
-      if (url.endsWith('/heads/code/mixed')) return { ok: true, data: { object: { sha: 'b'.repeat(40) } } };
+      if (url.endsWith('/heads/code/mixed')) return { ok: true, data: { object: { sha: 'c'.repeat(40) } } };
+      if (url.includes('/pulls/1')) return { ok: true, data: { state: 'open', merged: false, head: { ref: 'code/mixed', sha: 'c'.repeat(40) }, base: { ref: 'main' }, html_url: 'https://github.com/tianxin1300/openmanus-gateway/pull/1' } };
       throw new Error('unexpected ' + url);
     },
     codeWorkbenchBranchRejectFileUnlocked: async (_e, _u, body) => { rejected.push(body); return { ok: true }; },
     codeTaskLoad: async () => task,
     codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
-    codeTaskCheckpointSnapshot: async (_e, _u, _r, _id, paths) => ({ ...checkpoint, files: Object.fromEntries(paths.map(file => [file, checkpoint.files[file]])) }),
-    codeMergeTempBranch: async (_e, _r, _b, _base, _msg) => { mergeFiles = ['keep.js', 'add.js']; return { ok: true, data: { sha: 'merged' } }; },
-    codeHistoryLoad: async () => [], codeHistorySave: async () => {}, codeDeleteBranch: async () => ({ ok: true }),
+    codeMcpRequestId: async () => 'mcp-' + 'f'.repeat(48),
+    codeMcpCall: async (_e, _u, _r, _id, _name, args) => ({ ok: true, text: JSON.stringify({
+      status: 'completed', conclusion: 'success', commit_sha: args.target_inputs.expected_head_sha,
+      pr_number: 1, pr_url: 'https://github.com/tianxin1300/openmanus-gateway/pull/1'
+    }) }),
     codeGitRefUrl: (r, ref) => 'https://api.github.com/repos/' + r + '/git/ref/' + ref,
     codeVerifyRef: x => x, codePathOk: () => true
   });
-  const merged = await merge({ KV: kv }, 'owner', { repo, branch: record.branch, task_id: taskId, accepted_paths: ['keep.js', 'add.js'] });
-  assert.equal(merged.ok, true, JSON.stringify(merged));
+  const created = await merge({ KV: kv }, 'owner', { repo, branch: record.branch, task_id: taskId, accepted_paths: ['keep.js', 'add.js'] });
+  assert.equal(created.ok, true, JSON.stringify(created));
+  assert.equal(created.awaiting_approval, true);
+  assert.deepEqual(created.files, ['keep.js', 'add.js']);
   assert.deepEqual(rejected.map(x => x.path).sort(), ['deleted.js', 'new-name.js']);
   const renameCall = rejected.find(x => x.path === 'new-name.js');
   assert.equal(renameCall.previous_path, 'old-name.js', 'rename source is included in rejection');
-  assert.deepEqual(mergeFiles, ['keep.js', 'add.js']);
+  assert.equal(compareCount, 2, 'PR creation re-reads GitHub diff after file rejection');
 });
-
 test('ACCEPTANCE CLEANUP-01: failed deletion retains recoverable state; successful cancel clears branch and state for the next task', async () => {
   const repo = 'tianxin1300/openmanus-gateway';
   let record = { repo, branch: 'code/cleanup', project: 'cleanup', status: 'active' };
