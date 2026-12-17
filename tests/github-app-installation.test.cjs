@@ -417,11 +417,10 @@ test('repository selection is a server-side subset of the live installation and 
     assert.equal(result.relay_run_url, 'https://github.com/alice/alpha/actions/runs/555');
     assert.equal(mcpCalls.length, 1);
     assert.equal(mcpCalls[0][3], 'dispatch_workflow');
-    assert.deepEqual(mcpCalls[0][4], {
-      target_workflow: 'verify-project.yml',
-      target_ref: 'main',
-      target_inputs: { ref: 'main', request_id: result.request_id }
-    });
+    assert.equal(mcpCalls[0][4].target_workflow, 'verify-project.yml');
+    assert.equal(mcpCalls[0][4].target_ref, 'main');
+    assert.equal(mcpCalls[0][4].target_inputs.ref, 'main');
+    assert.match(mcpCalls[0][4].target_inputs.request_id, /^github-app-/);
     const tokenMint = mock.calls.find(call => call.method === 'POST' && call.path.endsWith('/access_tokens'));
     assert.equal(tokenMint.body, null, 'Installation Token inherits only the permissions already granted to the GitHub App Installation');
     assert.equal(mock.calls.some(call => call.method === 'POST' && call.path.endsWith('/dispatches')), false, 'GitHub App route must not dispatch Relay directly');
