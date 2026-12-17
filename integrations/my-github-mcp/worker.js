@@ -66,6 +66,55 @@ async function verifyContext(request, env) {
     throw new Error("signed_gateway_context_invalid");
   }
 }
+async function unzipTextEntries(arrayBuffer) {
+  const bytes = new Uint8Array(arrayBuffer);
+  const view = new DataView(arrayBuffer);
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error("artifact_zip_directory_missing");
+  const count = view.getUint16(eocd + 10, true);
+  let cursor = view.getUint32(eocd + 16, true);
+  const files = Object.create(null);
+  for (let i = 0; i < count; i++) {
+    if (view.getUint32(cursor, true) !== 0x02014b50) throw new Error("artifact_zip_entry_invalid");
+    const method = view.getUint16(cursor + 10, true);
+    const compressedSize = view.getUint32(cursor + 20, true);
+    const nameLength = view.getUint16(cursor + 28, true);
+    const extraLength = view.getUint16(cursor + 30, true);
+    const commentLength = view.getUint16(cursor + 32, true);
+    const localOffset = view.getUint32(cursor + 42, true);
+    const name = new TextDecoder().decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength));
+    const localNameLength = view.getUint16(localOffset + 26, true);
+    const localExtraLength = view.getUint16(localOffset + 28, true);
+    const dataStart = localOffset + 30 + localNameLength + localExtraLength;
+    const compressed = bytes.subarray(dataStart, dataStart + compressedSize);
+    let raw;
+    if (method === 0) raw = compressed;
+    else if (method === 8) {
+      const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      raw = new Uint8Array(await new Response(stream).arrayBuffer());
+    } else throw new Error("artifact_zip_compression_unsupported");
+    files[name] = new TextDecoder().decode(raw);
+    cursor += 46 + nameLength + extraLength + commentLength;
+  }
+  return files;
+}
+async function downloadWorkbenchArtifact(token, runId, requestId) {
+  const listing = await gh("/repos/" + REPO + "/actions/runs/" + encodeURIComponent(runId) + "/artifacts?per_page=100", token);
+  if (!listing.response.ok) return null;
+  const artifact = (listing.data?.artifacts || []).find(item => item.name === "workbench-result-" + requestId && !item.expired);
+  if (!artifact) return null;
+  const response = await fetch(API + "/repos/" + REPO + "/actions/artifacts/" + encodeURIComponent(artifact.id) + "/zip", {
+    headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "my-github-mcp" }
+  });
+  if (!response.ok) return null;
+  const files = await unzipTextEntries(await response.arrayBuffer());
+  let result = null;
+  try { result = JSON.parse(files["workbench-result.json"] || "null"); } catch {}
+  return { result, log: String(files["workbench-run.log"] || "").slice(-12000) };
+}
 async function findRun(token, workflow, requestId, branch = "main") {
   const path = "/repos/" + REPO + "/actions/workflows/" + encodeURIComponent(workflow) +
     "/runs?event=workflow_dispatch&branch=" + encodeURIComponent(branch) + "&per_page=100";
@@ -116,6 +165,14 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
       if (targetRun) break;
       await new Promise(resolve => setTimeout(resolve, 750));
     }
+    for (let i = 0; i < 8 && targetRun && targetRun.status !== "completed"; i++) {
+      await new Promise(resolve => setTimeout(resolve, 750));
+      targetRun = await findRun(context.installation_token, targetWorkflow, context.request_id, targetRef);
+    }
+  }
+  let artifact = null;
+  if (targetRun && targetRun.status === "completed" && targetWorkflow === "workbench-github-write.yml") {
+    try { artifact = await downloadWorkbenchArtifact(context.installation_token, targetRun.id, context.request_id); } catch {}
   }
   return {
     accepted: true,
@@ -133,14 +190,20 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
     target_run_url: targetRun?.html_url || null,
     status: targetRun?.status || relayRun?.status || "running",
     conclusion: targetRun?.conclusion || null,
-    head_sha: targetRun?.head_sha || null
+    head_sha: targetRun?.head_sha || null,
+    commit_sha: artifact?.result?.commit_sha || null,
+    artifact_result: artifact?.result || null,
+    artifact_log: artifact?.log || ""
   };
 }
 async function callTool(name, args, context) {
   const token = context.installation_token;
   if (name === "dispatch_workflow") {
     const result = await dispatchThroughRelay(context, args.target_workflow, args.target_ref, args.target_inputs);
-    return { content: [{ type: "text", text: JSON.stringify(result) }] };
+    return { content: [
+      { type: "text", text: JSON.stringify({ accepted: result.accepted, repository: result.repository, workflow: result.workflow, dispatch_ref: result.dispatch_ref, target_ref: result.target_ref, run_id: result.run_id, run_url: result.run_url, relay_run_id: result.relay_run_id, target_run_id: result.target_run_id, target_run_url: result.target_run_url, status: result.status, conclusion: result.conclusion, commit_sha: result.commit_sha }) },
+      ...(result.artifact_log ? [{ type: "text", text: "Run logs (tail):\\n" + result.artifact_log }] : [])
+    ] };
   }
   if (name === "get_file") {
     if (args.repo !== REPO || !validPath(args.path)) throw new Error("repository_or_path_not_allowed");
@@ -178,7 +241,13 @@ async function callTool(name, args, context) {
     };
     const result = await dispatchThroughRelay(context, "workbench-github-write.yml", "main", targetInputs);
     if (result.status === "completed" && result.conclusion === "success" && result.commit_sha) {
-      return { content: [{ type: "text", text: "Update committed: " + result.commit_sha }] };
+      return { content: [
+        { type: "text", text: "Update committed: " + result.commit_sha },
+        ...(result.artifact_log ? [{ type: "text", text: "Run logs (tail):\\n" + result.artifact_log }] : [])
+      ] };
+    }
+    if (result.status === "completed" && result.conclusion !== "success") {
+      return { content: [{ type: "text", text: "Update failed: " + String(result.conclusion || "unknown") + " (Relay Run " + String(result.run_id || "pending") + "; target Run " + String(result.target_run_id || "pending") + ")" }] };
     }
     return { content: [{ type: "text", text: "Update pending: " + result.request_id + " (Relay Run " + String(result.run_id || "pending") + "; target Run " + String(result.target_run_id || "pending") + ")" }] };
   }
