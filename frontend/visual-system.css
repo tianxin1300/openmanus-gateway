@@ -2173,8 +2173,14 @@ a,.om-project-dot,.om-current-model{color:var(--om-text)!important}
 
 /* OpenManus unified always-dark shell: shared chat + Workbench + floating tools. */
 
-html, body, #main, #msgs, #comp, #wb, #wb-main, #wb-chat, #wb-left, #wb-right {
-  background:var(--om-code-bg) !important; color:var(--om-ink) !important;
+html, body, #main, #msgs, #wb, #wb-main, #wb-chat {
+  background:var(--om-bg) !important; color:var(--om-ink) !important;
+}
+#comp {
+  background:var(--om-surface-2) !important; color:var(--om-ink) !important;
+}
+#wb-left, #wb-right {
+  background:var(--om-surface) !important; color:var(--om-ink) !important;
 }
 #side, #head, #wb-bar, #wb-studio-tabs, .wb-studio-panel-head, .wb-rhead,
 #wb-files, #wb-editor, #wb-right, #wb-res, #wb-trace {
