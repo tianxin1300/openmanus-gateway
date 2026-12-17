@@ -12805,7 +12805,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     try { suppliedAllowedPaths = JSON.parse(String(workbenchInputs.allowed_paths_json || "[]")); } catch {}
     if (options.internalWorkbench !== true || workbenchInputs.repo !== scope || workbenchInputs.branch !== branch ||
         String(workbenchInputs.base_ref || "main") !== baseRef || !codePathOk(patchPath) || codePathProtected(patchPath) ||
-        !allowedPaths.includes(patchPath) || !Array.isArray(suppliedAllowedPaths) ||
+        !allowedPaths.includes(patchPath) || !checkpoint.files || !Object.prototype.hasOwnProperty.call(checkpoint.files, patchPath) || !Array.isArray(suppliedAllowedPaths) ||
         JSON.stringify([...suppliedAllowedPaths].sort()) !== JSON.stringify([...allowedPaths].sort())) {
       return { ok: false, status: 403, msg: "patch_file 必须绑定当前任务分支、仓库、Manifest.allowed_paths 和 base_ref。" };
     }
