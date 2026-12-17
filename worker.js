@@ -1093,15 +1093,24 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   if (!checkpointRecord || !checkpointRecord.checkpoint || !Object.prototype.hasOwnProperty.call(checkpointRecord.checkpoint.files || {}, path)) {
     return { ok: false, checkpoint_failed: true, msg: "文件原始版本检查点未能持久化，未写入文件。" };
   }
-  const saved = await codeUpdateFile(env, repo, path, body.content, String(body.message || ("Workbench: update " + path)), branch, file.sha);
-  if (!saved.ok) return { ok: false, msg: "保存到临时分支失败：" + (saved.msg || "GitHub 写入失败") };
+  const mcpSaved = await codeMcpCall(env, user, repo, taskId, "update_file", {
+    repo, path, branch, content: body.content,
+    message: String(body.message || ("Workbench: update " + path))
+  }, { expectedBlobSha: file.sha });
+  if (!mcpSaved.ok) return { ok: false, status: mcpSaved.status || 502, msg: "Relay 保存失败：" + (mcpSaved.msg || "MCP 执行失败") };
+  const committed = /^Update committed: ([0-9a-f]{40})$/i.exec(String(mcpSaved.text || "").trim());
+  if (!committed) return {
+    ok: false, status: 202, pending: true, request_id: mcpSaved.request_id || "",
+    msg: String(mcpSaved.text || "GitHub Actions Relay 已接受请求，目标 Run 尚未完成。").slice(0, 1000)
+  };
+  const saved = { ok: true, commit_sha: committed[1], url: "" };
   const updated = await codeGetFile(env, repo, path, branch, user);
   if (!updated.ok || !updated.exists || !updated.sha) return { ok: false, status: 503, saved: true, partial: true, task_id: codeTaskId(current.task_id) || "", sha: "", refresh_required: true, audit_saved: false, msg: "文件可能已写入，但新 SHA 和操作者审计无法确认；交付未成功，请重新读取文件后恢复" };
   let auditSaved = false, auditWarning = "";
   try {
     const key = codeWorkbenchBranchKey(user, repo), record = await env.KV.get(key, "json");
     if (record && record.branch === branch) {
-      const event = { action: "save", task_id: current.task_id || "", actor: String(user), path, branch, previous_sha: file.sha, new_sha: updated.sha, at: new Date().toISOString() };
+      const event = { action: "save", task_id: current.task_id || "", actor: String(user), path, branch, previous_sha: file.sha, new_sha: updated.sha, request_id: mcpSaved.request_id || "", commit_sha: saved.commit_sha, at: new Date().toISOString() };
       record.last_saved_by = String(user);
       record.save_events = [...(Array.isArray(record.save_events) ? record.save_events : []), event].slice(-100);
       await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 });
@@ -1113,7 +1122,7 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
     const taskEvent = await codeTaskRecord(env, user, repo, taskId, {
       status: "running", stage: "editing", branch,
       ...(typeof codeWorkbenchExecutionContext === "function" ? { execution_context: codeWorkbenchExecutionContext(user, repo, branch, taskId, "workbench.branch.save_file", policy) } : {}),
-      event: { type: "file_saved", path, previous_sha: file.sha, new_sha: updated.sha, actor: String(user), audit_saved: auditSaved }
+      event: { type: "file_saved", path, previous_sha: file.sha, new_sha: updated.sha, actor: String(user), request_id: mcpSaved.request_id || "", commit_sha: saved.commit_sha, audit_saved: auditSaved }
     });
     if (!taskEvent) { taskEventSaved = false; taskWarning = "文件已保存，但任务事件记录未能更新；原始版本检查点已保留。"; }
   } catch (taskError) {
@@ -12720,6 +12729,9 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     const fileResult = await codeGhApi(requestEnv, "https://api.github.com" + filePath);
     if (fileResult.ok) expectedBlobSha = String(fileResult.data && fileResult.data.sha || "");
     else if (fileResult.status !== 404) return { ok: false, status: fileResult.status || 503, msg: "无法读取当前文件 Blob SHA，已拒绝写入。" };
+    if (options.expectedBlobSha != null && String(options.expectedBlobSha) !== expectedBlobSha) {
+      return { ok: false, status: 409, msg: "文件 Blob SHA 已变化；拒绝覆盖，请重新读取后再保存。" };
+    }
   }
   const now = Math.floor(Date.now() / 1000);
   const context = {
