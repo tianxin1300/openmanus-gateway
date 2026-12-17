@@ -396,7 +396,7 @@ test("WB-REVIEW-04: renamed-file rejection restores the old path and deletes the
     codeMcpCall: async (_env, _user, _repo, _id, _name, args) => {
       const inputs = args && args.target_inputs || {};
       if (inputs.operation !== "delete_file") return { ok: false, status: 501, msg: "unexpected review Relay operation" };
-      deleted.push({ url: "https://api.github.com/repos/" + repo + "/contents/" + inputs.path, options: { method: "DELETE" } });
+      deletes.push({ url: "https://api.github.com/repos/" + repo + "/contents/" + inputs.path, options: { method: "DELETE" } });
       files[branch + ":" + inputs.path] = { ok: true, exists: false };
       branchHeadSha = "d".repeat(40);
       return { ok: true, text: JSON.stringify({ status: "completed", conclusion: "success", commit_sha: branchHeadSha }) };
@@ -436,7 +436,7 @@ test("WB-REVIEW-05: rejecting a newly added file deletes only the staged file", 
     codeMcpCall: async (_env, _user, _repo, _id, _name, args) => {
       const inputs = args && args.target_inputs || {};
       if (inputs.operation !== "delete_file") return { ok: false, status: 501, msg: "unexpected review Relay operation" };
-      deletes.push({ url: "https://api.github.com/repos/" + repo + "/contents/" + inputs.path, options: { method: "DELETE" } });
+      deleted.push({ url: "https://api.github.com/repos/" + repo + "/contents/" + inputs.path, options: { method: "DELETE" } });
       deletedFile = true; branchHeadSha = "d".repeat(40);
       return { ok: true, text: JSON.stringify({ status: "completed", conclusion: "success", commit_sha: branchHeadSha }) };
     }

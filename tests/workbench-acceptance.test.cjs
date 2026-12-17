@@ -1193,7 +1193,7 @@ test('ACCEPTANCE RENAME-REJECT-RESTORE-FAIL-01: failed source restoration never 
         const value = ref === record.baseCommit ? entry.base : entry.branch;
         return value == null
           ? { ok: true, exists: false }
-          : { ok: true, exists: true, text: value, sha: path + '-sha' };
+          : { ok: true, exists: true, text: value, sha: 'c'.repeat(40) };
       },
       codeUpdateFile: async (_env, _repo, path, value) => {
         if (restoreFails) return { ok: false, msg: 'simulated source restore failure' };
@@ -1868,7 +1868,7 @@ test('ACCEPTANCE RENAME-REJECT-MERGE-01: real rename rejection restores the sour
         const row = files[path];
         if (!row) return { ok: true, exists: false };
         const value = ref === baseSha ? row.base : row.branch;
-        return value == null ? { ok: true, exists: false } : { ok: true, exists: true, text: value, sha: path + '-sha' };
+        return value == null ? { ok: true, exists: false } : { ok: true, exists: true, text: value, sha: 'c'.repeat(40) };
       },
       codeUpdateFile: async (_env, _repo, path, content) => { files[path].branch = content; return { ok: true }; },
       codeGitRefUrl: (_repo, ref) => 'https://api.github.com/repos/' + repo + '/git/ref/' + ref,
