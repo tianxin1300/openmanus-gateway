@@ -142,7 +142,7 @@ async function findRun(token, repo, workflow, requestId, branch = "main") {
   return (result.data?.workflow_runs || []).find(run => String(run.display_title || "").includes(requestId)) || null;
 }
 async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetInputs) {
-  if (!/^[A-Za-z0-9._-]+\\.ya?ml$/i.test(targetWorkflow) || !validRef(targetRef) ||
+  if (!/^[A-Za-z0-9._-]+\.ya?ml$/i.test(targetWorkflow) || !validRef(targetRef) ||
       !targetInputs || typeof targetInputs !== "object" || Array.isArray(targetInputs)) {
     throw new Error("invalid_dispatch_arguments");
   }
