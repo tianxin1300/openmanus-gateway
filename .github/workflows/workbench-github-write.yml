@@ -172,8 +172,7 @@ jobs:
           if v["OPERATION"] == "delete_file" and not re.fullmatch(r"[0-9a-f]{40}", v["EXPECTED_BLOB_SHA"]):
               raise SystemExit("delete_file requires expected_blob_sha")
           if v["OPERATION"] in {"merge_branch", "rollback"}:
-              if v["BASE_REF"] != "main" or v["CONFIRM_MAIN_WRITE"] != "yes":
-                  raise SystemExit("Merge and rollback require main ref and explicit confirmation")
+              raise SystemExit("Direct main mutation via merge_branch/rollback is forbidden; create a pull request for owner approval")
           if v["OPERATION"] == "rollback" and not re.fullmatch(r"[0-9a-f]{40}", v["COMMIT_SHA"]):
               raise SystemExit("rollback requires a full commit_sha")
           if len(v["MESSAGE"]) > 500 or any(ord(c) < 32 for c in v["MESSAGE"]):
@@ -270,42 +269,12 @@ jobs:
               RESULT_SHA="$ACTUAL_BRANCH"
               ;;
             merge_branch)
-              git fetch origin "$BRANCH" main
-              ACTUAL_BRANCH="$(git rev-parse "refs/remotes/origin/$BRANCH")"
-              test "$ACTUAL_BRANCH" = "$EXPECTED_BRANCH_SHA" || { echo "Branch head changed; refusing stale merge."; exit 1; }
-              git checkout --detach refs/remotes/origin/main
-              ACTUAL_HEAD="$(git rev-parse HEAD)"
-              test "$ACTUAL_HEAD" = "$EXPECTED_HEAD_SHA" || { echo "main head changed; refusing stale merge."; exit 1; }
-              python3 - <<'PY'
-          import json, os, subprocess, sys
-          allowed = set(json.loads(os.environ["ALLOWED_PATHS_JSON"]))
-          branch = os.environ["BRANCH"]
-          changed = subprocess.check_output(["git","diff","--name-only","origin/main...origin/"+branch], text=True).splitlines()
-          if not changed or any(path not in allowed for path in changed):
-              raise SystemExit("Merge diff is empty or contains paths outside task Manifest allowed_paths")
-          PY
-              git merge --no-ff --no-edit "refs/remotes/origin/$BRANCH"
-              git push origin HEAD:refs/heads/main
-              RESULT_SHA="$(git rev-parse HEAD)"
-              CHANGED_PATHS="$(git diff-tree --no-commit-id --name-only -r HEAD | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().splitlines()))')"
+              echo "Direct merge_branch is forbidden; create a pull request for owner approval."
+              exit 1
               ;;
             rollback)
-              git fetch origin main
-              git checkout --detach refs/remotes/origin/main
-              ACTUAL_HEAD="$(git rev-parse HEAD)"
-              test "$ACTUAL_HEAD" = "$EXPECTED_HEAD_SHA" || { echo "main head changed; refusing stale rollback."; exit 1; }
-              git cat-file -e "$COMMIT_SHA^{commit}"
-              python3 - <<'PY'
-          import json, os, subprocess
-          allowed = set(json.loads(os.environ["ALLOWED_PATHS_JSON"]))
-          changed = subprocess.check_output(["git","diff-tree","--no-commit-id","--name-only","-r",os.environ["COMMIT_SHA"]], text=True).splitlines()
-          if not changed or any(path not in allowed for path in changed):
-              raise SystemExit("Rollback commit contains paths outside task Manifest allowed_paths")
-          PY
-              git revert --no-edit "$COMMIT_SHA"
-              git push origin HEAD:refs/heads/main
-              RESULT_SHA="$(git rev-parse HEAD)"
-              CHANGED_PATHS="$(git diff-tree --no-commit-id --name-only -r HEAD | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().splitlines()))')"
+              echo "Direct rollback is forbidden; create a pull request for owner approval."
+              exit 1
               ;;
           esac
           printf '{"request_id":"%s","operation":"%s","branch":"%s","commit_sha":"%s","changed_paths":%s}\n' "$REQUEST_ID" "$OPERATION" "$BRANCH" "$RESULT_SHA" "$CHANGED_PATHS" > workbench-result.json
