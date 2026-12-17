@@ -53,6 +53,9 @@ function loadFunction(name, deps = {}) {
     codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target),
     codeTaskCheckpointSnapshot: async () => null,
     codeDeliveryEvidenceNormalize: value => value,
+
+    codeWorkbenchPolicyEvaluate: () => ({ ok: true }), workbenchPolicyDecision: () => ({ ok: true }),
+    ...scopedDeps,
     codeMcpCall: async (env, owner, repository, id, name, args, options = {}) => {
       if (name !== "update_file" || typeof scopedDeps.codeUpdateFile !== "function") {
         return { ok: false, status: 501, msg: "unexpected MCP test call" };
@@ -64,8 +67,6 @@ function loadFunction(name, deps = {}) {
         request_id: "mcp-review-test-0001"
       };
     },
-    codeWorkbenchPolicyEvaluate: () => ({ ok: true }), workbenchPolicyDecision: () => ({ ok: true }),
-    ...scopedDeps
   };
   vm.runInNewContext(helpers + "\n" + sourceFor(name) + "\nglobalThis.subject = " + name + ";", sandbox, {
     filename: "worker-" + name + ".vm.js",
