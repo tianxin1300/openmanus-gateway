@@ -1078,14 +1078,24 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝保存文件：" + policy.reason };
   const file = await codeGetFile(env, repo, path, branch, user);
   if (!file.ok || !file.exists) return { ok: false, msg: "读取当前临时分支文件失败：" + (file.msg || "文件不存在") };
-  if (String(file.sha || "") !== String(body.sha)) return { ok: false, conflict: true, status: 409, current_sha: file.sha || "", msg: "文件已被其他操作修改；为防止覆盖，请重新读取后再保存" };
+  const branchKey = codeWorkbenchBranchKey(user, repo);
+  let branchRecord;
+  try { branchRecord = await env.KV.get(branchKey, "json"); }
+  catch { return { ok: false, status: 503, msg: "临时分支幂等记录读取失败，拒绝继续写入。" }; }
+  const contentHash = await codeMcpHash(body.content);
+  const pendingWrite = branchRecord && branchRecord.pending_write;
+  const samePending = !!(pendingWrite && pendingWrite.task_id === taskId && pendingWrite.branch === branch &&
+    pendingWrite.path === path && pendingWrite.previous_sha === String(body.sha || "") && pendingWrite.content_hash === contentHash);
+  if (pendingWrite && !samePending) return { ok: false, conflict: true, status: 409, msg: "当前临时分支已有另一笔 Relay 写入待收敛；请先完成该 request_id 的状态查询。" };
+  if (String(file.sha || "") !== String(body.sha) && !samePending) return { ok: false, conflict: true, status: 409, current_sha: file.sha || "", msg: "文件已被其他操作修改；为防止覆盖，请重新读取文件后再保存" };
+  const previousSha = samePending ? String(pendingWrite.previous_sha) : String(file.sha);
   let checkpointRecord;
   try {
     checkpointRecord = await codeTaskRecord(env, user, repo, taskId, {
       status: "running", stage: "editing", branch,
-      checkpoint_files: [{ path, base_blob_sha: file.sha }],
+      checkpoint_files: [{ path, base_blob_sha: previousSha }],
       ...(typeof codeWorkbenchExecutionContext === "function" ? { execution_context: codeWorkbenchExecutionContext(user, repo, branch, taskId, "workbench.branch.save_file", policy) } : {}),
-      event: { type: "file_checkpointed", path, base_blob_sha: file.sha, actor: String(user) }
+      event: samePending ? undefined : { type: "file_checkpointed", path, base_blob_sha: previousSha, actor: String(user) }
     });
   } catch (checkpointError) {
     return { ok: false, checkpoint_failed: true, msg: "文件原始版本检查点保存失败，未写入文件：" + (checkpointError && checkpointError.message || "KV 写入失败") };
@@ -1098,22 +1108,29 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
     message: String(body.message || ("Workbench: update " + path))
   }, { expectedBlobSha: file.sha });
   if (!mcpSaved.ok) return { ok: false, status: mcpSaved.status || 502, msg: "Relay 保存失败：" + (mcpSaved.msg || "MCP 执行失败") };
-  const committed = /^Update committed: ([0-9a-f]{40})$/i.exec(String(mcpSaved.text || "").trim());
-  if (!committed) return {
-    ok: false, status: 202, pending: true, request_id: mcpSaved.request_id || "",
-    msg: String(mcpSaved.text || "GitHub Actions Relay 已接受请求，目标 Run 尚未完成。").slice(0, 1000)
-  };
+  const committed = /^Update committed: ([0-9a-f]{40})$/i.exec(String(mcpSaved.text || "").split("\n")[0].trim());
+  if (!committed) {
+    const record = branchRecord && branchRecord.branch === branch ? branchRecord : current.record || { branch, task_id: taskId };
+    record.pending_write = { request_id: mcpSaved.request_id || "", task_id: taskId, branch, path, previous_sha: previousSha, content_hash: contentHash, at: new Date().toISOString() };
+    try { await env.KV.put(branchKey, JSON.stringify(record), { expirationTtl: 2592000 }); }
+    catch { return { ok: false, status: 503, pending: true, request_id: mcpSaved.request_id || "", msg: "Relay 已接受请求，但 request_id 待收敛记录未能持久化；请保留当前内容，不要重复创建新任务。" }; }
+    return {
+      ok: false, status: 202, pending: true, request_id: mcpSaved.request_id || "",
+      msg: String(mcpSaved.text || "GitHub Actions Relay 已接受请求，目标 Run 尚未完成。").slice(0, 1000)
+    };
+  }
   const saved = { ok: true, commit_sha: committed[1], url: "" };
   const updated = await codeGetFile(env, repo, path, branch, user);
-  if (!updated.ok || !updated.exists || !updated.sha) return { ok: false, status: 503, saved: true, partial: true, task_id: codeTaskId(current.task_id) || "", sha: "", refresh_required: true, audit_saved: false, msg: "文件可能已写入，但新 SHA 和操作者审计无法确认；交付未成功，请重新读取文件后恢复" };
+  if (!updated.ok || !updated.exists || !updated.sha || String(updated.content || "") !== String(body.content)) return { ok: false, status: 503, saved: true, partial: true, task_id: codeTaskId(current.task_id) || "", sha: "", refresh_required: true, audit_saved: false, msg: "目标 Run 已完成，但文件当前内容与本次请求不一致；未确认保存审计，请重新读取并核对。" };
   let auditSaved = false, auditWarning = "";
   try {
-    const key = codeWorkbenchBranchKey(user, repo), record = await env.KV.get(key, "json");
+    const record = await env.KV.get(branchKey, "json");
     if (record && record.branch === branch) {
-      const event = { action: "save", task_id: current.task_id || "", actor: String(user), path, branch, previous_sha: file.sha, new_sha: updated.sha, request_id: mcpSaved.request_id || "", commit_sha: saved.commit_sha, at: new Date().toISOString() };
+      const event = { action: "save", task_id: current.task_id || "", actor: String(user), path, branch, previous_sha: previousSha, new_sha: updated.sha, request_id: mcpSaved.request_id || "", commit_sha: saved.commit_sha, at: new Date().toISOString() };
       record.last_saved_by = String(user);
+      record.pending_write = null;
       record.save_events = [...(Array.isArray(record.save_events) ? record.save_events : []), event].slice(-100);
-      await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 });
+      await env.KV.put(branchKey, JSON.stringify(record), { expirationTtl: 2592000 });
       auditSaved = true;
     } else auditWarning = "临时分支记录已变化，未能确认操作者审计记录";
   } catch (auditError) { auditWarning = String(auditError && auditError.message || auditError).slice(0, 160); }
