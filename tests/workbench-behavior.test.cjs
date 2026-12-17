@@ -456,18 +456,18 @@ test("WB-REVIEW-07: failure to delete a rejected new file is reported and is not
 
 function mergeHarness(options = {}) {
   const record = options.record || {
-    task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha, project: "project", preview_url: ""
+    task_id: "task-12345678", branch, baseBranch: "workbench-candidate", baseCommit: baseSha, project: "project", preview_url: ""
   };
   if (!record.task_id && options.taskRecord !== null) record.task_id = "task-12345678";
   const suppliedTaskRecord = options.taskRecord;
   const suppliedManifest = suppliedTaskRecord ? suppliedTaskRecord.task_manifest : {
-    version: 1, objective: "merge test", base_ref: "main",
+    version: 1, objective: "merge test", base_ref: "workbench-candidate",
     allowed_paths: ["src/app.js", "src/keep.js", "src/reject.js", "src/old.js", "src/new.js", "src/injected.js", "src/escape.js", "src/allowed.js"],
     expected_outputs: ["only task-owned files"], exit_checks: ["all changed paths remain in scope"]
   };
   const defaultTaskRecord = {
     owner_user: user, repo, task_id: record.task_id || "task-12345678", task_manifest: suppliedManifest,
-    checkpoint: { version: 1, branch: record.branch || branch, base_ref: "main", base_sha: baseSha,
+    checkpoint: { version: 1, branch: record.branch || branch, base_ref: "workbench-candidate", base_sha: baseSha,
       files: Object.fromEntries((suppliedManifest && suppliedManifest.allowed_paths || []).map(file => [file, { base_blob_sha: baseSha }])) },
     ...(suppliedTaskRecord || {})
   };
@@ -480,7 +480,7 @@ function mergeHarness(options = {}) {
     codePushGuard: (_env, _user, _repo, filePath) => options.guard && options.guard(filePath) || "",
     codeWorkbenchBranchKey: () => branchKey,
     codeTaskLoad: async () => taskRecord,
-    codeVerifyRef: value => value || "main",
+    codeVerifyRef: value => value || "workbench-candidate",
     codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target),
     codeGitRefUrl: (_repo, ref) => "ref:" + ref,
     codeGhApi: async (_env, url) => {
@@ -522,7 +522,7 @@ function mergeHarness(options = {}) {
 }
 
 test("WB-MERGE-TASK-01: legacy unbound branch cannot merge without a persisted task", async () => {
-  const h = mergeHarness({ record: { branch, baseBranch: "main", baseCommit: baseSha }, taskRecord: null, omitTaskId: true });
+  const h = mergeHarness({ record: { branch, baseBranch: "workbench-candidate", baseCommit: baseSha }, taskRecord: null, omitTaskId: true });
   const result = await h.merge({ KV: h.kv }, user, { repo, branch });
   assert.equal(result.ok, false);
   assert.equal(result.status, 403);
@@ -533,8 +533,8 @@ test("WB-MERGE-TASK-01: legacy unbound branch cannot merge without a persisted t
 
 test("WB-MERGE-MANIFEST-01: AI task merge rejects files outside its locked manifest", async () => {
   const h = mergeHarness({
-    record: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha },
-    taskRecord: { execution_mode: "ai_code", task_manifest: { version: 1, objective: "only edit the approved file", base_ref: "main", allowed_paths: ["src/allowed.js"], expected_outputs: ["src/allowed.js updated"], exit_checks: ["diff stays within allowed paths"] } },
+    record: { task_id: "task-12345678", branch, baseBranch: "workbench-candidate", baseCommit: baseSha },
+    taskRecord: { execution_mode: "ai_code", task_manifest: { version: 1, objective: "only edit the approved file", base_ref: "workbench-candidate", allowed_paths: ["src/allowed.js"], expected_outputs: ["src/allowed.js updated"], exit_checks: ["diff stays within allowed paths"] } },
     compares: [[{ filename: "src/escape.js" }]]
   });
   const result = await h.merge({ KV: h.kv }, user, { repo, branch, task_id: "task-12345678" });
@@ -546,8 +546,8 @@ test("WB-MERGE-MANIFEST-01: AI task merge rejects files outside its locked manif
 
 test("WB-MERGE-MANIFEST-02: renamed paths must both remain inside the locked manifest", async () => {
   const h = mergeHarness({
-    record: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha },
-    taskRecord: { execution_mode: "ai_code", task_manifest: { version: 1, objective: "rename within scope", base_ref: "main", allowed_paths: ["src/new.js"], expected_outputs: ["src/new.js"], exit_checks: ["both rename paths stay within scope"] } },
+    record: { task_id: "task-12345678", branch, baseBranch: "workbench-candidate", baseCommit: baseSha },
+    taskRecord: { execution_mode: "ai_code", task_manifest: { version: 1, objective: "rename within scope", base_ref: "workbench-candidate", allowed_paths: ["src/new.js"], expected_outputs: ["src/new.js"], exit_checks: ["both rename paths stay within scope"] } },
     compares: [[{ filename: "src/new.js", previous_filename: "src/outside.js" }]]
   });
   const result = await h.merge({ KV: h.kv }, user, { repo, branch, task_id: "task-12345678" });
@@ -558,8 +558,8 @@ test("WB-MERGE-MANIFEST-02: renamed paths must both remain inside the locked man
 
 test("WB-MERGE-MANIFEST-03: a changed compare diff is rechecked after file rejection", async () => {
   const h = mergeHarness({
-    record: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha },
-    taskRecord: { execution_mode: "ai_code", task_manifest: { version: 1, objective: "keep only reviewed files", base_ref: "main", allowed_paths: ["src/keep.js", "src/reject.js"], expected_outputs: ["reviewed files only"], exit_checks: ["diff remains within scope"] } },
+    record: { task_id: "task-12345678", branch, baseBranch: "workbench-candidate", baseCommit: baseSha },
+    taskRecord: { execution_mode: "ai_code", task_manifest: { version: 1, objective: "keep only reviewed files", base_ref: "workbench-candidate", allowed_paths: ["src/keep.js", "src/reject.js"], expected_outputs: ["reviewed files only"], exit_checks: ["diff remains within scope"] } },
     compares: [
       [{ filename: "src/keep.js" }, { filename: "src/reject.js" }],
       [{ filename: "src/keep.js" }, { filename: "src/injected.js" }]
@@ -581,7 +581,7 @@ test("WB-SAVE-MANIFEST-01: manual Workbench save rejects an out-of-scope path be
     codePathOk: candidate => typeof candidate === "string" && !!candidate && !candidate.startsWith("/") && !candidate.split("/").some(part => !part || part === "." || part === ".."),
     codePushGuard: () => "",
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, task_id: "task-12345678" }),
-    codeTaskLoad: async () => ({ task_manifest: { version: 1, objective: "edit one file", base_ref: "main", allowed_paths: ["src/allowed.js"], expected_outputs: ["src/allowed.js"], exit_checks: ["scope"] } }),
+    codeTaskLoad: async () => ({ task_manifest: { version: 1, objective: "edit one file", base_ref: "workbench-candidate", allowed_paths: ["src/allowed.js"], expected_outputs: ["src/allowed.js"], exit_checks: ["scope"] } }),
     codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target),
     codeGetFile: async () => { reads++; return { ok: true, exists: true, sha: baseSha }; },
     codeUpdateFile: async () => { writes++; return { ok: true }; }
@@ -618,7 +618,7 @@ test("WB-SAVE-MANIFEST-02: manual Workbench save fails closed when the durable t
 
 test("WB-MERGE-MANIFEST-05: a manual Workbench task without a persisted manifest also fails closed", async () => {
   const h = mergeHarness({
-    record: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha },
+    record: { task_id: "task-12345678", branch, baseBranch: "workbench-candidate", baseCommit: baseSha },
     taskRecord: { execution_mode: "manual" }
   });
   const result = await h.merge({ KV: h.kv }, user, { repo, branch, task_id: "task-12345678" });
@@ -630,7 +630,7 @@ test("WB-MERGE-MANIFEST-05: a manual Workbench task without a persisted manifest
 
 test("WB-MERGE-MANIFEST-04: an AI task without a persisted manifest fails closed", async () => {
   const h = mergeHarness({
-    record: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha },
+    record: { task_id: "task-12345678", branch, baseBranch: "workbench-candidate", baseCommit: baseSha },
     taskRecord: { execution_mode: "ai_code" }
   });
   const result = await h.merge({ KV: h.kv }, user, { repo, branch, task_id: "task-12345678" });
@@ -718,7 +718,7 @@ test("WB-MERGE-06: branch cleanup failure after a successful merge records a ret
 
 test("WB-MERGE-07: retrying post-merge cleanup does not perform a second merge", async () => {
   const h = mergeHarness({ record: {
-    branch, baseBranch: "main", baseCommit: baseSha, project: "project", status: "merged_cleanup_failed",
+    branch, baseBranch: "workbench-candidate", baseCommit: baseSha, project: "project", status: "merged_cleanup_failed",
     commit_sha: mergeSha
   } });
   const result = await h.merge({ KV: h.kv }, user, { repo, branch });
@@ -741,7 +741,7 @@ test("WB-MERGE-08: a no-change branch is cleaned up without creating a merge com
 
 test("WB-DISCARD-01: a mismatched branch name cannot delete the currently recorded branch", async () => {
   let deletes = 0;
-  const kv = makeKV({ [branchKey]: { branch, baseBranch: "main", project: "project" } });
+  const kv = makeKV({ [branchKey]: { branch, baseBranch: "workbench-candidate", project: "project" } });
   const discard = loadFunction("codeWorkbenchBranchDiscardUnlocked", {
     codeRepoOk: () => true,
     codePushGuard: () => "",
@@ -755,7 +755,7 @@ test("WB-DISCARD-01: a mismatched branch name cannot delete the currently record
 });
 
 test("WB-DISCARD-02: GitHub branch deletion failure retains the local branch record", async () => {
-  const kv = makeKV({ [branchKey]: { branch, baseBranch: "main", project: "project" } });
+  const kv = makeKV({ [branchKey]: { branch, baseBranch: "workbench-candidate", project: "project" } });
   const discard = loadFunction("codeWorkbenchBranchDiscardUnlocked", {
     codeRepoOk: () => true,
     codePushGuard: () => "",
@@ -782,7 +782,7 @@ test("WB-DISCARD-03: repeated discard with no branch record is idempotent", asyn
 });
 
 test("WB-DISCARD-04: audit failure after branch deletion preserves a recovery record", async () => {
-  const kv = makeKV({ [branchKey]: { branch, baseBranch: "main", project: "project" } });
+  const kv = makeKV({ [branchKey]: { branch, baseBranch: "workbench-candidate", project: "project" } });
   const discard = loadFunction("codeWorkbenchBranchDiscardUnlocked", {
     codeRepoOk: () => true,
     codePushGuard: () => "",
@@ -861,7 +861,7 @@ test("WB-ROLLBACK-MAIN-DENY-01: direct main rollback is rejected before GitHub a
 });
 
 test("WB-ROLLBACK-01: rollback refuses history without a verifiable changed-file list", async () => {
-  const h = rollbackHarness({ item: { id: "history-2", repo, baseBranch, previous_sha: "old-commit", files: [] } });
+  const h = rollbackHarness({ item: { id: "history-2", repo, baseBranch: "workbench-candidate", previous_sha: "old-commit", files: [] } });
   const result = await h.rollback({}, user, { repo, id: "history-2" });
   assert.equal(result.ok, false);
   assert.match(result.msg, /没有可核验的文件清单/);
