@@ -115,7 +115,7 @@ test('open PR heads and bases both protect the branch ref', () => {
   assert.equal(referencesOpenPullRequest(prs, repository, 'unrelated'), false);
 });
 
-test('manual cleanup checks out the policy helper and keeps preview/delete confirmation gates', () => {
+test('cleanup checks out the policy helper and keeps preview/delete confirmation gates', () => {
   assert.match(cleanupWorkflow, /uses:\s*actions\/checkout@v4[\s\S]*?branch-cleanup-policy\.cjs/);
   assert.match(cleanupWorkflow, /mode === "delete" && confirmation !== "DELETE"/);
   assert.match(cleanupWorkflow, /state: "open", per_page: 100/);
@@ -127,4 +127,25 @@ test('integrated branches are safe cleanup candidates only when their history is
   assert.equal(isIntegratedBranch({ comparisonStatus: 'diverged', aheadBy: 3, behindBy: 2, branchTreeSha: 'same-tree', mainTreeSha: 'same-tree' }), true);
   assert.equal(isIntegratedBranch({ comparisonStatus: 'behind', aheadBy: 0, behindBy: 5, branchTreeSha: 'old-tree', mainTreeSha: 'main-tree' }), false);
   assert.equal(isIntegratedBranch({ comparisonStatus: 'diverged', aheadBy: 3, behindBy: 2, branchTreeSha: 'other-tree', mainTreeSha: 'main-tree' }), false);
+});
+
+
+test('cleanup runs automatically after merged PRs and successful production deploys, plus a weekly sweep', () => {
+  assert.match(cleanupWorkflow, /pull_request:[\s\S]*?branches: \[main\][\s\S]*?types: \[closed\]/);
+  assert.match(cleanupWorkflow, /workflow_run:[\s\S]*?workflows: \["deploy-project", "deploy-worker"\][\s\S]*?types: \[completed\]/);
+  assert.match(cleanupWorkflow, /schedule:[\s\S]*?cron: "23 4 \* \* 1"/);
+  assert.match(cleanupWorkflow, /eventPayload\.pull_request\?\.merged === true/);
+  assert.match(cleanupWorkflow, /eventPayload\.workflow_run\?\.conclusion === "success"/);
+  assert.match(cleanupWorkflow, /allowedDeployWorkflows\.has\(eventPayload\.workflow_run\?\.name\)/);
+  assert.match(cleanupWorkflow, /mode === "automatic"/);
+  assert.match(cleanupWorkflow, /CLEANUP_MODE: \$\{\{ github\.event_name ===?[^\n]*automatic/);
+});
+
+test('automated cleanup keeps immediate merge cleanup separate from aged scheduled/deploy sweeps', () => {
+  assert.match(cleanupWorkflow, /github\.event_name == 'workflow_dispatch' && format\('\{0\}', inputs\.min_age_days\) \|\| '30'/);
+  assert.match(cleanupWorkflow, /branchCommitDate <= cutoff/);
+  assert.match(cleanupWorkflow, /pr\.number === eventPayload\.pull_request\.number/);
+  assert.match(cleanupWorkflow, /pr\.head\.sha === eventPayload\.pull_request\.head\.sha/);
+  assert.match(cleanupWorkflow, /referencesOpenPullRequest\(openPRs, repository, name\)/);
+  assert.match(cleanupWorkflow, /latest\.data\.commit\.sha !== item\.sha/);
 });
