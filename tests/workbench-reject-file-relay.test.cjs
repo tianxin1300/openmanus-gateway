@@ -20,6 +20,8 @@ test("Gateway Workbench reject-file deletion uses the protected delete_file Rela
   assert.match(mcpCall, /expected_blob_sha: expectedBlobSha/);
   assert.match(body, /expected_head_sha: expectedHeadSha/);
   assert.match(body, /expected_blob_sha: String\(staged\.sha\)/);
+  assert.match(body, /target_inputs: \\{ \\.\\.\\.dispatchArgs\\.target_inputs, expected_head_sha: expectedHeadSha, expected_blob_sha: String\\(staged\\.sha\\) \\}/);
+  assert.doesNotMatch(body, /patchShaContext/);
   assert.match(body, /codeMcpCall\(env, user, repo, taskId, "dispatch_workflow", dispatchArgs,\s*\{\s*internalWorkbench: true, requestId\s*\}\)/);
   const gatewayStart = body.indexOf('if (repo === "tianxin1300/openmanus-gateway")');
   const gatewayEnd = body.indexOf('} else {', gatewayStart);

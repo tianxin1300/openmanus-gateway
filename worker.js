@@ -1244,7 +1244,7 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
             mcp_request: {
               request_id: requestId, task_id: taskId, repo, tool: "dispatch_workflow",
               target_workflow: "workbench-github-write.yml", target_ref: "main",
-              target_inputs: { ...dispatchArgs.target_inputs, expected_head_sha: patchShaContext.expected_head_sha, expected_blob_sha: patchShaContext.expected_blob_sha }, status: "running"
+              target_inputs: { ...dispatchArgs.target_inputs, expected_head_sha: expectedHeadSha, expected_blob_sha: String(staged.sha) }, status: "running"
             },
             event: { type: "mcp_delete_file_pending", request_id: requestId, path: target, branch: current.branch }
           }).catch(() => null);
