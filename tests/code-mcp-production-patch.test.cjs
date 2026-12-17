@@ -185,5 +185,5 @@ test("Relay and Actions require and independently compare expected_blob_sha for 
   assert.match(relay, /patch_file requires bounded patch_b64 and expected_blob_sha/);
   assert.match(action, /patch_file requires bounded patch_b64 and expected_blob_sha/);
   assert.match(action, /ACTUAL_BLOB=.*git rev-parse/);
-  assert.match(action, /test "\\$ACTUAL_BLOB" = "\\$EXPECTED_BLOB_SHA"/);
+  assert.match(action, /test "\$ACTUAL_BLOB" = "\$EXPECTED_BLOB_SHA"/);
 });
