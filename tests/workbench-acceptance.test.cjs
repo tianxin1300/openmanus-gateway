@@ -2389,3 +2389,9 @@ test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-04: browser readiness rejects the Cloud
   ]), url, { attempts: 2, intervalMs: 0 });
   assert.deepEqual(scriptLoadFailed, { ready: false, attempts: 2 });
 });
+
+test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-05: Pages preview checks the studio.js script tag using a literal dot', () => {
+  const workflow = fs.readFileSync(path.join(root, '.github', 'workflows', 'test-project.yml'), 'utf8');
+  assert.ok(workflow.includes(String.raw`grep -Eq '<script src="studio\.js[?" ]'`));
+  assert.equal(workflow.includes(String.raw`studio\\.js`), false);
+});
