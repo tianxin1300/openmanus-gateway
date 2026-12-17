@@ -12698,8 +12698,15 @@ function codeMcpB64url(bytes) {
   for (let i = 0; i < data.length; i += 0x8000) binary += String.fromCharCode(...data.subarray(i, i + 0x8000));
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
+function codeMcpCanonicalJson(value) {
+  if (Array.isArray(value)) return "[" + value.map(codeMcpCanonicalJson).join(",") + "]";
+  if (value && typeof value === "object") {
+    return "{" + Object.keys(value).sort().map(key => JSON.stringify(key) + ":" + codeMcpCanonicalJson(value[key])).join(",") + "}";
+  }
+  return JSON.stringify(value);
+}
 async function codeMcpRequestId(user, taskId, name, args) {
-  const material = String(user) + "\0" + String(taskId) + "\0" + String(name) + "\0" + JSON.stringify(args || {});
+  const material = String(user) + "\0" + String(taskId) + "\0" + String(name) + "\0" + codeMcpCanonicalJson(args || {});
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(material)));
   return "mcp-" + [...digest].slice(0, 24).map(value => value.toString(16).padStart(2, "0")).join("");
 }
