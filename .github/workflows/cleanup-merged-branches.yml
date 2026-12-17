@@ -56,7 +56,7 @@ jobs:
         uses: actions/github-script@v7
         env:
           CLEANUP_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'automatic' }}
-          MIN_AGE_DAYS: ${{ github.event_name == 'workflow_dispatch' && inputs.min_age_days || (github.event_name == 'pull_request' && '0' || '30') }}
+          MIN_AGE_DAYS: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.min_age_days) || (github.event_name == 'pull_request' && '0' || '30') }}
           CONFIRM_DELETE: ${{ inputs.confirm }}
         with:
           script: |
