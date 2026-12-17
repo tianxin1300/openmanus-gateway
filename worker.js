@@ -3875,13 +3875,13 @@ function codePatchDiffOperations(oldLines, newLines) {
 function codeUnifiedPatch(path, beforeValue, afterValue) {
   const name = String(path || "");
   if (!name || name.startsWith("/") || name.split("/").some(part => !part || part === "." || part === "..") ||
-      /[\\r\\n\\0]/.test(name)) return null;
+      /[\r\n\0]/.test(name)) return null;
   const oldText = String(beforeValue == null ? "" : beforeValue);
   const newText = String(afterValue == null ? "" : afterValue);
   if (oldText === newText) return "";
-  if (oldText.includes("\\r") || newText.includes("\\r") || !oldText.endsWith("\\n") || !newText.endsWith("\\n")) return null;
-  const oldLines = oldText.slice(0, -1).split("\\n");
-  const newLines = newText.slice(0, -1).split("\\n");
+  if (oldText.includes("\r") || newText.includes("\r") || !oldText.endsWith("\n") || !newText.endsWith("\n")) return null;
+  const oldLines = oldText.slice(0, -1).split("\n");
+  const newLines = newText.slice(0, -1).split("\n");
   if (oldLines.length > 30000 || newLines.length > 30000) return null;
   let operations;
   try { operations = codePatchDiffOperations(oldLines, newLines); }
@@ -3915,7 +3915,7 @@ function codeUnifiedPatch(path, beforeValue, afterValue) {
     }
     previousEnd = group.end;
   }
-  const patch = "diff --git a/" + name + " b/" + name + "\\n--- a/" + name + "\\n+++ b/" + name + "\\n" + hunks.join("\\n") + "\\n";
+  const patch = "diff --git a/" + name + " b/" + name + "\n--- a/" + name + "\n+++ b/" + name + "\n" + hunks.join("\n") + "\n";
   if (new TextEncoder().encode(patch).length > 37500) return null;
   return patch;
 }
