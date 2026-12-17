@@ -3231,12 +3231,12 @@ async function codeMemoryManage(env, user, repo, method, body = {}) {
 }
 async function codeUpdateFile(env, repo, path, text, message, branch, sha, userValue, taskIdValue) {
   const principal = String(userValue || env.__codeGithubUser || "").trim();
-  const taskId = codeTaskId(taskIdValue);
   if (!codeRepoOk(env, repo)) return { ok: false, msg: "仓库标识不合法" };
   if (!codePathOk(path) || codePathProtected(path)) return { ok: false, status: 403, msg: "文件路径不合法或属于受保护文件" };
   const safeBranch = codeVerifyRef(branch);
   if (!safeBranch) return { ok: false, msg: "GitHub 文件写入分支不合法" };
   if (String(repo).trim().toLowerCase() === "tianxin1300/openmanus-gateway") {
+    const taskId = codeTaskId(taskIdValue);
     if (!principal || !taskId) return { ok: false, status: 403, msg: "Gateway Relay 写入缺少已认证用户或 task_id，已拒绝直写回退。" };
     const saved = await codeMcpCall(env, principal, repo, taskId, "update_file", {
       repo, path, branch: safeBranch, content: String(text), message: String(message || "Workbench update").slice(0, 500)
