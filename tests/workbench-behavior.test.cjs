@@ -316,7 +316,7 @@ test("WB-REVIEW-03: successful file save records actor, path and old/new SHA", a
     codeWorkbenchBranchKey: () => branchKey,
     codeGetFile: async () => (++reads === 1
       ? { ok: true, exists: true, sha: baseSha }
-      : { ok: true, exists: true, sha: headSha }),
+      : { ok: true, exists: true, sha: headSha, content: "new edit" }),
     codeUpdateFile: async (_env, _repo, _path, _content, _message, targetBranch, sha) => {
       assert.equal(targetBranch, branch);
       assert.equal(sha, baseSha);
@@ -344,7 +344,7 @@ test("WB-REVIEW-03B: file save reports failure when operator audit persistence f
     codeWorkbenchBranchKey: () => branchKey,
     codeGetFile: async () => (++reads === 1
       ? { ok: true, exists: true, sha: baseSha }
-      : { ok: true, exists: true, sha: headSha }),
+      : { ok: true, exists: true, sha: headSha, content: "new edit" }),
     codeUpdateFile: async () => ({ ok: true, url: "https://github.com/owner/project/commit/example" })
   });
   const env = {
