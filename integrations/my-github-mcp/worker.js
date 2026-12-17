@@ -109,9 +109,12 @@ function workbenchSourceContractValid(source, validator, runnerScript) {
     /GITHUB_RUN_ID/,
     /GITHUB_SHA/
   ];
+  const checkoutIndex = String(source || "").indexOf("Checkout trusted repository scripts");
+  const validationIndex = String(source || "").indexOf("Validate request and task scope");
   return workflowChecks.every(pattern => pattern.test(source)) &&
     validatorChecks.every(pattern => pattern.test(String(validator || ""))) &&
     runnerChecks.every(pattern => pattern.test(String(runnerScript || ""))) &&
+    checkoutIndex >= 0 && validationIndex > checkoutIndex &&
     (source.match(/^\s+contents:\s*write\s*$/gm) || []).length === 1;
 }
 function workflowRunCorrelationValid(source) {

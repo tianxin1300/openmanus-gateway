@@ -141,3 +141,14 @@ test("CodeRunnerDO monitors Target Run, Job/Step and artifact evidence using the
   assert.equal(storage.alarmAt, 0);
   assert.ok(calls.every(call => call.authorization === "Bearer installation-token"));
 });
+
+test("CodeRunnerDO reports a sequence gap when the bounded replay window has advanced", async () => {
+  const { runner, storage } = createRunner();
+  await post(runner, "update", record);
+  await storage.put("logs", [{ sequence: 5, line: "retained" }]);
+  await storage.put("log_sequence", 5);
+  const events = await post(runner, "events", { after: 1 });
+  assert.equal(events.gap, true);
+  assert.equal(events.oldest_sequence, 5);
+  assert.equal(events.sequence, 5);
+});

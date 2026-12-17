@@ -48,6 +48,8 @@ function execute(operation, overrides = {}) {
 test("target workflow validator is the exact shared runtime script", () => {
   const workflow = fs.readFileSync(path.join(root, ".github", "workflows", "workbench-github-write.yml"), "utf8");
   assert.match(workflow, /python3 scripts\/workbench-github-write-validate\.py/);
+  assert.ok(workflow.indexOf("Checkout trusted repository scripts") >= 0);
+  assert.ok(workflow.indexOf("Checkout trusted repository scripts") < workflow.indexOf("Validate request and task scope"));
   assert.doesNotMatch(workflow, /python3 - <<'PY'/);
 });
 

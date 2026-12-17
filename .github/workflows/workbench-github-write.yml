@@ -344,5 +344,6 @@ jobs:
           path: |
             workbench-result.json
             workbench-run.log
+            runner-log-push.stderr
           if-no-files-found: warn
           retention-days: 7

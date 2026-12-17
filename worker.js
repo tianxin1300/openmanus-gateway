@@ -15356,6 +15356,10 @@ async function handle(request, env, ctx) {
                 send("error", { message: "runner_event_read_failed" });
                 break;
               }
+              if (snapshot.gap) send("gap", {
+                requested_after: cursor, oldest_sequence: snapshot.oldest_sequence || 0,
+                current_sequence: snapshot.sequence || cursor
+              });
               for (const entry of snapshot.logs || []) {
                 if (Number(entry.sequence || 0) <= cursor) continue;
                 cursor = Number(entry.sequence);
@@ -16355,7 +16359,19 @@ export class CodeRunnerDO {
       record.target_run_pending = false;
       const workbenchEvidenceRequired = record.target_workflow === "workbench-github-write.yml" && record.conclusion === "success";
       const workbenchEvidenceComplete = !workbenchEvidenceRequired || (/^[0-9a-f]{40}$/.test(String(record.commit_sha || "")) && !!record.diff && record.diff.sha === record.commit_sha);
-      const terminal = record.status === "completed" && !!record.conclusion && workbenchEvidenceComplete;
+      let terminal = record.status === "completed" && !!record.conclusion && workbenchEvidenceComplete;
+      record.watch_attempts = Number(record.watch_attempts || 0) + 1;
+      if (!terminal && workbenchEvidenceRequired && record.watch_attempts >= 40) {
+        record.status = "failed";
+        record.conclusion = "evidence_incomplete";
+        record.state = "failure";
+        record.evidence_valid = false;
+        record.evidence_error = "target_result_artifact_or_commit_diff_unavailable";
+        terminal = true;
+      }
+      if (record.diff && (!Array.isArray(record.changed_paths) || !record.changed_paths.length)) {
+        record.changed_paths = (record.diff.files || []).map(file => file.filename).filter(Boolean).slice(0, 200);
+      }
       const phase = codeTaskPhase(record);
       const history = Array.isArray(record.phase_history) ? record.phase_history.slice() : [];
       if (!history.length || history[history.length - 1].phase !== phase) history.push({ phase, at: record.updated_at, status: record.status, conclusion: record.conclusion });
@@ -16558,7 +16574,7 @@ export class CodeRunnerDO {
         };
         const logs = await txn.get("logs") || [];
         logs.push(entry);
-        if (logs.length > 2000) logs.splice(0, logs.length - 2000);
+        if (logs.length > 20000) logs.splice(0, logs.length - 20000);
         sources[sourceKey] = sourceSequence;
         await txn.put("logs", logs);
         await txn.put("log_sources", sources);
@@ -16571,8 +16587,12 @@ export class CodeRunnerDO {
     if (action === "events") {
       const after = Math.max(0, Number(body.after || 0));
       const runner = await this.load();
-      const logs = (await this.storage.get("logs") || []).filter(entry => Number(entry.sequence || 0) > after).slice(0, 250);
-      return this.response({ ok: true, runner, logs, sequence: Number(await this.storage.get("log_sequence") || 0) });
+      const allLogs = await this.storage.get("logs") || [];
+      const oldestSequence = allLogs.length ? Number(allLogs[0].sequence || 0) : 0;
+      const logs = allLogs.filter(entry => Number(entry.sequence || 0) > after).slice(0, 250);
+      const sequence = Number(await this.storage.get("log_sequence") || 0);
+      return this.response({ ok: true, runner, logs, sequence, oldest_sequence: oldestSequence,
+        gap: oldestSequence > 0 && after < oldestSequence - 1 });
     }
     if (action === "update") {
       const current = { ...(await this.load() || {}), ...body, updated_at: new Date().toISOString() };

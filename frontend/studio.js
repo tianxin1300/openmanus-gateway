@@ -716,6 +716,8 @@
       var relay = data.relay_run_id ? "Relay #" + data.relay_run_id : "Relay 等待关联";
       var target = data.target_run_id ? "Target #" + data.target_run_id : "Target 等待关联";
       runnerTerminalStatus(relay + " · " + target + " · " + String(data.status || "queued") + (data.conclusion ? " / " + data.conclusion : ""));
+    } else if (type === "gap") {
+      runnerTerminalStatus("日志回放窗口存在序号缺口：从 " + String(data.oldest_sequence || 0) + " 起补齐可用记录；当前序号 " + String(data.current_sequence || 0));
     } else if (type === "done") {
       runnerTerminalStatus("终态：" + String(data.conclusion || data.status || "completed"));
       if (runnerEventController) runnerEventController.abort();

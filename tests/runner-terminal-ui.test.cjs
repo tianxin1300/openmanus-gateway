@@ -28,6 +28,8 @@ test("Workbench terminal consumes authenticated SSE with sequence replay and no 
   assert.doesNotMatch(studio, /new EventSource/);
   assert.match(worker, /path === "\/api\/code\/runner\/events"/);
   assert.match(worker, /request\.headers\.get\("Last-Event-ID"\)/);
+  assert.match(worker, /snapshot\.gap/);
+  assert.match(studio, /type === "gap"/);
 });
 
 test("Runner log uploader uses GitHub OIDC and the target job grants only id-token permission", () => {
