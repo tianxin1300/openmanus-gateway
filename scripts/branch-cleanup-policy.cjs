@@ -98,6 +98,69 @@ function hasRunOwnershipEvidence({
     ownerCommit.parents[0].sha === run.head_sha;
 }
 
+
+function parseRuntimeRecoveryRef(name) {
+  const match = /^code\/recover-stale-(current|discard|old|merge)-(\d+)-(\d+)-([0-9a-f]{16})$/.exec(String(name || ''));
+  if (!match) return null;
+  const [, scenario, runId, timestamp, suffix] = match;
+  return { scenario, runId, timestamp, suffix, workflowPath: RUNTIME_E2E_PATH };
+}
+
+function hasRuntimeRecoveryOwnershipEvidence({
+  name,
+  repository,
+  run,
+  tipCommit,
+  mergeCommit,
+  testCommit,
+  baseCommit,
+  baseInMain,
+  cutoff
+}) {
+  const ref = parseRuntimeRecoveryRef(name);
+  if (!ref || !run || !tipCommit || !mergeCommit || !testCommit || !baseCommit) return false;
+  if (
+    String(run.id) !== ref.runId ||
+    run.status !== 'completed' ||
+    run.path !== ref.workflowPath ||
+    run.head_repository?.full_name !== repository
+  ) return false;
+
+  const completedAt = run.completed_at || run.updated_at;
+  if (!completedAt || !Number.isFinite(Date.parse(completedAt)) || Date.parse(completedAt) > cutoff) return false;
+
+  const firstLine = value => String(value || '').split('\n', 1)[0];
+  const runId = ref.runId;
+  if (
+    firstLine(tipCommit.message) !== `Rollback: Cloudflare Worker runtime E2E ${runId}` ||
+    !Array.isArray(tipCommit.parents) ||
+    tipCommit.parents.length !== 1 ||
+    tipCommit.parents[0].sha !== mergeCommit.sha ||
+    firstLine(mergeCommit.message) !== `Cloudflare Worker runtime E2E ${runId}` ||
+    !Array.isArray(mergeCommit.parents) ||
+    mergeCommit.parents.length !== 2 ||
+    mergeCommit.parents[0].sha !== baseCommit.sha ||
+    mergeCommit.parents[1].sha !== testCommit.sha ||
+    firstLine(testCommit.message) !== `test: Cloudflare Worker runtime E2E ${runId}` ||
+    !Array.isArray(testCommit.parents) ||
+    testCommit.parents.length !== 1 ||
+    testCommit.parents[0].sha !== baseCommit.sha ||
+    tipCommit.tree?.sha !== baseCommit.tree?.sha ||
+    baseInMain !== true
+  ) return false;
+
+  return true;
+}
+
+function isEligibleMergedPR({ mergedAt, cutoff, prNumber, prHeadSha, immediatePRNumber, immediateHeadSha }) {
+  if (!mergedAt || !Number.isFinite(Date.parse(mergedAt))) return false;
+  if (Date.parse(mergedAt) <= cutoff) return true;
+  return immediatePRNumber != null &&
+    Number(prNumber) === Number(immediatePRNumber) &&
+    !!immediateHeadSha &&
+    prHeadSha === immediateHeadSha;
+}
+
 function isIntegratedBranch({ comparisonStatus, aheadBy, behindBy, branchTreeSha, mainTreeSha }) {
   const status = String(comparisonStatus || '').toLowerCase();
   const ahead = Number(aheadBy);
@@ -116,6 +179,9 @@ function referencesOpenPullRequest(pullRequests, repository, branchName) {
 
 module.exports = {
   hasRunOwnershipEvidence,
+  isEligibleMergedPR,
+  parseRuntimeRecoveryRef,
+  hasRuntimeRecoveryOwnershipEvidence,
   isIntegratedBranch,
   parseE2ERef,
   referencesOpenPullRequest

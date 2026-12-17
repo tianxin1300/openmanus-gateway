@@ -66,7 +66,10 @@ jobs:
             const {
               hasRunOwnershipEvidence,
               parseE2ERef,
+              parseRuntimeRecoveryRef,
+              hasRuntimeRecoveryOwnershipEvidence,
               referencesOpenPullRequest,
+              isEligibleMergedPR,
               isIntegratedBranch
             } = require("./scripts/branch-cleanup-policy.cjs");
             const defaultBranch = context.payload.repository?.default_branch;
@@ -267,6 +270,83 @@ jobs:
               }) ? { runId: identity.runId, attempt: identity.attempt } : null;
             }
 
+
+            async function runtimeRecoveryOwnership(name, sha, currentMainSha) {
+              const identity = parseRuntimeRecoveryRef(name);
+              if (!identity) return null;
+
+              let run = runCache.get(identity.runId);
+              if (!run) {
+                try {
+                  const response = await github.rest.actions.getWorkflowRun({
+                    owner, repo, run_id: Number(identity.runId)
+                  });
+                  run = response.data;
+                } catch (error) {
+                  if (error.status === 404) {
+                    core.info(`Skipping ${name}: originating runtime E2E run ${identity.runId} is unavailable.`);
+                    return null;
+                  }
+                  throw error;
+                }
+                runCache.set(identity.runId, run);
+              }
+
+              if (
+                run.status !== "completed" ||
+                run.path !== identity.workflowPath ||
+                run.head_repository?.full_name !== repository
+              ) return null;
+
+              let tipCommit;
+              try {
+                tipCommit = (await github.rest.git.getCommit({ owner, repo, commit_sha: sha })).data;
+              } catch (error) {
+                if (error.status === 404) return null;
+                throw error;
+              }
+              if (tipCommit.parents?.length !== 1) return null;
+
+              let mergeCommit;
+              try {
+                mergeCommit = (await github.rest.git.getCommit({
+                  owner, repo, commit_sha: tipCommit.parents[0].sha
+                })).data;
+              } catch (error) {
+                if (error.status === 404) return null;
+                throw error;
+              }
+              if (mergeCommit.parents?.length !== 2) return null;
+
+              const baseSha = mergeCommit.parents[0].sha;
+              const testSha = mergeCommit.parents[1].sha;
+              let testCommit, baseCommit, comparison;
+              try {
+                [testCommit, baseCommit, comparison] = await Promise.all([
+                  github.rest.git.getCommit({ owner, repo, commit_sha: testSha }).then(r => r.data),
+                  github.rest.git.getCommit({ owner, repo, commit_sha: baseSha }).then(r => r.data),
+                  github.rest.repos.compareCommits({ owner, repo, base: baseSha, head: currentMainSha }).then(r => r.data)
+                ]);
+              } catch (error) {
+                if (error.status === 404 || error.status === 409 || error.status === 422) return null;
+                throw error;
+              }
+
+              const baseInMain = ["ahead", "identical"].includes(comparison.status) &&
+                Number(comparison.behind_by) === 0;
+              return hasRuntimeRecoveryOwnershipEvidence({
+                name,
+                repository,
+                run,
+                tipCommit,
+                mergeCommit,
+                testCommit,
+                baseCommit,
+                baseInMain,
+                cutoff
+              }) ? { runId: identity.runId } : null;
+            }
+
             const protectedNames = new Set([
               "main", "master", "develop", "development", "staging", "production"
             ]);
@@ -296,14 +376,14 @@ jobs:
                 pr.head.repo?.full_name === repository &&
                 pr.head.ref === name &&
                 pr.head.sha === sha &&
-                (
-                  Date.parse(pr.merged_at) <= cutoff ||
-                  (
-                    automaticPR &&
-                    pr.number === eventPayload.pull_request.number &&
-                    pr.head.sha === eventPayload.pull_request.head.sha
-                  )
-                )
+                isEligibleMergedPR({
+                  mergedAt: pr.merged_at,
+                  cutoff,
+                  prNumber: pr.number,
+                  prHeadSha: pr.head.sha,
+                  immediatePRNumber: automaticPR ? eventPayload.pull_request.number : null,
+                  immediateHeadSha: automaticPR ? eventPayload.pull_request.head.sha : null
+                })
               );
               if (mergedPR) {
                 candidates.push({
@@ -313,6 +393,20 @@ jobs:
                   pr: mergedPR.number,
                   evidence: `PR #${mergedPR.number}`,
                   completedAt: mergedPR.merged_at
+                });
+                continue;
+              }
+
+              const runtimeRecovery = await runtimeRecoveryOwnership(name, sha, mainSha);
+              if (runtimeRecovery) {
+                const run = runCache.get(runtimeRecovery.runId);
+                candidates.push({
+                  kind: "runtime E2E artifact",
+                  name,
+                  sha,
+                  runId: runtimeRecovery.runId,
+                  evidence: `runtime E2E run ${runtimeRecovery.runId} rollback tree matches its integrated base`,
+                  completedAt: run.completed_at || run.updated_at
                 });
                 continue;
               }
@@ -416,9 +510,23 @@ jobs:
                     pr.head.repo?.full_name !== repository ||
                     pr.head.ref !== item.name ||
                     pr.head.sha !== item.sha ||
-                    Date.parse(pr.merged_at) > cutoff
+                    !isEligibleMergedPR({
+                      mergedAt: pr.merged_at,
+                      cutoff,
+                      prNumber: pr.number,
+                      prHeadSha: pr.head.sha,
+                      immediatePRNumber: automaticPR ? eventPayload.pull_request.number : null,
+                      immediateHeadSha: automaticPR ? eventPayload.pull_request.head.sha : null
+                    })
                   ) {
                     skipped.push(`${item.name}: merged-PR ownership proof changed`);
+                    continue;
+                  }
+                } else if (item.kind === "runtime E2E artifact") {
+                  const currentMainSha = (await github.rest.git.getRef({ owner, repo, ref: "heads/main" })).data.object.sha;
+                  const ownership = await runtimeRecoveryOwnership(item.name, latest.data.commit.sha, currentMainSha);
+                  if (latest.data.commit.sha !== item.sha || !ownership || ownership.runId !== item.runId) {
+                    skipped.push(`${item.name}: runtime E2E rollback/base ancestry proof changed`);
                     continue;
                   }
                 } else if (item.kind === "E2E artifact") {
@@ -466,6 +574,9 @@ jobs:
               }
             }
 
+            core.info(`Deletion result: deleted=${deleted.length}, skipped=${skipped.length}, failed=${failures.length}.`);
+            for (const name of deleted) core.info(`Deletion confirmed: ${name}`);
+            for (const reason of skipped) core.info(`Deletion skipped: ${reason}`);
             summary.addHeading("Deletion result", 2);
             summary.addTable([
               [{data:"Deleted",header:true},{data:"Skipped",header:true},{data:"Failed",header:true}],
