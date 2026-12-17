@@ -299,6 +299,7 @@ test('my-github-mcp update_file uses Installation Token and the original Relay, 
       arguments: { repo: context.repo, path: 'README.md', branch: context.branch, content: 'new content', message: 'test update' }
     }), { MCP_DISPATCH_TOKEN: secret }, {});
     const payload = await response.json();
+    assert.ok(payload.result?.content?.[0]?.text, JSON.stringify(payload));
     assert.equal(payload.result.content[0].text, 'Update committed: ' + 'd'.repeat(40));
     assert.match(payload.result.content[1].text, /RESULT_COMMIT_SHA=/);
     assert.match(payload.result.content[2].text, /"target_run_id":11/);
@@ -387,6 +388,7 @@ test('my-github-mcp does not report Workbench write success when target job evid
       arguments: { repo: context.repo, path: 'README.md', branch: context.branch, content: 'new content', message: 'test update' }
     }, signedHeaders(pendingContext)), { MCP_DISPATCH_TOKEN: secret }, {});
     const payload = await response.json();
+    assert.ok(payload.result?.content?.[0]?.text, JSON.stringify(payload));
     assert.match(payload.result.content[0].text, /^Update pending:/);
     assert.match(payload.result.content[0].text, /target_jobs_missing_or_not_successful|jobs_lookup_failed_http_403/);
     assert.doesNotMatch(payload.result.content[0].text, /^Update committed:/);
