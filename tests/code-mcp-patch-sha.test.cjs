@@ -263,7 +263,7 @@ test("MCP-PATCH-SHA-10: changing live branch and Blob SHA does not create a seco
 
 
 test("MCP-PATCH-SHA-11: running duplicate patch_file rechecks reuse the original signed SHA context", async () => {
-  const priorHead = "f".repeat(40), priorBlob = "e".repeat(40);
+  const priorHead = "f".repeat(40), priorBlob = blobSha;
   const args = patchArgs({ expected_head_sha: priorHead, expected_blob_sha: priorBlob });
   const requestId = "mcp-" + "c".repeat(48);
   const priorContext = { branch, base_ref: "main", allowed_paths: [allowedPath], expected_head_sha: priorHead,
