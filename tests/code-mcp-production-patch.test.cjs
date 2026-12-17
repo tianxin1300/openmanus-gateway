@@ -235,7 +235,10 @@ test("Gateway branch deletion uses task-bound protected Relay, never Git Data DE
   const end = worker.indexOf("\\nasync function codeMergeTempBranch(", start);
   assert.ok(start >= 0 && end > start);
   const body = worker.slice(start, end);
-  const gateway = body.slice(body.indexOf('if (scopeRepo === "tianxin1300/openmanus-gateway")'));
+  const gatewayStart = body.indexOf('if (scopeRepo === "tianxin1300/openmanus-gateway")');
+  const gatewayEnd = body.indexOf("\\n  }\\n  return await codeGhApi", gatewayStart);
+  assert.ok(gatewayStart >= 0 && gatewayEnd > gatewayStart);
+  const gateway = body.slice(gatewayStart, gatewayEnd);
   assert.match(gateway, /codeTaskLoad\\(env, principal, scopeRepo, taskId/);
   assert.match(gateway, /codeWorkbenchPolicyEvaluate\\(/);
   assert.match(gateway, /operation: "delete_branch"/);
