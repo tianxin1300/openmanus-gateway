@@ -638,9 +638,10 @@ test('ACCEPTANCE PERMISSION-01: unauthorized identities cannot create, save, rev
     'PR creation event records the authenticated actor');
 });
 
-test('ACCEPTANCE IDEMPOTENCY-01: repeated create reuses one branch and repeated merge cannot create a second commit', async () => {
+test('ACCEPTANCE IDEMPOTENCY-01: repeated create reuses one branch and repeated PR requests reuse one open PR without merging main', async () => {
   const repo = 'tianxin1300/openmanus-gateway';
-  let record = null, branchCreates = 0, mergeCalls = 0, history = [];
+  let record = null, branchCreates = 0, prDispatches = 0, taskRecord = null, mergeCalls = 0;
+  const createdPRs = new Set();
   const kv = {
     async get() { return record; },
     async put(_k, value) { record = JSON.parse(value); },
@@ -652,7 +653,13 @@ test('ACCEPTANCE IDEMPOTENCY-01: repeated create reuses one branch and repeated 
     codeCreateTempBranch: async () => { branchCreates++; return { ok: true, branch: 'code/p-idempotent', base: 'main', sha: 'a'.repeat(40) }; },
     codeGitRefUrl: () => 'https://api.github.com/ref',
     codeGhApi: async () => ({ ok: true, data: { object: { sha: 'a'.repeat(40) } } }),
-    codeTempPreview: () => ''
+    codeTempPreview: () => '',
+    codeTaskRecord: async (_e, owner, _repo, id, patch) => {
+      taskRecord = { ...(taskRecord || {}), ...patch, owner_user: owner, repo, task_id: id,
+        task_manifest: patch.task_manifest || taskRecord && taskRecord.task_manifest,
+        checkpoint: patch.checkpoint || taskRecord && taskRecord.checkpoint };
+      return taskRecord;
+    }
   });
   const env = { KV: kv };
   const taskId = 'task-idempotency-0001';
@@ -665,33 +672,42 @@ test('ACCEPTANCE IDEMPOTENCY-01: repeated create reuses one branch and repeated 
 
   const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeMemoryAppend('), 'codeWorkbenchBranchMerge', {
     codeRepoOk: () => true, codePushGuard: () => '', codeWorkbenchBranchKey: () => 'key',
-    codeTaskLoad: async () => ({
-      owner_user: 'owner', repo, task_id: taskId,
-      task_manifest: { version: 1, objective: "idempotent merge task", base_ref: "main", allowed_paths: ["a.js"], expected_outputs: ["a.js"], exit_checks: ["scope"] },
-      checkpoint: { version: 1, branch: 'code/p-idempotent', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'a.js': { base_blob_sha: 'b'.repeat(40) } } }
-    }),
-    codeTaskCheckpointSnapshot: async () => ({ version: 1, branch: 'code/p-idempotent', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'a.js': { base_blob_sha: 'b'.repeat(40) } } }),
+    codeTaskLoad: async () => taskRecord,
+    codeTaskManifestAllowsPath: (manifest, target) => !!manifest && manifest.allowed_paths.includes(target),
     codeGhApi: async (_env, url) => {
       if (url.includes('/compare/')) return { ok: true, data: { files: [{ filename: 'a.js' }] } };
       if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'a'.repeat(40) } } };
       if (url.endsWith('/heads/code/p-idempotent')) return { ok: true, data: { object: { sha: 'b'.repeat(40) } } };
+      if (url.includes('/pulls/1')) return { ok: true, data: { state: 'open', merged: false, head: { ref: 'code/p-idempotent', sha: 'b'.repeat(40) }, base: { ref: 'main' }, html_url: 'https://github.com/tianxin1300/openmanus-gateway/pull/1' } };
       throw new Error('unexpected ' + url);
     },
-    codeMergeTempBranch: async () => { mergeCalls++; return { ok: true, data: { sha: 'once-only-sha' } }; },
-    codeHistoryLoad: async () => history, codeHistorySave: async (_e, _u, rows) => history.splice(0, history.length, ...rows),
-    codeDeleteBranch: async () => ({ ok: true }), codeGitRefUrl: (r, ref) => 'https://api.github.com/repos/' + r + '/git/ref/' + ref,
+    codeMcpRequestId: async () => 'mcp-' + 'f'.repeat(48),
+    codeMcpCall: async (_e, _u, _r, _id, _name, args) => {
+      const inputs = args.target_inputs || {};
+      if (inputs.operation === 'create_pr') {
+        prDispatches++;
+        createdPRs.add(inputs.branch + ':' + inputs.expected_head_sha);
+        return { ok: true, text: JSON.stringify({ status: 'completed', conclusion: 'success', commit_sha: inputs.expected_head_sha, pr_number: 1, pr_url: 'https://github.com/tianxin1300/openmanus-gateway/pull/1' }) };
+      }
+      if (inputs.operation === 'merge_pr') { mergeCalls++; return { ok: true, text: JSON.stringify({ status: 'completed', conclusion: 'success', merged: true, commit_sha: 'c'.repeat(40) }) }; }
+      return { ok: false, status: 501, msg: 'unexpected operation' };
+    },
+    codeTaskRecord: async (_e, owner, _repo, id, patch) => { taskRecord = { ...taskRecord, ...patch }; return taskRecord; },
+    codeGitRefUrl: (r, ref) => 'https://api.github.com/repos/' + r + '/git/ref/' + ref,
     codeVerifyRef: x => x, codePathOk: () => true
   });
   const mergeEnv = { KV: kv };
   const branchName = record.branch;
   const one = await merge(mergeEnv, 'owner', { repo, branch: branchName, task_id: taskId });
   const two = await merge(mergeEnv, 'owner', { repo, branch: branchName, task_id: taskId });
-  assert.equal(one.ok, true);
-  assert.equal(two.ok, false, 'a completed merge replay must not be accepted as a second merge');
-  assert.equal(mergeCalls, 1);
-  assert.equal(history.length, 1);
+  assert.equal(one.ok, true, JSON.stringify(one));
+  assert.equal(two.ok, true, JSON.stringify(two));
+  assert.equal(one.awaiting_approval, true);
+  assert.equal(two.awaiting_approval, true);
+  assert.equal(one.pr_number, two.pr_number);
+  assert.equal(createdPRs.size, 1, 'the controlled Relay reuses the same open PR for the exact branch/head');
+  assert.equal(mergeCalls, 0, 'PR requests never merge main before explicit owner approval');
 });
-
 test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and rejects rename/delete side effects', async () => {
   const repo = 'tianxin1300/openmanus-gateway';
   const files = {
