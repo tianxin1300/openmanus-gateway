@@ -4484,9 +4484,11 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       target_workflow: "workbench-github-write.yml", target_ref: "main", target_inputs: patchInputs
     }, { internalWorkbench: true });
     if (!staged.ok) {
-      await codeDeleteBranch(env, proj.repo, temp.branch);
-      await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "patch_dispatch_failed", event: { type: "patch_dispatch_failed", path, request_id: staged.request_id || "", error: String(staged.msg || "").slice(0, 240) } }).catch(() => null);
-      return { ok: false, task_id: taskId, reply: "❌ patch_file Relay 调度失败：" + path + "：" + String(staged.msg || "未知错误").slice(0, 160) + "；临时分支已清理。" };
+      await codeTaskRecord(env, user, scopeRepo, taskId, { status: "running", stage: "patch_dispatch_uncertain", branch: temp.branch,
+        event: { type: "patch_dispatch_uncertain", path, request_id: staged.request_id || "", error: String(staged.msg || "").slice(0, 240) }
+      }).catch(() => null);
+      return { ok: false, pending: true, task_id: taskId, request_id: staged.request_id || "", branch: temp.branch,
+        reply: "⚠️ patch_file 调度结果不确定：" + path + "：" + String(staged.msg || "未知错误").slice(0, 160) + "；为防止并发写入或丢失证据，临时分支保留，不自动删除。" };
     }
     let patchRun = {};
     try { patchRun = JSON.parse(String(staged.text || "").split("\n")[0]); } catch {}
