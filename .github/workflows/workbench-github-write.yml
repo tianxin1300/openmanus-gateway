@@ -177,6 +177,7 @@ jobs:
         run: |
           set -euo pipefail
           set +x
+          exec > >(tee -a workbench-run.log) 2>&1
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch --no-tags origin
@@ -271,6 +272,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: workbench-result-${{ inputs.request_id }}
-          path: workbench-result.json
+          path: |
+            workbench-result.json
+            workbench-run.log
           if-no-files-found: error
           retention-days: 7
