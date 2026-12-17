@@ -499,6 +499,7 @@ jobs:
               codePathProtected: path => /(^|\/)\.git(?:\/|$)|(^|\/)\.env(?:$|[.\/])|(^|\/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(?:\/|$)|(^|\/)(?:id_rsa|id_ed25519|id_ecdsa|credentials\.json|service-account[^/]*\.json)$|\.(?:pem|p12|pfx|key|keystore|jks)$|(^|\/)[^/]*\.(?:secret|token|credentials)(?:\.[^/]*)?$|_\.key|_token_|_secret[^/]*$/i.test(String(path || '')),
               codeGhApi: ghApi,
               codeGitRefUrl: (r, ref) => `https://api.github.com/repos/${r}/git/ref/${String(ref).split('/').map(encodeURIComponent).join('/')}`,
+              codeMcpRequestId: async () => "mcp-" + "e".repeat(48),
               codeGitRefWriteUrl: (r, ref) => `https://api.github.com/repos/${r}/git/refs/${String(ref).split('/').map(encodeURIComponent).join('/')}`
             };
             vm.runInNewContext(

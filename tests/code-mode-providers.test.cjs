@@ -186,7 +186,7 @@ test('project isolation: code edits use a temporary branch before merging to the
   assert.match(workerSource, /ref: "refs\/heads\/" \+ branch/);
   assert.match(workerSource, /async function codeMergeTempBranch\(env, repo, branch, base, message, expectedBaseSha, expectedHeadSha\)/);
   assert.match(workerSource, /await codeMergeTempBranch\(env, pend\.repo, pend\.branch/);
-  assert.match(workerSource, /await codeDeleteBranch\(env, pend\.repo, pend\.branch\)/);
+  assert.match(workerSource, /await codeDeleteBranch\(env, pend\.repo, pend\.branch/);
   assert.match(workerSource, /branch_deleted: true/);
   assert.match(workerSource, /baseBranch: temp\.base/);
   assert.doesNotMatch(workerSource, /codeUpdateFile\(env, pend\.repo, path, applied\.out\[path\], [\s\S]{0,160}branch = String\(env\.CODE_PUSH_BRANCH/);
