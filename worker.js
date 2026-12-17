@@ -13701,8 +13701,10 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     const terminalFailure = /^Update failed:/i.test(text.split("\n")[0].trim()) ||
       (runInfo.status === "completed" && ((runInfo.conclusion && runInfo.conclusion !== "success") ||
         (workbenchRelayDispatch && runInfo.conclusion === "success" && !runHasCommitEvidence)));
+    const workbenchFinalEvidencePending = name === "dispatch_workflow" && args.target_workflow === "workbench-github-write.yml" &&
+      runInfo.status === "completed" && runInfo.conclusion === "success" && !runHasCommitEvidence;
     const monitorTarget = name === "dispatch_workflow" && !!args.target_workflow &&
-      (!runInfo.target_run_id || runInfo.target_run_pending === true || runInfo.status !== "completed");
+      (!runInfo.target_run_id || runInfo.target_run_pending === true || runInfo.status !== "completed" || workbenchFinalEvidencePending);
     await codeRunnerCall(env, principal, requestId, "update", {
       kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId, tool: name,
       target_workflow: name === "dispatch_workflow" ? String(args.target_workflow || "") : "",
@@ -16351,7 +16353,9 @@ export class CodeRunnerDO {
       record.updated_at = new Date().toISOString();
       record.watch_updated_at = record.updated_at;
       record.target_run_pending = false;
-      const terminal = record.status === "completed" && !!record.conclusion;
+      const workbenchEvidenceRequired = record.target_workflow === "workbench-github-write.yml" && record.conclusion === "success";
+      const workbenchEvidenceComplete = !workbenchEvidenceRequired || (/^[0-9a-f]{40}$/.test(String(record.commit_sha || "")) && !!record.diff && record.diff.sha === record.commit_sha);
+      const terminal = record.status === "completed" && !!record.conclusion && workbenchEvidenceComplete;
       const phase = codeTaskPhase(record);
       const history = Array.isArray(record.phase_history) ? record.phase_history.slice() : [];
       if (!history.length || history[history.length - 1].phase !== phase) history.push({ phase, at: record.updated_at, status: record.status, conclusion: record.conclusion });
