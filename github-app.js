@@ -435,11 +435,15 @@ async function status(env, user) {
     const canRead = value => ["read", "write"].includes(String(value || "").toLowerCase());
     const actionsWrite = String(permissions.actions || "").toLowerCase() === "write";
     let relayAvailable = false;
-    if (actionsWrite) {
+    const relayRepo = live.repositories.find(repo => selected.has(String(repo.id))) || live.repositories[0] || null;
+    if (actionsWrite && relayRepo) {
       try {
+        const relayPath = "/repos/" + relayRepo.full_name + "/actions/workflows/" + RELAY_WORKFLOW;
+        const relayContentPath = "/repos/" + relayRepo.full_name + "/contents/" + RELAY_WORKFLOW_PATH +
+          "?ref=" + encodeURIComponent(relayRepo.default_branch || "main");
         const [relayWorkflow, relayContent] = await Promise.all([
-          githubRequest("/repos/" + live.record.account_login + "/" + live.repositories.find(repo => String(repo.id) === String(live.record.selected_repository_ids[0]))?.name + "/actions/workflows/" + RELAY_WORKFLOW, live.token),
-          githubRequest("/repos/" + live.record.account_login + "/" + live.repositories.find(repo => String(repo.id) === String(live.record.selected_repository_ids[0]))?.name + "/contents/" + RELAY_WORKFLOW_PATH + "?ref=main", live.token)
+          githubRequest(relayPath, live.token),
+          githubRequest(relayContentPath, live.token)
         ]);
         relayAvailable = relayWorkflow.data.state === "active" &&
           relayWorkflow.data.path === RELAY_WORKFLOW_PATH &&
