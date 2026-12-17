@@ -1831,10 +1831,10 @@ test('ACCEPTANCE WORKBENCH-CAS-CONFLICT-01: GitHub 422 non-fast-forward is surfa
   assert.equal(h.state.merged, false, 'failed Relay merge leaves the PR unmerged');
   assert.equal(h.state.deleteCalls, 0, 'failed merge retains the temporary branch');
 });
-test('ACCEPTANCE RENAME-REJECT-MERGE-01: real rename rejection restores the source and excludes both paths from merge', async () => {
-  const repo = 'owner/repo';
+test('ACCEPTANCE RENAME-REJECT-MERGE-01: real rename rejection restores the source and excludes both paths from the created PR', async () => {
+  const repo = 'tianxin1300/openmanus-gateway';
   const baseSha = 'a'.repeat(40);
-  const branchSha = 'b'.repeat(40);
+  const initialBranchSha = 'b'.repeat(40);
   const taskId = 'task-rename-merge-12345678';
   const allowedPaths = ['keep.js', 'old-name.js', 'new-name.js'];
   const manifest = { version: 1, objective: 'rename merge', base_ref: 'main', allowed_paths: allowedPaths, expected_outputs: ['merge accepted file'], exit_checks: ['exclude rejected rename paths'] };
@@ -1846,9 +1846,7 @@ test('ACCEPTANCE RENAME-REJECT-MERGE-01: real rename rejection restores the sour
     'old-name.js': { base: 'original-source', branch: null },
     'new-name.js': { base: null, branch: 'renamed-content' }
   };
-  const history = [];
-  let compareCalls = 0;
-  let mergeCalls = 0;
+  let compareCalls = 0, branchHeadSha = initialBranchSha;
   const kv = {
     async get() { return record; },
     async put(_key, value) { Object.assign(record, JSON.parse(value)); },
@@ -1871,18 +1869,19 @@ test('ACCEPTANCE RENAME-REJECT-MERGE-01: real rename rejection restores the sour
         const value = ref === baseSha ? row.base : row.branch;
         return value == null ? { ok: true, exists: false } : { ok: true, exists: true, text: value, sha: path + '-sha' };
       },
-      codeUpdateFile: async (_env, _repo, path, content) => {
-        files[path].branch = content;
-        return { ok: true };
-      },
-      codeGhUrl: (_repo, path) => 'https://api.github.com/repos/owner/repo/contents/' + path,
-      codeGhApi: async (_env, url, options = {}) => {
-        if (options.method === 'DELETE') {
-          const path = decodeURIComponent(url.split('/contents/')[1]);
-          files[path].branch = null;
-          return { ok: true };
-        }
+      codeUpdateFile: async (_env, _repo, path, content) => { files[path].branch = content; return { ok: true }; },
+      codeGitRefUrl: (_repo, ref) => 'https://api.github.com/repos/' + repo + '/git/ref/' + ref,
+      codeGhApi: async (_env, url) => {
+        if (url.includes('/heads/code/')) return { ok: true, data: { object: { sha: branchHeadSha } } };
         throw new Error('unexpected reject API call: ' + url);
+      },
+      codeMcpRequestId: async () => 'mcp-' + 'e'.repeat(48),
+      codeMcpCall: async (_env, _user, _repo, _id, _name, args) => {
+        const inputs = args.target_inputs || {};
+        if (inputs.operation !== 'delete_file') return { ok: false, status: 501, msg: 'unexpected reject Relay operation' };
+        files[inputs.path].branch = null;
+        branchHeadSha = 'c'.repeat(40);
+        return { ok: true, text: JSON.stringify({ status: 'completed', conclusion: 'success', commit_sha: branchHeadSha }) };
       }
     }
   );
@@ -1896,16 +1895,13 @@ test('ACCEPTANCE RENAME-REJECT-MERGE-01: real rename rejection restores the sour
       codeWorkbenchBranchRejectFileUnlocked: reject,
       codeTaskLoad: async () => task,
       codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
-      codeTaskCheckpointSnapshot: async (_e, _u, _r, _id, paths) => ({ ...checkpoint, files: Object.fromEntries(paths.map(file => [file, checkpoint.files[file]])) }),
       codeGhApi: async (_env, url) => {
         if (url.includes('/compare/')) {
           compareCalls++;
-          if (compareCalls === 1) {
-            return { ok: true, data: { files: [
-              { filename: 'keep.js', status: 'modified' },
-              { filename: 'new-name.js', previous_filename: 'old-name.js', status: 'renamed' }
-            ] } };
-          }
+          if (compareCalls === 1) return { ok: true, data: { files: [
+            { filename: 'keep.js', status: 'modified' },
+            { filename: 'new-name.js', previous_filename: 'old-name.js', status: 'renamed' }
+          ] } };
           const remaining = [];
           for (const [path, row] of Object.entries(files)) {
             if (row.base === row.branch) continue;
@@ -1916,14 +1912,16 @@ test('ACCEPTANCE RENAME-REJECT-MERGE-01: real rename rejection restores the sour
           return { ok: true, data: { files: remaining } };
         }
         if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: baseSha } } };
-        if (url.endsWith('/heads/code/rename-regression')) return { ok: true, data: { object: { sha: branchSha } } };
+        if (url.endsWith('/heads/code/rename-regression')) return { ok: true, data: { object: { sha: branchHeadSha } } };
+        if (url.includes('/pulls/1')) return { ok: true, data: { state: 'open', merged: false, head: { ref: 'code/rename-regression', sha: branchHeadSha }, base: { ref: 'main' }, html_url: 'https://github.com/tianxin1300/openmanus-gateway/pull/1' } };
         throw new Error('unexpected merge API call: ' + url);
       },
-      codeGitRefUrl: (_repo, ref) => 'https://api.github.com/repos/owner/repo/git/ref/' + ref,
-      codeMergeTempBranch: async () => { mergeCalls++; return { ok: true, data: { sha: 'merged-rename-regression' } }; },
-      codeHistoryLoad: async () => history,
-      codeHistorySave: async (_env, _user, rows) => { history.splice(0, history.length, ...rows); },
-      codeDeleteBranch: async () => ({ ok: true })
+      codeGitRefUrl: (_repo, ref) => 'https://api.github.com/repos/' + repo + '/git/ref/' + ref,
+      codeMcpRequestId: async () => 'mcp-' + 'f'.repeat(48),
+      codeMcpCall: async (_env, _user, _repo, _id, _name, args) => ({ ok: true, text: JSON.stringify({
+        status: 'completed', conclusion: 'success', commit_sha: args.target_inputs.expected_head_sha,
+        pr_number: 1, pr_url: 'https://github.com/tianxin1300/openmanus-gateway/pull/1'
+      }) })
     }
   );
 
@@ -1931,17 +1929,14 @@ test('ACCEPTANCE RENAME-REJECT-MERGE-01: real rename rejection restores the sour
     repo, branch: record.branch, task_id: taskId, accepted_paths: ['keep.js']
   });
 
-  assert.equal(result.ok, true);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.awaiting_approval, true);
   assert.deepEqual(result.files, ['keep.js'], 'the post-rejection compare must contain only the accepted path');
   assert.equal(files['old-name.js'].branch, 'original-source', 'the old source path is restored to its baseline content');
   assert.equal(files['new-name.js'].branch, null, 'the renamed destination path is removed from the temp branch');
-  assert.equal(mergeCalls, 1, 'only the remaining accepted diff is merged');
-  assert.equal(compareCalls, 2, 'merge must re-read GitHub diff after applying the real rejection helper');
-  assert.deepEqual(history[0].files, ['keep.js']);
-  assert.equal(kv.deleted, true);
+  assert.equal(compareCalls, 2, 'PR creation rechecks GitHub diff after the real rejection helper');
+  assert.equal(kv.deleted, undefined, 'PR creation retains the branch record pending owner approval');
 });
-
-
 test('ACCEPTANCE WORKBENCH-AUTH-ROUTE-01: workbench HTTP routes reject missing, invalid and expired tokens before dispatch', async () => {
   const authSource = sourceOf('function sameStr(', 'const getKeys =');
   const userSource = sourceOf('async function userFromReq(', 'const getKeys =');
