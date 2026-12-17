@@ -1147,12 +1147,16 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   if (!checkpointRecord || !checkpointRecord.checkpoint || !Object.prototype.hasOwnProperty.call(checkpointRecord.checkpoint.files || {}, path)) {
     return { ok: false, checkpoint_failed: true, msg: "文件原始版本检查点未能持久化，未写入文件。" };
   }
-  const mcpSaved = await codeMcpCall(env, user, repo, taskId, "update_file", {
-    repo, path, branch, content: body.content,
-    message: String(body.message || ("Workbench: update " + path))
-  }, { expectedBlobSha: file.sha });
-  if (!mcpSaved.ok) return { ok: false, status: mcpSaved.status || 502, msg: "Relay 保存失败：" + (mcpSaved.msg || "MCP 执行失败") };
-  const committed = /^Update committed: ([0-9a-f]{40})$/i.exec(String(mcpSaved.text || "").split("\n")[0].trim());
+  const mcpArgs = { repo, path, branch, content: body.content, message: String(body.message || ("Workbench: update " + path)) };
+  let mcpSaved = await codeMcpCall(env, user, repo, taskId, "update_file", mcpArgs, { expectedBlobSha: file.sha });
+  let mcpFirstLine = String(mcpSaved && mcpSaved.text || "").split("\n")[0].trim();
+  for (let retry = 0; retry < 3 && mcpSaved.ok && /^Update pending:/.test(mcpFirstLine); retry++) {
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    mcpSaved = await codeMcpCall(env, user, repo, taskId, "update_file", mcpArgs, { expectedBlobSha: file.sha });
+    mcpFirstLine = String(mcpSaved && mcpSaved.text || "").split("\n")[0].trim();
+  }
+  if (!mcpSaved.ok) return { ok: false, status: mcpSaved.status || 502, msg: "Relay 保存失败：" + (mcpSaved.msg || "MCP 执行失败"), request_id: mcpSaved.request_id || "" };
+  const committed = /^Update committed: ([0-9a-f]{40})$/i.exec(mcpFirstLine);
   if (!committed) {
     const record = branchRecord && branchRecord.branch === branch ? branchRecord : current.record || { branch, task_id: taskId };
     record.pending_write = { request_id: mcpSaved.request_id || "", task_id: taskId, branch, path, previous_sha: previousSha, content_hash: contentHash, at: new Date().toISOString() };
