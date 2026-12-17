@@ -41,7 +41,7 @@ function makeSubject(overrides = {}) {
     codeTaskLoad: async () => ({
       status: "running",
       task_manifest: { version: 1, allowed_paths: [allowedPath] },
-      checkpoint: { version: 1, branch, base_ref: "main", files: { [allowedPath]: { base_blob_sha: blobSha } } }
+      checkpoint: { version: 1, branch, base_ref: "main", base_sha: headSha, files: { [allowedPath]: { base_blob_sha: blobSha } } }
     }),
     githubAppAccess: async () => ({
       ok: true, token: "installation-token", installation_id: "123",
@@ -214,4 +214,53 @@ test("MCP-PATCH-SHA-08: live SHA changes do not create a second idempotency key 
   const firstId = await sandbox.makeId(user, taskId, "dispatch_workflow", first);
   const secondId = await sandbox.makeId(user, taskId, "dispatch_workflow", second);
   assert.equal(firstId, secondId);
+});
+
+
+test("MCP-PATCH-SHA-09: internal create_branch dispatch is bound to the persisted base SHA", async () => {
+  const { subject, calls } = makeSubject();
+  const args = {
+    target_workflow: "workbench-github-write.yml",
+    target_ref: "main",
+    target_inputs: { operation: "create_branch", repo, branch, base_ref: "main",
+      expected_head_sha: headSha, allowed_paths_json: JSON.stringify([allowedPath]) }
+  };
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
+    "dispatch_workflow", args, { internalWorkbench: true });
+  assert.equal(result.ok, true);
+  assert.equal(calls.github.length, 1);
+  assert.equal(calls.fetch.length, 1);
+  const request = calls.fetch[0].init;
+  const signedContext = JSON.parse(Buffer.from(request.headers["X-Openmanus-Context"], "base64url").toString("utf8"));
+  const rpc = JSON.parse(request.body);
+  assert.equal(signedContext.internal_workbench, true);
+  assert.equal(signedContext.expected_head_sha, headSha);
+  assert.equal(rpc.params.arguments.target_inputs.expected_head_sha, headSha);
+});
+
+test("MCP-PATCH-SHA-10: create_branch rejects a changed base before Relay dispatch", async () => {
+  const { subject, calls } = makeSubject({ refResult: { ok: true, data: { object: { sha: "9".repeat(40) } } } });
+  const args = {
+    target_workflow: "workbench-github-write.yml",
+    target_ref: "main",
+    target_inputs: { operation: "create_branch", repo, branch, base_ref: "main",
+      expected_head_sha: headSha, allowed_paths_json: JSON.stringify([allowedPath]) }
+  };
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
+    "dispatch_workflow", args, { internalWorkbench: true });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 409);
+  assert.equal(calls.fetch.length, 0);
+});
+
+test("MCP-PATCH-SHA-11: AI code branch creation occurs only after its task checkpoint is persisted", () => {
+  const project = sourceFor("codeProject");
+  const checkpoint = project.indexOf("checkpointRecord = await codeTaskRecord");
+  const create = project.indexOf("await codeCreateTempBranch(env, user, proj.repo");
+  assert.ok(checkpoint >= 0 && create > checkpoint);
+  const helper = sourceFor("codeCreateTempBranch");
+  assert.match(helper, /codeMcpCall\(env, user, repo, taskId, "dispatch_workflow"/);
+  assert.match(helper, /operation: "create_branch"/);
+  assert.match(helper, /internalWorkbench: true/);
+  assert.doesNotMatch(helper, /method: "POST"/);
 });
