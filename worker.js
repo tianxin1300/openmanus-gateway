@@ -654,6 +654,11 @@ async function codeCreateTempBranch(env, repo, project, base = "main", options =
           event: { type: "branch_creation_pending", branch, base_ref: safeBase, base_sha: sha, manifest_version: manifest.version }
         });
     if (!saved || !saved.checkpoint || !saved.task_manifest || saved.checkpoint.branch !== branch) return { ok: false, status: 503, checkpoint_failed: true, msg: "临时分支创建前无法持久化任务 Manifest/检查点；未发起 GitHub 写入。" };
+    const createPolicy = codeWorkbenchPolicyEvaluate({
+      operation: "workbench.branch.create", user: principal, repo: scopeRepo, ref: branch,
+      taskId, taskRecord: saved, manifest, paths: manifest.allowed_paths
+    });
+    if (!createPolicy || !createPolicy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝创建 Gateway 临时分支：" + (createPolicy && createPolicy.reason || "policy_unavailable") };
     const dispatchArgs = priorRequest && priorInputs && priorInputs.operation === "create_branch"
       ? { target_workflow: priorRequest.target_workflow, target_ref: priorRequest.target_ref || "main", target_inputs: priorInputs }
       : {
@@ -737,6 +742,11 @@ async function codeDeleteBranch(env, repo, branch, userValue, taskIdValue) {
         !/^[0-9a-f]{40}$/i.test(String(checkpoint.base_sha || ""))) {
       return { ok: false, status: 403, msg: "Gateway 分支删除与任务所有者、Manifest 或不可变检查点不一致，已拒绝。" };
     }
+    const deletePolicy = codeWorkbenchPolicyEvaluate({
+      operation: "workbench.branch.discard", user: principal, repo: scopeRepo, ref: name,
+      taskId, taskRecord: task, manifest, paths: Object.keys(checkpoint.files || {})
+    });
+    if (!deletePolicy || !deletePolicy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝删除 Gateway 临时分支：" + (deletePolicy && deletePolicy.reason || "policy_unavailable") };
     const ref = await codeGhApi(env, codeGitRefUrl(scopeRepo, "heads/" + name));
     if (!ref.ok) return { ok: false, status: ref.status || 503, msg: ref.status === 404 ? "临时分支已不存在" : (ref.msg || "读取临时分支 HEAD 失败") };
     const headSha = String(ref.data && ref.data.object && ref.data.object.sha || "");
