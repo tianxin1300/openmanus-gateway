@@ -1958,7 +1958,7 @@ test('ACCEPTANCE ROLLBACK-PROTECTED-PATH-01: legacy history cannot restore prote
   const rows = [{
     id: 'legacy-sensitive-history',
     repo: 'tianxin1300/openmanus-gateway',
-    baseBranch: 'main',
+    baseBranch: 'workbench-candidate',
     previous_sha: 'target-commit',
     commit_sha: 'a'.repeat(40),
     files: ['app.js', '.env.production'],
