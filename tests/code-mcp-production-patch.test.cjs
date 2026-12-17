@@ -1,0 +1,141 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const vm = require("node:vm");
+const { spawnSync } = require("node:child_process");
+
+const worker = fs.readFileSync(path.resolve(__dirname, "../worker.js"), "utf8");
+
+function loadPatchBuilder() {
+  const start = worker.indexOf("function codeUnifiedPatch(");
+  const end = worker.indexOf("\nfunction codeMcpBase64(", start);
+  assert.ok(start >= 0 && end > start, "codeUnifiedPatch must exist in worker.js");
+  const sandbox = {};
+  vm.runInNewContext(worker.slice(start, end) + "\nglobalThis.codeUnifiedPatch = codeUnifiedPatch;", sandbox);
+  return sandbox.codeUnifiedPatch;
+}
+
+test("Workbench AI production path calls the server-gated patch_file Relay", () => {
+  const start = worker.indexOf("async function codeProject(");
+  const end = worker.indexOf("\nasync function codeConfirm(", start);
+  assert.ok(start >= 0 && end > start);
+  const body = worker.slice(start, end);
+  assert.match(body, /codeUnifiedPatch\(path, current\.text, final\.out\[path\]\)/);
+  assert.match(body, /operation: "patch_file"/);
+  assert.match(body, /codeMcpCall\(env, user, proj\.repo, taskId, "dispatch_workflow", dispatchArgs, \{/);
+  assert.match(body, /internalWorkbench: true/);
+  assert.match(body, /reconcile: attempt > 0/);
+  assert.match(body, /patch_file_pending/);
+});
+
+test("generated unified patch applies cleanly and produces the exact AI result", () => {
+  const makePatch = loadPatchBuilder();
+  const before = "const alpha = 1;\nfunction keep() {\n  return alpha;\n}\nconst omega = 9;\n";
+  const after = "const alpha = 2;\nfunction keep() {\n  return alpha + 1;\n}\nconst omega = 9;\n";
+  const patch = makePatch("src/app.js", before, after);
+  assert.match(patch, /^diff --git a\/src\/app\.js b\/src\/app\.js/m);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "workbench-patch-"));
+  try {
+    fs.mkdirSync(path.join(dir, "src"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "src/app.js"), before);
+    const check = spawnSync("git", ["apply", "--check"], { cwd: dir, input: patch, encoding: "utf8" });
+    assert.equal(check.status, 0, check.stderr || check.stdout);
+    const apply = spawnSync("git", ["apply"], { cwd: dir, input: patch, encoding: "utf8" });
+    assert.equal(apply.status, 0, apply.stderr || apply.stdout);
+    assert.equal(fs.readFileSync(path.join(dir, "src/app.js"), "utf8"), after);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("patch builder fails closed for CRLF and missing final newline", () => {
+  const makePatch = loadPatchBuilder();
+  assert.equal(makePatch("src/app.js", "a\r\nb\r\n", "a\r\nc\r\n"), null);
+  assert.equal(makePatch("src/app.js", "a\nb", "a\nc"), null);
+  assert.equal(makePatch("../worker.js", "a\n", "b\n"), null);
+});
+
+test("stable request IDs are accepted for server-side reconciliation only", () => {
+  assert.match(worker, /options\.requestId[\s\S]{0,120}await codeMcpRequestId/);
+  assert.match(worker, /codeMcpClaimReplay\(claim, requestId, options\)/);
+  assert.match(worker, /options\.reconcile === true[\s\S]{0,120}return null/);
+});
+
+test("legacy Gateway codeUpdateFile calls use the existing MCP update_file Relay, not Contents PUT", () => {
+  const start = worker.indexOf("async function codeUpdateFile(");
+  const end = worker.indexOf("\nfunction codePathProtected(", start);
+  assert.ok(start >= 0 && end > start);
+  const body = worker.slice(start, end);
+  const relayStart = body.indexOf('if (String(repo).trim().toLowerCase() === "tianxin1300/openmanus-gateway")');
+  const fallbackStart = body.indexOf("  const access = await codeRepoReadAccess", relayStart);
+  assert.ok(relayStart >= 0 && fallbackStart > relayStart);
+  const gatewayPath = body.slice(relayStart, fallbackStart);
+  assert.match(gatewayPath, /codeMcpCall\(env, principal, repo, taskId, "update_file"/);
+  assert.doesNotMatch(gatewayPath, /method:\s*"PUT"/);
+  assert.match(gatewayPath, /expectedBlobSha/);
+  const callsites = [...worker.matchAll(/codeUpdateFile\(/g)].filter(match => {
+    const lineStart = worker.lastIndexOf("\n", match.index) + 1;
+    const line = worker.slice(lineStart, worker.indexOf("\n", match.index));
+    return !/^\s*async function codeUpdateFile\(/.test(line);
+  });
+  assert.equal(callsites.length, 7);
+  for (const match of callsites) {
+    const line = worker.slice(match.index, worker.indexOf("\n", match.index));
+    assert.match(line, /, user, (?:taskId|scopedTaskId)\)/);
+  }
+});
+
+test("running patch_file requests can be rechecked only through the authenticated task record", () => {
+  const start = worker.indexOf('if (path === "/api/code/mcp/status"');
+  const end = worker.indexOf('if (path === "/api/code/pending"', start);
+  assert.ok(start >= 0 && end > start);
+  const route = worker.slice(start, end);
+  assert.match(route, /userFromReq\(request, env, url/);
+  assert.match(route, /codeOwnerGuard/);
+  assert.match(route, /codeTaskLoad\(env, user, repo, taskId, \{ strictRead: true \}\)/);
+  assert.match(route, /saved\.request_id/);
+  assert.match(route, /internalWorkbench: tool === "dispatch_workflow", requestId: saved\.request_id, reconcile: true/);
+  assert.match(route, /manifest\.allowed_paths\.includes\(pathValue\)/);
+});
+
+test("Workbench Studio rechecks a pending patch_file request for the active authenticated task", () => {
+  const studio = fs.readFileSync(path.resolve(__dirname, "../frontend/studio.js"), "utf8");
+  assert.match(studio, /function refreshMcpStatus\(\)/);
+  assert.match(studio, /window\.__omActiveTaskId/);
+  assert.match(studio, /\/api\/code\/mcp\/status/);
+  assert.match(studio, /setTimeout\(function \(\) \{ mcpPollTimer = 0; refreshMcpStatus\(\); \}, 2500\)/);
+});
+
+test("running Relay update_file requests are persisted and rechecked with the original request ID", () => {
+  const updateStart = worker.indexOf("async function codeUpdateFile(");
+  const updateEnd = worker.indexOf("\nfunction codePathProtected(", updateStart);
+  const updateBody = worker.slice(updateStart, updateEnd);
+  assert.match(updateBody, /mcp_request:[\s\S]{0,400}tool: "update_file"/);
+  assert.match(updateBody, /args: \{ repo, path, branch: safeBranch, content: String\(text\)/);
+  const routeStart = worker.indexOf('if (path === "/api/code/mcp/status"');
+  const routeEnd = worker.indexOf('if (path === "/api/code/pending"', routeStart);
+  const route = worker.slice(routeStart, routeEnd);
+  assert.match(route, /saved\.tool === "update_file"/);
+  assert.match(route, /codeMcpCall\(env, user, repo, taskId, tool, args/);
+  assert.match(route, /requestId: saved\.request_id, reconcile: true/);
+  assert.match(route, /Update committed:/);
+});
+
+test("Studio reports the actual reconciled MCP operation result", () => {
+  const studio = fs.readFileSync(path.resolve(__dirname, "../frontend/studio.js"), "utf8");
+  assert.match(studio, /String\(j\.message \|\| "MCP Relay 写入已完成"\)/);
+  assert.match(studio, /String\(j\.message \|\| "MCP Relay 写入失败"\)/);
+});
+
+test("new files and non-LF files use the bounded Relay update_file path instead of failing or direct writes", () => {
+  const start = worker.indexOf("async function codeProject(");
+  const end = worker.indexOf("\nasync function codeConfirm(", start);
+  const body = worker.slice(start, end);
+  assert.match(body, /!current\.exists \|\| !String\(current\.text \|\| ""\)\.endsWith\("\\n"\) \|\| \/\\r\//);
+  assert.match(body, /codeUpdateFile\(env, proj\.repo, path, final\.out\[path\],[\s\S]{0,180}user, taskId\)/);
+  assert.match(body, /staged\.pending/);
+});
