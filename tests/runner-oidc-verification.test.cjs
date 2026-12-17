@@ -47,6 +47,7 @@ function validClaims() {
     workflow_ref: "tianxin1300/openmanus-gateway/.github/workflows/workbench-github-write.yml@refs/heads/main",
     ref: "refs/heads/main",
     run_id: "123456789",
+    run_attempt: "2",
     sha: "a".repeat(40)
   };
 }
@@ -61,6 +62,7 @@ test("Runner OIDC verifier accepts a correctly signed GitHub Actions token", asy
   }));
   assert.equal(claims.repository, "tianxin1300/openmanus-gateway");
   assert.equal(claims.run_id, "123456789");
+  assert.equal(claims.run_attempt, "2");
 });
 
 test("Runner OIDC verifier rejects invalid signatures, audience and expired tokens", async () => {
@@ -85,6 +87,15 @@ test("Runner OIDC verifier rejects invalid signatures, audience and expired toke
   assert.equal(await verify(new Request("https://gateway", {
     headers: { Authorization: "Bearer " + tampered }
   })), null);
+});
+
+test("Runner log ingestion binds the supplied attempt to the signed OIDC run_attempt claim", () => {
+  const start = worker.indexOf('if (path === "/api/code/runner/logs" && request.method === "POST")');
+  const end = worker.indexOf('if (path === "/api/code/runner/events" && request.method === "GET")', start);
+  assert.ok(start >= 0 && end > start, "Runner log ingestion route must exist");
+  const route = worker.slice(start, end);
+  assert.match(route, /claims\.run_attempt/);
+  assert.match(route, /body\.source_attempt/);
 });
 
 test("Runner log uploader has valid Python syntax and does not depend on a long-lived PAT", () => {

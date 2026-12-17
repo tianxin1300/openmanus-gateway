@@ -15295,7 +15295,9 @@ async function handle(request, env, ctx) {
       if (workflow !== "workbench-github-write.yml" || !repo || !runId || !/^[0-9a-f]{40}$/.test(sha) ||
           claims.repository !== repo || claims.ref !== "refs/heads/main" ||
           claims.workflow_ref !== repo + "/.github/workflows/" + workflow + "@refs/heads/main" ||
-          String(claims.run_id || "") !== runId || String(claims.sha || "") !== sha) {
+          String(claims.run_id || "") !== runId ||
+          String(claims.run_attempt || "") !== String(body.source_attempt || "1") ||
+          String(claims.sha || "") !== sha) {
         return json({ ok: false, msg: "runner_oidc_scope_mismatch" }, 403);
       }
       let index;
