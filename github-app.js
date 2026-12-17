@@ -1,7 +1,17 @@
 const API = "https://api.github.com";
 const API_VERSION = "2022-11-28";
 const RELAY_WORKFLOW = "controlled-workflow-dispatch-relay.yml";
-const RELAY_CONTENT_SHA = "33d511a8818bdb8526647dd15782bbb7eca8a940";
+const RELAY_WORKFLOW_PATH = ".github/workflows/" + RELAY_WORKFLOW;
+const RELAY_REQUIRED_MARKERS = [
+  "workflow_dispatch:",
+  "target_workflow:",
+  "target_ref:",
+  "target_inputs:",
+  "issue_comment:",
+  "/dispatch",
+  "permissions:",
+  "actions: write"
+];
 const TARGET_WORKFLOW = "verify-project.yml";
 const INSTALLATION_TTL = 31536000;
 const STATE_TTL = 600;
@@ -466,6 +476,15 @@ async function saveSelection(env, user, request) {
     }, error.status || 503);
   }
 }
+function relayWorkflowContractValid(encodedContent) {
+  let source = "";
+  try {
+    source = atob(String(encodedContent || "").replace(/\\s/g, ""));
+  } catch {
+    return false;
+  }
+  return RELAY_REQUIRED_MARKERS.every(marker => source.includes(marker));
+}
 async function dispatch(env, user, request) {
   let body;
   try { body = await request.json(); } catch { return json({ ok: false, msg: "请求内容不是有效 JSON" }, 400); }
@@ -480,7 +499,7 @@ async function dispatch(env, user, request) {
     const requestedRef = body.target_ref == null || body.target_ref === "" ? repo.default_branch : String(body.target_ref);
     if (requestedRef !== repo.default_branch) return json({ ok: false, msg: "当前入口只允许触发该仓库默认分支；拒绝其他 ref。" }, 403);
     const relayContent = await githubRequest("/repos/" + repo.full_name + "/contents/.github/workflows/" + RELAY_WORKFLOW + "?ref=" + encodeURIComponent(repo.default_branch), live.token);
-    if (String(relayContent.data.sha || "") !== RELAY_CONTENT_SHA) return json({ ok: false, msg: "目标仓库 Relay 文件未通过受信内容 SHA 校验；拒绝执行。" }, 409);
+    if (!relayWorkflowContractValid(relayContent.data.content)) return json({ ok: false, code: "RELAY_WORKFLOW_CONTRACT_INVALID", msg: "目标仓库 Relay 文件未通过受控协议校验；拒绝执行。" }, 409);
     const relay = await githubRequest("/repos/" + repo.full_name + "/actions/workflows/" + RELAY_WORKFLOW, live.token);
     if (relay.data.state !== "active" || relay.data.path !== ".github/workflows/" + RELAY_WORKFLOW) {
       return json({ ok: false, msg: "目标仓库缺少启用状态的受控 Relay workflow" }, 409);
