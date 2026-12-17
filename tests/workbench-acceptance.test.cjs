@@ -214,7 +214,7 @@ test('ACCEPTANCE RETRY-ROLLBACK-01: retry reuses failed run and rollback restore
   assert.equal(retried.retry_count, 1);
 
   const taskCommit = 'a'.repeat(40);
-  const rows = [{ id: 'history-1', repo: 'tianxin1300/openmanus-gateway', baseBranch: 'main', previous_sha: 'target-commit', commit_sha: taskCommit, files: ['app.js'], summary: 'change app' }];
+  const rows = [{ id: 'history-1', repo: 'tianxin1300/openmanus-gateway', baseBranch: 'workbench-candidate', previous_sha: 'target-commit', commit_sha: taskCommit, files: ['app.js'], summary: 'change app' }];
   let createdCommit, movedRef;
   const rollback = runFunction(sourceOf('async function codeRollbackUnlocked(', 'const CODE_DEPLOY_WORKFLOW'), 'codeRollback', {
     codeHistoryLoad: async () => rows,
@@ -225,7 +225,7 @@ test('ACCEPTANCE RETRY-ROLLBACK-01: retry reuses failed run and rollback restore
     codePathProtected: p => /(^|\/)\.git(?:\/|$)|(^|\/)\.env(?:$|[.\/])|(^|\/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(?:\/|$)|\.(?:pem|p12|pfx|key|keystore|jks)$/i.test(String(p || '')),
     codeGitRefUrl: (repo, ref) => 'https://api.github.com/repos/' + repo + '/git/ref/' + ref,
     codeGhApi: async (_env, url, options = {}) => {
-      if (url.endsWith('/heads/main') && options.method !== 'PATCH') return { ok: true, data: { object: { sha: 'current-commit' } } };
+      if (url.endsWith('/heads/workbench-candidate') && options.method !== 'PATCH') return { ok: true, data: { object: { sha: 'current-commit' } } };
       if (url.endsWith('/git/commits/current-commit')) return { ok: true, data: { tree: { sha: 'current-tree' } } };
       if (url.endsWith('/git/commits/target-commit')) return { ok: true, data: { tree: { sha: 'target-tree' } } };
       if (url.endsWith('/git/commits/' + taskCommit)) return { ok: true, data: { tree: { sha: 'task-tree' } } };
@@ -254,7 +254,7 @@ test('ACCEPTANCE RETRY-ROLLBACK-01: retry reuses failed run and rollback restore
         createdCommit = body;
         return { ok: true, data: { sha: 'rollback-commit' } };
       }
-      if (url.endsWith('/git/refs/heads/main') && options.method === 'PATCH') {
+      if (url.endsWith('/git/refs/heads/workbench-candidate') && options.method === 'PATCH') {
         movedRef = JSON.parse(options.body).sha;
         return { ok: true };
       }
@@ -1396,6 +1396,19 @@ test('ACCEPTANCE WORKBENCH-LOCK-RENEW-01: only the current unexpired owner can r
 });
 
 
+test('ACCEPTANCE MERGE-MAIN-DENY-01: direct main merge is rejected before any GitHub write', async () => {
+  let calls = 0;
+  const merge = runFunction(sourceOf('async function codeMergeTempBranch(', 'const codeHistoryKey ='), 'codeMergeTempBranch', {
+    codeVerifyRef: x => x,
+    codeGhApi: async () => { calls++; return { ok: true }; }
+  });
+  const result = await merge({}, 'owner/repo', 'code/review', 'main', 'must not write', 'a'.repeat(40), 'b'.repeat(40));
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(result.direct_main_write_denied, true);
+  assert.equal(calls, 0, 'main denial occurs before any GitHub API access');
+});
+
 test('ACCEPTANCE MERGE-CAS-01: merge updates the target ref only from the exact reviewed base SHA', async () => {
   const calls = [];
   const baseSha = 'a'.repeat(40), headSha = 'b'.repeat(40), previewSha = 'c'.repeat(40), treeSha = 'd'.repeat(40), finalSha = 'e'.repeat(40);
@@ -1407,17 +1420,17 @@ test('ACCEPTANCE MERGE-CAS-01: merge updates the target ref only from the exact 
     codeGhApi: async (_env, url, options = {}) => {
       const body = options.body ? JSON.parse(options.body) : {};
       calls.push([options.method || 'GET', url, body]);
-      if (url.endsWith('/heads/main') && (!options.method || options.method === 'GET')) return { ok: true, data: { object: { sha: baseSha } } };
+      if (url.endsWith('/heads/workbench-candidate') && (!options.method || options.method === 'GET')) return { ok: true, data: { object: { sha: baseSha } } };
       if (url.endsWith('/heads/code/review')) return { ok: true, data: { object: { sha: headSha } } };
       if (url.endsWith('/git/refs') && options.method === 'POST') return { ok: true, data: {} };
       if (url.endsWith('/merges')) return { ok: true, data: { sha: previewSha, commit: { tree: { sha: treeSha } } } };
       if (url.endsWith('/git/commits') && options.method === 'POST') return { ok: true, data: { sha: finalSha } };
-      if (url.endsWith('/heads/main') && options.method === 'PATCH') return { ok: true, data: {} };
-      if (url.includes('/git/refs/heads/main') && options.method === 'PATCH') return { ok: true, data: {} };
+      if (url.endsWith('/heads/workbench-candidate') && options.method === 'PATCH') return { ok: true, data: {} };
+      if (url.includes('/git/refs/heads/workbench-candidate') && options.method === 'PATCH') return { ok: true, data: {} };
       throw new Error('unexpected API call: ' + options.method + ' ' + url);
     }
   });
-  const result = await merge({}, 'owner/repo', 'code/review', 'main', 'test merge', baseSha, headSha);
+  const result = await merge({}, 'owner/repo', 'code/review', 'workbench-candidate', 'test merge', baseSha, headSha);
   assert.equal(result.ok, true);
   assert.equal(result.cas, true);
   assert.equal(result.data.sha, finalSha);
@@ -1425,7 +1438,7 @@ test('ACCEPTANCE MERGE-CAS-01: merge updates the target ref only from the exact 
   assert.equal(commitCall[2].tree, treeSha);
   assert.deepEqual(commitCall[2].parents, [baseSha, headSha]);
   const deleteIndex = calls.findIndex(x => x[0] === 'DELETE');
-  const updateIndex = calls.findIndex(x => x[0] === 'PATCH' && x[1].includes('/git/refs/heads/main'));
+  const updateIndex = calls.findIndex(x => x[0] === 'PATCH' && x[1].includes('/git/refs/heads/workbench-candidate'));
   assert.ok(deleteIndex >= 0 && updateIndex > deleteIndex, 'scratch ref is cleaned before target ref update');
   assert.equal(calls[updateIndex][2].force, false, 'target ref update must be fast-forward only');
 });
@@ -1438,19 +1451,19 @@ test('ACCEPTANCE MERGE-CAS-02: base advancement after merge calculation is rejec
     codeTempBranch: () => 'code/merge-txn-race',
     codeDeleteBranch: async () => ({ ok: true }),
     codeGhApi: async (_env, url, options = {}) => {
-      if (url.endsWith('/heads/main') && (!options.method || options.method === 'GET')) return { ok: true, data: { object: { sha: baseSha } } };
+      if (url.endsWith('/heads/workbench-candidate') && (!options.method || options.method === 'GET')) return { ok: true, data: { object: { sha: baseSha } } };
       if (url.endsWith('/heads/code/review')) return { ok: true, data: { object: { sha: headSha } } };
       if (url.endsWith('/git/refs')) return { ok: true, data: {} };
       if (url.endsWith('/merges')) return { ok: true, data: { sha: 'c'.repeat(40), commit: { tree: { sha: treeSha } } } };
       if (url.endsWith('/git/commits')) return { ok: true, data: { sha: 'e'.repeat(40) } };
-      if (url.includes('/git/refs/heads/main') && options.method === 'PATCH') {
+      if (url.includes('/git/refs/heads/workbench-candidate') && options.method === 'PATCH') {
         patched = true;
         return { ok: false, status: 422, msg: 'Update is not a fast forward' };
       }
       throw new Error('unexpected API call ' + options.method + ' ' + url);
     }
   });
-  const result = await merge({}, 'owner/repo', 'code/review', 'main', 'test race', baseSha, headSha);
+  const result = await merge({}, 'owner/repo', 'code/review', 'workbench-candidate', 'test race', baseSha, headSha);
   assert.equal(patched, true);
   assert.equal(result.ok, false);
   assert.equal(result.cas_rejected, true);
@@ -1466,13 +1479,13 @@ test('ACCEPTANCE MERGE-CAS-03: base or reviewed head drift is rejected before cr
       codeTempBranch: () => 'code/merge-txn-drift',
       codeDeleteBranch: async () => ({ ok: true }),
       codeGhApi: async (_env, url, options = {}) => {
-        if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: drift === 'base' ? 'f'.repeat(40) : baseSha } } };
+        if (url.endsWith('/heads/workbench-candidate')) return { ok: true, data: { object: { sha: drift === 'base' ? 'f'.repeat(40) : baseSha } } };
         if (url.endsWith('/heads/code/review')) return { ok: true, data: { object: { sha: drift === 'head' ? 'f'.repeat(40) : headSha } } };
         if (url.endsWith('/git/refs')) { scratchCreated = true; return { ok: true, data: {} }; }
         throw new Error('merge should stop before scratch creation');
       }
     });
-    const result = await merge({}, 'owner/repo', 'code/review', 'main', 'test drift', baseSha, headSha);
+    const result = await merge({}, 'owner/repo', 'code/review', 'workbench-candidate', 'test drift', baseSha, headSha);
     assert.equal(result.ok, false);
     assert.equal(result.conflict, true);
     assert.equal(scratchCreated, false);
@@ -1487,15 +1500,15 @@ test('ACCEPTANCE MERGE-CAS-04: failed scratch cleanup prevents target ref mutati
     codeTempBranch: () => 'code/merge-txn-orphan',
     codeDeleteBranch: async () => ({ ok: false, status: 500, msg: 'delete denied' }),
     codeGhApi: async (_env, url, options = {}) => {
-      if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: baseSha } } };
+      if (url.endsWith('/heads/workbench-candidate')) return { ok: true, data: { object: { sha: baseSha } } };
       if (url.endsWith('/heads/code/review')) return { ok: true, data: { object: { sha: headSha } } };
       if (url.endsWith('/git/refs')) return { ok: true, data: {} };
       if (url.endsWith('/merges')) return { ok: true, data: { sha: 'c'.repeat(40), commit: { tree: { sha: 'd'.repeat(40) } } } };
-      if (url.includes('/git/refs/heads/main') && options.method === 'PATCH') targetPatch = true;
+      if (url.includes('/git/refs/heads/workbench-candidate') && options.method === 'PATCH') targetPatch = true;
       throw new Error('target branch must not be updated');
     }
   });
-  const result = await merge({}, 'owner/repo', 'code/review', 'main', 'test cleanup', baseSha, headSha);
+  const result = await merge({}, 'owner/repo', 'code/review', 'workbench-candidate', 'test cleanup', baseSha, headSha);
   assert.equal(result.ok, false);
   assert.equal(result.scratch_cleanup_failed, true);
   assert.equal(result.scratch_branch, 'code/merge-txn-orphan');
@@ -1608,16 +1621,16 @@ test('ACCEPTANCE MERGE-CAS-05: thrown scratch cleanup errors block target ref mu
     codeTempBranch: () => 'code/merge-txn-throw',
     codeDeleteBranch: async () => { throw new Error('simulated delete transport failure'); },
     codeGhApi: async (_env, url, options = {}) => {
-      if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: baseSha } } };
+      if (url.endsWith('/heads/workbench-candidate')) return { ok: true, data: { object: { sha: baseSha } } };
       if (url.endsWith('/heads/code/review')) return { ok: true, data: { object: { sha: headSha } } };
       if (url.endsWith('/git/refs')) return { ok: true, data: {} };
       if (url.endsWith('/merges')) return { ok: true, data: { sha: 'c'.repeat(40), commit: { tree: { sha: 'd'.repeat(40) } } } };
       if (url.endsWith('/git/commits')) return { ok: true, data: { sha: 'e'.repeat(40) } };
-      if (url.includes('/git/refs/heads/main') && options.method === 'PATCH') targetPatch = true;
+      if (url.includes('/git/refs/heads/workbench-candidate') && options.method === 'PATCH') targetPatch = true;
       throw new Error('unexpected API call');
     }
   });
-  const result = await merge({}, 'owner/repo', 'code/review', 'main', 'test cleanup throw', baseSha, headSha);
+  const result = await merge({}, 'owner/repo', 'code/review', 'workbench-candidate', 'test cleanup throw', baseSha, headSha);
   assert.equal(result.ok, false);
   assert.equal(result.scratch_cleanup_failed, true);
   assert.equal(result.scratch_branch, 'code/merge-txn-throw');
@@ -1633,7 +1646,7 @@ test('ACCEPTANCE MERGE-CAS-06: invalid reviewed SHA values are rejected before a
     codeDeleteBranch: async () => ({ ok: true }),
     codeGhApi: async (_env, _url, options = {}) => { if (options.method && options.method !== 'GET') writes++; return { ok: true, data: { object: { sha: 'a'.repeat(40) } } }; }
   });
-  const result = await merge({}, 'owner/repo', 'code/review', 'main', 'test invalid sha', 'not-a-sha', 'also-not-a-sha');
+  const result = await merge({}, 'owner/repo', 'code/review', 'workbench-candidate', 'test invalid sha', 'not-a-sha', 'also-not-a-sha');
   assert.equal(result.ok, false);
   assert.match(result.msg, /SHA 不合法/);
   assert.equal(writes, 0);
@@ -1648,18 +1661,18 @@ test('ACCEPTANCE MERGE-CAS-07: scratch branch creation failure stops before merg
     codeDeleteBranch: async () => ({ ok: true }),
     codeGhApi: async (_env, url, options = {}) => {
       calls.push([url, options.method || 'GET']);
-      if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: baseSha } } };
+      if (url.endsWith('/heads/workbench-candidate')) return { ok: true, data: { object: { sha: baseSha } } };
       if (url.endsWith('/heads/code/review')) return { ok: true, data: { object: { sha: headSha } } };
       if (url.endsWith('/git/refs')) return { ok: false, status: 403, msg: 'permission denied' };
       throw new Error('later merge steps must not execute');
     }
   });
-  const result = await merge({}, 'owner/repo', 'code/review', 'main', 'test scratch create fail', baseSha, headSha);
+  const result = await merge({}, 'owner/repo', 'code/review', 'workbench-candidate', 'test scratch create fail', baseSha, headSha);
   assert.equal(result.ok, false);
   assert.match(result.msg, /创建隔离合并基线失败/);
   assert.equal(calls.some(x => x[0].endsWith('/merges')), false);
   assert.equal(calls.some(x => x[0].endsWith('/git/commits')), false);
-  assert.equal(calls.some(x => x[0].includes('/git/refs/heads/main') && x[1] === 'PATCH'), false);
+  assert.equal(calls.some(x => x[0].includes('/git/refs/heads/workbench-candidate') && x[1] === 'PATCH'), false);
 });
 
 test('ACCEPTANCE GIT-REF-WRITE-01: branch deletion uses GitHub write-ref endpoint', async () => {
