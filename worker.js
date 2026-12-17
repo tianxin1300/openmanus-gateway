@@ -4509,6 +4509,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       target_inputs: {
         operation: "patch_file", repo: proj.repo, branch: temp.branch, base_ref: temp.base,
         path, patch_b64: patchB64, message: "OpenManus preview: " + summary,
+        expected_blob_sha: expectedBlob,
         allowed_paths_json: JSON.stringify(taskManifest.allowed_paths)
       }
     };
@@ -12933,8 +12934,8 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       return { ok: false, status: 403, msg: "Workbench 写入调度缺少有效任务 Manifest/检查点。" };
     }
     const operation = String(args.target_inputs && args.target_inputs.operation || "");
-    if (["merge_branch", "rollback"].includes(operation) && options.confirmed !== true) {
-      return { ok: false, status: 409, confirmation_required: true, msg: "合并或回滚 main 必须先完成当前任务的明确确认。" };
+    if (["merge_branch", "rollback"].includes(operation)) {
+      return { ok: false, status: 403, direct_main_write_denied: true, msg: "Gateway 已封禁 merge_branch/rollback 直写 main；必须生成 PR 并等待仓库所有者批准。" };
     }
   }
   let expectedHeadSha = "", expectedBlobSha = "";
