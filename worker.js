@@ -1711,6 +1711,7 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   record.pr_url = String(prData.html_url || prInfo.pr_url);
   record.pr_head_sha = expectedHeadSha;
   record.pr_base_sha = previousSha;
+  record.pr_files = files.slice();
   record.approval_status = "pending";
   record.pr_created_at = new Date().toISOString();
   record.updated_at = record.pr_created_at;
