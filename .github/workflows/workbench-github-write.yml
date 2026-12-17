@@ -1,0 +1,261 @@
+name: workbench-github-write
+run-name: Workbench Git write · ${{ inputs.request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: Server-generated idempotency key
+        required: true
+        type: string
+      operation:
+        description: Authorized Git operation
+        required: true
+        type: string
+      repo:
+        description: Target repository (must equal this workflow repository)
+        required: true
+        type: string
+      branch:
+        description: Workbench branch
+        required: true
+        type: string
+      base_ref:
+        description: Base ref for branch creation, merge, or rollback
+        required: false
+        default: main
+        type: string
+      path:
+        description: Exact file path for update/delete
+        required: false
+        default: ""
+        type: string
+      content_b64:
+        description: UTF-8 file content encoded as base64 (update only)
+        required: false
+        default: ""
+        type: string
+      message:
+        description: Commit message
+        required: false
+        default: "Workbench change"
+        type: string
+      expected_head_sha:
+        description: Required optimistic-lock commit SHA
+        required: true
+        type: string
+      expected_blob_sha:
+        description: Required current file blob SHA for update/delete (empty only for create)
+        required: false
+        default: ""
+        type: string
+      commit_sha:
+        description: Commit SHA to revert (rollback only)
+        required: false
+        default: ""
+        type: string
+      allowed_paths_json:
+        description: Server-validated task Manifest allowed_paths JSON array
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: workbench-github-write-${{ inputs.request_id }}
+  cancel-in-progress: false
+
+jobs:
+  write:
+    name: Execute one authorized Workbench Git operation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Validate request and task scope
+        id: validate
+        env:
+          REQUEST_ID: ${{ inputs.request_id }}
+          OPERATION: ${{ inputs.operation }}
+          REPOSITORY: ${{ inputs.repo }}
+          CURRENT_REPOSITORY: ${{ github.repository }}
+          BRANCH: ${{ inputs.branch }}
+          BASE_REF: ${{ inputs.base_ref }}
+          PATH_VALUE: ${{ inputs.path }}
+          CONTENT_B64: ${{ inputs.content_b64 }}
+          MESSAGE: ${{ inputs.message }}
+          EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
+          EXPECTED_BLOB_SHA: ${{ inputs.expected_blob_sha }}
+          COMMIT_SHA: ${{ inputs.commit_sha }}
+          ALLOWED_PATHS_JSON: ${{ inputs.allowed_paths_json }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, json, os, re
+          v = os.environ
+          if v["REPOSITORY"] != v["CURRENT_REPOSITORY"] or v["REPOSITORY"] != "tianxin1300/openmanus-gateway":
+              raise SystemExit("Repository is outside the Relay's fixed write scope")
+          if not re.fullmatch(r"[A-Za-z0-9._:-]{8,160}", v["REQUEST_ID"]):
+              raise SystemExit("Invalid request_id")
+          if v["OPERATION"] not in {"create_branch", "update_file", "delete_file", "merge_branch", "rollback"}:
+              raise SystemExit("Unsupported Workbench operation")
+          if not re.fullmatch(r"[0-9a-f]{40}", v["EXPECTED_HEAD_SHA"]):
+              raise SystemExit("expected_head_sha must be a full commit SHA")
+          if not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", v["BRANCH"]) or v["BRANCH"].startswith("/") or v["BRANCH"].endswith("/") or "//" in v["BRANCH"] or any(x in {"", ".", ".."} for x in v["BRANCH"].split("/")):
+              raise SystemExit("Invalid branch")
+          if v["OPERATION"] != "create_branch" and not v["BRANCH"].startswith("code/"):
+              raise SystemExit("Workbench mutations are restricted to code/* branches")
+          if not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", v["BASE_REF"]) or v["BASE_REF"].startswith("/") or ".." in v["BASE_REF"].split("/"):
+              raise SystemExit("Invalid base_ref")
+          try:
+              allowed = json.loads(v["ALLOWED_PATHS_JSON"])
+          except Exception:
+              raise SystemExit("allowed_paths_json must be valid JSON")
+          if not isinstance(allowed, list) or len(allowed) > 500 or any(not isinstance(x, str) for x in allowed):
+              raise SystemExit("allowed_paths_json must be a bounded string array")
+          protected = re.compile(r"(^|/)\.git(/|$)|(^|/)\.env($|[./])|(^|/)(secrets?|credentials?|private|certs?|keys?|tokens?)(/|$)|\.(pem|p12|pfx|key|keystore|jks)$", re.I)
+          path = v["PATH_VALUE"]
+          if v["OPERATION"] in {"update_file", "delete_file"}:
+              if not path or path.startswith("/") or len(path) > 500 or any(x in {"", ".", ".."} for x in path.split("/")) or protected.search(path):
+                  raise SystemExit("Invalid or protected file path")
+              if path not in allowed:
+                  raise SystemExit("File path is outside task Manifest allowed_paths")
+          if v["OPERATION"] == "update_file":
+              if len(v["CONTENT_B64"]) > 50000:
+                  raise SystemExit("File payload exceeds the Relay input limit")
+              try:
+                  base64.b64decode(v["CONTENT_B64"], validate=True).decode("utf-8")
+              except Exception:
+                  raise SystemExit("content_b64 must encode valid UTF-8 text")
+              if v["EXPECTED_BLOB_SHA"] and not re.fullmatch(r"[0-9a-f]{40}", v["EXPECTED_BLOB_SHA"]):
+                  raise SystemExit("Invalid expected_blob_sha")
+          if v["OPERATION"] == "delete_file" and not re.fullmatch(r"[0-9a-f]{40}", v["EXPECTED_BLOB_SHA"]):
+              raise SystemExit("delete_file requires expected_blob_sha")
+          if v["OPERATION"] in {"merge_branch", "rollback"} and v["BASE_REF"] != "main":
+              raise SystemExit("Merge and rollback are restricted to main")
+          if v["OPERATION"] == "rollback" and not re.fullmatch(r"[0-9a-f]{40}", v["COMMIT_SHA"]):
+              raise SystemExit("rollback requires a full commit_sha")
+          if len(v["MESSAGE"]) > 500 or any(ord(c) < 32 for c in v["MESSAGE"]):
+              raise SystemExit("Invalid commit message")
+          print("Workbench request passed repository, branch, task-path, and SHA validation.")
+          PY
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Execute Git operation with optimistic concurrency
+        id: write
+        env:
+          OPERATION: ${{ inputs.operation }}
+          BRANCH: ${{ inputs.branch }}
+          BASE_REF: ${{ inputs.base_ref }}
+          PATH_VALUE: ${{ inputs.path }}
+          CONTENT_B64: ${{ inputs.content_b64 }}
+          MESSAGE: ${{ inputs.message }}
+          EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
+          EXPECTED_BLOB_SHA: ${{ inputs.expected_blob_sha }}
+          COMMIT_SHA: ${{ inputs.commit_sha }}
+          ALLOWED_PATHS_JSON: ${{ inputs.allowed_paths_json }}
+          REQUEST_ID: ${{ inputs.request_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --no-tags origin
+          RESULT_SHA=""
+          CHANGED_PATHS="[]"
+          case "$OPERATION" in
+            create_branch)
+              if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+                echo "Branch already exists; refusing to recreate it."
+                exit 1
+              fi
+              git cat-file -e "$EXPECTED_HEAD_SHA^{commit}"
+              git push origin "$EXPECTED_HEAD_SHA:refs/heads/$BRANCH"
+              RESULT_SHA="$EXPECTED_HEAD_SHA"
+              ;;
+            update_file|delete_file)
+              git fetch origin "$BRANCH"
+              git checkout --detach "refs/remotes/origin/$BRANCH"
+              ACTUAL_HEAD="$(git rev-parse HEAD)"
+              test "$ACTUAL_HEAD" = "$EXPECTED_HEAD_SHA" || { echo "Branch head changed; refusing stale write."; exit 1; }
+              if test -n "$EXPECTED_BLOB_SHA"; then
+                ACTUAL_BLOB="$(git rev-parse "HEAD:$PATH_VALUE" 2>/dev/null || true)"
+                test "$ACTUAL_BLOB" = "$EXPECTED_BLOB_SHA" || { echo "File blob changed; refusing stale write."; exit 1; }
+              else
+                test ! -e "$PATH_VALUE" || { echo "File already exists; refusing create-overwrite."; exit 1; }
+              fi
+              if test "$OPERATION" = "update_file"; then
+                mkdir -p "$(dirname "$PATH_VALUE")"
+                printf '%s' "$CONTENT_B64" | base64 --decode > "$PATH_VALUE"
+              else
+                git rm -- "$PATH_VALUE"
+              fi
+              git add -- "$PATH_VALUE"
+              if git diff --cached --quiet; then
+                RESULT_SHA="$(git rev-parse HEAD)"
+              else
+                git commit -m "$MESSAGE"
+                git push origin HEAD:"refs/heads/$BRANCH"
+                RESULT_SHA="$(git rev-parse HEAD)"
+              fi
+              CHANGED_PATHS="$(python3 -c 'import json,os; print(json.dumps([os.environ["PATH_VALUE"]]))')"
+              ;;
+            merge_branch)
+              git fetch origin "$BRANCH" main
+              git checkout --detach refs/remotes/origin/main
+              ACTUAL_HEAD="$(git rev-parse HEAD)"
+              test "$ACTUAL_HEAD" = "$EXPECTED_HEAD_SHA" || { echo "main head changed; refusing stale merge."; exit 1; }
+              python3 - <<'PY'
+          import json, os, subprocess, sys
+          allowed = set(json.loads(os.environ["ALLOWED_PATHS_JSON"]))
+          branch = os.environ["BRANCH"]
+          changed = subprocess.check_output(["git","diff","--name-only","origin/main...origin/"+branch], text=True).splitlines()
+          if not changed or any(path not in allowed for path in changed):
+              raise SystemExit("Merge diff is empty or contains paths outside task Manifest allowed_paths")
+          PY
+              git merge --no-ff --no-edit "refs/remotes/origin/$BRANCH"
+              git push origin HEAD:refs/heads/main
+              RESULT_SHA="$(git rev-parse HEAD)"
+              CHANGED_PATHS="$(git diff-tree --no-commit-id --name-only -r HEAD | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().splitlines()))')"
+              ;;
+            rollback)
+              git fetch origin main
+              git checkout --detach refs/remotes/origin/main
+              ACTUAL_HEAD="$(git rev-parse HEAD)"
+              test "$ACTUAL_HEAD" = "$EXPECTED_HEAD_SHA" || { echo "main head changed; refusing stale rollback."; exit 1; }
+              git cat-file -e "$COMMIT_SHA^{commit}"
+              git revert --no-edit "$COMMIT_SHA"
+              git push origin HEAD:refs/heads/main
+              RESULT_SHA="$(git rev-parse HEAD)"
+              CHANGED_PATHS="$(git diff-tree --no-commit-id --name-only -r HEAD | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().splitlines()))')"
+              ;;
+          esac
+          printf '{"request_id":"%s","operation":"%s","branch":"%s","commit_sha":"%s","changed_paths":%s}\n' "$REQUEST_ID" "$OPERATION" "$BRANCH" "$RESULT_SHA" "$CHANGED_PATHS" > workbench-result.json
+          echo "result_commit_sha=$RESULT_SHA" >> "$GITHUB_OUTPUT"
+          echo "RESULT_COMMIT_SHA=$RESULT_SHA"
+          echo "RESULT_REQUEST_ID=$REQUEST_ID"
+          echo "## Workbench Git write result" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Request: $REQUEST_ID" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Operation: $OPERATION" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Branch: $BRANCH" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Commit SHA: $RESULT_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Changed paths: $CHANGED_PATHS" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload structured result
+        uses: actions/upload-artifact@v4
+        with:
+          name: workbench-result-${{ inputs.request_id }}
+          path: workbench-result.json
+          if-no-files-found: error
+          retention-days: 7
