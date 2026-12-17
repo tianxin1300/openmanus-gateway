@@ -519,14 +519,33 @@ async function codeGhApi(env, api, options = {}) {
     return { ok: false, status: 403, msg: "工作台 GitHub 请求只允许 HTTPS api.github.com，已拒绝其他网络目标" };
   }
   const method = String(options.method || "GET").toUpperCase();
+  const repoMatch = target.pathname.match(/^\/repos\/([^/]+\/[^/]+)(?:\/|$)/);
+  const user = String(env && env.__codeGithubUser || "").trim();
+  const workflowDispatch = method === "POST" && target.pathname.match(/^\/repos\/([^/]+\/[^/]+)\/actions\/workflows\/([^/]+)\/dispatches$/);
+  if (workflowDispatch) {
+    if (!repoMatch || !codeRepoOk(env, repoMatch[1]) || !user) return { ok: false, status: 403, msg: "workflow_dispatch 缺少有效用户或仓库作用域，Default Deny" };
+    let body;
+    try { body = typeof options.body === "string" ? JSON.parse(options.body) : options.body || {}; }
+    catch { return { ok: false, status: 400, msg: "workflow_dispatch 输入不是有效 JSON" }; }
+    const workflow = decodeURIComponent(workflowDispatch[2]);
+    if (!body || !body.ref || !body.inputs || typeof body.inputs !== "object" || Array.isArray(body.inputs)) {
+      return { ok: false, status: 400, msg: "workflow_dispatch 缺少 ref 或 inputs" };
+    }
+    const taskId = codeTaskId(env.__codeTaskId) || await codeMcpSyntheticTaskId(user, repoMatch[1], { workflow, ref: body.ref, inputs: body.inputs });
+    const dispatched = await codeMcpCall(env, user, repoMatch[1], taskId, "dispatch_workflow", {
+      target_workflow: workflow, target_ref: String(body.inputs.ref || body.ref), target_inputs: body.inputs
+    });
+    if (!dispatched.ok) return { ok: false, status: dispatched.status || 502, msg: dispatched.msg || dispatched.text || "MCP Relay dispatch 失败", request_id: dispatched.request_id };
+    let data = {};
+    try { data = JSON.parse(String(dispatched.text || "{}")); } catch {}
+    return { ok: true, status: dispatched.pending ? 202 : 204, data, text: dispatched.text || "", mcp: true, request_id: dispatched.request_id || "" };
+  }
   const directGitWrite = method !== "GET" && method !== "HEAD" &&
     (/\/contents(?:\/|$)/.test(target.pathname) || /\/git\/(?:refs|blobs|trees|commits)(?:\/|$)/.test(target.pathname));
   if (directGitWrite) return {
     ok: false, status: 403, code: "DIRECT_GITHUB_WRITE_DISABLED",
     msg: "GitHub Contents/Git Data 直写已禁用；写入必须通过受控 GitHub Actions Relay 执行。"
   };
-  const repoMatch = target.pathname.match(/^\/repos\/([^/]+\/[^/]+)(?:\/|$)/);
-  const user = String(env && env.__codeGithubUser || "").trim();
   if (!repoMatch || !codeRepoOk(env, repoMatch[1]) || !user) return { ok: false, status: 403, msg: "GitHub API 请求缺少有效的用户或仓库作用域，Default Deny" };
   const access = await githubAppAccess(env, user, repoMatch[1]);
   if (!access.ok || !access.token) return { ok: false, status: access.status || 503, msg: access.msg || "GitHub App Installation Token 不可用" };
@@ -12687,6 +12706,9 @@ async function codeMcpRequestId(user, taskId, name, args) {
 async function codeMcpHash(value) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(value || ""))));
   return [...digest].map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+async function codeMcpSyntheticTaskId(user, repo, args) {
+  return "task-" + (await codeMcpHash(String(user) + "\0" + String(repo) + "\0" + JSON.stringify(args || {}))).slice(0, 32);
 }
 async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {}) {
   const principal = String(user || "").trim();
