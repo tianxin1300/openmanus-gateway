@@ -100,7 +100,7 @@ function hasRunOwnershipEvidence({
 
 
 function parseRuntimeRecoveryRef(name) {
-  const match = /^code\\/recover-stale-(current|discard|old|merge)-(\\d+)-(\\d+)-([0-9a-f]{16})$/.exec(String(name || ''));
+  const match = /^code\/recover-stale-(current|discard|old|merge)-(\d+)-(\d+)-([0-9a-f]{16})$/.exec(String(name || ''));
   if (!match) return null;
   const [, scenario, runId, timestamp, suffix] = match;
   return { scenario, runId, timestamp, suffix, workflowPath: RUNTIME_E2E_PATH };
@@ -129,7 +129,7 @@ function hasRuntimeRecoveryOwnershipEvidence({
   const completedAt = run.completed_at || run.updated_at;
   if (!completedAt || !Number.isFinite(Date.parse(completedAt)) || Date.parse(completedAt) > cutoff) return false;
 
-  const firstLine = value => String(value || '').split('\\n', 1)[0];
+  const firstLine = value => String(value || '').split('\n', 1)[0];
   const runId = ref.runId;
   if (
     firstLine(tipCommit.message) !== `Rollback: Cloudflare Worker runtime E2E ${runId}` ||
