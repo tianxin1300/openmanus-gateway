@@ -105,3 +105,24 @@ test("Workbench Studio rechecks a pending patch_file request for the active auth
   assert.match(studio, /\/api\/code\/mcp\/status/);
   assert.match(studio, /setTimeout\(function \(\) \{ mcpPollTimer = 0; refreshMcpStatus\(\); \}, 2500\)/);
 });
+
+test("running Relay update_file requests are persisted and rechecked with the original request ID", () => {
+  const updateStart = worker.indexOf("async function codeUpdateFile(");
+  const updateEnd = worker.indexOf("\nfunction codePathProtected(", updateStart);
+  const updateBody = worker.slice(updateStart, updateEnd);
+  assert.match(updateBody, /mcp_request:[\s\S]{0,400}tool: "update_file"/);
+  assert.match(updateBody, /args: \{ repo, path, branch: safeBranch, content: String\(text\)/);
+  const routeStart = worker.indexOf('if (path === "/api/code/mcp/status"');
+  const routeEnd = worker.indexOf('if (path === "/api/code/pending"', routeStart);
+  const route = worker.slice(routeStart, routeEnd);
+  assert.match(route, /saved\.tool === "update_file"/);
+  assert.match(route, /codeMcpCall\(env, user, repo, taskId, tool, args/);
+  assert.match(route, /requestId: saved\.request_id, reconcile: true/);
+  assert.match(route, /Update committed:/);
+});
+
+test("Studio reports the actual reconciled MCP operation result", () => {
+  const studio = fs.readFileSync(path.resolve(__dirname, "../frontend/studio.js"), "utf8");
+  assert.match(studio, /String\(j\.message \|\| "MCP Relay 写入已完成"\)/);
+  assert.match(studio, /String\(j\.message \|\| "MCP Relay 写入失败"\)/);
+});
