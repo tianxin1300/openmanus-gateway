@@ -35,7 +35,7 @@ test('production deployment dispatch is restricted to the two existing main-only
   assert.match(relay, /inputs\.get\("authorize_deploy"\) != "yes"/);
   assert.match(relay, /agentos-main-\[a-z0-9-\]\{8,120\}/);
   assert.match(relay, /blocked = \{"apply-v105\.yml"\}/);
-  assert.match(relay, /not explicit_cleanup and not explicit_installation and lower not in production_deploys and not any\(re\.fullmatch\(p, lower\) for p in category_patterns\)/);
+  assert.match(relay, /not explicit_cleanup and not explicit_installation and not explicit_workbench_write and lower not in production_deploys and not any\(re\.fullmatch\(p, lower\) for p in category_patterns\)/);
   for (const file of ["deploy-worker.yml", "deploy-project.yml"]) {
     const workflow = fs.readFileSync(path.join(__dirname, "../.github/workflows", file), "utf8");
     assert.match(workflow, /authorize_deploy:/);
@@ -76,8 +76,26 @@ test('relay permits only the exact authorized P0 test-project input schema and m
 test('installation preparation dispatch is main-only and requires exact one-run authorization', () => {
   const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
   assert.match(relay, /explicit_installation = lower == "installation-environment-prepare\.yml"/);
-  assert.match(relay, /not explicit_installation and lower not in production_deploys/);
+  assert.match(relay, /not explicit_installation and not explicit_workbench_write and lower not in production_deploys/);
   assert.match(relay, /if ref != "main" or set\(inputs\) != required or inputs\.get\("ref"\) != "main":/);
   assert.match(relay, /inputs\.get\("authorize_installation"\) != "yes"/);
   assert.match(relay, /agentos-install-main-\[a-z0-9-\]\{8,80\}/);
+});
+
+
+test('Workbench Git writes are admitted only through the existing Relay with a request-scoped idempotency key', () => {
+  const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
+  const target = fs.readFileSync(path.join(__dirname, '../.github/workflows/workbench-github-write.yml'), 'utf8');
+  assert.ok(relay.includes('description: Server-generated idempotency key'));
+  assert.ok(relay.includes('explicit_workbench_write = lower == "workbench-github-write.yml"'));
+  assert.ok(relay.includes('SKIP_DUPLICATE_REQUEST_ID'));
+  assert.ok(relay.includes('inputs["operation"] not in {"create_branch", "update_file", "delete_file", "merge_branch", "rollback"}'));
+  assert.ok(relay.includes('inputs.get("request_id") != request_id'));
+  assert.ok(target.includes('run-name: Workbench Git write'));
+  assert.ok(target.includes('contents: write'));
+  assert.ok(target.includes('allowed_paths_json'));
+  assert.ok(target.includes('expected_head_sha'));
+  assert.ok(target.includes('expected_blob_sha'));
+  assert.ok(target.includes('confirm_main_write'));
+  assert.ok(target.includes('actions/upload-artifact@v4'));
 });
