@@ -60,7 +60,7 @@ function rollbackHarness({ currentFileSha, currentFileMode = '100644', baseBranc
     files: ['src/app.js'],
     checkpoint: {
       version: 1,
-      base_ref: baseBranch
+      base_ref: baseBranch,
       base_sha: previousSha,
       branch: 'code/task-1',
       files: { 'src/app.js': { base_blob_sha: 'before-task' } }
