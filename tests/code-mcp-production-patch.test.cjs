@@ -166,3 +166,14 @@ test("Gateway and Actions independently reject direct merge_branch and rollback 
   assert.match(workflow, /rollback\)[\s\S]{0,180}Direct rollback is forbidden/);
   assert.doesNotMatch(workflow, /git push origin HEAD:refs\/heads\/main/);
 });
+
+test("legacy merge and rollback helpers cannot mutate main outside the MCP workflow gate", () => {
+  const mergeStart = worker.indexOf("async function codeMergeTempBranch(");
+  const mergeEnd = worker.indexOf("\nfunction codeMergeConfirmation(", mergeStart);
+  const merge = worker.slice(mergeStart, mergeEnd);
+  assert.match(merge, /safeBase === "main"[\s\S]{0,180}direct_main_write_denied/);
+  const rollbackStart = worker.indexOf("async function codeRollbackUnlocked(");
+  const rollbackEnd = worker.indexOf("\nasync function ", rollbackStart + 10);
+  const rollback = worker.slice(rollbackStart, rollbackEnd);
+  assert.match(rollback, /base === "main"[\s\S]{0,180}direct_main_write_denied/);
+});
