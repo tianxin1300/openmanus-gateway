@@ -106,29 +106,53 @@ function makeMergeHarness(options = {}) {
   return { merge, env, state };
 }
 
-test('ACCEPTANCE BRANCH-01: temp branch creation and edit leave main unchanged', async () => {
-  const refs = { main: 'main-commit-001' };
+test('ACCEPTANCE BRANCH-01: Gateway temp branch creation uses task-bound protected Relay', async () => {
+  const refs = { main: 'a'.repeat(40) };
+  const calls = [];
+  let taskRecord = null;
+  const manifest = { version: 1, objective: 'acceptance branch creation', base_ref: 'main',
+    allowed_paths: ['worker.js'], expected_outputs: ['protected branch'], exit_checks: ['main remains unchanged'] };
   const create = runFunction(sourceOf('async function codeCreateTempBranch(', 'async function codeMergeTempBranch('), 'codeCreateTempBranch', {
     codeVerifyRef: x => x,
+    codeTaskId: x => String(x || ''),
+    codeTaskManifestNormalize: x => x,
+    codeTaskLoad: async () => taskRecord,
+    codeTaskRecord: async (_env, user, repo, task_id, patch) => {
+      taskRecord = { ...(taskRecord || {}), ...patch, owner_user: user, repo, task_id,
+        checkpoint: patch.checkpoint || taskRecord && taskRecord.checkpoint,
+        task_manifest: patch.task_manifest || taskRecord && taskRecord.task_manifest };
+      return taskRecord;
+    },
+    codeWorkbenchPolicyEvaluate: () => ({ ok: true }),
+    codeMcpRequestId: async () => 'mcp-' + '1'.repeat(48),
+    codeMcpCall: async (_env, user, repo, task_id, name, args, options) => {
+      calls.push({ user, repo, task_id, name, args, options });
+      const inputs = args.target_inputs;
+      assert.equal(inputs.operation, 'create_branch');
+      assert.equal(inputs.expected_head_sha, refs.main);
+      refs[inputs.branch] = refs.main;
+      return { ok: true, text: JSON.stringify({ status: 'completed', conclusion: 'success', commit_sha: refs.main }) };
+    },
     codeGitRefUrl: (repo, ref) => 'https://api.github.com/repos/' + repo + '/git/ref/' + ref,
     codeTempBranch: project => 'code/' + project + '-acceptance-001',
     codeGhApi: async (_env, url, options = {}) => {
-      if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: refs.main } } };
-      if (url.endsWith('/git/refs') && options.method === 'POST') {
-        const body = JSON.parse(options.body);
-        refs[body.ref.replace('refs/heads/', '')] = body.sha;
-        return { ok: true };
-      }
-      throw new Error('unexpected GitHub call: ' + url);
+      calls.push({ url, method: options.method || 'GET' });
+      if (url.endsWith('/heads/main') && !options.method) return { ok: true, data: { object: { sha: refs.main } } };
+      throw new Error('unexpected direct GitHub write/read: ' + url);
     }
   });
-  const result = await create({}, 'tianxin1300/openmanus-gateway', 'acceptance-001', 'main');
+  const result = await create({}, 'tianxin1300/openmanus-gateway', 'acceptance-001', 'main', {
+    user: 'owner', taskId: 'task-acceptance-0001', manifest
+  });
   assert.equal(result.ok, true);
-  assert.equal(refs.main, 'main-commit-001');
-  assert.equal(refs[result.branch], 'main-commit-001');
+  assert.equal(refs.main, 'a'.repeat(40));
+  assert.equal(refs[result.branch], refs.main);
+  assert.equal(calls.filter(call => call.name === 'dispatch_workflow').length, 1);
+  assert.equal(calls.some(call => call.method === 'POST' || call.method === 'DELETE'), false);
+  assert.equal(taskRecord.checkpoint.branch, result.branch);
+  assert.equal(taskRecord.task_manifest.objective, manifest.objective);
   refs[result.branch] = 'temp-commit-002';
-  assert.equal(refs.main, 'main-commit-001', 'temp edit must not move main');
-  assert.equal(refs[result.branch], 'temp-commit-002');
+  assert.equal(refs.main, 'a'.repeat(40), 'temp edit must not move main');
 });
 
 test('ACCEPTANCE MAIN-01: direct main write is rejected by the workbench write guard', async () => {
