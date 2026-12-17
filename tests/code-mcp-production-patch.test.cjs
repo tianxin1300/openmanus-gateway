@@ -81,6 +81,7 @@ test("codeProject skips unchanged file outputs before creating a temporary branc
   const noOp = caller.indexOf("const changedPaths = new Set(");
   const branchCreate = caller.indexOf("codeCreateTempBranch(");
   assert.ok(noOp >= 0 && branchCreate > noOp, "unchanged outputs must be filtered before a temp branch is created");
+  assert.ok(caller.includes("!Object.prototype.hasOwnProperty.call(files, path)"), "new empty files must remain real changes");
   assert.ok(caller.includes("no_changes: true"));
   assert.ok(caller.includes('stage: "no_changes"'));
 });

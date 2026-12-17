@@ -4915,6 +4915,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   if (!good.length) return { ok: false, reply: "❌ 这次没能生成可用的修改：" + (res.errs.map((e) => e.msg).join("；") || "模型没有给出修改块") + "。" + (searchCitations ? "\\n\\n搜索来源：\\n" + searchCitations : "") + "换个说法再试一次。" };
   let final = codeApply(files, good);
   const changedPaths = new Set(final.done.map(item => String(item.path || "")).filter(path =>
+    !Object.prototype.hasOwnProperty.call(files, path) ||
     String(files[path] == null ? "" : files[path]) !== String(final.out[path] == null ? "" : final.out[path])));
   if (!changedPaths.size) {
     try {
