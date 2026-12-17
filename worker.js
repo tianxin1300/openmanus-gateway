@@ -12901,7 +12901,14 @@ async function handle(request, env, ctx) {
       if ((path === "/api/github/app/callback" || path === "/api/github/app/install") && request.method === "GET") return await githubAppRoute(request, env, null, url);
       const githubAppUser = await userFromReq(request, env, url, "");
       if (!githubAppUser) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      return await githubAppRoute(request, env, githubAppUser, url);
+      const githubAppEnv = {
+        ...env,
+        __codeMcpCall: async (principal, repository, taskValue, toolName, toolArgs, options = {}) => {
+          const scopedTask = codeTaskId(taskValue) || await codeMcpSyntheticTaskId(principal, repository, toolArgs);
+          return codeMcpCall(env, principal, repository, scopedTask, toolName, toolArgs, options);
+        }
+      };
+      return await githubAppRoute(request, githubAppEnv, githubAppUser, url);
     }
     if (path === "/api/feishu/bind/start" && request.method === "POST") return await feishuBindStart(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "GET") return await feishuBindStatus(request, env, url);
