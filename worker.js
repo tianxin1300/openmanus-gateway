@@ -14851,6 +14851,14 @@ async function handle(request, env, ctx) {
       const r = await codeWorkbenchBranchMerge(env, user, b);
       return json(r, r.ok ? 200 : (r.conflict ? 409 : (r.status || 400)));
     }
+    if (path === "/api/code/branch/approve" && request.method === "POST") {
+      const b = await request.json().catch(() => ({})), user = await userFromReq(request, env, url, String(b.token || ""));
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const ownerGuard = codeOwnerGuard(env, user, "批准并合并 Workbench PR");
+      if (ownerGuard) return json({ ok: false, msg: ownerGuard }, 403);
+      const r = await codeWorkbenchBranchApprove(env, user, b);
+      return json(r, r.ok ? 200 : (r.conflict ? 409 : (r.status || 400)));
+    }
     if (path === "/api/code/branch/discard" && request.method === "POST") {
       const b = await request.json().catch(() => ({})), user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
