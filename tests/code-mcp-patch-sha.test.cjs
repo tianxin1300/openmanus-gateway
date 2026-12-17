@@ -53,8 +53,12 @@ function makeSubject(overrides = {}) {
       if (url.includes("/git/ref/heads/")) return overrides.refResult || { ok: true, data: { object: { sha: headSha } } };
       return overrides.fileResult || { ok: true, data: { sha: blobSha } };
     },
-    codeRunnerCall: async (...args) => { calls.runner.push(args); return { ok: true }; },
-    codeMcpClaimReplay: () => null,
+    codeRunnerCall: async (...args) => {
+      calls.runner.push(args);
+      if (args[3] === "mcp-claim" && overrides.claimResult) return overrides.claimResult;
+      return { ok: true };
+    },
+    codeMcpClaimReplay: claim => overrides.replayResult || null,
     codeMcpB64url: bytes => Buffer.from(bytes).toString("base64url"),
     fetch: async (url, init) => {
       calls.fetch.push({ url, init });
@@ -167,4 +171,35 @@ test("MCP-PATCH-SHA-05: patch_file rejects paths outside the task Manifest befor
   assert.equal(result.status, 403);
   assert.match(result.msg, /Manifest.allowed_paths/);
   assert.equal(calls.github.length, 0);
+});
+
+
+test("MCP-PATCH-SHA-06: running duplicate rechecks reuse the original signed SHA context", async () => {
+  const priorHead = "f".repeat(40), priorBlob = "e".repeat(40);
+  const priorArgs = patchArgs({ expected_head_sha: priorHead, expected_blob_sha: priorBlob });
+  const priorContext = { branch, base_ref: "main", allowed_paths: [allowedPath], expected_head_sha: priorHead,
+    expected_blob_sha: priorBlob, confirmed: false, internal_workbench: true };
+  const { subject, calls } = makeSubject({
+    claimResult: { ok: true, duplicate: true, runner: { status: "running", dispatch_args: priorArgs, dispatch_context: priorContext } },
+    replayResult: { ok: true, status: 202, pending: true, request_id: "mcp-" + "c".repeat(48) }
+  });
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId, "dispatch_workflow", patchArgs(), { internalWorkbench: true });
+  assert.equal(result.ok, true);
+  assert.equal(calls.fetch.length, 1);
+  const request = calls.fetch[0].init;
+  const signedContext = JSON.parse(Buffer.from(request.headers["X-Openmanus-Context"], "base64url").toString("utf8"));
+  const rpc = JSON.parse(request.body);
+  assert.equal(signedContext.expected_head_sha, priorHead);
+  assert.equal(signedContext.expected_blob_sha, priorBlob);
+  assert.equal(rpc.params.arguments.target_inputs.expected_head_sha, priorHead);
+  assert.equal(rpc.params.arguments.target_inputs.expected_blob_sha, priorBlob);
+});
+
+test("MCP-PATCH-SHA-07: the production codeProject caller uses only the internal Relay patch_file path", () => {
+  const project = sourceFor("codeProject");
+  assert.match(project, /codePatchUnifiedDiff\(path, files\[path\], final\.out\[path\]\)/);
+  assert.match(project, /operation: "patch_file"/);
+  assert.match(project, /codeMcpCall\(env, user, scopeRepo, taskId, "dispatch_workflow"/);
+  assert.match(project, /internalWorkbench: true/);
+  assert.doesNotMatch(project, /codeUpdateFile\(/);
 });
