@@ -1977,7 +1977,7 @@ test('ACCEPTANCE ROLLBACK-PROTECTED-PATH-01: legacy history cannot restore prote
     codeGitRefUrl: (repo, ref) => 'https://api.github.com/repos/' + repo + '/git/ref/' + ref,
     codeGhApi: async (_env, url, options = {}) => {
       if (options.method === 'POST' || options.method === 'PATCH' || options.method === 'PUT' || options.method === 'DELETE') writeCalls++;
-      if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'current-commit' } } };
+      if (url.endsWith('/heads/workbench-candidate')) return { ok: true, data: { object: { sha: 'current-commit' } } };
       if (url.endsWith('/git/commits/current-commit')) return { ok: true, data: { tree: { sha: 'current-tree' } } };
       if (url.endsWith('/git/commits/target-commit')) return { ok: true, data: { tree: { sha: 'target-tree' } } };
       return { ok: false, status: 404, msg: 'unexpected read' };
