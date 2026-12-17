@@ -297,7 +297,7 @@ test("WB-REVIEW-02: saving refuses a branch that changed after the editor loaded
 
 test("WB-REVIEW-03: successful file save records actor, path and old/new SHA", async () => {
   let reads = 0;
-  const kv = makeKV({ [branchKey]: { branch, save_events: [] } });
+  const kv = makeKV({ [branchKey]: { branch, task_id: "task-review-save-0001", save_events: [] } });
   const save = loadFunction("codeWorkbenchBranchSaveFileUnlocked", {
     ...standardGuardDeps(),
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, task_id: "task-review-save-0001" }),
@@ -339,7 +339,7 @@ test("WB-REVIEW-03B: file save reports failure when operator audit persistence f
   const env = {
     GH_PAT: "token",
     KV: {
-      get: async () => ({ branch, save_events: [] }),
+      get: async () => ({ branch, task_id: "task-review-save-0001", save_events: [] }),
       put: async () => { throw new Error("audit unavailable"); }
     }
   };
