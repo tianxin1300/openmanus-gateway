@@ -242,7 +242,7 @@ test('Workbench write workflows reject public PR-comment and direct human dispat
   assert.match(relay, /TRIGGER_ACTOR:\s*\$\{\{\s*github\.actor\s*\}\}/);
   assert.match(relay, /EVENT_NAME.*workflow_dispatch/);
   assert.match(relay, /Workbench writes cannot be dispatched through the public PR comment relay/);
-  assert.match(relay, /TRIGGER_ACTOR.*openmanus-gateway-app\\[bot\\]/);
+  assert.match(relay, /TRIGGER_ACTOR.*openmanus-gateway-app\[bot\]/);
   assert.match(relay, /mcp-\[0-9a-f\]\{48\}/);
   assert.match(write, /TRIGGER_ACTOR:\s*\$\{\{\s*github\.actor\s*\}\}/);
   assert.match(write, /v\["TRIGGER_ACTOR"\] != "github-actions\[bot\]"/);
