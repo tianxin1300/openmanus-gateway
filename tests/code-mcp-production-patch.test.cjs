@@ -1,0 +1,66 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const vm = require("node:vm");
+const { spawnSync } = require("node:child_process");
+
+const worker = fs.readFileSync(path.resolve(__dirname, "../worker.js"), "utf8");
+
+function loadPatchBuilder() {
+  const start = worker.indexOf("function codeUnifiedPatch(");
+  const end = worker.indexOf("\nfunction codeMcpBase64(", start);
+  assert.ok(start >= 0 && end > start, "codeUnifiedPatch must exist in worker.js");
+  const sandbox = {};
+  vm.runInNewContext(worker.slice(start, end) + "\nglobalThis.codeUnifiedPatch = codeUnifiedPatch;", sandbox);
+  return sandbox.codeUnifiedPatch;
+}
+
+test("Workbench AI production path calls the server-gated patch_file Relay", () => {
+  const start = worker.indexOf("async function codeProject(");
+  const end = worker.indexOf("\nasync function codeConfirm(", start);
+  assert.ok(start >= 0 && end > start);
+  const body = worker.slice(start, end);
+  assert.match(body, /codeUnifiedPatch\(path, current\.text, final\.out\[path\]\)/);
+  assert.match(body, /operation: "patch_file"/);
+  assert.match(body, /codeMcpCall\(env, user, proj\.repo, taskId, "dispatch_workflow", dispatchArgs, \{/);
+  assert.match(body, /internalWorkbench: true/);
+  assert.match(body, /reconcile: attempt > 0/);
+  assert.match(body, /patch_file_pending/);
+});
+
+test("generated unified patch applies cleanly and produces the exact AI result", () => {
+  const makePatch = loadPatchBuilder();
+  const before = "const alpha = 1;\nfunction keep() {\n  return alpha;\n}\nconst omega = 9;\n";
+  const after = "const alpha = 2;\nfunction keep() {\n  return alpha + 1;\n}\nconst omega = 9;\n";
+  const patch = makePatch("src/app.js", before, after);
+  assert.match(patch, /^diff --git a\/src\/app\.js b\/src\/app\.js/m);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "workbench-patch-"));
+  try {
+    fs.mkdirSync(path.join(dir, "src"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "src/app.js"), before);
+    const check = spawnSync("git", ["apply", "--check"], { cwd: dir, input: patch, encoding: "utf8" });
+    assert.equal(check.status, 0, check.stderr || check.stdout);
+    const apply = spawnSync("git", ["apply"], { cwd: dir, input: patch, encoding: "utf8" });
+    assert.equal(apply.status, 0, apply.stderr || apply.stdout);
+    assert.equal(fs.readFileSync(path.join(dir, "src/app.js"), "utf8"), after);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("patch builder fails closed for CRLF and missing final newline", () => {
+  const makePatch = loadPatchBuilder();
+  assert.equal(makePatch("src/app.js", "a\r\nb\r\n", "a\r\nc\r\n"), null);
+  assert.equal(makePatch("src/app.js", "a\nb", "a\nc"), null);
+  assert.equal(makePatch("../worker.js", "a\n", "b\n"), null);
+});
+
+test("stable request IDs are accepted for server-side reconciliation only", () => {
+  assert.match(worker, /options\.requestId[\s\S]{0,120}await codeMcpRequestId/);
+  assert.match(worker, /codeMcpClaimReplay\(claim, requestId, options\)/);
+  assert.match(worker, /options\.reconcile === true[\s\S]{0,120}return null/);
+});
