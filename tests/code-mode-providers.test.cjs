@@ -242,7 +242,10 @@ test('failed Actions retry re-runs failed jobs on the same run instead of dispat
 
 test('temporary branch preview is built from the staged branch and opens the same-origin Pages app', () => {
   assert.match(workerSource, /staged_on_branch: true/);
-  assert.match(workerSource, /codeUpdateFile\(env, proj\.repo, path, final\.out\[path\]/);
+  assert.match(workerSource, /codePatchUnifiedDiff\(path, files\[path\], final\.out\[path\]\)/);
+  assert.match(workerSource, /codeMcpCall\(env, user, scopeRepo, taskId, "dispatch_workflow"/);
+  assert.match(workerSource, /operation: "patch_file"/);
+  assert.match(workerSource, /internalWorkbench: true/);
   assert.match(workerSource, /actions\/workflows\/" \+ CODE_VERIFY_WORKFLOW \+ "\/dispatches/);
   assert.match(workerSource, /deploy-branch-preview\.yml\/dispatches/);
   assert.match(workerSource, /if \(conclusion === "success"\)/);
