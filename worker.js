@@ -16391,7 +16391,10 @@ export class CodeRunnerDO {
     }
     const record = await this.load();
     if (!record || !record.owner_user || !record.repo) return;
-    if (record.kind === "mcp") { await this.watchMcp(record); return; }
+    if (record.kind === "mcp") {
+      if (!record.target_workflow) { if (this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm(); return; }
+      await this.watchMcp(record); return;
+    }
     if (record.kind !== "both" || !Array.isArray(record.runs)) return;
     if (record.dispatching && Date.now() - Date.parse(record.started_at || 0) < 60000) { await this.scheduleWatch(); return; }
     record.dispatching = false;
@@ -16575,7 +16578,7 @@ export class CodeRunnerDO {
       const current = { ...(await this.load() || {}), ...body, updated_at: new Date().toISOString() };
       await this.storage.put("runner", current);
       if ((current.kind === "both" && current.state !== "success" && current.state !== "failure") ||
-          (current.kind === "mcp" && (!["completed", "failed", "cancelled"].includes(String(current.status || "").toLowerCase()) ||
+          (current.kind === "mcp" && !!current.target_workflow && (!["completed", "failed", "cancelled"].includes(String(current.status || "").toLowerCase()) ||
             (/^[0-9a-f]{40}$/.test(String(current.commit_sha || "")) && !current.diff)))) await this.scheduleWatch();
       return this.response({ ok: true, runner: current });
     }
