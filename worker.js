@@ -3246,6 +3246,17 @@ async function codeUpdateFile(env, repo, path, text, message, branch, sha, userV
     const committed = /^Update committed: ([0-9a-f]{40})$/i.exec(firstLine);
     if (committed) return { ok: true, commit_sha: committed[1], request_id: saved.request_id || "", url: "" };
     const pending = /^Update pending:/i.test(firstLine) || saved.pending === true || saved.status === 202;
+    if (pending) {
+      await codeTaskRecord(env, principal, repo, taskId, {
+        status: "running", stage: "mcp_update_pending",
+        mcp_request: {
+          request_id: saved.request_id, task_id: taskId, repo, tool: "update_file",
+          args: { repo, path, branch: safeBranch, content: String(text), message: String(message || "Workbench update").slice(0, 500) },
+          status: "running"
+        },
+        event: { type: "mcp_update_pending", request_id: saved.request_id, path, branch: safeBranch }
+      }).catch(() => null);
+    }
     return {
       ok: false, status: pending ? 202 : 502, pending, request_id: saved.request_id || "",
       msg: String(firstLine || "Relay 未返回可核验的提交证据").slice(0, 300)
@@ -14553,57 +14564,85 @@ async function handle(request, env, ctx) {
       const repo = String(url.searchParams.get("repo") || "").trim().toLowerCase();
       const taskId = codeTaskId(url.searchParams.get("task_id"));
       if (!repo || !taskId) return json({ ok: false, msg: "缺少 repo 或 task_id" }, 400);
-      const ownerGuard = codeOwnerGuard(env, user, "回查 Workbench patch_file 请求");
+      const ownerGuard = codeOwnerGuard(env, user, "回查 Workbench MCP 写入请求");
       if (ownerGuard) return json({ ok: false, msg: ownerGuard }, 403);
       const access = await codeRepoReadAccess(env, user, repo);
       if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
       let task;
       try { task = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
-      catch { return json({ ok: false, msg: "读取 patch_file 任务状态失败，拒绝按不存在处理。" }, 503); }
+      catch { return json({ ok: false, msg: "读取 MCP 任务状态失败，拒绝按不存在处理。" }, 503); }
       const saved = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
       if (!saved || saved.task_id !== taskId || String(saved.repo || "").toLowerCase() !== repo ||
-          saved.tool !== "dispatch_workflow" || saved.target_workflow !== "workbench-github-write.yml" ||
           !/^mcp-[0-9a-f]{48}$/.test(String(saved.request_id || ""))) {
         return json({ ok: true, found: false });
       }
       const manifest = task.task_manifest ? codeTaskManifestNormalize(task.task_manifest) : null;
       const checkpoint = task.checkpoint && task.checkpoint.version === 1 ? task.checkpoint : null;
-      const inputs = saved.target_inputs && typeof saved.target_inputs === "object" ? saved.target_inputs : null;
-      const patchPath = String(inputs && inputs.path || "");
-      if (!manifest || !checkpoint || checkpoint.branch !== String(inputs && inputs.branch || "") ||
-          inputs.repo !== repo || inputs.operation !== "patch_file" ||
-          !manifest.allowed_paths.includes(patchPath) || !checkpoint.files ||
-          !Object.prototype.hasOwnProperty.call(checkpoint.files, patchPath)) {
-        return json({ ok: false, msg: "持久化 patch_file 请求与任务 Manifest/检查点不一致，已拒绝回查。" }, 403);
+      if (!manifest || !checkpoint) return json({ ok: false, msg: "持久化 MCP 请求缺少有效任务 Manifest/检查点。" }, 403);
+      let tool = "", args = {}, pathValue = "", branchValue = "";
+      if (saved.tool === "dispatch_workflow" && saved.target_workflow === "workbench-github-write.yml") {
+        tool = "dispatch_workflow";
+        args = { target_workflow: saved.target_workflow, target_ref: saved.target_ref || "main", target_inputs: saved.target_inputs };
+        const inputs = saved.target_inputs && typeof saved.target_inputs === "object" ? saved.target_inputs : null;
+        if (!inputs || inputs.operation !== "patch_file" || inputs.repo !== repo) return json({ ok: false, msg: "持久化 patch_file 请求契约不匹配。" }, 403);
+        pathValue = String(inputs.path || "");
+        branchValue = String(inputs.branch || "");
+        if (String(inputs.base_ref || "main") !== String(checkpoint.base_ref || "main")) return json({ ok: false, msg: "patch_file base_ref 与任务检查点不一致。" }, 403);
+      } else if (saved.tool === "update_file") {
+        tool = "update_file";
+        args = saved.args && typeof saved.args === "object" ? saved.args : {};
+        pathValue = String(args.path || "");
+        branchValue = String(args.branch || "");
+        if (args.repo !== repo) return json({ ok: false, msg: "持久化 update_file 请求仓库不匹配。" }, 403);
+      } else return json({ ok: false, msg: "不支持回查该 MCP 请求类型。" }, 403);
+      if (checkpoint.branch !== branchValue || !codePathOk(pathValue) || codePathProtected(pathValue) ||
+          !manifest.allowed_paths.includes(pathValue) || !checkpoint.files ||
+          !Object.prototype.hasOwnProperty.call(checkpoint.files, pathValue)) {
+        return json({ ok: false, msg: "持久化 MCP 请求与任务分支、Manifest.allowed_paths 或 checkpoint 不一致，已拒绝回查。" }, 403);
       }
-      const dispatched = await codeMcpCall(env, user, repo, taskId, "dispatch_workflow", {
-        target_workflow: saved.target_workflow, target_ref: saved.target_ref || "main", target_inputs: inputs
-      }, { internalWorkbench: true, requestId: saved.request_id, reconcile: true });
-      if (!dispatched.ok) return json({ ok: false, request_id: saved.request_id, msg: dispatched.msg || "patch_file 回查失败" }, dispatched.status || 502);
-      let info = null;
-      try { info = JSON.parse(String(dispatched.text || "{}").split("\n")[0] || "{}"); } catch {}
-      if (!info || typeof info !== "object") return json({ ok: false, request_id: saved.request_id, msg: "Relay 回查未返回可解析状态。" }, 502);
-      const commitSha = String(info.commit_sha || "");
-      const status = info.status === "completed"
-        ? (info.conclusion === "success" && /^[0-9a-f]{40}$/i.test(commitSha) ? "completed" : "failed")
-        : "running";
+      const dispatched = await codeMcpCall(env, user, repo, taskId, tool, args, {
+        internalWorkbench: tool === "dispatch_workflow", requestId: saved.request_id, reconcile: true
+      });
+      if (!dispatched.ok) {
+        await codeTaskRecord(env, user, repo, taskId, {
+          status: "running", stage: "mcp_request_reconcile_error",
+          mcp_request: { ...saved, status: "failed", error: String(dispatched.msg || "MCP 回查失败").slice(0, 300), checked_at: new Date().toISOString() },
+          event: { type: "mcp_request_reconcile_error", request_id: saved.request_id, error: String(dispatched.msg || "").slice(0, 180) }
+        }).catch(() => null);
+        return json({ ok: true, found: true, request_id: saved.request_id, status: "failed", message: String(dispatched.msg || "MCP 回查失败").slice(0, 300) });
+      }
+      const firstLine = String(dispatched.text || "").split("\n")[0].trim();
+      let info = null, commitSha = "";
+      if (tool === "dispatch_workflow") {
+        try { info = JSON.parse(firstLine || "{}"); } catch {}
+        commitSha = String(info && info.commit_sha || "");
+      }
+      const updateCommitted = /^Update committed: ([0-9a-f]{40})$/i.exec(firstLine);
+      if (updateCommitted) commitSha = updateCommitted[1];
+      const updateFailed = /^Update failed:/i.test(firstLine);
+      const updatePending = /^Update pending:/i.test(firstLine) || dispatched.pending === true || dispatched.status === 202;
+      const status = tool === "update_file"
+        ? (updateCommitted ? "completed" : updateFailed ? "failed" : updatePending ? "running" : "running")
+        : (info && info.status === "completed"
+          ? (info.conclusion === "success" && /^[0-9a-f]{40}$/i.test(commitSha) ? "completed" : "failed")
+          : "running");
+      const runInfo = info && typeof info === "object" ? info : {};
       await codeTaskRecord(env, user, repo, taskId, {
-        status: "running", stage: status === "running" ? "patch_file_pending" : "patch_file_" + status,
-        mcp_request: { ...saved, status, commit_sha: status === "completed" ? commitSha : "", relay_run_id: info.run_id || "", target_run_id: info.target_run_id || "", checked_at: new Date().toISOString() },
-        event: { type: "patch_file_reconciled", request_id: saved.request_id, status, commit_sha: status === "completed" ? commitSha : "" }
+        status: "running", stage: status === "running" ? "mcp_request_pending" : "mcp_request_" + status,
+        mcp_request: { ...saved, status, commit_sha: status === "completed" ? commitSha : "", relay_run_id: runInfo.run_id || "", target_run_id: runInfo.target_run_id || "", checked_at: new Date().toISOString() },
+        event: { type: "mcp_request_reconciled", request_id: saved.request_id, status, commit_sha: status === "completed" ? commitSha : "" }
       }).catch(() => null);
       return json({
         ok: true, found: true, request_id: saved.request_id, status,
-        conclusion: info.conclusion || null, commit_sha: status === "completed" ? commitSha : "",
-        run_id: info.run_id || null, run_url: info.run_url || null,
-        target_run_id: info.target_run_id || null, target_run_url: info.target_run_url || null,
-        needs_resume: status === "completed",
+        conclusion: runInfo.conclusion || null, commit_sha: status === "completed" ? commitSha : "",
+        run_id: runInfo.run_id || null, run_url: runInfo.run_url || null,
+        target_run_id: runInfo.target_run_id || null, target_run_url: runInfo.target_run_url || null,
+        needs_resume: status === "completed" && tool === "dispatch_workflow",
         message: status === "completed"
-          ? "patch_file 已完成并取得 commit SHA；若原多文件请求在 pending 时提前返回，剩余文件阶段尚未自动恢复。"
-          : status === "failed" ? "patch_file 已终止但缺少成功证据或目标 Job 失败。" : "patch_file 仍在运行；可以安全重复回查同一 request_id。"
+          ? (tool === "update_file" ? "update_file 已通过 Relay 完成并取得 commit SHA。" : "patch_file 已完成并取得 commit SHA；若原多文件请求在 pending 时提前返回，剩余文件阶段尚未自动恢复。")
+          : status === "failed" ? "MCP 写入已终止且没有可核验的成功证据。" : "MCP 写入仍在运行；可以安全重复回查同一 request_id。"
       });
     }
-
     // ---- v105：代码助手的预览面板接口（全部要登录）----
     //   GET  /api/code/pending → 当前待推送的修改（前端预览面板用）    POST /api/code/confirm {yes:true|false} → 推 / 不推（面板按钮用）
     if (path === "/api/code/pending" && request.method === "GET") {
