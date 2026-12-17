@@ -80,7 +80,7 @@ function relaySourceContractValid(source) {
 function workbenchSourceContractValid(source) {
   const checks = [
     /permissions:\s*\{\}/,
-    /name:\s*write/,
+    /^name:\s*workbench-github-write\s*$/m,
     /contents:\s*write/,
     /actions:\s*read/,
     /TRIGGER_ACTOR:\s*\$\{\{\s*github\.actor\s*\}\}/,
