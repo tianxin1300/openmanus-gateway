@@ -19,10 +19,10 @@
   gap: 6px;
   height: 30px;
   padding: 0 11px;
-  border: 1px solid var(--om-border-strong, #d0d5dd);
+  border: 1px solid var(--om-border-strong, #3f3f46);
   border-radius: 10px;
-  background: var(--om-surface-2, #f4f5f7);
-  color: var(--om-ink, #18181b);
+  background: var(--om-surface-2, #202024);
+  color: var(--om-ink, #f4f4f5);
   font: inherit;
   font-size: 12px;
   font-weight: 600;
@@ -31,8 +31,8 @@
 }
 
 .om-chip:hover {
-  background: var(--om-surface-3, #eaecf0);
-  border-color: var(--om-muted, #52525b);
+  background: var(--om-surface-3, #27272a);
+  border-color: var(--om-muted, #a1a1aa);
 }
 
 .om-chip i {
@@ -43,9 +43,9 @@
 }
 
 .om-chip.om-on {
-  background: var(--om-ok-bg, #e7f5ec);
-  border-color: var(--om-ok-border, #b7dfc4);
-  color: var(--om-ok-ink, #166534);
+  background: var(--om-ok-bg, #202024);
+  border-color: var(--om-ok-border, #3f3f46);
+  color: var(--om-ok-ink, #e4e4e7);
 }
 
 .om-chip.om-on i {
@@ -62,10 +62,10 @@
 
 #om-code-project {
   height: 30px;
-  border: 1px solid var(--om-border-strong, #d0d5dd);
+  border: 1px solid var(--om-border-strong, #3f3f46);
   border-radius: 10px;
-  background: var(--om-surface-2, #f4f5f7);
-  color: var(--om-ink, #18181b);
+  background: var(--om-surface-2, #202024);
+  color: var(--om-ink, #f4f4f5);
   font-size: 12px;
   font-weight: 600;
   padding: 0 8px;
@@ -80,7 +80,7 @@
 
 .om-hint {
   font-size: 11px;
-  color: var(--om-muted, #52525b);
+  color: var(--om-muted, #a1a1aa);
   min-width: 0;
 }
 
@@ -111,9 +111,9 @@
   max-height: 76vh;
   display: flex;
   flex-direction: column;
-  background: var(--om-surface, #ffffff);
-  color: var(--om-ink, #18181b);
-  border: 1px solid var(--om-border-strong, #d0d5dd);
+  background: var(--om-surface, #18181b);
+  color: var(--om-ink, #f4f4f5);
+  border: 1px solid var(--om-border-strong, #3f3f46);
   border-bottom: 0;
   border-radius: 16px 16px 0 0;
   box-shadow: var(--om-shadow-lg, 0 -12px 36px rgba(0, 0, 0, 0.25));
@@ -135,21 +135,21 @@
   align-items: center;
   gap: 8px;
   padding: 12px 14px;
-  border-bottom: 1px solid var(--om-border, #e4e8ef);
-  background: var(--om-surface, #ffffff);
+  border-bottom: 1px solid var(--om-border, #303036);
+  background: var(--om-surface, #18181b);
   border-radius: 16px 16px 0 0;
 }
 
 .om-ph strong {
   font-size: 14px;
   white-space: nowrap;
-  color: var(--om-ink, #18181b);
+  color: var(--om-ink, #f4f4f5);
 }
 
 .om-meta {
   flex: 1;
   min-width: 0;
-  color: var(--om-muted, #52525b);
+  color: var(--om-muted, #a1a1aa);
   font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -160,10 +160,10 @@
   flex: none;
   height: 28px;
   padding: 0 10px;
-  border: 1px solid var(--om-err-border, #fecaca);
+  border: 1px solid var(--om-err-border, #3f3f46);
   border-radius: 8px;
-  background: var(--om-err-bg, #fef2f2);
-  color: var(--om-err-ink, #b91c1c);
+  background: var(--om-err-bg, #202024);
+  color: var(--om-err-ink, #e4e4e7);
   font-size: 12px;
   font-weight: 650;
   cursor: pointer;
@@ -178,18 +178,18 @@
 .om-x {
   width: 30px;
   height: 30px;
-  border: 1px solid var(--om-border, #e4e8ef);
+  border: 1px solid var(--om-border, #303036);
   border-radius: 8px;
-  background: var(--om-surface-2, #f4f5f7);
-  color: var(--om-muted, #52525b);
+  background: var(--om-surface-2, #202024);
+  color: var(--om-muted, #a1a1aa);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
 }
 
 .om-x:hover {
-  background: var(--om-surface-3, #eaecf0);
-  color: var(--om-ink, #18181b);
+  background: var(--om-surface-3, #27272a);
+  color: var(--om-ink, #f4f4f5);
 }
 
 #om-code-reopen {
@@ -204,7 +204,7 @@
   padding: 0 15px;
   border: 1px solid var(--om-info-border, #bfdbfe);
   border-radius: 999px;
-  background: var(--om-surface, #ffffff);
+  background: var(--om-surface, #18181b);
   color: var(--om-info-ink, #1d4ed8);
   font-size: 13px;
   font-weight: 700;
@@ -220,10 +220,10 @@
   flex: none;
   height: 28px;
   padding: 0 9px;
-  border: 1px solid var(--om-border-strong, #d0d5dd);
+  border: 1px solid var(--om-border-strong, #3f3f46);
   border-radius: 8px;
-  background: var(--om-surface-2, #f4f5f7);
-  color: var(--om-ink, #18181b);
+  background: var(--om-surface-2, #202024);
+  color: var(--om-ink, #f4f4f5);
   font-size: 12px;
   cursor: pointer;
 }
@@ -236,7 +236,7 @@
   display: none;
   text-align: center;
   padding: 5px;
-  color: var(--om-muted, #52525b);
+  color: var(--om-muted, #a1a1aa);
   font-size: 11px;
 }
 
@@ -248,7 +248,7 @@
 }
 
 .om-edit {
-  border: 1px solid var(--om-border-strong, #d0d5dd);
+  border: 1px solid var(--om-border-strong, #3f3f46);
   border-radius: 10px;
   margin-bottom: 10px;
   overflow: hidden;
@@ -257,9 +257,9 @@
 
 .om-file {
   padding: 7px 10px;
-  background: var(--om-surface-2, #f4f5f7);
-  color: var(--om-ink, #18181b);
-  border-bottom: 1px solid var(--om-border, #e4e8ef);
+  background: var(--om-surface-2, #202024);
+  color: var(--om-ink, #f4f4f5);
+  border-bottom: 1px solid var(--om-border, #303036);
   font-size: 12px;
   font-weight: 650;
 }
@@ -306,15 +306,15 @@
   align-items: center;
   gap: 10px;
   padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid var(--om-border, #e4e8ef);
-  background: var(--om-surface, #ffffff);
+  border-top: 1px solid var(--om-border, #303036);
+  background: var(--om-surface, #18181b);
 }
 
 .om-st {
   flex: 1;
   min-width: 0;
   font-size: 12px;
-  color: var(--om-muted, #52525b);
+  color: var(--om-muted, #a1a1aa);
   white-space: pre-wrap;
   word-break: break-all;
 }
@@ -339,22 +339,22 @@
   min-width: 82px;
   padding: 0 16px;
   border-radius: 9px;
-  border: 1px solid var(--om-border-strong, #d0d5dd);
-  background: var(--om-surface-2, #f4f5f7);
-  color: var(--om-ink, #18181b);
+  border: 1px solid var(--om-border-strong, #3f3f46);
+  background: var(--om-surface-2, #202024);
+  color: var(--om-ink, #f4f4f5);
   font-size: 13px;
   font-weight: 650;
   cursor: pointer;
 }
 
 .om-btn:hover {
-  background: var(--om-surface-3, #eaecf0);
+  background: var(--om-surface-3, #27272a);
 }
 
 .om-btn.om-yes {
-  background: var(--om-btn-primary-bg, #18181b);
+  background: var(--om-btn-primary-bg, #27272a);
   color: var(--om-btn-primary-ink, #ffffff);
-  border-color: var(--om-btn-primary-border, #18181b);
+  border-color: var(--om-btn-primary-border, #3f3f46);
 }
 
 .om-btn:disabled {
@@ -365,10 +365,10 @@
 #om-both-start {
   height: 30px;
   padding: 0 12px;
-  border: 1px solid var(--om-border-strong, #d0d5dd);
+  border: 1px solid var(--om-border-strong, #3f3f46);
   border-radius: 10px;
-  background: var(--om-surface-2, #f4f5f7);
-  color: var(--om-ink, #18181b);
+  background: var(--om-surface-2, #202024);
+  color: var(--om-ink, #f4f4f5);
   font: inherit;
   font-size: 12px;
   font-weight: 600;
@@ -386,7 +386,7 @@
   min-width: 0;
   order: 99;
   font-size: 11px;
-  color: var(--om-muted, #52525b);
+  color: var(--om-muted, #a1a1aa);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -403,18 +403,18 @@
   display: flex;
   gap: 6px;
   padding: 7px 10px;
-  border-top: 1px solid var(--om-border, #e4e8ef);
-  background: var(--om-surface, #ffffff);
+  border-top: 1px solid var(--om-border, #303036);
+  background: var(--om-surface, #18181b);
 }
 
 .om-file-actions button,
 .om-history button {
   height: 28px;
   padding: 0 10px;
-  border: 1px solid var(--om-border-strong, #d0d5dd);
+  border: 1px solid var(--om-border-strong, #3f3f46);
   border-radius: 7px;
-  background: var(--om-surface-2, #f4f5f7);
-  color: var(--om-ink, #18181b);
+  background: var(--om-surface-2, #202024);
+  color: var(--om-ink, #f4f4f5);
   font-size: 11px;
   cursor: pointer;
 }
@@ -441,21 +441,21 @@
 .om-tree {
   width: 190px;
   flex: none;
-  border-right: 1px solid var(--om-border, #e4e8ef);
+  border-right: 1px solid var(--om-border, #303036);
   overflow: auto;
   padding: 8px;
-  background: var(--om-surface-2, #f4f5f7);
+  background: var(--om-surface-2, #202024);
 }
 
 .om-tree input {
   width: 100%;
   height: 30px;
-  border: 1px solid var(--om-border-strong, #d0d5dd);
+  border: 1px solid var(--om-border-strong, #3f3f46);
   border-radius: 7px;
   padding: 0 7px;
   font-size: 12px;
-  background: var(--om-surface, #ffffff);
-  color: var(--om-ink, #18181b);
+  background: var(--om-surface, #18181b);
+  color: var(--om-ink, #f4f4f5);
 }
 
 .om-tree button {
@@ -466,7 +466,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--om-muted, #52525b);
+  color: var(--om-muted, #a1a1aa);
   font-size: 11px;
   white-space: nowrap;
   overflow: hidden;
@@ -475,17 +475,17 @@
 }
 
 .om-tree button:hover {
-  background: var(--om-surface-3, #eaecf0);
-  color: var(--om-ink, #18181b);
+  background: var(--om-surface-3, #27272a);
+  color: var(--om-ink, #f4f4f5);
 }
 
 .om-history {
-  border-top: 1px solid var(--om-border, #e4e8ef);
+  border-top: 1px solid var(--om-border, #303036);
   padding: 8px 10px;
   max-height: 160px;
   overflow: auto;
   font-size: 11px;
-  background: var(--om-surface, #ffffff);
+  background: var(--om-surface, #18181b);
 }
 
 .om-history-row {
@@ -516,7 +516,7 @@
     width: 100%;
     max-height: 140px;
     border-right: 0;
-    border-bottom: 1px solid var(--om-border, #e4e8ef);
+    border-bottom: 1px solid var(--om-border, #303036);
   }
 }
 
