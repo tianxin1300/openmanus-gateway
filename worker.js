@@ -12710,6 +12710,28 @@ async function codeMcpHash(value) {
 async function codeMcpSyntheticTaskId(user, repo, args) {
   return "task-" + (await codeMcpHash(String(user) + "\0" + String(repo) + "\0" + JSON.stringify(args || {}))).slice(0, 32);
 }
+function codeMcpClaimReplay(claim, requestId) {
+  if (!claim || claim.ok !== true || claim.duplicate !== true) return null;
+  const prior = claim.runner && typeof claim.runner === "object" ? claim.runner : {};
+  const status = String(prior.status || (claim.dispatching ? "running" : "")).toLowerCase();
+  if (status === "completed") {
+    return {
+      ok: true, status: 200, request_id: requestId, replayed: true,
+      text: String(prior.text || "MCP request already completed; no new dispatch was created.")
+    };
+  }
+  if (status === "failed" || status === "failure") {
+    return {
+      ok: false, status: 502, request_id: requestId, replayed: true,
+      msg: String(prior.error || prior.text || "The original MCP request failed; no new dispatch was created.").slice(0, 300)
+    };
+  }
+  return {
+    ok: true, status: 202, pending: true, request_id: requestId, replayed: true,
+    text: "MCP request_id already has an existing execution; returning its current state without creating another dispatch."
+  };
+}
+
 async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {}) {
   const principal = String(user || "").trim();
   const taskId = codeTaskId(taskIdValue);
@@ -12737,7 +12759,9 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   }
   if (name === "get_file") {
     if (args.repo !== scope || !codePathOk(requestedPath) || codePathProtected(requestedPath)) return { ok: false, status: 403, msg: "MCP 文件读取路径或仓库不合法。" };
-    if (allowedPaths.length && !allowedPaths.includes(requestedPath)) return { ok: false, status: 403, msg: "文件不在当前任务 Manifest.allowed_paths 内。" };
+    if (!task || !manifest || !allowedPaths.length || !allowedPaths.includes(requestedPath)) {
+      return { ok: false, status: 403, msg: "文件读取必须绑定当前任务有效 Manifest.allowed_paths；缺少清单或路径越权均默认拒绝。" };
+    }
   }
   if (name === "update_file") {
     if (!task || !manifest || !checkpoint || args.repo !== scope || !codePathOk(requestedPath) || codePathProtected(requestedPath) ||
@@ -12798,9 +12822,8 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, ref: branch, tool: name
     }).catch(() => null);
     if (!claim || claim.ok !== true) return { ok: false, status: 503, msg: claim && claim.msg || "MCP 幂等 Durable Object 不可用，拒绝无锁 dispatch。" };
-    if (claim.duplicate && claim.dispatching) {
-      return { ok: true, status: 202, pending: true, request_id: requestId, text: "MCP request_id 已有同一请求正在派发；等待同一请求收敛，不创建第二次 dispatch。" };
-    }
+    const replay = codeMcpClaimReplay(claim, requestId);
+    if (replay) return replay;
   }
   const payload = codeMcpB64url(new TextEncoder().encode(JSON.stringify(context)));
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.MCP_DISPATCH_TOKEN), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
