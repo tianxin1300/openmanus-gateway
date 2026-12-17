@@ -129,11 +129,28 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
   }
   const inputs = { ...targetInputs };
   if (targetWorkflow === "workbench-github-write.yml") {
+    if (context.operation !== "update_file" && context.internal_workbench !== true) throw new Error("workbench_target_requires_server_generated_operation");
     if (inputs.request_id && inputs.request_id !== context.request_id) throw new Error("request_id_mismatch");
-    inputs.request_id = context.request_id;
+    if (inputs.repo !== REPO || inputs.branch !== context.branch ||
+        inputs.expected_head_sha !== context.expected_head_sha ||
+        String(inputs.base_ref || "main") !== String(context.base_ref || "main")) {
+      throw new Error("workbench_target_scope_or_expected_sha_mismatch");
+    }
+    let allowed = [];
+    try { allowed = JSON.parse(String(inputs.allowed_paths_json || "[]")); } catch {}
+    if (!Array.isArray(allowed) || JSON.stringify([...allowed].sort()) !== JSON.stringify([...context.allowed_paths].sort())) {
+      throw new Error("workbench_allowed_paths_mismatch");
+    }
+    if (["update_file", "delete_file"].includes(String(inputs.operation || ""))) {
+      if (!context.allowed_paths.includes(String(inputs.path || ""))) throw new Error("workbench_path_outside_manifest");
+    }
+    if (inputs.operation === "update_file" && String(inputs.expected_blob_sha || "") !== String(context.expected_blob_sha || "")) {
+      throw new Error("workbench_blob_sha_mismatch");
+    }
     if (["merge_branch", "rollback"].includes(String(inputs.operation || "")) && context.confirmed !== true) {
       throw new Error("explicit_main_write_confirmation_required");
     }
+    inputs.request_id = context.request_id;
   }
   const serialized = JSON.stringify(inputs);
   if (serialized.length > 64000) throw new Error("target_inputs_exceed_workflow_dispatch_limit");
