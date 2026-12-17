@@ -13709,7 +13709,8 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       changed_paths: runInfo.artifact_result && Array.isArray(runInfo.artifact_result.changed_paths) ? runInfo.artifact_result.changed_paths : [],
       text: text.slice(0, 12000)
     }).catch(() => null);
-    if (!monitorTarget) await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
+    const needsFinalDiff = name === "dispatch_workflow" && runInfo.status === "completed" && /^[0-9a-f]{40}$/.test(String(runInfo.commit_sha || ""));
+    if (!monitorTarget && !needsFinalDiff) await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
   }
   return { ok: true, status: 200, request_id: requestId, text, result: rpc.result, expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha };
 }
@@ -16557,7 +16558,8 @@ export class CodeRunnerDO {
       const current = { ...(await this.load() || {}), ...body, updated_at: new Date().toISOString() };
       await this.storage.put("runner", current);
       if ((current.kind === "both" && current.state !== "success" && current.state !== "failure") ||
-          (current.kind === "mcp" && !["completed", "failed", "cancelled"].includes(String(current.status || "").toLowerCase()))) await this.scheduleWatch();
+          (current.kind === "mcp" && (!["completed", "failed", "cancelled"].includes(String(current.status || "").toLowerCase()) ||
+            (/^[0-9a-f]{40}$/.test(String(current.commit_sha || "")) && !current.diff)))) await this.scheduleWatch();
       return this.response({ ok: true, runner: current });
     }
     if (action === "clear") {
