@@ -12664,6 +12664,10 @@ async function codeMcpRequestId(user, taskId, name, args) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(material)));
   return "mcp-" + [...digest].slice(0, 24).map(value => value.toString(16).padStart(2, "0")).join("");
 }
+async function codeMcpHash(value) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(value || ""))));
+  return [...digest].map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
 async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {}) {
   const principal = String(user || "").trim();
   const taskId = codeTaskId(taskIdValue);
