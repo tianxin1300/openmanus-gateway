@@ -4490,12 +4490,27 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     }
     let patchRun = {};
     try { patchRun = JSON.parse(String(staged.text || "").split("\n")[0]); } catch {}
-    if (patchRun.status !== "completed" || patchRun.conclusion !== "success" || !/^[0-9a-f]{40}$/i.test(String(patchRun.commit_sha || ""))) {
+    for (let retry = 0; retry < 3 && patchRun.status !== "completed"; retry++) {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      const refreshed = await codeMcpCall(env, user, scopeRepo, taskId, "dispatch_workflow", {
+        target_workflow: "workbench-github-write.yml", target_ref: "main", target_inputs: patchInputs
+      }, { internalWorkbench: true });
+      if (!refreshed.ok) { staged.ok = false; staged.msg = refreshed.msg || "patch_file 状态回查失败"; break; }
+      staged = refreshed;
+      patchRun = {};
+      try { patchRun = JSON.parse(String(staged.text || "").split("\n")[0]); } catch {}
+    }
+    const jobsComplete = Array.isArray(patchRun.jobs) && patchRun.jobs.length > 0 &&
+      patchRun.jobs.every(job => job && job.status === "completed" && job.conclusion === "success");
+    if (!staged.ok || patchRun.status !== "completed" || patchRun.conclusion !== "success" ||
+        !/^[0-9a-f]{40}$/i.test(String(patchRun.commit_sha || "")) || !jobsComplete) {
       await codeTaskRecord(env, user, scopeRepo, taskId, { status: "running", stage: "patch_write_pending", branch: temp.branch,
-        event: { type: "patch_write_pending", path, request_id: staged.request_id || "", relay_run_id: patchRun.relay_run_id || patchRun.run_id || "", target_run_id: patchRun.target_run_id || "", status: patchRun.status || "unknown" }
+        event: { type: "patch_write_pending", path, request_id: staged.request_id || "", relay_run_id: patchRun.relay_run_id || patchRun.run_id || "",
+          target_run_id: patchRun.target_run_id || "", status: patchRun.status || "unknown", conclusion: patchRun.conclusion || null,
+          jobs_complete: jobsComplete, recheck_attempts: 3 }
       }).catch(() => null);
       return { ok: false, pending: true, task_id: taskId, request_id: staged.request_id || "", branch: temp.branch,
-        reply: "⏳ patch_file 已交给 Relay，目标 Job 尚未提供完整成功证据；临时分支已保留，未创建待审核交付，也未报告写入成功。请保留 request_id 并回查该请求。" };
+        reply: "⏳ patch_file 已由 Relay 接收；有限次回查后仍未取得完整目标 Job 成功证据。临时分支已保留，没有报告写入成功或继续自动验证。" };
     }
     const verifiedFile = await codeGetFile(env, proj.repo, path, temp.branch, user);
     if (!verifiedFile.ok || !verifiedFile.exists || String(verifiedFile.text || "") !== String(final.out[path])) {
@@ -12801,7 +12816,14 @@ function codeMcpCanonicalJson(value) {
   return JSON.stringify(value);
 }
 async function codeMcpRequestId(user, taskId, name, args) {
-  const material = String(user) + "\0" + String(taskId) + "\0" + String(name) + "\0" + codeMcpCanonicalJson(args || {});
+  let stableArgs = args || {};
+  if (name === "dispatch_workflow" && stableArgs.target_inputs && stableArgs.target_inputs.operation === "patch_file") {
+    const targetInputs = { ...stableArgs.target_inputs };
+    delete targetInputs.expected_head_sha;
+    delete targetInputs.expected_blob_sha;
+    stableArgs = { ...stableArgs, target_inputs: targetInputs };
+  }
+  const material = String(user) + "\0" + String(taskId) + "\0" + String(name) + "\0" + codeMcpCanonicalJson(stableArgs);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(material)));
   return "mcp-" + [...digest].slice(0, 24).map(value => value.toString(16).padStart(2, "0")).join("");
 }
@@ -12945,7 +12967,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   }
   const requestId = await codeMcpRequestId(principal, taskId, name, args);
   const now = Math.floor(Date.now() / 1000);
-  const context = {
+  let context = {
     aud: "my-github-mcp", iat: now, exp: now + 60,
     user: principal, installation_id: String(access.installation_id || ""),
     installation_token: access.token, repo: scope, task_id: taskId,
@@ -12960,11 +12982,26 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   if (!context.installation_id) return { ok: false, status: 503, msg: "当前用户 Installation ID 不可用，已拒绝 MCP 转发。" };
   if (name !== "get_file") {
     const claim = await codeRunnerCall(env, principal, requestId, "mcp-claim", {
-      kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, ref: branch, tool: name
+      kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, ref: branch, tool: name,
+      dispatch_args: args,
+      dispatch_context: { branch, base_ref: context.base_ref, allowed_paths: allowedPaths, expected_head_sha: expectedHeadSha,
+        expected_blob_sha: expectedBlobSha, confirmed: context.confirmed, internal_workbench: context.internal_workbench }
     }).catch(() => null);
     if (!claim || claim.ok !== true) return { ok: false, status: 503, msg: claim && claim.msg || "MCP 幂等 Durable Object 不可用，拒绝无锁 dispatch。" };
     const replay = codeMcpClaimReplay(claim, requestId);
-    if (replay) return replay;
+    if (replay && replay.pending) {
+      const prior = claim.runner || claim.active || {};
+      const priorContext = prior.dispatch_context && typeof prior.dispatch_context === "object" ? prior.dispatch_context : null;
+      if (!prior.dispatch_args || !priorContext || priorContext.internal_workbench !== true) return replay;
+      args = prior.dispatch_args;
+      branch = String(priorContext.branch || branch);
+      expectedHeadSha = String(priorContext.expected_head_sha || "");
+      expectedBlobSha = String(priorContext.expected_blob_sha || "");
+      context = { ...context, branch, base_ref: String(priorContext.base_ref || "main"),
+        allowed_paths: Array.isArray(priorContext.allowed_paths) ? priorContext.allowed_paths : allowedPaths,
+        expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha,
+        confirmed: priorContext.confirmed === true, internal_workbench: priorContext.internal_workbench === true };
+    } else if (replay) return replay;
   }
   const payload = codeMcpB64url(new TextEncoder().encode(JSON.stringify(context)));
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.MCP_DISPATCH_TOKEN), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -13014,6 +13051,10 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       conclusion: terminalSuccess ? "success" : terminalFailure ? "failure" : null,
       run_id: runInfo.run_id || "", run_url: runInfo.run_url || "",
       target_run_id: runInfo.target_run_id || "", target_run_url: runInfo.target_run_url || "",
+      dispatch_args: args,
+      dispatch_context: { branch: context.branch, base_ref: context.base_ref, allowed_paths: context.allowed_paths,
+        expected_head_sha: context.expected_head_sha, expected_blob_sha: context.expected_blob_sha,
+        confirmed: context.confirmed, internal_workbench: context.internal_workbench },
       text: text.slice(0, 12000)
     }).catch(() => null);
     await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
@@ -15304,7 +15345,7 @@ export class CodeRunnerDO {
         const runner = await txn.get("runner");
         if (runner && runner.request_id === body.request_id) return { ok: true, duplicate: true, runner };
         if (active && Number(active.lease_expires_at || 0) > now) {
-          if (active.request_id === body.request_id && active.dispatching === true) return { ok: true, duplicate: true, dispatching: true };
+          if (active.request_id === body.request_id && active.dispatching === true) return { ok: true, duplicate: true, dispatching: true, active };
           return { ok: false, msg: "同一 MCP request_id 已被其他执行占用", active };
         }
         const next = { ...body, dispatching: true, claimed_at: new Date().toISOString(), lease_expires_at: now + 120000 };
