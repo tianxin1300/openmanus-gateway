@@ -95,7 +95,7 @@ jobs:
           if not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", ref) or ref.startswith("/") or ref.endswith("/") or "//" in ref or any(p in ("", ".", "..") for p in ref.split("/")):
               raise SystemExit("Invalid target ref")
           filename = workflow.rsplit("/", 1)[-1]
-          if workflow != filename or not re.fullmatch(r"[A-Za-z0-9._-]+\\.ya?ml", filename):
+          if workflow != filename or not re.fullmatch(r"[A-Za-z0-9._-]+\.ya?ml", filename):
               raise SystemExit("Target must be a workflow filename, not a path or URL")
           lower = filename.lower()
           workbench_write = lower == "workbench-github-write.yml"
@@ -106,7 +106,7 @@ jobs:
                   raise SystemExit("Invalid workflow input name")
               if not isinstance(value, (str, int, float, bool)):
                   raise SystemExit("Workflow input values must be scalar")
-              limit = 50000 if workbench_write and key == "content_b64" else 1000
+              limit = 50000 if workbench_write and key == "content_b64" else (10000 if workbench_write and key == "allowed_paths_json" else 1000)
               if len(str(value)) > limit or any(ord(c) < 32 for c in str(value)):
                   raise SystemExit("Invalid workflow input value")
           if os.environ["EVENT_NAME"] == "issue_comment":
