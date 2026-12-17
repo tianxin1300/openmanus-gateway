@@ -152,3 +152,28 @@ test("CodeRunnerDO reports a sequence gap when the bounded replay window has adv
   assert.equal(events.oldest_sequence, 5);
   assert.equal(events.sequence, 5);
 });
+
+test("CodeRunnerDO preserves an OIDC-bound Target Run when the dispatch response is still pending", async () => {
+  const { runner, storage } = createRunner();
+  await post(runner, "update", { ...record, status: "running", jobs: [{ id: "job-1" }] });
+  await post(runner, "update", {
+    ...record, status: "queued", target_run_id: "", head_sha: "", relay_run_id: "",
+    relay_run_url: "", conclusion: null, jobs: []
+  });
+  const current = await storage.get("runner");
+  assert.equal(current.target_run_id, record.target_run_id);
+  assert.equal(current.head_sha, record.head_sha);
+  assert.equal(current.status, "running");
+  assert.equal(current.jobs[0].id, "job-1");
+});
+
+test("CodeRunnerDO fails visibly when no Target Run can be correlated after bounded polling", async () => {
+  const fetchImpl = async () => new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
+  const { runner, storage } = createRunner(fetchImpl);
+  await post(runner, "update", { ...record, target_run_id: "", status: "queued", watch_attempts: 39 });
+  await runner.alarm();
+  const current = await storage.get("runner");
+  assert.equal(current.status, "failed");
+  assert.equal(current.conclusion, "target_run_not_correlated");
+  assert.equal(storage.alarmAt, 0);
+});

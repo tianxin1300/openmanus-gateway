@@ -13711,17 +13711,20 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       target_ref: name === "dispatch_workflow" ? String(args.target_ref || "") : "",
       ref: branch, dispatch_ref: runInfo.dispatch_ref || "main",
       status: terminalSuccess ? "completed" : terminalFailure ? "failed" : monitorTarget && runInfo.status === "queued" ? "queued" : "running",
-      conclusion: terminalSuccess ? "success" : terminalFailure ? "failure" : null,
-      run_id: runInfo.target_run_id || runInfo.run_id || "", run_url: runInfo.target_run_url || runInfo.run_url || "",
-      relay_run_id: runInfo.relay_run_id || "", relay_run_url: runInfo.relay_run_url || "",
-      relay_status: runInfo.relay_status || "", relay_conclusion: runInfo.relay_conclusion || null,
-      target_run_id: runInfo.target_run_id || "", target_run_url: runInfo.target_run_url || "",
-      target_run_pending: !!runInfo.target_run_pending, head_sha: runInfo.head_sha || runInfo.commit_sha || "",
-      jobs: Array.isArray(runInfo.jobs) ? runInfo.jobs : [], jobs_available: runInfo.jobs_available,
-      evidence_valid: runInfo.evidence_valid === true, evidence_error: runInfo.evidence_error || "",
-      commit_sha: runInfo.commit_sha || "", artifact_result: runInfo.artifact_result || null,
-      artifact_log: String(runInfo.artifact_log || "").slice(-12000),
-      changed_paths: runInfo.artifact_result && Array.isArray(runInfo.artifact_result.changed_paths) ? runInfo.artifact_result.changed_paths : [],
+      conclusion: terminalSuccess ? "success" : terminalFailure ? "failure" : undefined,
+      run_id: runInfo.target_run_id || runInfo.run_id || undefined, run_url: runInfo.target_run_url || runInfo.run_url || undefined,
+      relay_run_id: runInfo.relay_run_id || undefined, relay_run_url: runInfo.relay_run_url || undefined,
+      relay_status: runInfo.relay_status || undefined, relay_conclusion: runInfo.relay_conclusion || undefined,
+      target_run_id: runInfo.target_run_id || undefined, target_run_url: runInfo.target_run_url || undefined,
+      target_run_pending: typeof runInfo.target_run_pending === "boolean" ? runInfo.target_run_pending : undefined,
+      head_sha: runInfo.head_sha || runInfo.commit_sha || undefined,
+      jobs: Array.isArray(runInfo.jobs) && runInfo.jobs.length ? runInfo.jobs : undefined,
+      jobs_available: typeof runInfo.jobs_available === "boolean" ? runInfo.jobs_available : undefined,
+      evidence_valid: typeof runInfo.evidence_valid === "boolean" ? runInfo.evidence_valid : undefined,
+      evidence_error: runInfo.evidence_error || undefined,
+      commit_sha: runInfo.commit_sha || undefined, artifact_result: runInfo.artifact_result || undefined,
+      artifact_log: runInfo.artifact_log ? String(runInfo.artifact_log).slice(-12000) : undefined,
+      changed_paths: runInfo.artifact_result && Array.isArray(runInfo.artifact_result.changed_paths) && runInfo.artifact_result.changed_paths.length ? runInfo.artifact_result.changed_paths : undefined,
       text: text.slice(0, 12000)
     }).catch(() => null);
     const needsFinalDiff = name === "dispatch_workflow" && runInfo.status === "completed" && /^[0-9a-f]{40}$/.test(String(runInfo.commit_sha || ""));
@@ -16224,6 +16227,19 @@ export class CodeRunnerDO {
         }
       }
       if (!record.target_run_id) {
+        record.watch_attempts = Number(record.watch_attempts || 0) + 1;
+        if (record.watch_attempts >= 40) {
+          record.status = "failed";
+          record.conclusion = "target_run_not_correlated";
+          record.state = "failure";
+          record.evidence_valid = false;
+          record.evidence_error = "target_run_not_found_after_40_polls";
+          record.updated_at = new Date().toISOString();
+          await this.storage.put("runner", record);
+          await this.storage.delete("active");
+          if (this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
+          return;
+        }
         record.status = "queued";
         record.state = "queued";
         record.updated_at = new Date().toISOString();
@@ -16595,7 +16611,18 @@ export class CodeRunnerDO {
         gap: oldestSequence > 0 && after < oldestSequence - 1 });
     }
     if (action === "update") {
-      const current = { ...(await this.load() || {}), ...body, updated_at: new Date().toISOString() };
+      const previous = await this.load() || {};
+      const current = { ...previous, ...body, updated_at: new Date().toISOString() };
+      if (previous.kind === "mcp") {
+        for (const key of ["target_run_id", "target_run_url", "head_sha", "commit_sha", "diff", "relay_run_id", "relay_run_url", "relay_status", "relay_conclusion", "conclusion"]) {
+          if ((body[key] === undefined || body[key] === "" || body[key] === null) && previous[key] !== undefined) current[key] = previous[key];
+        }
+        for (const key of ["jobs", "artifacts", "changed_paths"]) {
+          if ((!Array.isArray(body[key]) || !body[key].length) && Array.isArray(previous[key]) && previous[key].length) current[key] = previous[key];
+        }
+        if (previous.status === "running" && body.status === "queued") current.status = "running";
+        if (current.target_run_id) current.target_run_pending = false;
+      }
       await this.storage.put("runner", current);
       if ((current.kind === "both" && current.state !== "success" && current.state !== "failure") ||
           (current.kind === "mcp" && !!current.target_workflow && (!["completed", "failed", "cancelled"].includes(String(current.status || "").toLowerCase()) ||
