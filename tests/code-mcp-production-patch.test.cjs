@@ -77,8 +77,12 @@ test("legacy Gateway codeUpdateFile calls use the existing MCP update_file Relay
   assert.match(gatewayPath, /codeMcpCall\(env, principal, repo, taskId, "update_file"/);
   assert.doesNotMatch(gatewayPath, /method:\s*"PUT"/);
   assert.match(gatewayPath, /expectedBlobSha/);
-  const callsites = [...worker.matchAll(/codeUpdateFile\(/g)].filter(match => match.index !== start);
-  assert.equal(callsites.length, 8);
+  const callsites = [...worker.matchAll(/codeUpdateFile\(/g)].filter(match => {
+    const lineStart = worker.lastIndexOf("\n", match.index) + 1;
+    const line = worker.slice(lineStart, worker.indexOf("\n", match.index));
+    return !/^\s*async function codeUpdateFile\(/.test(line);
+  });
+  assert.equal(callsites.length, 7);
   for (const match of callsites) {
     const line = worker.slice(match.index, worker.indexOf("\n", match.index));
     assert.match(line, /, user, (?:taskId|scopedTaskId)\)/);
@@ -94,7 +98,7 @@ test("running patch_file requests can be rechecked only through the authenticate
   assert.match(route, /codeOwnerGuard/);
   assert.match(route, /codeTaskLoad\(env, user, repo, taskId, \{ strictRead: true \}\)/);
   assert.match(route, /saved\.request_id/);
-  assert.match(route, /internalWorkbench: true, requestId: saved\.request_id, reconcile: true/);
+  assert.match(route, /internalWorkbench: tool === "dispatch_workflow", requestId: saved\.request_id, reconcile: true/);
   assert.match(route, /manifest\.allowed_paths\.includes\(patchPath\)/);
 });
 
