@@ -42,5 +42,5 @@ test('Registry records remain explicitly unverified and non-dispatchable in the 
 
 test('Registry initializer retries after the document load event and uses a cache-busted shared script URL', () => {
   assert.match(home, /window\.addEventListener\("load", workspaceInitAgentRegistry, \{ once: true \}\)/);
-  assert.match(html, /workspace-home\.js\?v=20261216-shared-agent-registry-1/);
+  assert.match(html, /workspace-home\.js\?v=[a-f0-9]{40}/);
 });

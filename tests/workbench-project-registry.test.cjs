@@ -125,9 +125,15 @@ test('P2-PROJECT-010: Workbench shares the GitHub App status and shows selected 
   assert.match(frontend, /option\.disabled = !!project\.github_app_only/);
 });
 
-test('P2-PROJECT-011: Workbench toolbar connection and branch labels are not ellipsized', () => {
+test('P2-PROJECT-011: desktop connection and branch labels stay readable; mobile branch labels are bounded', () => {
   const styles = fs.readFileSync(path.join(root, 'frontend/visual-system.css'), 'utf8');
   assert.match(styles, /#wb-bar #wb-branch,[\s\S]*#wb-bar #wb-github-state,[\s\S]*#wb-bar #wb-state/);
   assert.match(styles, /text-overflow:\s*clip\s*!important/);
   assert.match(styles, /overflow:\s*visible\s*!important/);
+});
+
+test('P2-PROJECT-012: narrow-screen branch truncation is isolated from connection and run status labels', () => {
+  const styles = fs.readFileSync(path.join(root, 'frontend/visual-system.css'), 'utf8');
+  assert.match(styles, /@media \(max-width: 820px\)[\s\S]*#wb-bar #wb-branch[\s\S]*text-overflow: ellipsis !important/);
+  assert.match(styles, /#wb-bar #wb-github-state,[\s\S]*text-overflow: clip\s*!important/);
 });

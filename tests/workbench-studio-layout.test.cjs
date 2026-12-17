@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const html = fs.readFileSync(path.join(__dirname, '../frontend/index.html'), 'utf8');
 const css = fs.readFileSync(path.join(__dirname, '../frontend/aggregator-studio.css'), 'utf8');
+const visualCss = fs.readFileSync(path.join(__dirname, '../frontend/visual-system.css'), 'utf8');
 const worker = fs.readFileSync(path.join(__dirname, '../worker.js'), 'utf8');
 
 test('Build Studio composes the existing Agent chat, project editor and live preview as three real panes', () => {
@@ -16,7 +17,7 @@ test('Build Studio composes the existing Agent chat, project editor and live pre
   assert.match(html, /function restoreWorkbenchChat\(\)/);
   assert.match(html, /mountWorkbenchChat\(\); setWorkbenchPanel\("chat"\)/);
   assert.match(html, /restoreWorkbenchChat\(\)/);
-  assert.match(html, /aggregator-studio\.css\?v=20261209-buildstudio-1/);
+  assert.match(html, /aggregator-studio\.css\?v=[a-f0-9]{40}/);
   assert.match(css, /grid-template-columns:\s*minmax\(270px,\s*30fr\) minmax\(390px,\s*40fr\) minmax\(300px,\s*30fr\)/);
   assert.match(css, /#wb-main\[data-panel="chat"\] #wb-chat/);
   assert.match(css, /#wb-studio-tabs button\[aria-pressed="true"\]/);
@@ -77,6 +78,7 @@ test('Build Studio toolbar is a horizontally scrollable navigation row and never
   assert.match(html, /#wb-bar\{[^}]*flex-wrap:nowrap/);
   assert.match(css, /#wb-bar\{[^}]*overflow-x:auto!important/);
   assert.match(css, /#wb-bar>\*\{flex:0 0 auto!important\}/);
-  assert.match(css, /#wb-bar #wb-branch,#wb-bar #wb-github-state\{[^}]*text-overflow:clip!important;white-space:nowrap!important/);
+  assert.match(visualCss, /@media \(max-width: 820px\)[\s\S]*#wb-bar #wb-branch[\s\S]*text-overflow: ellipsis !important/);
+  assert.match(css, /#wb-bar #wb-github-state\{[^}]*text-overflow:clip!important;white-space:nowrap!important/);
   assert.match(css, /#wb-state\{[^}]*text-overflow:clip/);
 });

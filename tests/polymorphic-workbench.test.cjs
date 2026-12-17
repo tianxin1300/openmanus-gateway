@@ -88,7 +88,7 @@ test("Polymorphic Workbench DOM exposes Intent Router Bar and 4-state Right Canv
   for (const tab of ["prev", "run", "trace", "artifacts"]) {
     assert.ok(html.includes('data-wbtab="' + tab + '"'), "tab " + tab + " must exist in #wb-right");
   }
-  assert.ok(html.includes('src="/workspace-stores.js?v=20261209-4"'));
+  assert.match(html, /src="\/workspace-stores\.js\?v=[a-f0-9]{40}"/);
   assert.ok(home.includes("workspace-minimal-empty"), "home must be minimalist empty");
 });
 

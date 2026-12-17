@@ -795,7 +795,7 @@
   color-scheme: dark !important;
   --canvas:#121214 !important; --panel:#1c1c1e !important; --ink:#f4f4f5 !important;
   --muted:#a1a1aa !important; --line:#27272a !important; --nav:#18181b !important;
-  --om-bg:#121214 !important; --om-surface:#1c1c1e !important; --om-surface-2:#242428 !important;
+  --om-bg:#09090b !important; --om-surface:#1c1c1e !important; --om-surface-2:#242428 !important;
   --om-surface-3:#2c2c2e !important; --om-ink:#f4f4f5 !important; --om-muted:#a1a1aa !important;
   --om-border:#27272a !important; --om-border-strong:#3a3a3c !important;
   --om-btn-primary-bg:#2c2c2e !important; --om-btn-primary-ink:#ffffff !important;
@@ -862,7 +862,7 @@ html, body, #main, #msgs, #comp, #wb, #wb-main, #wb-chat, #wb-left, #wb-right {
 }
 #settings-mask, #auth-mask, #sum-mask, #attach-mask, #connector-mask,
 #more-menu, #toolhub-popover { background-color:rgba(0,0,0,.78) !important; }
-#auth-mask { background:#121214f2 !important; }
+#auth-mask { background:#09090b !important; }
 #settings-mask .settings-card, #auth-card, #sum-card, #attach-sheet, #connector-card,
 .hard-card, #wb-logs-dialog, #workspace-agent-dialog {
   background:#18181b !important; color:#f4f4f5 !important; border:1px solid #303036 !important;
@@ -874,7 +874,7 @@ html, body, #main, #msgs, #comp, #wb, #wb-main, #wb-chat, #wb-left, #wb-right {
 #auth-card .auth-sub, #auth-card .auth-switch, #settings-mask small,
 #settings-mask .settings-hint { color:#a1a1aa !important; }
 #auth-card .auth-field, #settings-mask input, #settings-mask select, #settings-mask textarea {
-  background:#121214 !important; color:#f4f4f5 !important; border-color:#3a3a3c !important;
+  background:#242428 !important; color:#f4f4f5 !important; border-color:#3a3a3c !important;
 }
 #workspace-agent-dialog .workspace-agent-state { background:#242428 !important; color:#d4d4d8 !important; border:1px solid #3a3a3c !important; }
 .workspace-agent-entry, .workspace-registry-form, .workspace-registry-results,

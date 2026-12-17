@@ -166,7 +166,7 @@ test('test-project gates artifact upload and generated PR content on the canary 
   assert.ok(artifactScan >= 0 && upload > artifactScan, 'artifact scan must precede upload');
   const scanStep = source.slice(artifactScan, upload);
   assert.ok(scanStep.includes("github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository") &&
-    scanStep.includes("github.event_name == 'workflow_dispatch' && inputs.ref == 'fix/p0-agent-execution-chain'") &&
+    scanStep.includes("github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref)") &&
     scanStep.includes("inputs.authorize_l4 == 'yes'") &&
     scanStep.includes("needs.fast-validation.outputs.l4_required == 'true'"),
     'artifact scan must run only for same-repository PR or explicitly authorized P0 workflow-dispatch E2E outputs');

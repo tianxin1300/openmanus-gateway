@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { createHash } = require("node:crypto");
 
 const REPO = "tianxin1300/openmanus-gateway";
 const BRANCH = "code/playwright-ui-fixture";
@@ -207,7 +208,7 @@ async function installApiFixtures(page, state) {
     }
     if (path.endsWith("/branch/current")) {
       return json(state.active || state.discardRecovery
-        ? { ok: true, active: true, repo: REPO, branch: BRANCH, baseBranch: "main", baseCommit: "base-sha", project: "openmanus-gateway", status: state.discardRecovery ? "discard_history_failed" : state.branchStatus, discard_recovery: state.discardRecovery, branch_deleted: state.discardRecovery }
+        ? { ok: true, active: true, repo: REPO, branch: state.previewBranch || BRANCH, baseBranch: "main", baseCommit: "base-sha", project: "openmanus-gateway", status: state.discardRecovery ? "discard_history_failed" : state.branchStatus, discard_recovery: state.discardRecovery, branch_deleted: state.discardRecovery }
         : { ok: true, active: false });
     }
     if (path.endsWith("/branch/create") && method === "POST") {
@@ -216,7 +217,17 @@ async function installApiFixtures(page, state) {
       return json({ ok: true, active: true, repo: REPO, branch: BRANCH, baseBranch: "main", baseCommit: "base-sha", project: "openmanus-gateway" });
     }
     if (path.endsWith("/tree")) {
-      return json({ ok: true, files: ["frontend/index.html", "frontend/studio.js", "README.md"] });
+      return json(state.previewTree || {
+        ok: true,
+        ref: url.searchParams.get("ref") || "main",
+        commit_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        files: ["frontend/index.html", "frontend/studio.js", "frontend/visual-system.css", "README.md"],
+        file_shas: {
+          "frontend/index.html": state.fileSha,
+          "frontend/studio.js": "cccccccccccccccccccccccccccccccccccccccc",
+          "frontend/visual-system.css": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      });
     }
     if (path.endsWith("/branch/diff")) {
       return json({ ok: true, files: state.changes });
@@ -328,7 +339,7 @@ async function installApiFixtures(page, state) {
   });
 }
 
-async function openWorkbench(page) {
+async function openWorkbench(page, expectedBranchText = "code/") {
   // beforeEach seeds the fixture token with addInitScript before the first
   // navigation. Keep the normal path to one navigation; if Cloudflare briefly
   // serves its Pages placeholder after a reload, reuse the bounded readiness
@@ -358,7 +369,7 @@ async function openWorkbench(page) {
   await expect(page.locator("#wb")).toBeVisible();
   await page.locator('#wb-studio-tabs [data-wbpanel="code"]').click();
   await expect(page.locator('#wb-studio-tabs [data-wbpanel="code"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator("#wb-branch")).toContainText("code/");
+  await expect(page.locator("#wb-branch")).toContainText(expectedBranchText);
 }
 
 test.beforeEach(async ({ page }, testInfo) => {
@@ -460,7 +471,7 @@ test("failed renamed-file rejection keeps the row retryable after restoring its 
   await expect(row).toHaveCount(0);
 });
 
-test("mobile workbench shows Pages and Worker logs without a fake terminal and keeps editor/logs in the visual viewport", async ({ page }) => {
+test("mobile workbench opens Pages and Worker logs in a bounded dialog without a fake terminal", async ({ page }) => {
   const state = fixtures();
   await installApiFixtures(page, state);
   let historyRequests = 0;
@@ -472,46 +483,49 @@ test("mobile workbench shows Pages and Worker logs without a fake terminal and k
   await expect(page.locator("#wb-terminal-command-form")).toHaveCount(0);
   await expect(page.locator("#wb-terminal-tab")).toHaveCount(0);
   await expect(page.locator("#wb-terminal-shortcuts")).toHaveCount(0);
+  const before = historyRequests;
+  await page.locator("#wb-open-logs").click();
+  const dialog = page.locator("#wb-logs-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveJSProperty("open", true);
   await expect(page.locator("#wb-runlogs")).toBeVisible();
   await expect(page.locator("#wb-runlogs-title")).toContainText("运行日志");
   await expect(page.locator("#wb-pages-run-link")).toBeVisible();
   await expect(page.locator("#wb-worker-run-link")).toBeVisible();
-
-  const before = historyRequests;
-  await page.locator("#wb-open-logs").click();
   await expect.poll(() => historyRequests).toBeGreaterThan(before);
   await expect(page.locator("#wb-history")).toContainText("暂无历史任务记录");
 
   const fitsViewport = async () => page.evaluate(() => {
     const wb = document.querySelector("#wb");
     const editor = document.querySelector("#wb-editor");
+    const dialog = document.querySelector("#wb-logs-dialog");
     const logs = document.querySelector("#wb-runlogs");
     const wbRect = wb.getBoundingClientRect();
     const editorRect = editor.getBoundingClientRect();
+    const dialogRect = dialog.getBoundingClientRect();
     const logsRect = logs.getBoundingClientRect();
     const viewport = window.visualViewport;
     const height = Math.max(240, viewport ? viewport.height : window.innerHeight);
     const top = Math.max(0, viewport ? viewport.offsetTop : 0);
     const toolbar = document.querySelector("#wb-bar").getBoundingClientRect();
-    const result = {
+    return {
       all: Math.abs(wbRect.top - top) <= 2
         && Math.abs(wbRect.height - height) <= 2
         && toolbar.height <= 58
         && editorRect.height >= 80
+        && dialog.open
+        && dialogRect.top >= top - 1
+        && dialogRect.bottom <= top + height + 1
         && logsRect.height >= 90
-        && editorRect.bottom <= logsRect.top + 2
-        && logsRect.bottom <= wbRect.bottom + 2,
+        && logsRect.top >= dialogRect.top
+        && logsRect.bottom <= dialogRect.bottom + 1,
       toolbarHeight: toolbar.height,
       workbenchHeight: wbRect.height,
       visualHeight: height,
       editorHeight: editorRect.height,
-      logsHeight: logsRect.height,
-      editorBottom: editorRect.bottom,
-      logsTop: logsRect.top,
-      logsBottom: logsRect.bottom,
-      workbenchBottom: wbRect.bottom
+      dialogHeight: dialogRect.height,
+      logsHeight: logsRect.height
     };
-    return result;
   });
   await expect.poll(fitsViewport).toMatchObject({ all: true });
   await page.setViewportSize({ width: 390, height: 360 });
@@ -519,7 +533,6 @@ test("mobile workbench shows Pages and Worker logs without a fake terminal and k
   await page.setViewportSize({ width: 390, height: 640 });
   await expect.poll(fitsViewport).toMatchObject({ all: true });
 });
-
 test("merged history recovery remains retryable after reload without a second GitHub merge", async ({ page }) => {
   const state = fixtures();
   state.mergePartialFailure = "merged_history_failed";
@@ -1006,4 +1019,130 @@ test("workbench restores the shared GitHub App connection and keeps Agent chat m
   await expect(page.locator("#wb-chat")).toBeVisible();
   await expect(page.locator("#wb-chat #msgs")).toBeAttached();
   await expect(page.locator("#wb-chat #comp")).toBeAttached();
+});
+
+
+test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob responses in an opaque iframe", async ({ page }) => {
+  const commitSha = process.env.WORKBENCH_PREVIEW_TEST_REF;
+  const previewBranch = process.env.WORKBENCH_PREVIEW_TEST_BRANCH;
+  if (!/^[a-f0-9]{40}$/i.test(String(commitSha || ""))) throw new Error("WORKBENCH_PREVIEW_TEST_REF must be the exact PR head SHA.");
+  if (!previewBranch || previewBranch.includes("..") || previewBranch.startsWith("/") || previewBranch.endsWith("/")) throw new Error("WORKBENCH_PREVIEW_TEST_BRANCH must identify the active PR branch.");
+  const githubToken = process.env.WORKBENCH_GITHUB_TOKEN;
+  if (!githubToken) throw new Error("WORKBENCH_GITHUB_TOKEN is required for authenticated exact-commit tree reads.");
+  const treeResponse = await fetch(`https://api.github.com/repos/${REPO}/git/trees/${commitSha}?recursive=1`, {
+    headers: { accept: "application/vnd.github+json", "user-agent": "openmanus-workbench-preview-l4", authorization: `Bearer ${githubToken}` }
+  });
+  if (!treeResponse.ok) throw new Error(`GitHub tree for exact PR head failed: HTTP ${treeResponse.status}`);
+  const tree = await treeResponse.json();
+  if (tree.truncated) throw new Error("Exact PR head tree is truncated; real L4 preview must fail closed.");
+  const fileShas = Object.fromEntries((tree.tree || []).filter(item => item.type === "blob" && /^[a-f0-9]{40}$/i.test(item.sha || "")).map(item => [item.path, item.sha]));
+  const htmlResponse = await fetch(`https://raw.githubusercontent.com/${REPO}/${commitSha}/frontend/index.html`, { cache: "no-store" });
+  if (!htmlResponse.ok) throw new Error(`Active-commit HTML fetch failed: HTTP ${htmlResponse.status}`);
+  const activeHtmlBytes = Buffer.from(await htmlResponse.arrayBuffer());
+  const activeHtmlSha = createHash("sha1").update(`blob ${activeHtmlBytes.length}\0`).update(activeHtmlBytes).digest("hex");
+  const activeHtml = new TextDecoder("utf-8", { fatal: true }).decode(activeHtmlBytes);
+  expect(fileShas["frontend/index.html"]).toBe(activeHtmlSha);
+
+  const state = fixtures();
+  state.active = true;
+  state.previewBranch = previewBranch;
+  state.fileContents["frontend/index.html"] = activeHtml;
+  state.fileSha = activeHtmlSha;
+  state.previewTree = { ok: true, ref: previewBranch, repo: REPO, commit_sha: commitSha, files: Object.keys(fileShas), file_shas: fileShas, truncated: false };
+  await installApiFixtures(page, state);
+  await page.setViewportSize({ width: 810, height: 1080 });
+
+  const rawResponseTasks = [];
+  const requests = { codeFile: 0, mcp: 0, gateway: 0, productionPages: 0 };
+  const requestFrames = [];
+  const networkResponses = { productionPages: 0, cspProbe: 0 };
+  page.on("request", request => {
+    try {
+      const url = new URL(request.url());
+      requestFrames.push({ frame: request.frame(), url });
+      if (url.pathname === "/api/code/file") requests.codeFile++;
+      if (url.hostname === "my-github-mcp.tianxinyuan881.workers.dev") requests.mcp++;
+      if (url.hostname === "openmanus-gateway.tianxinyuan881.workers.dev") requests.gateway++;
+      if (url.hostname === "zhineng-et5.pages.dev") requests.productionPages++;
+    } catch {}
+  });
+  page.on("response", response => {
+    try {
+      const url = new URL(response.url());
+      if (url.hostname === "zhineng-et5.pages.dev") networkResponses.productionPages++;
+      if (url.hostname === "csp-probe.invalid") networkResponses.cspProbe++;
+      if (url.hostname === "raw.githubusercontent.com" && url.pathname.startsWith(`/${REPO}/${commitSha}/`)) {
+        rawResponseTasks.push((async () => {
+          const path = decodeURIComponent(url.pathname.slice(`/${REPO}/${commitSha}/`.length));
+          const body = await response.body();
+          const digest = createHash("sha1").update(`blob ${body.length}\0`).update(body).digest("hex");
+          return { path, url: url.href, status: response.status(), expected: fileShas[path], actual: digest };
+        })());
+      }
+    } catch {}
+  });
+
+  await openWorkbench(page, previewBranch);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("openmanus_token"))).toBe("playwright-ui-token");
+  const iframe = page.locator("#wb-preview");
+  await expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
+  const iframeHandle = await iframe.elementHandle();
+  const previewFrame = await iframeHandle.contentFrame();
+  expect(previewFrame).toBeTruthy();
+  const frame = page.frameLocator("#wb-preview");
+  await expect(frame.locator('meta[name="om-workbench-preview-source"]')).toHaveAttribute("content", `${REPO}@${previewBranch}#${commitSha}`);
+  await expect(frame.locator("body")).not.toHaveClass(/auth-locked/);
+  await expect.poll(() => rawResponseTasks.length).toBeGreaterThanOrEqual(3);
+  const rawResponses = await Promise.all(rawResponseTasks);
+  expect(rawResponses.length).toBeGreaterThanOrEqual(3);
+  for (const item of rawResponses) {
+    expect(item.status, item.url).toBe(200);
+    expect(item.url).toContain(`/${commitSha}/`);
+    expect(item.expected, item.path).toMatch(/^[a-f0-9]{40}$/);
+    expect(item.actual, item.path).toBe(item.expected);
+  }
+  expect(rawResponses.some(item => item.path.endsWith(".css"))).toBe(true);
+  expect(rawResponses.some(item => item.path.endsWith(".js"))).toBe(true);
+  const requestsBeforeIframe = { ...requests };
+  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  expect(viewport).toEqual({ width: 810, height: 1080 });
+  const result = await frame.locator("body").evaluate(async () => {
+    const readToken = target => { try { return target.localStorage.getItem("openmanus_token"); } catch (error) { return error.name; } };
+    const [api, pages] = await Promise.all([fetch("/api/code/file"), fetch("https://zhineng-et5.pages.dev/")]);
+    const csp = document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content || "";
+    const blockedExternalImage = await new Promise(resolve => {
+      const timer = setTimeout(() => { document.removeEventListener("securitypolicyviolation", onViolation); resolve(false); }, 3000);
+      const onViolation = event => {
+        if (event.violatedDirective.startsWith("img-src") && event.blockedURI.includes("csp-probe.invalid")) {
+          clearTimeout(timer);
+          document.removeEventListener("securitypolicyviolation", onViolation);
+          resolve(true);
+        }
+      };
+      document.addEventListener("securitypolicyviolation", onViolation);
+      const probe = new Image();
+      probe.src = "https://csp-probe.invalid/workbench-preview-csp-probe.png";
+    });
+    const stylesheets = [...document.querySelectorAll('link[rel~="stylesheet"]')];
+    return { origin: location.origin, token: readToken(window), parentToken: readToken(window.parent), api: api.status, pages: pages.status, css: stylesheets.map(link => link.href), cssLoaded: stylesheets.some(link => !!link.sheet), source: document.querySelector('meta[name="om-workbench-preview-source"]')?.content, csp, blockedExternalImage };
+  });
+  expect(result.origin).toBe("null");
+  expect(result.token).toBe("SecurityError");
+  expect(result.parentToken).toBe("SecurityError");
+  expect(result.api).toBe(503);
+  expect(result.pages).toBe(503);
+  expect(result.source).toBe(`${REPO}@${previewBranch}#${commitSha}`);
+  expect(result.csp).toContain("connect-src 'none'");
+  expect(result.csp).toContain("img-src data: blob:");
+  expect(result.blockedExternalImage).toBe(true);
+  expect(result.css.length).toBeGreaterThan(0);
+  expect(result.css.every(url => url.startsWith("data:text/css;base64,"))).toBe(true);
+  expect(result.cssLoaded).toBe(true);
+  expect(requests).toEqual(requestsBeforeIframe);
+  const previewFrameHosts = requestFrames.filter(item => item.frame === previewFrame).map(item => item.url.hostname);
+  expect(previewFrameHosts.some(host => host === "my-github-mcp.tianxinyuan881.workers.dev")).toBe(false);
+  expect(previewFrameHosts.some(host => host === "openmanus-gateway.tianxinyuan881.workers.dev")).toBe(false);
+  expect(previewFrameHosts.some(host => host === "zhineng-et5.pages.dev")).toBe(false);
+  expect(networkResponses.productionPages).toBe(0);
+  expect(networkResponses.cspProbe).toBe(0);
 });

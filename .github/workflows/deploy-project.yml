@@ -80,6 +80,46 @@ jobs:
         working-directory: frontend 
         run: $GITHUB_WORKSPACE/node_modules/.bin/wrangler pages deploy . --project-name zhineng --branch main --commit-dirty=true 
         
+      - name: Verify production HTML and static assets match checked-out source
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsS -D /tmp/pages-root.headers "$CODE_PREVIEW_URL/" -o /tmp/pages-root.html
+          cmp -s frontend/index.html /tmp/pages-root.html || {
+            echo "::error::Production / response does not byte-match frontend/index.html from DEPLOY_REF."
+            exit 1
+          }
+          root_cache="$(grep -i '^cache-control:' /tmp/pages-root.headers | tail -n 1 | cut -d: -f2- | tr -d '\r')"
+          [[ "$root_cache" == *no-cache* && "$root_cache" == *must-revalidate* ]] || {
+            echo "::error::Production HTML cache policy is not no-cache/must-revalidate: $root_cache"
+            exit 1
+          }
+          echo "PASS: production / HTML byte-matches checkout; SHA-256=$(sha256sum frontend/index.html | awk '{print $1}'); Cache-Control=$root_cache"
+          for asset in deploy-config.js gateway-client.js workspace-stores.js workspace-home.js studio.js aggregator-workspace.css aggregator-studio.css visual-system.css studio-components.css; do
+            source="frontend/$asset"
+            blob_sha="$(git hash-object "$source")"
+            grep -Fq "/$asset?v=$blob_sha" frontend/index.html || {
+              echo "::error::frontend/index.html does not reference $asset using its current Git blob SHA."
+              exit 1
+            }
+            curl -fsS -D /tmp/pages-asset.headers "$CODE_PREVIEW_URL/$asset?v=$blob_sha" -o /tmp/pages-asset.bin
+            cmp -s "$source" /tmp/pages-asset.bin || {
+              echo "::error::Production asset $asset does not byte-match checked-out source."
+              exit 1
+            }
+            source_sha="$(sha256sum "$source" | awk '{print $1}')"
+            served_sha="$(sha256sum /tmp/pages-asset.bin | awk '{print $1}')"
+            asset_cache="$(grep -i '^cache-control:' /tmp/pages-asset.headers | tail -n 1 | cut -d: -f2- | tr -d '\r')"
+            [[ "$source_sha" == "$served_sha" ]] || {
+              echo "::error::SHA-256 mismatch for $asset: source=$source_sha served=$served_sha"
+              exit 1
+            }
+            [[ "$asset_cache" == *immutable* ]] || {
+              echo "::error::Content-addressed asset $asset is missing immutable Cache-Control: $asset_cache"
+              exit 1
+            }
+            echo "PASS: $asset SHA-256=$served_sha Cache-Control=$asset_cache"
+          done
       - name: Return CODE_PREVIEW_URL
         if: always()
         run: |

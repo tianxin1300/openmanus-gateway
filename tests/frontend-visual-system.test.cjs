@@ -13,7 +13,7 @@ const tasksJs = fs.readFileSync(path.join(root, 'frontend/tasks.js'), 'utf8');
 const devrunJs = fs.readFileSync(path.join(root, 'frontend/devrun.js'), 'utf8');
 
 test('frontend/index.html loads unified visual-system.css and studio-components.css after aggregator-studio.css', () => {
-  const studioCssIdx = html.indexOf('/aggregator-studio.css?v=20261209-buildstudio-1');
+  const studioCssIdx = html.indexOf('/aggregator-studio.css?v=');
   const visualIdx = html.indexOf('/visual-system.css');
   const compIdx = html.indexOf('/studio-components.css');
   assert.ok(studioCssIdx !== -1, 'aggregator-studio.css link must exist');
@@ -43,6 +43,14 @@ test('frontend/aggregator-studio.css avoids forced light mode and duplicate dark
 
 test('visual-system.css defines global light/dark tokens matching Settings and unifies chat, sheets, header menus and workbench', () => {
   assert.match(visualCss, /color-scheme:\s*light dark/);
+  assert.match(visualCss, /html, body \{[\s\S]*?color-scheme:\s*dark\s*!important/);
+  assert.match(visualCss, /#wb \{[\s\S]*?color-scheme:\s*dark\s*!important/);
+  assert.match(html, /--agg-canvas:#09090b!important/);
+  assert.match(html, /--agg-ink:#f4f4f5!important/);
+  assert.match(html, /--agg-user-bub:#27272a!important/);
+  assert.match(html, /--agg-shadow:0 8px 28px rgba\(0,0,0,.4\)!important/);
+  assert.match(studioComponentsCss, /#auth-mask \{ background:#09090b !important; \}/);
+  assert.match(studioComponentsCss, /#auth-card \.auth-field[\s\S]*?background:#242428 !important/);
   assert.match(visualCss, /@media\s*\(prefers-color-scheme:\s*dark\)/);
   for (const token of ['--om-bg:', '--om-surface:', '--om-surface-2:', '--om-ink:', '--om-muted:', '--om-link:', '--om-warn-bg:', '--om-err-bg:', '--om-ok-bg:']) {
     assert.ok(visualCss.includes(token), 'Missing CSS token ' + token);

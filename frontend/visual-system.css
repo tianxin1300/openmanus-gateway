@@ -71,7 +71,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --om-bg: #121214;
+    --om-bg: #09090b;
     --om-surface: #1c1c1e;
     --om-surface-alpha: rgba(28, 28, 30, 0.94);
     --om-surface-2: #242428;
@@ -116,7 +116,7 @@
 html, body {
   background: var(--om-bg) !important;
   color: var(--om-ink) !important;
-  color-scheme: light dark;
+  color-scheme: dark !important;
 }
 
 button:focus-visible,
@@ -1669,7 +1669,7 @@ a, .bub a, .art-md a {
 #wb {
   background: var(--om-bg) !important;
   color: var(--om-ink) !important;
-  color-scheme: light dark !important;
+  color-scheme: dark !important;
 }
 
 #wb-bar {
@@ -2069,8 +2069,8 @@ a, .bub a, .art-md a {
   color: var(--om-link) !important;
 }
 
-.auth-field {
-  background: var(--om-surface-2) !important;
+#auth-card .auth-field {
+  background: #242428 !important;
   border: 1px solid var(--om-border-strong) !important;
   color: var(--om-ink) !important;
 }
@@ -2099,4 +2099,31 @@ a, .bub a, .art-md a {
 #wb-bar #wb-github-state {
   color: var(--om-muted) !important;
   font-size: 11px !important;
+}
+
+
+/* The local editor preview identity stays visible without widening the canvas toolbar. */
+#wb-preview-source {
+  min-width: 0;
+  max-width: min(46vw, 480px);
+  flex: 1 1 180px;
+  overflow: hidden;
+  color: var(--om-muted) !important;
+  font-size: 10px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+
+/* On narrow screens only, constrain the branch identifier; keep connection and run state labels readable. */
+@media (max-width: 820px) {
+  #wb-bar #wb-branch {
+    max-width: min(24vw, 180px) !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+    flex: 0 1 auto !important;
+  }
 }
