@@ -5,7 +5,7 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
 const studio = fs.readFileSync(path.join(root, "frontend/studio.js"), "utf8");
-const styles = fs.readFileSync(path.join(root, "frontend/studio-components.css"), "utf8");
+const styles = fs.readFileSync(path.join(root, "frontend/studio-components.css"), "utf8") + "\\n" + fs.readFileSync(path.join(root, "frontend/visual-system.css"), "utf8");
 
 
 test("GitHub repository state is fetched on every composer initialization, independent of callback query parameters", () => {
@@ -67,9 +67,9 @@ test("composer toolbar is a swipeable single row and keeps each control at its f
   assert.match(styles, /#composer-toolbar #om-code-bar > \*[\s\S]*?flex:\s*0 0 auto !important/);
   assert.match(styles, /#composer-toolbar \.intent-router-controls[\s\S]*?display:\s*inline-flex !important/);
   assert.match(styles, /#composer-toolbar \.om-hint[\s\S]*?display:\s*none !important/);
-  assert.ok(styles.includes("background: var(--om-surface-2) !important;"));
-  assert.ok(styles.includes("background: var(--om-surface-3) !important;"));
-  assert.ok(styles.includes("border: 1px solid var(--om-border-strong) !important;"));
+  assert.ok(styles.includes("background:var(--om-surface-2) !important;"));
+  assert.ok(styles.includes("background:var(--om-surface-3) !important;"));
+  assert.ok(styles.includes("border:1px solid var(--om-border-strong) !important;"));
   assert.ok(styles.includes('button[aria-pressed="true"]'));
   assert.ok(studio.includes('"GitHub 仓库 " + selectedCount'));
   assert.doesNotMatch(studio, /om-github-count-badge/);

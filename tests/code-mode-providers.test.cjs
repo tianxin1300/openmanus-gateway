@@ -15,6 +15,7 @@ const { pathToFileURL } = require('node:url');
 const root = path.resolve(__dirname, '..');
 const workerSource = fs.readFileSync(path.join(root, 'worker.js'), 'utf8');
 const frontendSource = fs.readFileSync(path.join(root, 'frontend/index.html'), 'utf8');
+const visualSystemSource = fs.readFileSync(path.join(root, 'frontend/visual-system.css'), 'utf8');
 const frontendStudioSource = fs.readFileSync(path.join(root, 'frontend/studio.js'), 'utf8');
 const blockedProviders = [];
 const messages = [{ role: 'user', content: 'Write a small function.' }];
@@ -1648,7 +1649,7 @@ test('ACCEPTANCE AUTO-03: Monaco and textarea fallback both wrap long lines with
   assert.match(frontendSource, /wordWrap:\s*"on"/);
   assert.match(frontendSource, /wrappingStrategy:\s*"advanced"/);
   assert.match(frontendSource, /ta\.wrap\s*=\s*"soft"/);
-  assert.match(frontendSource, /#wb-editor textarea\{[^}]*white-space:pre-wrap!important;[^}]*overflow-wrap:anywhere!important;[^}]*overflow-x:hidden!important/s);
+  assert.match(visualSystemSource, /#wb-editor textarea\{[^}]*white-space:pre-wrap!important;[^}]*overflow-wrap:anywhere!important;[^}]*overflow-x:hidden!important/s);
   assert.match(frontendSource, /scrollbar:\s*\{horizontal:\s*"hidden"\}/);
 });
 

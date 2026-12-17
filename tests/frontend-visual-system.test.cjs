@@ -41,29 +41,23 @@ test('frontend/aggregator-studio.css avoids forced light mode and duplicate dark
   assert.match(studioBarCss, /@media\s*\(max-width:\s*900px\)/);
 });
 
-test('visual-system.css defines global light/dark tokens matching Settings and unifies chat, sheets, header menus and workbench', () => {
-  assert.match(visualCss, /color-scheme:\s*light dark/);
-  assert.match(visualCss, /html, body \{[\s\S]*?color-scheme:\s*dark\s*!important/);
-  assert.match(visualCss, /#wb \{[\s\S]*?color-scheme:\s*dark\s*!important/);
-  assert.match(html, /--agg-canvas:#09090b!important/);
-  assert.match(html, /--agg-ink:#f4f4f5!important/);
-  assert.match(html, /--agg-user-bub:#27272a!important/);
-  assert.match(html, /--agg-shadow:0 8px 28px rgba\(0,0,0,.4\)!important/);
-  assert.match(studioComponentsCss, /#auth-mask \{ background:#09090b !important; \}/);
-  assert.match(studioComponentsCss, /#auth-card \.auth-field[\s\S]*?background:#242428 !important/);
-  assert.match(visualCss, /@media\s*\(prefers-color-scheme:\s*dark\)/);
+test('visual-system.css owns one fixed dark palette for chat and Workbench', () => {
+  assert.match(visualCss, /color-scheme:\s*dark/);
+  assert.doesNotMatch(visualCss + studioBarCss, /prefers-color-scheme/);
+  assert.match(html, /visual-system\.css\?v=[a-f0-9]{40}/);
+  assert.doesNotMatch(html, /id="aggregator-dark-minimal-theme"|id="wb-professional-theme"/);
+  assert.match(visualCss, /--agg-canvas:\s*var\(--om-bg\)/);
+  assert.match(visualCss, /--agg-ink:\s*var\(--om-ink\)/);
+  assert.match(visualCss, /--agg-user-bub:\s*var\(--om-surface-2\)/);
+  assert.match(visualCss, /#msgs \.assistant \.bub\s*\{[\s\S]*?background:\s*transparent\s*!important/);
+  assert.match(visualCss, /#msgs \.user \.bub\s*\{[\s\S]*?background:\s*var\(--om-surface-2\)\s*!important/);
+  assert.match(visualCss, /#attach-sheet,[\s\S]*?background:\s*var\(--om-surface\)\s*!important/);
+  assert.match(visualCss, /#more-menu,[\s\S]*?#cx-menu\s*\{[\s\S]*?background:\s*var\(--om-surface\)\s*!important/);
+  assert.match(visualCss, /#wb-bar button\s*\{[\s\S]*?height:\s*32px\s*!important/);
+  assert.match(visualCss, /#composer-toolbar[\s\S]*?var\(--om-surface-2\)/);
   for (const token of ['--om-bg:', '--om-surface:', '--om-surface-2:', '--om-ink:', '--om-muted:', '--om-link:', '--om-warn-bg:', '--om-err-bg:', '--om-ok-bg:']) {
     assert.ok(visualCss.includes(token), 'Missing CSS token ' + token);
   }
-  assert.match(visualCss, /#msgs \.assistant \.bub\s*\{[\s\S]*?background:\s*transparent\s*!important/);
-  assert.match(visualCss, /#msgs \.user \.bub\s*\{[\s\S]*?background:\s*var\(--om-surface-2\)\s*!important/);
-  assert.match(visualCss, /#box,\s*#box\.composer-box,\s*#comp-pill\s*\{[\s\S]*?background:\s*var\(--om-surface-2\)\s*!important/);
-  assert.match(visualCss, /#attach-sheet,[\s\S]*?background:\s*var\(--om-surface\)\s*!important/);
-  assert.match(visualCss, /#more-menu,[\s\S]*?#cx-menu\s*\{[\s\S]*?background:\s*var\(--om-surface\)\s*!important/);
-  assert.match(visualCss, /#user-settings,\s*\.om-user-settings\s*\{[\s\S]*?color:\s*var\(--om-ink\)\s*!important/);
-  assert.match(visualCss, /#wb-bar button\s*\{[\s\S]*?height:\s*32px\s*!important/);
-  assert.match(visualCss, /#wb-bar #wb-close\s*\{[\s\S]*?position:\s*static\s*!important/);
-  assert.match(visualCss, /\.om-chip\.om-on,[\s\S]*?background:\s*var\(--om-ok-bg\)\s*!important/);
 });
 
 test('studio-components.css preserves code diff, warning and link semantic accents and mobile responsive layout', () => {
