@@ -393,7 +393,7 @@ test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-03: Pages workflow verifies the immutab
 
 
 test('ACCEPTANCE WORKBENCH-SAVE-CAS-01: editor saves share the repository lock and reject stale file SHA', async () => {
-  let currentSha = 'a'.repeat(40), writes = 0;
+  let currentSha = 'a'.repeat(40), currentContent = 'before', writes = 0;
   const lockOperations = [];
   const save = runFunction(sourceOf('async function codeWorkbenchBranchSaveFileUnlocked(', 'async function codeWorkbenchBranchPreviewUnlocked('), 'codeWorkbenchBranchSaveFile', {
     codeWorkbenchWithLock: async (_env, _user, _repo, operation, run) => {
@@ -404,17 +404,20 @@ test('ACCEPTANCE WORKBENCH-SAVE-CAS-01: editor saves share the repository lock a
     codePathOk: () => true,
     codePushGuard: () => '',
     codeWorkbenchBranchKey: () => 'key',
+    codeMcpHash: async value => String(value).length.toString(16).padStart(64, '0'),
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/save-test', task_id: 'task-save-cas-0001' }),
     codeTaskRecord: async () => ({ task_id: 'task-save-cas-0001', checkpoint: { files: { 'app.js': { base_blob_sha: 'a'.repeat(40) } } } }),
-    codeGetFile: async () => ({ ok: true, exists: true, sha: currentSha }),
-    codeUpdateFile: async (_env, _repo, _path, _content, _message, _branch, sha) => {
-      assert.equal(sha, currentSha);
+    codeGetFile: async () => ({ ok: true, exists: true, sha: currentSha, content: currentContent }),
+    codeMcpCall: async (_env, _user, _repo, _taskId, name, args, options) => {
+      assert.equal(name, 'update_file');
+      assert.equal(options.expectedBlobSha, currentSha);
       writes++;
       currentSha = 'b'.repeat(40);
-      return { ok: true, url: 'https://github.com/owner/repo/commit/save' };
+      currentContent = args.content;
+      return { ok: true, request_id: 'mcp-save-cas-0001', text: 'Update committed: ' + 'd'.repeat(40) };
     }
   });
-  const auditRecord = { branch: 'code/save-test' };
+  const auditRecord = { branch: 'code/save-test', task_id: 'task-save-cas-0001' };
   const env = { KV: { get: async () => auditRecord, put: async (_key, value) => Object.assign(auditRecord, JSON.parse(value)) } };
   const stale = await save(env, 'owner', { repo: 'owner/repo', branch: 'code/save-test', path: 'app.js', content: 'stale', sha: 'c'.repeat(40) });
   assert.equal(stale.ok, false);
@@ -2074,12 +2077,15 @@ test('P2-CHECKPOINT-006: manual file save is blocked before GitHub write if orig
   let writes = 0, checkpointAttempts = 0;
   const save = runFunction(sourceOf('async function codeWorkbenchBranchSaveFileUnlocked(', 'async function codeWorkbenchBranchPreview('), 'codeWorkbenchBranchSaveFileUnlocked', {
     codeRepoOk: () => true, codePathOk: () => true, codePushGuard: () => '',
+    codeWorkbenchBranchKey: () => 'checkpoint-save-key',
+    codeMcpHash: async value => String(value).length.toString(16).padStart(64, '0'),
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/save', task_id: taskId }),
-    codeGetFile: async () => ({ ok: true, exists: true, text: 'before', sha: 'b'.repeat(40) }),
+    codeGetFile: async () => ({ ok: true, exists: true, text: 'before', content: 'before', sha: 'b'.repeat(40) }),
     codeTaskRecord: async () => { checkpointAttempts++; return null; },
-    codeUpdateFile: async () => { writes++; return { ok: true }; }
+    codeMcpCall: async () => { writes++; return { ok: true, text: 'Update committed: ' + 'd'.repeat(40) }; }
   });
-  const result = await save({}, 'owner', {
+  const env = { KV: { get: async () => ({ branch: 'code/save', task_id: taskId }) } };
+  const result = await save(env, 'owner', {
     repo, branch: 'code/save', task_id: taskId, path: 'src/app.js',
     content: 'after', sha: 'b'.repeat(40)
   });
