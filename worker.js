@@ -1944,7 +1944,7 @@ async function codeWorkbenchBranchApproveUnlocked(env, user, body = {}) {
   const dispatched = await codeMcpCall(env, user, repo, taskId, "dispatch_workflow", dispatchArgs, {
     internalWorkbench: true, confirmed: true, requestId, reconcile: !!prior
   });
-  if (!dispatched.ok) return { ok: false, status: dispatched.status || 502, msg: "所有者批准已审计，但受控 PR 合并 Relay 调度失败；PR 保持未合并：" + (dispatched.msg || "MCP 调度失败") };
+  if (!dispatched.ok) return { ok: false, status: dispatched.status || 502, conflict: !!dispatched.conflict || dispatched.status === 409 || dispatched.status === 422, msg: "所有者批准已审计，但受控 PR 合并 Relay 调度失败；PR 保持未合并：" + (dispatched.msg || "MCP 调度失败") };
   let mergeInfo = null;
   try { mergeInfo = JSON.parse(String(dispatched.text || "{}").split("\n")[0] || "{}"); } catch {}
   if (!mergeInfo || mergeInfo.status !== "completed" || mergeInfo.conclusion !== "success" ||

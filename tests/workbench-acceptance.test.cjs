@@ -1812,33 +1812,25 @@ test('ACCEPTANCE GIT-REF-WRITE-01: branch deletion uses GitHub write-ref endpoin
   assert.equal(calls.length, 1, 'invalid branch names must not reach GitHub');
 });
 
-test('ACCEPTANCE WORKBENCH-CAS-CONFLICT-01: GitHub 422 non-fast-forward is surfaced as a workbench conflict', async () => {
-  const repo = 'owner/repo';
-  const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeMemoryAppend('), 'codeWorkbenchBranchMergeUnlocked', {
-    codeRepoOk: () => true,
-    codePushGuard: () => '',
-    codeWorkbenchBranchKey: () => 'key',
-    codeGitRefUrl: (_repo, ref) => 'https://api.github.com/git/ref/' + ref,
-    codeGhApi: async (_env, url) => {
-      if (url.includes('/compare/')) return { ok: true, data: { files: [{ filename: 'app.js' }] } };
-      if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'a'.repeat(40) } } };
-      if (url.includes('/heads/code/')) return { ok: true, data: { object: { sha: 'b'.repeat(40) } } };
-      throw new Error('unexpected API ' + url);
-    },
-    codeMergeTempBranch: async () => ({ ok: false, status: 422, conflict: true, cas_rejected: true, msg: 'Update is not a fast forward' }),
-    codeHistoryLoad: async () => [],
-    codeHistorySave: async () => {},
-    codeDeleteBranch: async () => { throw new Error('failed merge must keep the temp branch'); },
-    codeVerifyRef: x => x,
-    codePathOk: () => true
+test('ACCEPTANCE WORKBENCH-CAS-CONFLICT-01: GitHub 422 non-fast-forward is surfaced as an owner-approved PR conflict', async () => {
+  const h = makeMergeHarness({
+    globals: {
+      codeMcpCall: async (_env, _user, _repo, _taskId, _name, args) => {
+        if (args && args.target_inputs && args.target_inputs.operation === 'merge_pr') {
+          return { ok: false, status: 422, conflict: true, msg: 'Update is not a fast forward' };
+        }
+        return { ok: false, status: 501, msg: 'unexpected operation' };
+      }
+    }
   });
-  const result = await merge({ KV: { get: async () => ({ repo, branch: 'code/p', task_id: 'task-acceptance-cas01', baseBranch: 'main', baseCommit: 'a'.repeat(40), project: 'p' }) } }, 'actor', { repo, branch: 'code/p', task_id: 'task-acceptance-cas01' });
+  const result = await h.merge(h.env, 'owner', { repo: 'tianxin1300/openmanus-gateway', branch: 'code/p' });
   assert.equal(result.ok, false);
+  assert.equal(result.status, 422);
   assert.equal(result.conflict, true);
   assert.match(result.msg, /Update is not a fast forward/);
+  assert.equal(h.state.merged, false, 'failed Relay merge leaves the PR unmerged');
+  assert.equal(h.state.deleteCalls, 0, 'failed merge retains the temporary branch');
 });
-
-
 test('ACCEPTANCE RENAME-REJECT-MERGE-01: real rename rejection restores the source and excludes both paths from merge', async () => {
   const repo = 'owner/repo';
   const baseSha = 'a'.repeat(40);
