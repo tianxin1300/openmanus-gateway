@@ -260,3 +260,85 @@ test("MCP-PATCH-SHA-10: changing live branch and Blob SHA does not create a seco
   const secondId = await sandbox.makeId(user, taskId, "dispatch_workflow", second);
   assert.equal(firstId, secondId);
 });
+
+
+test("MCP-PATCH-SHA-11: running duplicate patch_file rechecks reuse the original signed SHA context", async () => {
+  const priorHead = "f".repeat(40), priorBlob = "e".repeat(40);
+  const priorArgs = patchArgs({ expected_head_sha: priorHead, expected_blob_sha: priorBlob });
+  const priorContext = { branch, base_ref: "main", allowed_paths: [allowedPath], expected_head_sha: priorHead,
+    expected_blob_sha: priorBlob, confirmed: false, internal_workbench: true };
+  const { subject, calls } = makeSubject({
+    claimResult: { ok: true, duplicate: true, runner: { status: "running", dispatch_args: priorArgs, dispatch_context: priorContext } },
+    replayResult: { ok: true, status: 202, pending: true, request_id: "mcp-" + "c".repeat(48) }
+  });
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId, "dispatch_workflow", patchArgs(), { internalWorkbench: true });
+  assert.equal(result.ok, true);
+  assert.equal(calls.fetch.length, 1);
+  const request = calls.fetch[0].init;
+  const signedContext = JSON.parse(Buffer.from(request.headers["X-Openmanus-Context"], "base64url").toString("utf8"));
+  const rpc = JSON.parse(request.body);
+  assert.equal(signedContext.expected_head_sha, priorHead);
+  assert.equal(signedContext.expected_blob_sha, priorBlob);
+  assert.equal(rpc.params.arguments.target_inputs.expected_head_sha, priorHead);
+  assert.equal(rpc.params.arguments.target_inputs.expected_blob_sha, priorBlob);
+});
+
+test("MCP-PATCH-SHA-12: internal create_branch dispatch is bound to the persisted base SHA", async () => {
+  const { subject, calls } = makeSubject();
+  const args = {
+    target_workflow: "workbench-github-write.yml",
+    target_ref: "main",
+    target_inputs: { operation: "create_branch", repo, branch, base_ref: "main",
+      expected_head_sha: headSha, allowed_paths_json: JSON.stringify([allowedPath]) }
+  };
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
+    "dispatch_workflow", args, { internalWorkbench: true });
+  assert.equal(result.ok, true);
+  assert.equal(calls.github.length, 1);
+  assert.equal(calls.fetch.length, 1);
+  const request = calls.fetch[0].init;
+  const signedContext = JSON.parse(Buffer.from(request.headers["X-Openmanus-Context"], "base64url").toString("utf8"));
+  const rpc = JSON.parse(request.body);
+  assert.equal(signedContext.internal_workbench, true);
+  assert.equal(signedContext.expected_head_sha, headSha);
+  assert.equal(rpc.params.arguments.target_inputs.expected_head_sha, headSha);
+});
+
+test("MCP-PATCH-SHA-13: create_branch rejects a changed base before Relay dispatch", async () => {
+  const { subject, calls } = makeSubject({ refResult: { ok: true, data: { object: { sha: "9".repeat(40) } } } });
+  const args = {
+    target_workflow: "workbench-github-write.yml",
+    target_ref: "main",
+    target_inputs: { operation: "create_branch", repo, branch, base_ref: "main",
+      expected_head_sha: headSha, allowed_paths_json: JSON.stringify([allowedPath]) }
+  };
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
+    "dispatch_workflow", args, { internalWorkbench: true });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 409);
+  assert.equal(calls.fetch.length, 0);
+});
+
+test("MCP-PATCH-SHA-14: running update_file retries reuse original SHA context instead of dispatching a new write", async () => {
+  const priorHead = "d".repeat(40), priorBlob = "e".repeat(40);
+  const priorArgs = { repo, path: allowedPath, branch, content: "const safe = true;\\n", message: "retry update" };
+  const priorContext = { branch, base_ref: "main", allowed_paths: [allowedPath], expected_head_sha: priorHead,
+    expected_blob_sha: priorBlob, confirmed: false, internal_workbench: false };
+  const { subject, calls } = makeSubject({
+    fileResult: { ok: true, data: { sha: "9".repeat(40) } },
+    claimResult: { ok: true, duplicate: true, runner: { status: "running", tool: "update_file",
+      dispatch_args: priorArgs, dispatch_context: priorContext } },
+    replayResult: { ok: true, status: 202, pending: true, request_id: "mcp-" + "c".repeat(48) }
+  });
+  const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
+    "update_file", { ...priorArgs }, { expectedBlobSha: blobSha });
+  assert.equal(result.ok, true);
+  assert.equal(calls.fetch.length, 1);
+  const request = calls.fetch[0].init;
+  const signedContext = JSON.parse(Buffer.from(request.headers["X-Openmanus-Context"], "base64url").toString("utf8"));
+  const rpc = JSON.parse(request.body);
+  assert.equal(signedContext.internal_workbench, false);
+  assert.equal(signedContext.expected_head_sha, priorHead);
+  assert.equal(signedContext.expected_blob_sha, priorBlob);
+  assert.equal(rpc.params.arguments.content, priorArgs.content);
+});
