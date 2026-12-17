@@ -703,8 +703,8 @@
         var noticeKey = String(j.request_id || "") + ":" + String(j.status || "") + ":" + String(j.commit_sha || "");
         if (noticeKey !== mcpLastNotice) {
           mcpLastNotice = noticeKey;
-          if (j.status === "completed") toast("patch_file Relay 已完成 · commit " + String(j.commit_sha || "").slice(0, 12) + (j.needs_resume ? "；原多文件请求的后续阶段尚未自动恢复。" : ""));
-          else toast("patch_file Relay 失败：" + String(j.message || "未取得成功证据"));
+          if (j.status === "completed") toast(String(j.message || "MCP Relay 写入已完成") + " · commit " + String(j.commit_sha || "").slice(0, 12) + (j.needs_resume ? "；原多文件请求的后续阶段尚未自动恢复。" : ""));
+          else toast(String(j.message || "MCP Relay 写入失败"));
         }
         return j;
       })
