@@ -205,7 +205,7 @@ async function getLiveConnection(env, user) {
   record.authorized_repository_ids = liveRepositoryIds;
   record.repository_count_at_connect = liveRepositoryIds.length;
   if (changed) await env.KV.put(await userKey(user), JSON.stringify(record), { expirationTtl: INSTALLATION_TTL });
-  return { record, repositories, token };
+  return { record, repositories, token, permissions: installation.data.permissions && typeof installation.data.permissions === "object" ? installation.data.permissions : {} };
 }
 function validRef(value) {
   const ref = String(value || "");
@@ -422,13 +422,33 @@ async function callback(request, env, url) {
 async function status(env, user) {
   try {
     const live = await getLiveConnection(env, user);
-    if (!live.record) return json({ ok: true, connected: false, repositories: [], selected_repository_ids: [] });
+    if (!live.record) return json({
+      ok: true, connected: false, repositories: [], selected_repository_ids: [],
+      permissions: {}, capabilities: {
+        contents_read: false, actions_read: false, actions_dispatch: false,
+        direct_contents_write: false, direct_git_ref_write: false, write_via_relay: false,
+        write_transport: "controlled-workflow-dispatch-relay.yml"
+      }
+    });
     const selected = new Set(live.record.selected_repository_ids.map(String));
+    const permissions = live.permissions || {};
+    const canRead = value => ["read", "write"].includes(String(value || "").toLowerCase());
+    const actionsWrite = String(permissions.actions || "").toLowerCase() === "write";
     return json({
       ok: true, connected: true,
       account: { login: live.record.account_login, id: live.record.account_id },
       repositories: live.repositories.map(repo => ({ ...repo, selected: selected.has(repo.id) })),
-      selected_repository_ids: [...selected]
+      selected_repository_ids: [...selected],
+      permissions,
+      capabilities: {
+        contents_read: canRead(permissions.contents),
+        actions_read: canRead(permissions.actions),
+        actions_dispatch: actionsWrite,
+        direct_contents_write: false,
+        direct_git_ref_write: false,
+        write_via_relay: actionsWrite,
+        write_transport: "controlled-workflow-dispatch-relay.yml"
+      }
     });
   } catch (error) {
     return json({ ok: false, msg: "GitHub Installation 无法验证，已拒绝列出或执行仓库。 " + String(error.message || "").slice(0, 180) }, error.status || 503);
