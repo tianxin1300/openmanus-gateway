@@ -359,7 +359,24 @@ jobs:
               test "$(printf '%s' "$PR_JSON" | jq -r '.head.ref')" = "$BRANCH" || { echo "PR head branch mismatch."; exit 1; }
               test "$(printf '%s' "$PR_JSON" | jq -r '.head.sha')" = "$EXPECTED_HEAD_SHA" || { echo "PR head SHA changed."; exit 1; }
               CHECKS_JSON="$(GH_TOKEN="$GITHUB_TOKEN" gh api "repos/$REPOSITORY/commits/$EXPECTED_HEAD_SHA/check-runs?per_page=100")"
-              printf '%s' "$CHECKS_JSON" | jq -e '[.check_runs[] | select(.name == "test-project" and .status == "completed" and .conclusion == "success")] | length > 0' >/dev/null || { echo "Exact-head test-project success evidence is required before merge."; exit 1; }
+              check_required_run() {
+                local check_name="$1"
+                local allow_skipped="$2"
+                local check_json status conclusion
+                check_json="$(printf '%s' "$CHECKS_JSON" | jq -c --arg name "$check_name" --arg sha "$EXPECTED_HEAD_SHA" '[.check_runs[] | select(.name == $name and .head_sha == $sha)] | sort_by(.started_at // "") | last // empty')"
+                test -n "$check_json" || { echo "Missing exact-head validation check: $check_name"; exit 1; }
+                status="$(printf '%s' "$check_json" | jq -r '.status // empty')"
+                conclusion="$(printf '%s' "$check_json" | jq -r '.conclusion // empty')"
+                test "$status" = "completed" || { echo "Validation check is not complete: $check_name ($status)"; exit 1; }
+                if test "$allow_skipped" = "true"; then
+                  case "$conclusion" in success|skipped) ;; *) echo "Validation check did not succeed: $check_name ($conclusion)"; exit 1 ;; esac
+                else
+                  test "$conclusion" = "success" || { echo "Required validation check did not succeed: $check_name ($conclusion)"; exit 1; }
+                fi
+              }
+              check_required_run "L1/L2 impact-based tests (exact SHA evidence)" "false"
+              check_required_run "L3 integration E2E (GitHub lifecycle and merge APIs)" "true"
+              check_required_run "L4 browser, device and isolated preview matrix" "true"
               MERGE_JSON="$(GH_TOKEN="$GITHUB_TOKEN" gh api --method PUT "repos/$REPOSITORY/pulls/$PR_NUMBER/merge" -f sha="$EXPECTED_HEAD_SHA" -f merge_method=squash)"
               test "$(printf '%s' "$MERGE_JSON" | jq -r '.merged')" = "true" || { echo "GitHub did not confirm PR merge."; exit 1; }
               RESULT_SHA="$(printf '%s' "$MERGE_JSON" | jq -r '.sha // empty')"

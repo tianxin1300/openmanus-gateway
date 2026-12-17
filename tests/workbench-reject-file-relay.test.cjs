@@ -40,6 +40,14 @@ test("authenticated MCP status reconciliation accepts only Manifest-scoped delet
   assert.match(body, /manifest\.allowed_paths\.includes\(pathValue\)/);
 });
 
+test("Workbench merge gate matches the exact-SHA L1/L2, L3 and L4 job checks", () => {
+  const workflow = fs.readFileSync(path.resolve(__dirname, "../.github/workflows/workbench-github-write.yml"), "utf8");
+  assert.ok(workflow.includes('check_required_run "L1/L2 impact-based tests (exact SHA evidence)" "false"'));
+  assert.ok(workflow.includes('check_required_run "L3 integration E2E (GitHub lifecycle and merge APIs)" "true"'));
+  assert.ok(workflow.includes('check_required_run "L4 browser, device and isolated preview matrix" "true"'));
+  assert.equal(workflow.includes('.name == "test-project"'), false);
+});
+
 test("Workbench Git write workflow shell syntax and merge readback stay inside the operation step", () => {
   const workflow = fs.readFileSync(path.resolve(__dirname, "../.github/workflows/workbench-github-write.yml"), "utf8");
   const newline = String.fromCharCode(10);
