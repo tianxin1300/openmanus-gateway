@@ -1134,7 +1134,7 @@ test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob res
   expect(result.csp).toContain("img-src data: blob:");
   expect(result.blockedExternalImage).toBe(true);
   expect(result.css.length).toBeGreaterThan(0);
-  expect(result.css.every(url => url.startsWith("blob:"))).toBe(true);
+  expect(result.css.every(url => url.startsWith("data:text/css;base64,"))).toBe(true);
   expect(result.cssLoaded).toBe(true);
   expect(requests).toEqual(requestsBeforeIframe);
   const previewFrameHosts = requestFrames.filter(item => item.frame === previewFrame).map(item => item.url.hostname);
