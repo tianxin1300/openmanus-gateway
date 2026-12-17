@@ -7,6 +7,23 @@ const path = require('node:path');
 const workerPromise = import('../integrations/my-github-mcp/worker.js').then(m => m.default);
 const secret = 'mcp-dispatch-test-secret';
 const requestId = 'mcp-test-req-0001';
+async function workflowContentResponse(url) {
+  const files = {
+    "controlled-workflow-dispatch-relay.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8'),
+    "workbench-github-write.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/workbench-github-write.yml'), 'utf8')
+  };
+  const filename = Object.keys(files).find(name => url.pathname.endsWith('/contents/.github/workflows/' + name));
+  if (!filename) return null;
+  const bytes = new TextEncoder().encode(files[filename]);
+  const prefix = new TextEncoder().encode('blob ' + bytes.length + String.fromCharCode(0));
+  const payload = new Uint8Array(prefix.length + bytes.length);
+  payload.set(prefix); payload.set(bytes, prefix.length);
+  const digest = new Uint8Array(await webcrypto.subtle.digest('SHA-1', payload));
+  const sha = Array.from(digest, value => value.toString(16).padStart(2, '0')).join('');
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return new Response(JSON.stringify({ encoding: 'base64', content: btoa(binary), sha }), { status: 200 });
+}
 const context = {
   aud: 'my-github-mcp',
   iat: Math.floor(Date.now() / 1000),
@@ -110,7 +127,9 @@ test('my-github-mcp update_file uses Installation Token and the original Relay, 
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
     const method = String(init.method || 'GET').toUpperCase();
-    calls.push({ path: url.pathname, method, authorization: new Headers(init.headers || {}).get('Authorization') });
+    const workflowResponse = await workflowContentResponse(url);
+    if (workflowResponse) return workflowResponse;
+    calls.push({ path: url.pathname, method, authorization: new Headers(init.headers || {}).get('Authorization'), body: init.body ? JSON.parse(init.body) : null });
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') {
       return new Response(null, { status: 204 });
     }
@@ -122,13 +141,16 @@ test('my-github-mcp update_file uses Installation Token and the original Relay, 
     if (url.pathname.endsWith('/actions/workflows/workbench-github-write.yml/runs')) {
       return new Response(JSON.stringify({ workflow_runs: [{ id: 11, display_title: 'Workbench Git write · ' + requestId, html_url: 'https://github.com/actions/runs/11', status: 'completed', conclusion: 'success', head_sha: 'c'.repeat(40) }] }), { status: 200 });
     }
+    if (url.pathname.endsWith('/actions/runs/11/jobs')) {
+      return new Response(JSON.stringify({ jobs: [{ id: 111, name: 'Execute one authorized Workbench Git operation', status: 'completed', conclusion: 'success', steps: [{ name: 'Validate request', status: 'completed', conclusion: 'success' }] }] }), { status: 200 });
+    }
     if (url.pathname.endsWith('/actions/runs/11/artifacts')) {
       return new Response(JSON.stringify({ artifacts: [{ id: 99, name: 'workbench-result-' + requestId, expired: false }] }), { status: 200 });
     }
     if (url.pathname.endsWith('/actions/artifacts/99/zip')) {
       const zip = storedZip({
         'workbench-result.json': JSON.stringify({ request_id: requestId, operation: 'update_file', branch: context.branch, commit_sha: 'd'.repeat(40), changed_paths: ['README.md'] }),
-        'workbench-run.log': 'validated task scope\\nRESULT_COMMIT_SHA=' + 'd'.repeat(40) + '\\n'
+        'workbench-run.log': 'validated task scope\\nRESULT_COMMIT_SHA=' + 'd'.repeat(40) + '\\nRESULT_REQUEST_ID=' + requestId + '\\n'
       });
       return new Response(zip, { status: 200, headers: { 'Content-Type': 'application/zip' } });
     }
@@ -142,7 +164,13 @@ test('my-github-mcp update_file uses Installation Token and the original Relay, 
     const payload = await response.json();
     assert.equal(payload.result.content[0].text, 'Update committed: ' + 'd'.repeat(40));
     assert.match(payload.result.content[1].text, /RESULT_COMMIT_SHA=/);
+    assert.match(payload.result.content[2].text, /"target_run_id":11/);
+    assert.match(payload.result.content[2].text, /"id":111/);
+    assert.match(payload.result.content[2].text, /"jobs_available":true/);
+    assert.match(payload.result.content[2].text, /"relay_jobs_available":false/);
     assert.equal(calls.filter(call => call.path.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && call.method === 'POST').length, 1);
+    const relayDispatch = calls.find(call => call.path.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && call.method === 'POST');
+    assert.equal(relayDispatch.body.inputs.request_id, requestId, 'Relay and target must share the signed request_id');
     assert.ok(calls.every(call => call.authorization === 'Bearer installation-token-a'));
     assert.equal(calls.some(call => call.path.includes('/contents/') && call.method === 'PUT'), false);
   } finally {
@@ -156,4 +184,99 @@ test('my-github-mcp source has no PAT binding dependency or direct Contents PUT 
   assert.match(source, /workbench-github-write\.yml/);
   assert.match(source, /X-Openmanus-Signature/);
   assert.match(source, /access_token/);
+});
+
+test('my-github-mcp get_file denies reads when the signed task Manifest has no allowed paths', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    calls.push({ url: String(input), method: init.method || 'GET' });
+    return new Response(JSON.stringify({ message: 'unexpected request' }), { status: 404 });
+  };
+  try {
+    const emptyScope = { ...context, operation: 'get_file', allowed_paths: [] };
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'get_file',
+      arguments: { repo: context.repo, path: 'README.md', branch: context.branch }
+    }, signedHeaders(emptyScope)), { MCP_DISPATCH_TOKEN: secret }, {});
+    const payload = await response.json();
+    assert.equal(payload.error.code, -32000);
+    assert.match(payload.error.message, /path_outside_task_manifest/);
+    assert.equal(calls.length, 0, 'denied read must not issue a GitHub API request');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test('my-github-mcp does not report Workbench write success when target job evidence is unavailable', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const pendingRequestId = requestId + '-missing-jobs';
+  const pendingContext = { ...context, request_id: pendingRequestId };
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = String(init.method || 'GET').toUpperCase();
+    const workflowResponse = await workflowContentResponse(url);
+    if (workflowResponse) return workflowResponse;
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') {
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/runs')) {
+      return new Response(JSON.stringify({ workflow_runs: [{ id: 20, display_title: 'Dispatch relay · ' + pendingRequestId, status: 'completed', conclusion: 'success' }] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/workflows/workbench-github-write.yml/runs')) {
+      return new Response(JSON.stringify({ workflow_runs: [{ id: 21, display_title: 'Workbench Git write · ' + pendingRequestId, status: 'completed', conclusion: 'success', head_sha: 'c'.repeat(40) }] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/runs/21/jobs')) {
+      return new Response(JSON.stringify({ message: 'forbidden' }), { status: 403 });
+    }
+    if (url.pathname.endsWith('/actions/runs/21/artifacts')) {
+      return new Response(JSON.stringify({ artifacts: [{ id: 101, name: 'workbench-result-' + pendingRequestId, expired: false }] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/artifacts/101/zip')) {
+      const zip = storedZip({
+        'workbench-result.json': JSON.stringify({ request_id: pendingRequestId, operation: 'update_file', branch: context.branch, commit_sha: 'e'.repeat(40), changed_paths: ['README.md'] }),
+        'workbench-run.log': 'RESULT_COMMIT_SHA=' + 'e'.repeat(40) + '\\nRESULT_REQUEST_ID=' + pendingRequestId + '\\n'
+      });
+      return new Response(zip, { status: 200, headers: { 'Content-Type': 'application/zip' } });
+    }
+    return new Response(JSON.stringify({ message: 'unexpected request' }), { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'update_file',
+      arguments: { repo: context.repo, path: 'README.md', branch: context.branch, content: 'new content', message: 'test update' }
+    }, signedHeaders(pendingContext)), { MCP_DISPATCH_TOKEN: secret }, {});
+    const payload = await response.json();
+    assert.match(payload.result.content[0].text, /^Update pending:/);
+    assert.match(payload.result.content[0].text, /target_jobs_missing_or_not_successful|jobs_lookup_failed_http_403/);
+    assert.doesNotMatch(payload.result.content[0].text, /^Update committed:/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+test('Workbench write workflows reject public PR-comment and direct human dispatch paths', () => {
+  const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
+  const write = fs.readFileSync(path.join(__dirname, '../.github/workflows/workbench-github-write.yml'), 'utf8');
+  assert.match(relay, /TRIGGER_ACTOR:\s*\$\{\{\s*github\.actor\s*\}\}/);
+  assert.match(relay, /EVENT_NAME.*workflow_dispatch/);
+  assert.match(relay, /Workbench writes cannot be dispatched through the public PR comment relay/);
+  assert.match(relay, /TRIGGER_ACTOR.*openmanus-gateway-app\[bot\]/);
+  assert.match(relay, /mcp-\[0-9a-f\]\{48\}/);
+  assert.match(write, /TRIGGER_ACTOR:\s*\$\{\{\s*github\.actor\s*\}\}/);
+  assert.match(write, /v\["TRIGGER_ACTOR"\] != "github-actions\[bot\]"/);
+  assert.match(write, /mcp-\[0-9a-f\]\{48\}/);
+  assert.match(relay, /"patch_file"/);
+  assert.match(relay, /"delete_branch"/);
+  assert.match(relay, /expected_branch_sha/);
+  assert.match(write, /PATCH_B64/);
+  assert.match(write, /git apply --check/);
+  assert.match(write, /diff_paths != \[\(path, path\)\]/);
+  assert.match(write, /"delete_branch"/);
+  assert.match(write, /ACTUAL_BRANCH/);
+  assert.match(write, /EXPECTED_BRANCH_SHA/);
+  const mcpWorker = fs.readFileSync(path.join(__dirname, '../integrations/my-github-mcp/worker.js'), 'utf8');
+  assert.match(mcpWorker, /workbench_expected_branch_sha_mismatch/);
 });

@@ -2,19 +2,6 @@ const API = "https://api.github.com";
 const API_VERSION = "2022-11-28";
 const RELAY_WORKFLOW = "controlled-workflow-dispatch-relay.yml";
 const RELAY_WORKFLOW_PATH = ".github/workflows/" + RELAY_WORKFLOW;
-const RELAY_REQUIRED_MARKERS = [
-  "workflow_dispatch:",
-  "target_workflow:",
-  "target_ref:",
-  "target_inputs:",
-  "issue_comment:",
-  "/dispatch",
-  "permissions:",
-  "actions: write",
-  "request_id:",
-  "workbench-github-write.yml",
-  "SKIP_DUPLICATE_REQUEST_ID"
-];
 const TARGET_WORKFLOW = "verify-project.yml";
 const INSTALLATION_TTL = 31536000;
 const STATE_TTL = 600;
@@ -525,11 +512,40 @@ async function saveSelection(env, user, request) {
 function relayWorkflowContractValid(encodedContent) {
   let source = "";
   try {
-    source = atob(String(encodedContent || "").replace(/\\s/g, ""));
+    source = atob(String(encodedContent || "").replace(/\s/g, ""));
   } catch {
     return false;
   }
-  return RELAY_REQUIRED_MARKERS.every(marker => source.includes(marker));
+  if (!source || source.length > 128000) return false;
+  source = source.replace(/\r\n/g, "\n").replace(/\\n/g, "\n");
+  const contract = [
+    /(?:^|\n)on:\s*\n\s+workflow_dispatch:\s*\n\s+inputs:/,
+    /(?:^|\n)\s+target_workflow:\s*\n/,
+    /(?:^|\n)\s+target_ref:\s*\n/,
+    /(?:^|\n)\s+target_inputs:\s*\n/,
+    /(?:^|\n)\s+issue_comment:\s*\n\s+types:\s*\[created\]/,
+    /github\.event\.issue\.number\s*==\s*77/,
+    /github\.event\.comment\.author_association/,
+    /startsWith\(github\.event\.comment\.body,\s*['"]\/dispatch\s+['"]\)/,
+    /(?:^|\n)permissions:\s*\n\s+actions:\s*write(?:\s|$)/,
+    /workbench-github-write\.yml/,
+    /SKIP_DUPLICATE_REQUEST_ID/,
+    /RELAY_ACTIONS_TOKEN:/,
+    /["']Authorization["']:\s*["']Bearer ["']\s*\+\s*token/,
+    /actions\/workflows\/.*\/dispatches/,
+    /method=["']POST["']/,
+    /TRIGGER_ACTOR:\s*\$\{\{\s*github\.actor\s*\}\}/,
+    /if lower == ["']workbench-github-write\.yml["']:\s*if os\.environ\["EVENT_NAME"\] != ["']workflow_dispatch["']/,
+    /os\.environ\.get\(["']TRIGGER_ACTOR["']\) != ["']openmanus-gateway-app\[bot\]["']/,
+    /mcp-\[0-9a-f\]\{48\}/,
+    /inputs\.get\(["']operation["']\) not in \{"create_branch",\s*"update_file",\s*"patch_file",\s*"delete_file",\s*"delete_branch",\s*"merge_branch",\s*"rollback"\}/,
+    /expected_branch_sha/,
+    /patch_file/,
+    /diff_paths != \[\(path, path\)\]/
+  ];
+  if (!contract.every(pattern => pattern.test(source))) return false;
+  if (/^\s+contents:\s*write\s*$/m.test(source)) return false;
+  return true;
 }
 async function dispatch(env, user, request) {
   let body;

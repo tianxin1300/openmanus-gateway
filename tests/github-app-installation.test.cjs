@@ -66,6 +66,21 @@ function githubMock({ repositories = repoRows, failInstall = false, oauthError =
         '  actions: write',
         '  workbench-github-write.yml',
         '  SKIP_DUPLICATE_REQUEST_ID',
+        'github.event.issue.number == 77',
+        'github.event.comment.author_association',
+        'RELAY_ACTIONS_TOKEN: ${{ github.token }}',
+        '"Authorization": "Bearer " + token',
+        'https://api.github.com/repos/{repo}/actions/workflows/{workflow}/dispatches',
+        'method="POST"',
+        'TRIGGER_ACTOR: ${{ github.actor }}',
+        'if lower == "workbench-github-write.yml":',
+        'if os.environ["EVENT_NAME"] != "workflow_dispatch":',
+        'if os.environ.get("TRIGGER_ACTOR") != "openmanus-gateway-app[bot]":',
+        'mcp-[0-9a-f]{48}',
+        'inputs.get("operation") not in {"create_branch", "update_file", "patch_file", "delete_file", "delete_branch", "merge_branch", "rollback"}',
+        'expected_branch_sha',
+        'patch_file',
+        'diff_paths != [(path, path)]',
         'if: startsWith(github.event.comment.body, \'/dispatch \')'
       ].join('\\n')).toString('base64')
     });

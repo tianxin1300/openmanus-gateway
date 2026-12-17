@@ -25,7 +25,7 @@ function loadFunction(name, deps = {}) {
   assert.ok(taskIdDeclaration, "production task ID validator exists");
   const pathOkDeclaration = /^const codePathOk = .*;$/m.exec(workerSource);
   assert.ok(pathOkDeclaration, "production path validator exists");
-  const helperNames = ["codeTaskId", "codeTaskMatches", "codeDeleteConfirmation", "codePathProtected", "codeTaskManifestNormalize"]
+  const helperNames = ["codeTaskId", "codeTaskMatches", "codeDeleteConfirmation", "codePathProtected", "codeTaskManifestNormalize", "codeMcpHash"]
     .filter(helper => helper !== name);
   const helpers = [taskIdDeclaration[0], pathOkDeclaration[0], ...helperNames.map(sourceFor)].join("\n");
   const reviewTaskId = "task-review-12345678";
@@ -38,7 +38,7 @@ function loadFunction(name, deps = {}) {
     };
   }
   const sandbox = {
-    URL, Request, Response, Date, console,
+    URL, Request, Response, Date, console, TextEncoder, TextDecoder, crypto: require("node:crypto").webcrypto,
     codeVerifyRef: value => typeof value === "string" && value ? value : null,
     codeTaskLoad: async (env, owner, repository, id) => {
       const record = env && env.KV ? await env.KV.get(branchKey, "json").catch(() => null) : null;
@@ -53,8 +53,20 @@ function loadFunction(name, deps = {}) {
     codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target),
     codeTaskCheckpointSnapshot: async () => null,
     codeDeliveryEvidenceNormalize: value => value,
+
     codeWorkbenchPolicyEvaluate: () => ({ ok: true }), workbenchPolicyDecision: () => ({ ok: true }),
-    ...scopedDeps
+    ...scopedDeps,
+    codeMcpCall: async (env, owner, repository, id, name, args, options = {}) => {
+      if (name !== "update_file" || typeof scopedDeps.codeUpdateFile !== "function") {
+        return { ok: false, status: 501, msg: "unexpected MCP test call" };
+      }
+      const saved = await scopedDeps.codeUpdateFile(env, repository, args.path, args.content, args.message, args.branch, options.expectedBlobSha);
+      return {
+        ok: !!saved.ok, status: saved.status || 200,
+        text: saved.ok ? "Update committed: " + headSha : String(saved.msg || "MCP update failed"),
+        request_id: "mcp-review-test-0001"
+      };
+    },
   };
   vm.runInNewContext(helpers + "\n" + sourceFor(name) + "\nglobalThis.subject = " + name + ";", sandbox, {
     filename: "worker-" + name + ".vm.js",
@@ -297,7 +309,7 @@ test("WB-REVIEW-02: saving refuses a branch that changed after the editor loaded
 
 test("WB-REVIEW-03: successful file save records actor, path and old/new SHA", async () => {
   let reads = 0;
-  const kv = makeKV({ [branchKey]: { branch, save_events: [] } });
+  const kv = makeKV({ [branchKey]: { branch, task_id: "task-review-save-0001", save_events: [] } });
   const save = loadFunction("codeWorkbenchBranchSaveFileUnlocked", {
     ...standardGuardDeps(),
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, task_id: "task-review-save-0001" }),
@@ -305,7 +317,7 @@ test("WB-REVIEW-03: successful file save records actor, path and old/new SHA", a
     codeWorkbenchBranchKey: () => branchKey,
     codeGetFile: async () => (++reads === 1
       ? { ok: true, exists: true, sha: baseSha }
-      : { ok: true, exists: true, sha: headSha }),
+      : { ok: true, exists: true, sha: headSha, content: "new edit" }),
     codeUpdateFile: async (_env, _repo, _path, _content, _message, targetBranch, sha) => {
       assert.equal(targetBranch, branch);
       assert.equal(sha, baseSha);
@@ -333,13 +345,13 @@ test("WB-REVIEW-03B: file save reports failure when operator audit persistence f
     codeWorkbenchBranchKey: () => branchKey,
     codeGetFile: async () => (++reads === 1
       ? { ok: true, exists: true, sha: baseSha }
-      : { ok: true, exists: true, sha: headSha }),
+      : { ok: true, exists: true, sha: headSha, content: "new edit" }),
     codeUpdateFile: async () => ({ ok: true, url: "https://github.com/owner/project/commit/example" })
   });
   const env = {
     GH_PAT: "token",
     KV: {
-      get: async () => ({ branch, save_events: [] }),
+      get: async () => ({ branch, task_id: "task-review-save-0001", save_events: [] }),
       put: async () => { throw new Error("audit unavailable"); }
     }
   };
@@ -1043,3 +1055,40 @@ test("WB-MERGE-10: retrying merged task-state persistence does not merge a secon
   assert.equal(h.calls.taskRecords.length, 1);
   assert.equal(h.kv.values.has(branchKey), false, 'recovery record is removed only after task state is saved');
 });
+
+test("MCP idempotency replays terminal results and never dispatches the same request twice", () => {
+  const replay = loadFunction("codeMcpClaimReplay");
+  const requestId = "mcp-review-idempotency-0001";
+  const completed = replay({
+    ok: true, duplicate: true,
+    runner: { request_id: requestId, status: "completed", text: "Update committed: " + "a".repeat(40) }
+  }, requestId);
+  assert.equal(completed.ok, true);
+  assert.equal(completed.status, 200);
+  assert.equal(completed.replayed, true);
+  assert.match(completed.text, /^Update committed:/);
+
+  const failed = replay({
+    ok: true, duplicate: true,
+    runner: { request_id: requestId, status: "failed", error: "relay failed" }
+  }, requestId);
+  assert.equal(failed.ok, false);
+  assert.equal(failed.status, 502);
+  assert.equal(failed.replayed, true);
+  assert.equal(failed.msg, "relay failed");
+
+  const running = replay({ ok: true, duplicate: true, dispatching: true }, requestId);
+  assert.equal(running.ok, true);
+  assert.equal(running.status, 202);
+  assert.equal(running.pending, true);
+  assert.equal(running.replayed, true);
+});
+
+test("MCP request ID arguments are canonical across object key ordering", () => {
+  const canonical = loadFunction("codeMcpCanonicalJson");
+  const first = { repo: "tianxin1300/openmanus-gateway", target_inputs: { request_id: "same", ref: "code/test" } };
+  const reordered = { target_inputs: { ref: "code/test", request_id: "same" }, repo: "tianxin1300/openmanus-gateway" };
+  assert.equal(canonical(first), canonical(reordered));
+  assert.notEqual(canonical(first), canonical({ ...first, repo: "another/repo" }));
+});
+
