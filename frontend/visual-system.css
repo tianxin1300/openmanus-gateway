@@ -2089,7 +2089,7 @@ a,.om-project-dot,.om-current-model{color:var(--om-text)!important}
 #wb-bar #wb-save,#wb-bar #wb-both{background:var(--om-btn-primary-bg)!important;border-color:var(--om-btn-primary-bg)!important;color:var(--om-ink)!important}
 #wb-bar #wb-save:hover,#wb-bar #wb-both:hover{background:var(--om-surface-hover)!important}
 #wb-bar #wb-close{min-width:36px;font-size:18px!important}
-#wb-chain{background:var(--om-surface)!important;border-bottom:1px solid #354052!important;padding:8px 12px!important;gap:7px!important}
+#wb-chain{background:var(--om-surface)!important;border-bottom:1px solid var(--om-border)!important;padding:8px 12px!important;gap:7px!important}
 #wb-chain .wb-chain-step{background:var(--om-surface-2)!important;border-color:var(--om-border-strong)!important;color:var(--om-muted)!important;border-radius:7px!important;padding:5px 9px!important}
 #wb-chain .wb-chain-step.ok{background:var(--om-surface-2)!important;border-color:var(--om-border-strong)!important;color:var(--om-text)!important}
 #wb-chain .wb-chain-step.bad{background:var(--om-surface-2)!important;border-color:var(--om-border-strong)!important;color:var(--om-text)!important}
@@ -2108,14 +2108,14 @@ a,.om-project-dot,.om-current-model{color:var(--om-text)!important}
 #wb-res{background:var(--om-surface)!important;color:var(--om-ink)!important}
 #wb-res h4{color:var(--om-ink)!important}
 #wb-res pre{color:var(--om-text)!important}
-#wb-term{border-top:1px solid #354052!important;background:var(--om-surface)!important;color:var(--om-text)!important}
+#wb-term{border-top:1px solid var(--om-border)!important;background:var(--om-surface)!important;color:var(--om-text)!important}
 #wb-runlogs{background:var(--om-surface)!important;color:var(--om-text)!important}
 #wb-runlogs>summary{background:var(--om-surface-2)!important;border-color:var(--om-border-strong)!important;color:var(--om-text)!important}
 #wb-runlogs .wb-logbox{background:var(--om-surface)!important;border-color:var(--om-border-strong)!important}
 #wb-runlogs .wb-logtitle{background:var(--om-surface-3)!important;color:var(--om-text)!important}
 #wb-runlogs .wb-logtitle a{color:var(--om-link)!important}
 #wb-runlogs pre{color:var(--om-text)!important}
-#wb-terminal{background:var(--om-surface)!important;color:var(--om-text)!important;border-top:1px solid #354052!important}
+#wb-terminal{background:var(--om-surface)!important;color:var(--om-text)!important;border-top:1px solid var(--om-border)!important}
 .wb-terminal-head{background:var(--om-surface-2)!important;color:var(--om-text)!important}
 .wb-terminal-hint{color:var(--om-muted)!important}
 .wb-touch-btn{background:var(--om-surface-3)!important;color:var(--om-text)!important;border-color:var(--om-border-strong)!important}
