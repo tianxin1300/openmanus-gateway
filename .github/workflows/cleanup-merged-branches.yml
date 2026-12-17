@@ -67,6 +67,7 @@ jobs:
               hasRunOwnershipEvidence,
               parseE2ERef,
               referencesOpenPullRequest,
+              isEligibleMergedPR,
               isIntegratedBranch
             } = require("./scripts/branch-cleanup-policy.cjs");
             const defaultBranch = context.payload.repository?.default_branch;
@@ -296,14 +297,14 @@ jobs:
                 pr.head.repo?.full_name === repository &&
                 pr.head.ref === name &&
                 pr.head.sha === sha &&
-                (
-                  Date.parse(pr.merged_at) <= cutoff ||
-                  (
-                    automaticPR &&
-                    pr.number === eventPayload.pull_request.number &&
-                    pr.head.sha === eventPayload.pull_request.head.sha
-                  )
-                )
+                isEligibleMergedPR({
+                  mergedAt: pr.merged_at,
+                  cutoff,
+                  prNumber: pr.number,
+                  prHeadSha: pr.head.sha,
+                  immediatePRNumber: automaticPR ? eventPayload.pull_request.number : null,
+                  immediateHeadSha: automaticPR ? eventPayload.pull_request.head.sha : null
+                })
               );
               if (mergedPR) {
                 candidates.push({
@@ -416,7 +417,14 @@ jobs:
                     pr.head.repo?.full_name !== repository ||
                     pr.head.ref !== item.name ||
                     pr.head.sha !== item.sha ||
-                    Date.parse(pr.merged_at) > cutoff
+                    !isEligibleMergedPR({
+                      mergedAt: pr.merged_at,
+                      cutoff,
+                      prNumber: pr.number,
+                      prHeadSha: pr.head.sha,
+                      immediatePRNumber: automaticPR ? eventPayload.pull_request.number : null,
+                      immediateHeadSha: automaticPR ? eventPayload.pull_request.head.sha : null
+                    })
                   ) {
                     skipped.push(`${item.name}: merged-PR ownership proof changed`);
                     continue;
@@ -466,6 +474,9 @@ jobs:
               }
             }
 
+            core.info(`Deletion result: deleted=${deleted.length}, skipped=${skipped.length}, failed=${failures.length}.`);
+            for (const name of deleted) core.info(`Deletion confirmed: ${name}`);
+            for (const reason of skipped) core.info(`Deletion skipped: ${reason}`);
             summary.addHeading("Deletion result", 2);
             summary.addTable([
               [{data:"Deleted",header:true},{data:"Skipped",header:true},{data:"Failed",header:true}],
