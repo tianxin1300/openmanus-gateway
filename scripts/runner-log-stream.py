@@ -52,10 +52,13 @@ def main():
     run_id = os.environ.get("GITHUB_RUN_ID", "")
     sha = os.environ.get("GITHUB_SHA", "")
     job_id = os.environ.get("GITHUB_JOB", "")
+    run_attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "1")
     workflow = os.environ.get("RUNNER_LOG_WORKFLOW", "")
     step = os.environ.get("RUNNER_LOG_STEP", "Workbench Runner")
     if not endpoint.startswith("https://") or not request_id or not repo or not run_id or not sha or not job_id or not workflow:
         raise RuntimeError("Runner log context is incomplete")
+    if not run_attempt.isdigit() or not 1 <= int(run_attempt) <= 1000:
+        raise RuntimeError("Runner attempt identity is invalid")
 
     offset = 0
     source_sequence = 0
@@ -94,6 +97,7 @@ def main():
                 "run_id": run_id,
                 "sha": sha,
                 "job_id": job_id,
+                "source_attempt": int(run_attempt),
                 "step": step,
                 "source_sequence": source_sequence,
                 "line": line[:8000]

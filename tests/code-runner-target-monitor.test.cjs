@@ -68,7 +68,7 @@ test("CodeRunnerDO persists monotonic log sequence and deduplicates Runner retri
   const base = {
     request_id: record.request_id, repo: record.repo, workflow: record.target_workflow,
     run_id: record.target_run_id, sha: record.head_sha, job_id: "verify",
-    step: "npm test", line: "real runner output"
+    source_attempt: 1, step: "npm test", line: "real runner output"
   };
   const first = await post(runner, "append-log", { ...base, source_sequence: 1 });
   assert.equal(first.ok, true);
@@ -84,11 +84,25 @@ test("CodeRunnerDO persists monotonic log sequence and deduplicates Runner retri
   assert.equal(second.ok, true);
   assert.equal(second.sequence, 2);
 
-  const events = await post(runner, "events", { after: 1 });
+  const rerun = await post(runner, "append-log", {
+    ...base, source_attempt: 2, source_sequence: 1, line: "first line from rerun attempt"
+  });
+  assert.equal(rerun.ok, true);
+  assert.equal(rerun.duplicate, false);
+  assert.equal(rerun.sequence, 3);
+  const rerunDuplicate = await post(runner, "append-log", {
+    ...base, source_attempt: 2, source_sequence: 1, line: "duplicate retry from rerun attempt"
+  });
+  assert.equal(rerunDuplicate.ok, true);
+  assert.equal(rerunDuplicate.duplicate, true);
+  assert.equal(rerunDuplicate.sequence, 3);
+
+  const events = await post(runner, "events", { after: 2 });
   assert.equal(events.ok, true);
-  assert.equal(events.sequence, 2);
-  assert.deepEqual(events.logs.map(item => item.sequence), [2]);
-  assert.equal(events.logs[0].line, "next runner line");
+  assert.equal(events.sequence, 3);
+  assert.deepEqual(events.logs.map(item => item.sequence), [3]);
+  assert.equal(events.logs[0].line, "first line from rerun attempt");
+  assert.equal(events.logs[0].source_attempt, 2);
 });
 
 test("CodeRunnerDO rejects Runner logs whose repo, workflow, run or SHA do not match the stored task", async () => {
@@ -97,7 +111,7 @@ test("CodeRunnerDO rejects Runner logs whose repo, workflow, run or SHA do not m
   const mismatch = await post(runner, "append-log", {
     request_id: record.request_id, repo: record.repo, workflow: record.target_workflow,
     run_id: record.target_run_id, sha: "c".repeat(40), job_id: "verify",
-    step: "npm test", source_sequence: 1, line: "forged"
+    source_attempt: 1, step: "npm test", source_sequence: 1, line: "forged"
   });
   assert.equal(mismatch.ok, false);
   assert.equal(mismatch.msg, "runner_log_identity_mismatch");

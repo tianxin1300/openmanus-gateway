@@ -93,5 +93,7 @@ test("Runner log uploader has valid Python syntax and does not depend on a long-
   assert.equal(compile.status, 0, compile.stderr || compile.stdout);
   const source = fs.readFileSync(script, "utf8");
   assert.match(source, /ACTIONS_ID_TOKEN_REQUEST_TOKEN/);
+  assert.match(source, /GITHUB_RUN_ATTEMPT/);
+  assert.match(source, /source_attempt/);
   assert.doesNotMatch(source, /GH_PAT|GITHUB_TOKEN/);
 });

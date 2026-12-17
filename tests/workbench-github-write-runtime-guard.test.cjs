@@ -6,6 +6,8 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
 const root = path.resolve(__dirname, "..");
+// These tests execute the shared validator process directly. They are not evidence
+// that GitHub Actions has executed the target Job; that remains a separate gate.
 const validator = path.join(root, "scripts", "workbench-github-write-validate.py");
 const relay = fs.readFileSync(path.join(root, ".github", "workflows", "controlled-workflow-dispatch-relay.yml"), "utf8");
 
@@ -45,7 +47,7 @@ function execute(operation, overrides = {}) {
   });
 }
 
-test("target workflow validator is the exact shared runtime script", () => {
+test("target workflow invokes the shared validator after the trusted main checkout", () => {
   const workflow = fs.readFileSync(path.join(root, ".github", "workflows", "workbench-github-write.yml"), "utf8");
   assert.match(workflow, /python3 scripts\/workbench-github-write-validate\.py/);
   assert.ok(workflow.indexOf("Checkout trusted repository scripts") >= 0);
@@ -53,19 +55,19 @@ test("target workflow validator is the exact shared runtime script", () => {
   assert.doesNotMatch(workflow, /python3 - <<'PY'/);
 });
 
-test("target Job runtime rejects merge_branch before any Git write", () => {
+test("shared validator rejects merge_branch before any Git write", () => {
   const result = execute("merge_branch");
   assert.notEqual(result.status, 0);
   assert.match(result.stderr + result.stdout, /Direct main mutation via merge_branch\/rollback is forbidden/);
 });
 
-test("target Job runtime rejects rollback before any Git write", () => {
+test("shared validator rejects rollback before any Git write", () => {
   const result = execute("rollback");
   assert.notEqual(result.status, 0);
   assert.match(result.stderr + result.stdout, /Direct main mutation via merge_branch\/rollback is forbidden/);
 });
 
-test("target Job accepts a bounded patch_file request with the Gateway Actions bot identity", () => {
+test("shared validator accepts a bounded patch_file request with the Gateway Actions bot identity", () => {
   const result = execute("patch_file");
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.match(result.stdout, /Workbench request passed repository, branch, task-path, and SHA validation/);

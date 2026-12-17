@@ -16577,15 +16577,20 @@ export class CodeRunnerDO {
             String(current.head_sha || "") !== String(body.sha || "")) return { ok: false, msg: "runner_log_identity_mismatch" };
         const jobId = String(body.job_id || "").slice(0, 160);
         const sourceSequence = Number(body.source_sequence);
+        const sourceAttempt = Number(body.source_attempt || 1);
         const line = String(body.line || "").slice(0, 8000);
-        if (!jobId || !Number.isSafeInteger(sourceSequence) || sourceSequence < 1 || !line) return { ok: false, msg: "runner_log_entry_invalid" };
+        if (!jobId || !Number.isSafeInteger(sourceSequence) || sourceSequence < 1 ||
+            !Number.isSafeInteger(sourceAttempt) || sourceAttempt < 1 || sourceAttempt > 1000 || !line) {
+          return { ok: false, msg: "runner_log_entry_invalid" };
+        }
         const sources = await txn.get("log_sources") || {};
-        const sourceKey = String(body.run_id) + ":" + jobId;
+        const sourceKey = String(body.run_id) + ":" + jobId + ":" + sourceAttempt;
         if (sourceSequence <= Number(sources[sourceKey] || 0)) return { ok: true, duplicate: true, sequence: Number(await txn.get("log_sequence") || 0) };
         const sequence = Number(await txn.get("log_sequence") || 0) + 1;
         const entry = {
           sequence, request_id: body.request_id, repo: body.repo, workflow: body.workflow,
           run_id: String(body.run_id), sha: String(body.sha), job_id: jobId,
+          source_attempt: sourceAttempt,
           step: String(body.step || "").slice(0, 200), line, at: new Date().toISOString()
         };
         const logs = await txn.get("logs") || [];
