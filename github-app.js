@@ -10,7 +10,10 @@ const RELAY_REQUIRED_MARKERS = [
   "issue_comment:",
   "/dispatch",
   "permissions:",
-  "actions: write"
+  "actions: write",
+  "request_id:",
+  "workbench-github-write.yml",
+  "SKIP_DUPLICATE_REQUEST_ID"
 ];
 const TARGET_WORKFLOW = "verify-project.yml";
 const INSTALLATION_TTL = 31536000;
@@ -441,13 +444,17 @@ async function status(env, user) {
         const relayPath = "/repos/" + relayRepo.full_name + "/actions/workflows/" + RELAY_WORKFLOW;
         const relayContentPath = "/repos/" + relayRepo.full_name + "/contents/" + RELAY_WORKFLOW_PATH +
           "?ref=" + encodeURIComponent(relayRepo.default_branch || "main");
-        const [relayWorkflow, relayContent] = await Promise.all([
+        const [relayWorkflow, relayContent, writeWorkflow] = await Promise.all([
           githubRequest(relayPath, live.token),
-          githubRequest(relayContentPath, live.token)
+          githubRequest(relayContentPath, live.token),
+          githubRequest("/repos/" + relayRepo.full_name + "/actions/workflows/workbench-github-write.yml", live.token)
         ]);
+        const writeWorkflowAvailable = writeWorkflow.data.state === "active" &&
+          writeWorkflow.data.path === ".github/workflows/workbench-github-write.yml";
         relayAvailable = relayWorkflow.data.state === "active" &&
           relayWorkflow.data.path === RELAY_WORKFLOW_PATH &&
-          relayWorkflowContractValid(relayContent.data.content);
+          relayWorkflowContractValid(relayContent.data.content) &&
+          writeWorkflowAvailable;
       } catch {
         relayAvailable = false;
       }
