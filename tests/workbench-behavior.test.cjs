@@ -444,7 +444,8 @@ test("WB-REVIEW-05: rejecting a newly added file deletes only the staged file", 
   const result = await reject({ KV: makeKV() }, user, { repo, branch, path: "src/new.js", confirm_delete: true });
   assert.equal(result.ok, true);
   assert.equal(deleted.length, 1);
-  assert.equal(deleted[0].method, "DELETE");
+  assert.equal(deleted[0].options.method, "DELETE");
+  assert.match(deleted[0].url, /\/src\/new\.js$/);
 });
 
 test("WB-REVIEW-06: rejecting an unsafe path stops before reading or writing GitHub files", async () => {
