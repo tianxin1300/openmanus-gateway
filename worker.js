@@ -4913,7 +4913,24 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     searchCitations = audit.citations;
   }
   if (!good.length) return { ok: false, reply: "❌ 这次没能生成可用的修改：" + (res.errs.map((e) => e.msg).join("；") || "模型没有给出修改块") + "。" + (searchCitations ? "\\n\\n搜索来源：\\n" + searchCitations : "") + "换个说法再试一次。" };
-  const final = codeApply(files, good), summary = req.replace(/\s+/g, " ").slice(0, 60);
+  let final = codeApply(files, good);
+  const changedPaths = new Set(final.done.map(item => String(item.path || "")).filter(path =>
+    String(files[path] == null ? "" : files[path]) !== String(final.out[path] == null ? "" : final.out[path])));
+  if (!changedPaths.size) {
+    try {
+      const saved = await codeTaskRecord(env, user, scopeRepo, taskId, {
+        status: "completed", stage: "no_changes",
+        event: { type: "no_changes", paths: final.done.map(item => String(item.path || "")) }
+      });
+      if (!saved) throw new Error("no-change task result was not persisted");
+    } catch {
+      return { ok: false, status: 503, task_id: taskId, reply: "❌ 没有变更的结果无法持久化；未创建临时分支。" };
+    }
+    return { ok: true, no_changes: true, task_id: taskId, reply: "本次输出与仓库当前文件一致，没有实际改动；未创建临时分支或待审核内容。" };
+  }
+  good = good.filter(item => changedPaths.has(String(item.path || "")));
+  final = codeApply(files, good);
+  const summary = req.replace(/\\s+/g, " ").slice(0, 60);
   const manifestPaths = new Set(taskManifest.allowed_paths);
   if (final.done.some(item => !manifestPaths.has(String(item.path || "")))) {
     await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "manifest_path_violation", event: { type: "manifest_path_violation", paths: final.done.map(item => item.path).filter(path => !manifestPaths.has(String(path || ""))) } }).catch(() => null);

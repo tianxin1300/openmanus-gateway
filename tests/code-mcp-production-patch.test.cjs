@@ -72,6 +72,19 @@ test("unified patch preserves multiple separated hunks from the earlier patch bu
   }
 });
 
+test("codeProject skips unchanged file outputs before creating a temporary branch", () => {
+  const source = fs.readFileSync(path.resolve(__dirname, "../worker.js"), "utf8");
+  const start = source.indexOf("async function codeProject(");
+  const end = source.indexOf("\\nasync function codeConfirm(", start);
+  assert.ok(start >= 0 && end > start);
+  const caller = source.slice(start, end);
+  const noOp = caller.indexOf("const changedPaths = new Set(");
+  const branchCreate = caller.indexOf("codeCreateTempBranch(");
+  assert.ok(noOp >= 0 && branchCreate > noOp, "unchanged outputs must be filtered before a temp branch is created");
+  assert.ok(caller.includes("no_changes: true"));
+  assert.ok(caller.includes('stage: "no_changes"'));
+});
+
 test("unified patch supports UTF-8 content plus insertion and deletion", () => {
   const makePatch = loadPatchBuilder();
   const before = "标题\n保留这一行\n删除这行\n结尾\n";
