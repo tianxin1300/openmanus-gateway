@@ -13457,6 +13457,17 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     : null;
   const workbenchOperation = workbenchInputs ? String(workbenchInputs.operation || "") : "";
   const requestId = /^mcp-[0-9a-f]{48}$/.test(String(options.requestId || "")) ? String(options.requestId) : await codeMcpRequestId(principal, taskId, name, args);
+  if (name === "dispatch_workflow") {
+    if (!env.KV) return { ok: false, status: 503, msg: "Runner request correlation storage is unavailable; dispatch refused." };
+    try {
+      await env.KV.put("code:mcp-runner:" + requestId, JSON.stringify({
+        owner_user: principal, repo: scope, task_id: taskId,
+        target_workflow: String(args.target_workflow || ""), created_at: new Date().toISOString()
+      }), { expirationTtl: 2592000 });
+    } catch {
+      return { ok: false, status: 503, msg: "Runner request correlation could not be persisted; dispatch refused." };
+    }
+  }
   const savedMcpRequest = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
   const reconcileSaved = options.reconcile === true && !!savedMcpRequest &&
     savedMcpRequest.request_id === requestId && savedMcpRequest.task_id === taskId && savedMcpRequest.repo === scope &&
@@ -13698,6 +13709,53 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     if (!monitorTarget) await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
   }
   return { ok: true, status: 200, request_id: requestId, text, result: rpc.result, expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha };
+}
+
+let codeRunnerOidcJwksCache = null;
+let codeRunnerOidcJwksExpiresAt = 0;
+function codeRunnerOidcBytes(value) {
+  const text = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(text + "=".repeat((4 - text.length % 4) % 4));
+  return Uint8Array.from(binary, char => char.charCodeAt(0));
+}
+function codeRunnerOidcJson(value) {
+  return JSON.parse(new TextDecoder().decode(codeRunnerOidcBytes(value)));
+}
+async function codeRunnerOidcClaims(request) {
+  const authorization = request.headers.get("Authorization") || "";
+  const token = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+  const parts = token.split(".");
+  if (parts.length !== 3 || !token) return null;
+  let header, claims;
+  try { header = codeRunnerOidcJson(parts[0]); claims = codeRunnerOidcJson(parts[1]); } catch { return null; }
+  const now = Math.floor(Date.now() / 1000);
+  const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+  if (header.alg !== "RS256" || !header.kid ||
+      claims.iss !== "https://token.actions.githubusercontent.com" ||
+      !audiences.includes("openmanus-runner-log-v1") ||
+      !Number.isFinite(claims.exp) || claims.exp <= now ||
+      !Number.isFinite(claims.iat) || claims.iat > now + 30 || now - claims.iat > 600 ||
+      (Number.isFinite(claims.nbf) && claims.nbf > now + 30)) return null;
+  try {
+    if (!codeRunnerOidcJwksCache || Date.now() >= codeRunnerOidcJwksExpiresAt) {
+      const response = await fetch("https://token.actions.githubusercontent.com/.well-known/jwks", { redirect: "error" });
+      if (!response.ok) return null;
+      codeRunnerOidcJwksCache = await response.json();
+      codeRunnerOidcJwksExpiresAt = Date.now() + 300000;
+    }
+    const jwk = (codeRunnerOidcJwksCache.keys || []).find(item => item.kid === header.kid && item.kty === "RSA");
+    if (!jwk) return null;
+    const key = await crypto.subtle.importKey("jwk", jwk, {
+      name: "RSASSA-PKCS1-v1_5", hash: "SHA-256"
+    }, false, ["verify"]);
+    const valid = await crypto.subtle.verify(
+      "RSASSA-PKCS1-v1_5", key, codeRunnerOidcBytes(parts[2]),
+      new TextEncoder().encode(parts[0] + "." + parts[1])
+    );
+    return valid ? claims : null;
+  } catch {
+    return null;
+  }
 }
 
 async function handle(request, env, ctx) {
@@ -15202,6 +15260,119 @@ async function handle(request, env, ctx) {
       return json(r, r.ok ? 200 : (r.status || 400));
     }
 
+    if (path === "/api/code/runner/logs" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const requestId = String(body.request_id || "");
+      const repo = String(body.repo || "").trim().toLowerCase();
+      const workflow = String(body.workflow || "");
+      const runId = String(body.run_id || "");
+      const sha = String(body.sha || "");
+      if (!/^mcp-[0-9a-f]{48}$/.test(requestId) || !env.KV) return json({ ok: false, msg: "runner_request_invalid" }, 400);
+      const claims = await codeRunnerOidcClaims(request);
+      if (!claims) return json({ ok: false, msg: "runner_oidc_invalid" }, 401);
+      if (workflow !== "workbench-github-write.yml" || !repo || !runId || !/^[0-9a-f]{40}$/.test(sha) ||
+          claims.repository !== repo || claims.ref !== "refs/heads/main" ||
+          claims.workflow_ref !== repo + "/.github/workflows/" + workflow + "@refs/heads/main" ||
+          String(claims.run_id || "") !== runId || String(claims.sha || "") !== sha) {
+        return json({ ok: false, msg: "runner_oidc_scope_mismatch" }, 403);
+      }
+      let index;
+      try { index = await env.KV.get("code:mcp-runner:" + requestId, "json"); }
+      catch { return json({ ok: false, msg: "runner_request_index_unavailable" }, 503); }
+      if (!index || index.repo !== repo || index.target_workflow !== workflow || !index.owner_user || !index.task_id) {
+        return json({ ok: false, msg: "runner_request_not_found" }, 404);
+      }
+      const state = await codeRunnerCall(env, index.owner_user, requestId, "state", {}).catch(() => null);
+      const runner = state && state.runner;
+      if (!runner || runner.owner_user !== index.owner_user || runner.repo !== repo ||
+          runner.task_id !== index.task_id || runner.target_workflow !== workflow ||
+          (runner.target_run_id && String(runner.target_run_id) !== runId) ||
+          (runner.head_sha && String(runner.head_sha) !== sha)) {
+        return json({ ok: false, msg: "runner_task_binding_mismatch" }, 403);
+      }
+      if (!runner.target_run_id) {
+        const bound = await codeRunnerCall(env, index.owner_user, requestId, "update", {
+          ...runner, target_run_id: runId, run_id: runId, head_sha: sha,
+          target_run_pending: false, status: "running"
+        }).catch(() => null);
+        if (!bound || bound.ok !== true) return json({ ok: false, msg: "runner_target_binding_failed" }, 503);
+      }
+      const safeLine = codeVerifyRedact(String(body.line || ""));
+      const appended = await codeRunnerCall(env, index.owner_user, requestId, "append-log", {
+        ...body, request_id: requestId, repo, workflow, run_id: runId, sha, line: safeLine
+      }).catch(() => null);
+      if (!appended || appended.ok !== true) return json({ ok: false, msg: appended && appended.msg || "runner_log_persist_failed" }, 503);
+      return json({ ok: true, sequence: appended.sequence, duplicate: !!appended.duplicate }, 202);
+    }
+    if (path === "/api/code/runner/events" && request.method === "GET") {
+      const user = await userFromReq(request, env, url, "");
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const repo = String(url.searchParams.get("repo") || "").trim().toLowerCase();
+      const taskId = codeTaskId(url.searchParams.get("task_id"));
+      const requestId = String(url.searchParams.get("request_id") || "");
+      if (!repo || !taskId || !/^mcp-[0-9a-f]{48}$/.test(requestId)) return json({ ok: false, msg: "runner_event_scope_invalid" }, 400);
+      const access = await codeRepoReadAccess(env, user, repo);
+      if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
+      const initial = await codeRunnerCall(env, user, requestId, "state", {}).catch(() => null);
+      const runner = initial && initial.runner;
+      if (!runner || runner.owner_user !== user || runner.repo !== repo || runner.task_id !== taskId || runner.request_id !== requestId) {
+        return json({ ok: false, msg: "runner_event_task_not_found" }, 404);
+      }
+      const headerCursor = Number(request.headers.get("Last-Event-ID") || 0);
+      const queryCursor = Number(url.searchParams.get("after") || 0);
+      let cursor = Math.max(0, Number.isFinite(headerCursor) ? headerCursor : 0, Number.isFinite(queryCursor) ? queryCursor : 0);
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          const send = (event, data, id) => {
+            const idLine = Number.isSafeInteger(id) && id > 0 ? "id: " + id + "\n" : "";
+            controller.enqueue(encoder.encode(idLine + "event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n"));
+          };
+          (async () => {
+            let lastStatus = "";
+            for (let attempt = 0; attempt < 15; attempt++) {
+              if (request.signal && request.signal.aborted) break;
+              const snapshot = await codeRunnerCall(env, user, requestId, "events", { after: cursor }).catch(() => null);
+              if (!snapshot || snapshot.ok !== true) {
+                send("error", { message: "runner_event_read_failed" });
+                break;
+              }
+              for (const entry of snapshot.logs || []) {
+                if (Number(entry.sequence || 0) <= cursor) continue;
+                cursor = Number(entry.sequence);
+                send("log", entry, cursor);
+              }
+              const current = snapshot.runner || {};
+              const status = JSON.stringify({
+                status: current.status || "queued", conclusion: current.conclusion || null,
+                relay_run_id: current.relay_run_id || "", relay_run_url: current.relay_run_url || "",
+                target_run_id: current.target_run_id || "", target_run_url: current.target_run_url || "",
+                head_sha: current.head_sha || "", jobs: current.jobs || [], artifacts: current.artifacts || [],
+                log_sequence: snapshot.sequence || cursor
+              });
+              if (status !== lastStatus) { lastStatus = status; send("status", JSON.parse(status)); }
+              if (["completed", "failed", "cancelled"].includes(String(current.status || "").toLowerCase())) {
+                send("done", JSON.parse(status));
+                break;
+              }
+              if (attempt < 14) {
+                controller.enqueue(encoder.encode(": keepalive\n\n"));
+                await new Promise(resolve => setTimeout(resolve, 1000));
+              }
+            }
+            controller.close();
+          })().catch(() => { try { controller.close(); } catch {} });
+        }
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          ...CORS, "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-store, no-transform", "Connection": "keep-alive",
+          "X-Accel-Buffering": "no"
+        }
+      });
+    }
     if (path === "/api/code/mcp/status" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
