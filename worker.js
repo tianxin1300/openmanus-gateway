@@ -12738,15 +12738,6 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     }
   }
   const requestId = await codeMcpRequestId(principal, taskId, name, args);
-  if (name !== "get_file") {
-    const claim = await codeRunnerCall(env, principal, requestId, "mcp-claim", {
-      kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, ref: branch, tool: name
-    }).catch(() => null);
-    if (!claim || claim.ok !== true) return { ok: false, status: 503, msg: claim && claim.msg || "MCP 幂等 Durable Object 不可用，拒绝无锁 dispatch。" };
-    if (claim.duplicate && claim.dispatching) {
-      return { ok: true, status: 202, pending: true, request_id: requestId, text: "MCP request_id 已有同一请求正在派发；等待同一请求收敛，不创建第二次 dispatch。" };
-    }
-  }
   let expectedHeadSha = "", expectedBlobSha = "";
   if (name === "update_file") {
     const branchPath = "/repos/" + scope + "/git/ref/heads/" + branch.split("/").map(encodeURIComponent).join("/");
@@ -12777,6 +12768,15 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     internal_workbench: options.internalWorkbench === true
   };
   if (!context.installation_id) return { ok: false, status: 503, msg: "当前用户 Installation ID 不可用，已拒绝 MCP 转发。" };
+  if (name !== "get_file") {
+    const claim = await codeRunnerCall(env, principal, requestId, "mcp-claim", {
+      kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, ref: branch, tool: name
+    }).catch(() => null);
+    if (!claim || claim.ok !== true) return { ok: false, status: 503, msg: claim && claim.msg || "MCP 幂等 Durable Object 不可用，拒绝无锁 dispatch。" };
+    if (claim.duplicate && claim.dispatching) {
+      return { ok: true, status: 202, pending: true, request_id: requestId, text: "MCP request_id 已有同一请求正在派发；等待同一请求收敛，不创建第二次 dispatch。" };
+    }
+  }
   const payload = codeMcpB64url(new TextEncoder().encode(JSON.stringify(context)));
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.MCP_DISPATCH_TOKEN), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const signature = codeMcpB64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload))));
@@ -12795,6 +12795,10 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       body: JSON.stringify({ jsonrpc: "2.0", id: requestId, method: "tools/call", params: { name, arguments: args } })
     });
   } catch {
+    if (name !== "get_file") {
+      await codeRunnerCall(env, principal, requestId, "update", { kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, tool: name, status: "failed", error: "mcp_transport_failed" }).catch(() => null);
+      await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
+    }
     return { ok: false, status: 502, msg: "独立 MCP 服务不可达或签名转发失败；没有报告执行成功。" };
   }
   const rpc = await response.json().catch(() => null);
