@@ -113,7 +113,7 @@ function workbenchSourceContractValid(source, validator, runnerScript) {
   ];
   const checkoutIndex = String(source || "").indexOf("Checkout trusted validator source");
   const validationIndex = String(source || "").indexOf("Validate request and task scope");
-  const writeIndex = String(source || "").indexOf("\\n  write:");
+  const writeIndex = String(source || "").indexOf("\n  write:");
   return workflowChecks.every(pattern => pattern.test(source)) &&
     validatorChecks.every(pattern => pattern.test(String(validator || ""))) &&
     runnerChecks.every(pattern => pattern.test(String(runnerScript || ""))) &&
