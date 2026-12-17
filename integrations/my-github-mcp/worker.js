@@ -125,10 +125,12 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
     target_workflow: targetWorkflow,
     target_ref: targetRef,
     request_id: context.request_id,
+    run_id: relayRun?.id || null,
+    run_url: relayRun?.html_url || null,
     relay_run_id: relayRun?.id || null,
     relay_run_url: relayRun?.html_url || null,
-    run_id: targetRun?.id || null,
-    run_url: targetRun?.html_url || null,
+    target_run_id: targetRun?.id || null,
+    target_run_url: targetRun?.html_url || null,
     status: targetRun?.status || relayRun?.status || "running",
     conclusion: targetRun?.conclusion || null,
     head_sha: targetRun?.head_sha || null
@@ -149,7 +151,7 @@ async function callTool(name, args, context) {
     const path = "/repos/" + REPO + "/contents/" + args.path.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
     const result = await gh(path, token);
     if (!result.response.ok || result.data?.encoding !== "base64") throw new Error("github_read_failed_http_" + result.response.status);
-    const bytes = decode64url(btoa(atob(result.data.content.replace(/\s/g, ""))));
+    const bytes = Uint8Array.from(atob(result.data.content.replace(/\s/g, "")), c => c.charCodeAt(0));
     return { content: [{ type: "text", text: new TextDecoder().decode(bytes) }] };
   }
   if (name === "update_file") {
@@ -175,7 +177,10 @@ async function callTool(name, args, context) {
       allowed_paths_json: JSON.stringify(context.allowed_paths)
     };
     const result = await dispatchThroughRelay(context, "workbench-github-write.yml", "main", targetInputs);
-    return { content: [{ type: "text", text: JSON.stringify({ accepted: result.accepted, request_id: result.request_id, relay_run_id: result.relay_run_id, run_id: result.run_id, run_url: result.run_url, status: result.status, conclusion: result.conclusion, commit_sha: result.head_sha }) }] };
+    if (result.status === "completed" && result.conclusion === "success" && result.commit_sha) {
+      return { content: [{ type: "text", text: "Update committed: " + result.commit_sha }] };
+    }
+    return { content: [{ type: "text", text: "Update pending: " + result.request_id + " (Relay Run " + String(result.run_id || "pending") + "; target Run " + String(result.target_run_id || "pending") + ")" }] };
   }
   throw new Error("tool_not_allowlisted");
 }
