@@ -13,7 +13,7 @@ test("Gateway Workbench reject-file deletion uses the protected delete_file Rela
   const body = worker.slice(start, end);
   assert.match(body, /operation: "delete_file"/);
   const mcpCallStart = worker.indexOf("async function codeMcpCall(");
-  const mcpCallEnd = worker.indexOf("\\nasync function handle(", mcpCallStart);
+  const mcpCallEnd = worker.indexOf("\nasync function handle(", mcpCallStart);
   const mcpCall = worker.slice(mcpCallStart, mcpCallEnd);
   assert.match(mcpCall, /workbenchOperation === "delete_file"/);
   assert.match(mcpCall, /reconcileSaved/);
