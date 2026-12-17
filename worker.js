@@ -636,6 +636,7 @@ async function codeDeleteBranch(env, repo, branch) {
 async function codeMergeTempBranch(env, repo, branch, base, message, expectedBaseSha, expectedHeadSha) {
   if (!/^code\/[A-Za-z0-9._\/-]+$/.test(String(branch || ""))) return { ok: false, msg: "临时分支名不合法" };
   const safeBase = codeVerifyRef(base);
+  if (safeBase === "main") return { ok: false, status: 403, direct_main_write_denied: true, msg: "Workbench 禁止通过 Git Data API 直接写入 main；必须创建 PR 并等待仓库所有者批准。" };
   if (!safeBase || !/^[0-9a-f]{40}$/i.test(String(expectedBaseSha || "")) || !/^[0-9a-f]{40}$/i.test(String(expectedHeadSha || ""))) {
     return { ok: false, msg: "目标分支或预期 base/head SHA 不合法，拒绝无基线合并" };
   }
@@ -1678,6 +1679,7 @@ async function codeRollbackUnlocked(env, user, body) {
   if (!item || !item.previous_sha) return { ok: false, msg: "没有可回滚的上一版本" };
   const targetRepo = String(item.repo || "").trim().toLowerCase(), base = codeVerifyRef(item.baseBranch || "main");
   if (!targetRepo || targetRepo !== String(repo).trim().toLowerCase() || !codeRepoOk(env, targetRepo) || !base) return { ok: false, msg: "回滚目标不合法" };
+  if (base === "main") return { ok: false, status: 403, direct_main_write_denied: true, msg: "Workbench 禁止通过 Git Data API 直接回滚 main；必须创建 PR 并等待仓库所有者批准。" };
   const guard = codePushGuard(env, user, targetRepo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
 
   // 回滚不移动/重写历史指针：用目标旧版本的 tree 创建一个以当前 HEAD 为父提交的新 commit。
