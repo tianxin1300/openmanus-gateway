@@ -162,8 +162,9 @@ jobs:
                   patch_text = base64.b64decode(v["PATCH_B64"], validate=True).decode("utf-8")
               except Exception:
                   raise SystemExit("patch_b64 must encode a UTF-8 unified diff")
-              if f"--- a/{path}" not in patch_text or f"+++ b/{path}" not in patch_text:
-                  raise SystemExit("patch_file diff must target exactly the allowed path")
+              diff_paths = re.findall(r"^diff --git a/(.+) b/(.+)$", patch_text, re.M)
+              if diff_paths != [(path, path)] or f"--- a/{path}" not in patch_text or f"+++ b/{path}" not in patch_text:
+                  raise SystemExit("patch_file diff must target exactly one allowed path")
           if v["OPERATION"] == "delete_branch" and not re.fullmatch(r"[0-9a-f]{40}", v["EXPECTED_HEAD_SHA"]):
               raise SystemExit("delete_branch requires expected_head_sha")
           if v["OPERATION"] == "merge_branch" and not re.fullmatch(r"[0-9a-f]{40}", v["EXPECTED_BRANCH_SHA"]):
