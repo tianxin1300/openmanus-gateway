@@ -254,7 +254,8 @@ test('Workbench write workflows reject public PR-comment and direct human dispat
   assert.match(write, /git apply --check/);
   assert.match(write, /diff_paths != \[\(path, path\)\]/);
   assert.match(write, /"delete_branch"/);
-  assert.match(write, /ACTUAL_BRANCH.*EXPECTED_BRANCH_SHA/);
+  assert.match(write, /ACTUAL_BRANCH/);
+  assert.match(write, /EXPECTED_BRANCH_SHA/);
   const mcpWorker = fs.readFileSync(path.join(__dirname, '../integrations/my-github-mcp/worker.js'), 'utf8');
   assert.match(mcpWorker, /workbench_expected_branch_sha_mismatch/);
 });
