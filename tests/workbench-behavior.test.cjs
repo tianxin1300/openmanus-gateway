@@ -457,32 +457,33 @@ test("WB-REVIEW-07: failure to delete a rejected new file is reported and is not
 
 function mergeHarness(options = {}) {
   const record = options.record || {
-    task_id: "task-12345678", branch, baseBranch: "workbench-candidate", baseCommit: baseSha, project: "project", preview_url: ""
+    task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha, project: "project", preview_url: ""
   };
   if (!record.task_id && options.taskRecord !== null) record.task_id = "task-12345678";
-  const baseBranch = record.baseBranch || "workbench-candidate";
+  const baseBranch = record.baseBranch || "main";
   const suppliedTaskRecord = options.taskRecord;
   const suppliedManifest = suppliedTaskRecord ? suppliedTaskRecord.task_manifest : {
-    version: 1, objective: "merge test", base_ref: "workbench-candidate",
+    version: 1, objective: "merge test", base_ref: baseBranch,
     allowed_paths: ["src/app.js", "src/keep.js", "src/reject.js", "src/old.js", "src/new.js", "src/injected.js", "src/escape.js", "src/allowed.js"],
     expected_outputs: ["only task-owned files"], exit_checks: ["all changed paths remain in scope"]
   };
   const defaultTaskRecord = {
     owner_user: user, repo, task_id: record.task_id || "task-12345678", task_manifest: suppliedManifest,
-    checkpoint: { version: 1, branch: record.branch || branch, base_ref: "workbench-candidate", base_sha: baseSha,
+    checkpoint: { version: 1, branch: record.branch || branch, base_ref: baseBranch, base_sha: baseSha,
       files: Object.fromEntries((suppliedManifest && suppliedManifest.allowed_paths || []).map(file => [file, { base_blob_sha: baseSha }])) },
     ...(suppliedTaskRecord || {})
   };
   const taskRecord = suppliedTaskRecord === null ? null : defaultTaskRecord;
   const kv = makeKV({ [branchKey]: record });
   const compareQueue = (options.compares || [[{ filename: "src/app.js" }]]).slice();
-  const calls = { gh: [], rejects: [], merges: [], deletes: [], history: [], taskRecords: [] };
-  const mergeImpl = loadFunction("codeWorkbenchBranchMergeUnlocked", {
+  const calls = { gh: [], rejects: [], merges: [], prCreates: [], deletes: [], history: [], taskRecords: [] };
+  const state = { merged: false };
+  const sharedDeps = {
     codeRepoOk: () => true,
     codePushGuard: (_env, _user, _repo, filePath) => options.guard && options.guard(filePath) || "",
     codeWorkbenchBranchKey: () => branchKey,
     codeTaskLoad: async () => taskRecord,
-    codeVerifyRef: value => value || "workbench-candidate",
+    codeVerifyRef: value => value || "main",
     codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target),
     codeGitRefUrl: (_repo, ref) => "ref:" + ref,
     codeGhApi: async (_env, url) => {
@@ -491,36 +492,70 @@ function mergeHarness(options = {}) {
         const files = compareQueue.length ? compareQueue.shift() : [];
         return { ok: true, data: { files } };
       }
+      if (url.includes("/pulls/1")) return { ok: true, data: {
+        state: state.merged ? "closed" : "open", merged: state.merged,
+        head: { ref: record.branch || branch, sha: headSha }, base: { ref: "main" },
+        merge_commit_sha: state.merged ? mergeSha : null,
+        html_url: "https://github.com/tianxin1300/openmanus-gateway/pull/1"
+      } };
       if (url === "ref:heads/" + baseBranch) return { ok: true, data: { object: { sha: options.currentBaseSha || baseSha } } };
-      if (url === "ref:heads/" + branch) return { ok: true, data: { object: { sha: headSha } } };
+      if (url === "ref:heads/" + (record.branch || branch)) return { ok: true, data: { object: { sha: headSha } } };
       return { ok: false, msg: "unexpected URL " + url };
     },
     codeWorkbenchBranchRejectFileUnlocked: async (_env, _user, body) => {
       calls.rejects.push(body);
       return options.rejectResult || { ok: true };
     },
-    codeMergeTempBranch: async (...args) => {
-      calls.merges.push(args);
-      return options.mergeResult || { ok: true, data: { sha: mergeSha } };
+    codeMcpRequestId: async () => "mcp-" + "c".repeat(48),
+    codeMcpCall: async (_env, _user, _repo, _taskId, _name, args) => {
+      const inputs = args && args.target_inputs || {};
+      if (inputs.operation === "create_pr") {
+        calls.prCreates.push(args);
+        return { ok: true, status: 200, text: JSON.stringify({
+          status: "completed", conclusion: "success", commit_sha: inputs.expected_head_sha || headSha,
+          pr_number: 1, pr_url: "https://github.com/tianxin1300/openmanus-gateway/pull/1"
+        }) };
+      }
+      if (inputs.operation === "merge_pr") {
+        calls.merges.push(args);
+        if (options.mergeResult) return options.mergeResult;
+        state.merged = true;
+        return { ok: true, status: 200, text: JSON.stringify({
+          status: "completed", conclusion: "success", merged: true, commit_sha: mergeSha
+        }) };
+      }
+      return { ok: false, status: 501, msg: "unexpected Workbench Relay operation" };
     },
     codeHistoryLoad: async () => [],
     codeHistorySave: async (_env, _user, rows) => { calls.history.push(rows); },
     codeTaskRecord: async (_env, _user, _repo, id, patch) => {
       calls.taskRecords.push({ id, patch });
-      if (options.taskRecordResult === null) return null;
+      if (options.taskRecordResult === null && patch && patch.status === "committed") return null;
       if (typeof options.taskRecordResult === "function") return options.taskRecordResult(calls.taskRecords.length, id, patch);
       return { ...(taskRecord || {}), task_id: id, ...patch };
     },
     codeDeleteBranch: async (...args) => {
       calls.deletes.push(args);
       return options.deleteResult || { ok: true };
-    }
-  });
+    },
+    codeOwnerGuard: () => "",
+    codeWorkbenchExecutionContext: () => ({ operation: "workbench.branch.approve_merge" })
+  };
+  const mergeImpl = loadFunction("codeWorkbenchBranchMergeUnlocked", sharedDeps);
+  const approveImpl = loadFunction("codeWorkbenchBranchApproveUnlocked", sharedDeps);
   const merge = (env, owner, body = {}) => mergeImpl(env, owner, {
     ...body,
     ...(options.omitTaskId || body.task_id != null || !record.task_id ? {} : { task_id: record.task_id })
   });
-  return { merge, kv, calls, record };
+  const approve = async (env, owner, body = {}) => {
+    const current = await kv.get(branchKey, "json");
+    return approveImpl(env, owner, {
+      ...body, repo, confirm_pr_merge: true,
+      pr_number: current && current.pr_number || 1,
+      expected_head_sha: current && current.pr_head_sha || headSha
+    });
+  };
+  return { merge, approve, kv, calls, record, state };
 }
 
 test("WB-MERGE-TASK-01: legacy unbound branch cannot merge without a persisted task", async () => {
@@ -652,7 +687,7 @@ test("WB-MERGE-01: a base branch advanced after branch creation blocks merge", a
   assert.ok(h.kv.values.has(branchKey));
 });
 
-test("WB-MERGE-02: mixed file decisions merge only accepted files after rejected files are restored", async () => {
+test("WB-MERGE-02: mixed file decisions create a PR containing only accepted files after rejected files are restored", async () => {
   const h = mergeHarness({
     compares: [
       [{ filename: "src/keep.js" }, { filename: "src/reject.js", previous_filename: "src/old.js" }],
@@ -663,13 +698,13 @@ test("WB-MERGE-02: mixed file decisions merge only accepted files after rejected
     repo, branch, accepted_paths: ["src/keep.js"], summary: "reviewed selection", confirm_delete: true
   });
   assert.equal(result.ok, true);
+  assert.equal(result.awaiting_approval, true);
+  assert.equal(result.pr_number, 1);
   assert.deepEqual(Array.from(result.files), ["src/keep.js"]);
   assert.equal(h.calls.rejects.length, 1);
   assert.equal(h.calls.rejects[0].path, "src/reject.js");
-  assert.equal(h.calls.rejects[0].previous_path, "src/old.js");
-  assert.equal(h.calls.merges.length, 1);
-  assert.equal(h.calls.history[0][0].files.length, 1);
-  assert.equal(h.calls.history[0][0].files[0], "src/keep.js");
+  assert.equal(h.calls.merges.length, 0, "PR creation must not merge main before owner approval");
+  assert.equal(h.calls.history.length, 0);
 });
 
 test("WB-MERGE-03: one failed file rejection prevents the entire merge", async () => {
@@ -697,25 +732,32 @@ test("WB-MERGE-04: protected files in the diff block the merge before any GitHub
   assert.equal(h.calls.merges.length, 0);
 });
 
-test("WB-MERGE-05: a failed GitHub merge retains the branch and reports conflict status", async () => {
+test("WB-MERGE-05: failed owner-approved PR merge retains the branch and reports conflict status", async () => {
   const h = mergeHarness({ mergeResult: { ok: false, status: 409, conflict: true, msg: "head changed" } });
-  const result = await h.merge({ KV: h.kv }, user, { repo, branch });
+  const created = await h.merge({ KV: h.kv }, user, { repo, branch });
+  assert.equal(created.awaiting_approval, true);
+  const result = await h.approve({ KV: h.kv }, user, { repo, branch });
   assert.equal(result.ok, false);
   assert.equal(result.conflict, true);
   assert.equal(h.calls.deletes.length, 0);
   assert.ok(h.kv.values.has(branchKey));
+  assert.equal(h.calls.merges.length, 1);
 });
 
-test("WB-MERGE-06: branch cleanup failure after a successful merge records a retryable state", async () => {
+test("WB-MERGE-06: branch cleanup failure after an owner-approved PR merge records a retryable state", async () => {
   const h = mergeHarness({ deleteResult: { ok: false, status: 500, msg: "temporary GitHub failure" } });
-  const result = await h.merge({ KV: h.kv }, user, { repo, branch });
-  assert.equal(result.ok, false);
+  const created = await h.merge({ KV: h.kv }, user, { repo, branch });
+  assert.equal(created.awaiting_approval, true);
+  const result = await h.approve({ KV: h.kv }, user, { repo, branch });
+  assert.equal(result.ok, true);
   assert.equal(result.merged, true);
+  assert.equal(result.cleanup_pending, true);
   assert.equal(result.branch_deleted, false);
   assert.equal(h.calls.history.length, 1);
   const retained = await h.kv.get(branchKey, "json");
-  assert.equal(retained.status, "merged_cleanup_failed");
-  assert.equal(retained.commit_sha, mergeSha);
+  assert.equal(retained.status, "pr_merged_cleanup_pending");
+  assert.equal(retained.pr_merge_commit_sha, mergeSha);
+  assert.equal(h.calls.merges.length, 1);
 });
 
 test("WB-MERGE-07: retrying post-merge cleanup does not perform a second merge", async () => {
@@ -1036,21 +1078,22 @@ test("WB-PREVIEW-04: malformed preview hosts are rejected even when the workflow
 });
 
 
-test("WB-MERGE-09: task commit-state persistence failure after GitHub merge keeps a retryable recovery record", async () => {
+test("WB-MERGE-09: task commit-state persistence failure after owner-approved PR merge keeps a retryable recovery record", async () => {
   const h = mergeHarness({ taskRecordResult: null });
-  const result = await h.merge({ KV: h.kv }, user, { repo, branch });
+  const created = await h.merge({ KV: h.kv }, user, { repo, branch });
+  assert.equal(created.awaiting_approval, true);
+  const result = await h.approve({ KV: h.kv }, user, { repo, branch });
   assert.equal(result.ok, false);
   assert.equal(result.status, 503);
   assert.equal(result.merged, true);
-  assert.equal(result.history_saved, true);
   assert.equal(result.branch_deleted, true);
   assert.equal(result.task_state_saved, false);
-  assert.equal(h.calls.merges.length, 1, 'the GitHub merge already happened exactly once');
-  assert.equal(h.calls.deletes.length, 1, 'the temporary GitHub branch was deleted');
+  assert.equal(h.calls.merges.length, 1, "the owner-approved PR merge happened exactly once");
+  assert.equal(h.calls.deletes.length, 1, "the temporary GitHub branch was deleted");
   const retained = await h.kv.get(branchKey, "json");
-  assert.equal(retained.status, "merged_task_record_failed");
-  assert.equal(retained.commit_sha, mergeSha);
-  assert.equal(h.kv.values.has(branchKey), true, 'the local recovery record must remain until task state is reconciled');
+  assert.equal(retained.status, "pr_merged_task_record_failed");
+  assert.equal(retained.pr_merge_commit_sha, mergeSha);
+  assert.equal(h.kv.values.has(branchKey), true, "the local recovery record must remain until task state is reconciled");
 });
 
 test("WB-MERGE-10: retrying merged task-state persistence does not merge a second time", async () => {
