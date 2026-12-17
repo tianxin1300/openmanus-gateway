@@ -633,7 +633,8 @@ async function codeCreateTempBranch(env, user, repo, project, base, taskId, bran
     runInfo.jobs.every(job => job && job.status === "completed" && job.conclusion === "success");
   if (!result.ok || runInfo.status !== "completed" || runInfo.conclusion !== "success" ||
       String(runInfo.commit_sha || "") !== expected || !jobsComplete) {
-    return { ok: false, pending: !!result.ok, request_id: result.request_id || "", run_id: runInfo.run_id || "",
+    return { ok: false, pending: !!result.ok || Number(result.status || 0) >= 500 || !!result.request_id,
+      request_id: result.request_id || "", run_id: runInfo.run_id || "",
       msg: String(result.msg || (runInfo.status === "completed" ? "Relay 分支创建没有完整成功证据" : "Relay 分支创建仍在运行")).slice(0, 300) };
   }
   const ref = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + safeBranch));
@@ -4463,8 +4464,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     });
     if (!checkpointRecord || !checkpointRecord.checkpoint) throw new Error("任务检查点未能持久化");
   } catch (checkpointError) {
-    const removed = await codeDeleteBranch(env, proj.repo, temp.branch).catch(() => ({ ok: false }));
-    return { ok: false, task_id: taskId, checkpoint_failed: true, branch_deleted: !!removed.ok, reply: "❌ 任务检查点保存失败，已停止暂存和后续写入" + (removed.ok ? "并清理临时分支。" : "；临时分支清理也未确认，请人工核对。") };
+    return { ok: false, task_id: taskId, checkpoint_failed: true, branch_deleted: false, reply: "❌ 任务检查点保存失败；分支创建尚未提交 Relay，因此没有创建临时分支，也没有执行文件写入。" };
   }
   const branchCreated = await codeCreateTempBranch(env, user, proj.repo, proj.repo.split("/").pop(), temp.base, taskId, temp.branch, temp.sha, taskManifest.allowed_paths);
   if (!branchCreated.ok) {
