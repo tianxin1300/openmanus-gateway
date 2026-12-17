@@ -10,10 +10,10 @@ const secret = 'mcp-dispatch-test-secret';
 const requestId = 'mcp-test-req-0001';
 async function workflowContentResponse(url) {
   const files = {
-    "controlled-workflow-dispatch-relay.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8'),
-    "workbench-github-write.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/workbench-github-write.yml'), 'utf8'),
-    "verify-project.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/verify-project.yml'), 'utf8'),
-    "test-project.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/test-project.yml'), 'utf8'),
+    ".github/workflows/controlled-workflow-dispatch-relay.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8'),
+    ".github/workflows/workbench-github-write.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/workbench-github-write.yml'), 'utf8'),
+    ".github/workflows/verify-project.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/verify-project.yml'), 'utf8'),
+    ".github/workflows/test-project.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/test-project.yml'), 'utf8'),
     "scripts/workbench-github-write-validate.py": fs.readFileSync(path.join(__dirname, '../scripts/workbench-github-write-validate.py'), 'utf8'),
     "scripts/runner-log-stream.py": fs.readFileSync(path.join(__dirname, '../scripts/runner-log-stream.py'), 'utf8')
   };
@@ -470,7 +470,7 @@ test('Workbench write workflows reject public PR-comment and direct human dispat
   assert.match(write, /PATCH_B64/);
   assert.match(write, /git apply --check/);
   assert.match(writeValidator, /diff_paths != \[\(path, path\)\]/);
-  assert.match(write, /"delete_branch"/);
+  assert.match(writeValidator, /"delete_branch"/);
   assert.match(write, /ACTUAL_BRANCH/);
   assert.match(write, /EXPECTED_BRANCH_SHA/);
   assert.match(write, /id-token:\s*write/);
