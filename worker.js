@@ -518,6 +518,13 @@ async function codeGhApi(env, api, options = {}) {
   if (target.protocol !== "https:" || target.hostname !== "api.github.com" || target.username || target.password || target.port) {
     return { ok: false, status: 403, msg: "工作台 GitHub 请求只允许 HTTPS api.github.com，已拒绝其他网络目标" };
   }
+  const method = String(options.method || "GET").toUpperCase();
+  const directGitWrite = method !== "GET" && method !== "HEAD" &&
+    (/\/contents(?:\/|$)/.test(target.pathname) || /\/git\/(?:refs|blobs|trees|commits)(?:\/|$)/.test(target.pathname));
+  if (directGitWrite) return {
+    ok: false, status: 403, code: "DIRECT_GITHUB_WRITE_DISABLED",
+    msg: "GitHub Contents/Git Data 直写已禁用；写入必须通过受控 GitHub Actions Relay 执行。"
+  };
   const repoMatch = target.pathname.match(/^\/repos\/([^/]+\/[^/]+)(?:\/|$)/);
   const user = String(env && env.__codeGithubUser || "").trim();
   if (!repoMatch || !codeRepoOk(env, repoMatch[1]) || !user) return { ok: false, status: 403, msg: "GitHub API 请求缺少有效的用户或仓库作用域，Default Deny" };
