@@ -617,7 +617,7 @@ async function codeCreateTempBranch(env, repo, project, base = "main", options =
   const got = await codeGhApi(env, codeGitRefUrl(scopeRepo, "heads/" + safeBase));
   const sha = String(got.data && got.data.object && got.data.object.sha || "");
   if (!got.ok || !/^[0-9a-f]{40}$/i.test(sha)) return { ok: false, msg: "读取 " + scopeRepo + "@" + safeBase + " 基线失败：" + (got.msg || "没有返回有效 commit SHA") };
-  const branch = codeTempBranch(project);
+  let branch = codeTempBranch(project);
   if (scopeRepo === "tianxin1300/openmanus-gateway") {
     const principal = String(options.user || env.__codeGithubUser || "").trim();
     const taskId = codeTaskId(options.taskId || env.__codeTaskId);
@@ -625,26 +625,47 @@ async function codeCreateTempBranch(env, repo, project, base = "main", options =
     if (!principal || !taskId || !manifest || !manifest.allowed_paths.length) {
       return { ok: false, status: 403, msg: "Gateway 临时分支创建必须绑定认证用户、task_id 和不可变 Manifest；拒绝 Git Data 直写回退。" };
     }
-    const checkpointFiles = options.checkpointFiles && typeof options.checkpointFiles === "object" && !Array.isArray(options.checkpointFiles) ? options.checkpointFiles : {};
     const stage = options.stage === "chat_branch_creation_pending" ? options.stage : "branch_creation_pending";
-    const checkpoint = { base_ref: safeBase, base_sha: sha, branch, files: checkpointFiles };
-    const saved = await codeTaskRecord(env, principal, scopeRepo, taskId, {
-      project: String(project || scopeRepo.split("/").pop()).slice(0, 80),
-      status: "running", stage, branch, base_branch: safeBase, base_sha: sha,
-      checkpoint, task_manifest: manifest,
-      event: { type: "branch_creation_pending", branch, base_ref: safeBase, base_sha: sha, manifest_version: manifest.version }
-    });
-    if (!saved || !saved.checkpoint || !saved.task_manifest) return { ok: false, status: 503, checkpoint_failed: true, msg: "临时分支创建前无法持久化任务 Manifest/检查点；未发起 GitHub 写入。" };
-    const dispatchArgs = {
-      target_workflow: "workbench-github-write.yml",
-      target_ref: "main",
-      target_inputs: {
-        operation: "create_branch", repo: scopeRepo, branch, base_ref: safeBase,
-        expected_head_sha: sha, allowed_paths_json: JSON.stringify(manifest.allowed_paths),
-        message: "Workbench: create " + branch
-      }
-    };
-    const requestId = await codeMcpRequestId(principal, taskId, "dispatch_workflow", dispatchArgs);
+    let priorTask = null;
+    try { priorTask = await codeTaskLoad(env, principal, scopeRepo, taskId, { strictRead: true }); }
+    catch { return { ok: false, status: 503, checkpoint_failed: true, msg: "读取现有任务创建状态失败，拒绝重复创建分支。" }; }
+    const priorRequest = priorTask && priorTask.mcp_request && typeof priorTask.mcp_request === "object" ? priorTask.mcp_request : null;
+    const priorInputs = priorRequest && priorRequest.target_inputs && typeof priorRequest.target_inputs === "object" ? priorRequest.target_inputs : null;
+    if (priorRequest && priorRequest.tool === "dispatch_workflow" && priorRequest.target_workflow === "workbench-github-write.yml" &&
+        priorInputs && priorInputs.operation === "create_branch" && priorInputs.repo === scopeRepo &&
+        String(priorInputs.base_ref || "main") === safeBase && priorRequest.task_id === taskId &&
+        priorTask.checkpoint && priorTask.checkpoint.branch === priorInputs.branch &&
+        priorTask.checkpoint.base_sha === sha && priorTask.checkpoint.base_ref === safeBase) {
+      branch = String(priorInputs.branch);
+    } else if (priorTask && priorTask.checkpoint && priorTask.checkpoint.branch && priorTask.checkpoint.base_ref === safeBase &&
+        priorTask.checkpoint.base_sha === sha && priorTask.stage === "branch_created") {
+      const existingRef = await codeGhApi(env, codeGitRefUrl(scopeRepo, "heads/" + priorTask.checkpoint.branch));
+      const existingSha = String(existingRef.data && existingRef.data.object && existingRef.data.object.sha || "");
+      if (existingRef.ok && existingSha === sha) return { ok: true, branch: priorTask.checkpoint.branch, base: safeBase, sha };
+    }
+    const checkpointFiles = options.checkpointFiles && typeof options.checkpointFiles === "object" && !Array.isArray(options.checkpointFiles) ? options.checkpointFiles : {};
+    const checkpoint = priorRequest && priorInputs && priorInputs.operation === "create_branch" && priorTask.checkpoint
+      ? priorTask.checkpoint : { base_ref: safeBase, base_sha: sha, branch, files: checkpointFiles };
+    const saved = priorRequest && priorInputs && priorInputs.operation === "create_branch"
+      ? priorTask : await codeTaskRecord(env, principal, scopeRepo, taskId, {
+          project: String(project || scopeRepo.split("/").pop()).slice(0, 80),
+          status: "running", stage, branch, base_branch: safeBase, base_sha: sha,
+          checkpoint, task_manifest: manifest,
+          event: { type: "branch_creation_pending", branch, base_ref: safeBase, base_sha: sha, manifest_version: manifest.version }
+        });
+    if (!saved || !saved.checkpoint || !saved.task_manifest || saved.checkpoint.branch !== branch) return { ok: false, status: 503, checkpoint_failed: true, msg: "临时分支创建前无法持久化任务 Manifest/检查点；未发起 GitHub 写入。" };
+    const dispatchArgs = priorRequest && priorInputs && priorInputs.operation === "create_branch"
+      ? { target_workflow: priorRequest.target_workflow, target_ref: priorRequest.target_ref || "main", target_inputs: priorInputs }
+      : {
+          target_workflow: "workbench-github-write.yml",
+          target_ref: "main",
+          target_inputs: {
+            operation: "create_branch", repo: scopeRepo, branch, base_ref: safeBase,
+            expected_head_sha: sha, allowed_paths_json: JSON.stringify(manifest.allowed_paths),
+            message: "Workbench: create " + branch
+          }
+        };
+    const requestId = priorRequest && priorRequest.request_id || await codeMcpRequestId(principal, taskId, "dispatch_workflow", dispatchArgs);
     let last = null;
     for (let attempt = 0; attempt < 3; attempt++) {
       const dispatched = await codeMcpCall(env, principal, scopeRepo, taskId, "dispatch_workflow", dispatchArgs, {
@@ -14742,6 +14763,24 @@ async function handle(request, env, ctx) {
           ? (info.conclusion === "success" && /^[0-9a-f]{40}$/i.test(commitSha) ? "completed" : "failed")
           : "running");
       const runInfo = info && typeof info === "object" ? info : {};
+      if (status === "completed" && tool === "dispatch_workflow" && runInfo.operation === "create_branch" &&
+          task.stage === "branch_creation_pending" && runInfo.branch === checkpoint.branch) {
+        const createdRef = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + checkpoint.branch));
+        const createdSha = String(createdRef.data && createdRef.data.object && createdRef.data.object.sha || "");
+        if (!createdRef.ok || createdSha !== String(checkpoint.base_sha || "")) {
+          return json({ ok: false, msg: "Relay 报告分支创建成功，但回读 HEAD 与检查点不一致；未激活 Workbench 分支记录。" }, 409);
+        }
+        const previewConfig = typeof codePreviewConfig === "function" ? codePreviewConfig(repo) : null;
+        const branchRecord = {
+          task_id: taskId, project: String(task.project || repo.split("/").pop()).slice(0, 80),
+          repo, branch: checkpoint.branch, baseBranch: checkpoint.base_ref, baseCommit: checkpoint.base_sha,
+          created_by: String(user), created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+          status: "active", preview_mode: previewConfig ? previewConfig.mode : "none",
+          preview_supported: !!previewConfig, preview_status: "idle", preview_url: ""
+        };
+        try { await env.KV.put(codeWorkbenchBranchKey(user, repo), JSON.stringify(branchRecord), { expirationTtl: 2592000 }); }
+        catch { return json({ ok: false, msg: "分支已创建且 SHA 已核验，但 Workbench 分支记录持久化失败；任务检查点已保留，请重试回查。" }, 503); }
+      }
       await codeTaskRecord(env, user, repo, taskId, {
         status: "running", stage: status === "running" ? "mcp_request_pending" : "mcp_request_" + status,
         mcp_request: { ...saved, status, commit_sha: status === "completed" ? commitSha : "", relay_run_id: runInfo.run_id || "", target_run_id: runInfo.target_run_id || "", checked_at: new Date().toISOString() },
