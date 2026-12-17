@@ -12630,6 +12630,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   const principal = String(user || "").trim();
   const taskId = codeTaskId(taskIdValue);
   const scope = String(repo || "").trim().toLowerCase();
+  if (scope !== "tianxin1300/openmanus-gateway") return { ok: false, status: 403, msg: "当前原 MCP 只承载 tianxin1300/openmanus-gateway，其他仓库拒绝转发。" };
   if (!principal || !taskId || !scope || !["dispatch_workflow", "get_file", "update_file"].includes(name)) {
     return { ok: false, status: 400, msg: "MCP 调用缺少有效的登录身份、任务或工具。" };
   }
@@ -13508,6 +13509,20 @@ async function handle(request, env, ctx) {
       if (!s) return page("分享不存在", "<h1>分享不存在或已过期</h1>", 404);
       if (s.expires_at && Date.now() > s.expires_at) { await env.KV.delete("share:"+id); return page("分享已过期", "<h1>分享已过期</h1>", 410); }
       return page(s.title || "分享", "<h1>" + xmlEsc(s.title || "分享") + "</h1><small>只读分享 · " + xmlEsc(new Date(s.created_at).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })) + "</small><pre>" + xmlEsc(s.content) + "</pre>");
+    }
+
+    // ---- 原 MCP 服务端代理：身份取自登录会话，MCP Token 永不进入浏览器 ----
+    if (path === "/api/mcp/github" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const user = await userFromReq(request, env, url, String(body.token || "")).catch(() => null);
+      if (!user) return json({ ok: false, msg: "未登录，MCP 调用已拒绝。" }, 401);
+      const name = String(body.name || "");
+      const args = body.arguments && typeof body.arguments === "object" && !Array.isArray(body.arguments) ? body.arguments : {};
+      const repo = String(body.repo || args.repo || "tianxin1300/openmanus-gateway").trim().toLowerCase();
+      const taskId = codeTaskId(body.task_id);
+      if (!taskId) return json({ ok: false, msg: "缺少当前登录用户的有效 task_id，MCP 调用已拒绝。" }, 400);
+      const result = await codeMcpCall(env, user, repo, taskId, name, args, { confirmed: false });
+      return json(result, result.ok ? 200 : result.status || 400);
     }
 
     // ---- GitHub 连接器：真调 GitHub API，不编数据 ----
