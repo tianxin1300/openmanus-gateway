@@ -75,7 +75,7 @@ test("unified patch preserves multiple separated hunks from the earlier patch bu
 test("codeProject skips unchanged file outputs before creating a temporary branch", () => {
   const source = fs.readFileSync(path.resolve(__dirname, "../worker.js"), "utf8");
   const start = source.indexOf("async function codeProject(");
-  const end = source.indexOf("\\nasync function codeConfirm(", start);
+  const end = source.indexOf("\nasync function codeConfirm(", start);
   assert.ok(start >= 0 && end > start);
   const caller = source.slice(start, end);
   const noOp = caller.indexOf("const changedPaths = new Set(");

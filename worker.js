@@ -4930,7 +4930,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   }
   good = good.filter(item => changedPaths.has(String(item.path || "")));
   final = codeApply(files, good);
-  const summary = req.replace(/\\s+/g, " ").slice(0, 60);
+  const summary = req.replace(/\s+/g, " ").slice(0, 60);
   const manifestPaths = new Set(taskManifest.allowed_paths);
   if (final.done.some(item => !manifestPaths.has(String(item.path || "")))) {
     await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "manifest_path_violation", event: { type: "manifest_path_violation", paths: final.done.map(item => item.path).filter(path => !manifestPaths.has(String(path || ""))) } }).catch(() => null);
