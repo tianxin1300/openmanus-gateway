@@ -42,14 +42,16 @@ test("authenticated MCP status reconciliation accepts only Manifest-scoped delet
 
 test("Workbench Git write workflow shell syntax and merge readback stay inside the operation step", () => {
   const workflow = fs.readFileSync(path.resolve(__dirname, "../.github/workflows/workbench-github-write.yml"), "utf8");
+  const newline = String.fromCharCode(10);
   const stepStart = workflow.indexOf('      - name: Execute Git operation with optimistic concurrency');
-  const runStart = workflow.indexOf("        run: |\\n", stepStart);
-  const nextStep = workflow.indexOf("\\n      - name:", runStart);
+  const runMarker = "        run: |" + newline;
+  const runStart = workflow.indexOf(runMarker, stepStart);
+  const nextStep = workflow.indexOf(newline + "      - name:", runStart);
   assert.ok(stepStart >= 0 && runStart > stepStart && nextStep > runStart, "Git operation shell step exists");
-  const script = workflow.slice(runStart + "        run: |\\n".length, nextStep)
-    .split(/\\r?\\n/)
+  const script = workflow.slice(runStart + runMarker.length, nextStep)
+    .split(newline)
     .map(line => line.startsWith("          ") ? line.slice(10) : line)
-    .join("\\n");
+    .join(newline);
   const syntax = spawnSync("bash", ["-n"], { input: script, encoding: "utf8" });
   assert.equal(syntax.status, 0, syntax.stderr || syntax.stdout || "bash -n rejected the Workbench Git operation script");
   assert.equal((workflow.match(/- name: Upload structured result/g) || []).length, 1, "structured result is uploaded once");
