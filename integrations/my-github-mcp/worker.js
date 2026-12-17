@@ -119,7 +119,7 @@ async function findRun(token, workflow, requestId, branch = "main") {
   const path = "/repos/" + REPO + "/actions/workflows/" + encodeURIComponent(workflow) +
     "/runs?event=workflow_dispatch&branch=" + encodeURIComponent(branch) + "&per_page=100";
   const result = await gh(path, token);
-  if (!result.response.ok) return null;
+  if (!result.response.ok) throw new Error("workflow_run_lookup_failed_http_" + result.response.status);
   return (result.data?.workflow_runs || []).find(run => String(run.display_title || "").includes(requestId)) || null;
 }
 async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetInputs) {
@@ -154,27 +154,30 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
   }
   const serialized = JSON.stringify(inputs);
   if (serialized.length > 64000) throw new Error("target_inputs_exceed_workflow_dispatch_limit");
-  const dispatched = await gh("/repos/" + REPO + "/actions/workflows/" + RELAY + "/dispatches", context.installation_token, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      ref: "main",
-      inputs: {
-        target_workflow: targetWorkflow,
-        target_ref: targetRef,
-        target_inputs: serialized,
-        request_id: context.request_id
-      }
-    })
-  });
-  if (dispatched.response.status !== 204 && dispatched.response.status !== 200) {
-    throw new Error("relay_dispatch_rejected_http_" + dispatched.response.status);
-  }
-  let relayRun = null, targetRun = null;
-  for (let i = 0; i < 8; i++) {
-    relayRun = await findRun(context.installation_token, RELAY, context.request_id, "main");
-    if (relayRun) break;
-    await new Promise(resolve => setTimeout(resolve, 750));
+  let relayRun = await findRun(context.installation_token, RELAY, context.request_id, "main");
+  let targetRun = null;
+  if (!relayRun) {
+    const dispatched = await gh("/repos/" + REPO + "/actions/workflows/" + RELAY + "/dispatches", context.installation_token, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ref: "main",
+        inputs: {
+          target_workflow: targetWorkflow,
+          target_ref: targetRef,
+          target_inputs: serialized,
+          request_id: context.request_id
+        }
+      })
+    });
+    if (dispatched.response.status !== 204 && dispatched.response.status !== 200) {
+      throw new Error("relay_dispatch_rejected_http_" + dispatched.response.status);
+    }
+    for (let i = 0; i < 8; i++) {
+      relayRun = await findRun(context.installation_token, RELAY, context.request_id, "main");
+      if (relayRun) break;
+      await new Promise(resolve => setTimeout(resolve, 750));
+    }
   }
   if (targetWorkflow === "workbench-github-write.yml") {
     for (let i = 0; i < 8; i++) {
