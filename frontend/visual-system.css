@@ -2239,7 +2239,7 @@ html, body, #main, #msgs, #wb, #wb-main, #wb-chat {
   background:var(--om-surface) !important; color:var(--om-ink) !important; border-color:var(--om-surface-2) !important;
 }
 #settings-mask, #auth-mask, #sum-mask, #attach-mask, #connector-mask,
-#more-menu, #toolhub-popover { background-color:var(--om-backdrop) !important; }
+#more-menu, #toolhub-popover { background-color:var(--om-surface) !important; }
 #auth-mask { background:var(--om-bg) !important; }
 #settings-mask .settings-card, #auth-card, #sum-card, #attach-sheet, #connector-card,
 .hard-card, #wb-logs-dialog, #workspace-agent-dialog {
