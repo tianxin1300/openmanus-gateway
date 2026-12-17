@@ -6835,7 +6835,6 @@ const bestPlace = (list, q) => {
 /* 开发台：Monaco 编辑器 + 实时预览 + GitHub Actions 运行日志；文件读写直接走 MCP。 */
 (function () {
 "use strict";
-const MCP_URL = "https://my-github-mcp.tianxinyuan881.workers.dev/mcp";
 const REPO = {owner: "tianxin1300", repo: "openmanus-gateway", branch: "main"};
 let FILE = "frontend/index.html"; const DIR = "frontend";
 const MONACO_BASES = [
@@ -6938,48 +6937,7 @@ function amdSet(d, r) {
 }
 function amdOn() { if (amdMonaco) amdSet(amdMonaco.d, amdMonaco.r); }
 function amdOff() { if (amdMonaco) amdSet(amd0.d, amd0.r); }
-/* ---------------- MCP 客户端（直接 fetch，不走 Dify） ---------------- */
-const mcp = {id: 0, sid: null, ready: null, tools: null};
-async function rawRpc(method, params, notify, retried) {
-  const body = notify ? {jsonrpc: "2.0", method, params} : {jsonrpc: "2.0", id: ++mcp.id, method, params};
-  const h = {"content-type": "application/json", "accept": "application/json, text/event-stream"};
-  if (mcp.sid) h["mcp-session-id"] = mcp.sid;
-  let tok = ""; try { tok = localStorage.getItem("wb_mcp_token") || ""; } catch (_) {}
-  if (tok) h.authorization = "Bearer " + tok;
-  let r;
-  try { r = await fetch(MCP_URL, {method: "POST", headers: h, body: JSON.stringify(body)}); }
-  catch (e) { throw new Error("连不上 MCP（网络不通，或 MCP 没有放行本页来源的 CORS）"); }
-  const sid = r.headers.get("mcp-session-id"); if (sid) mcp.sid = sid;
-  if ((r.status === 401 || r.status === 403) && !retried) {
-    const t = (typeof prompt === "function") ? prompt("MCP 需要访问令牌（只保存在这台设备的浏览器里）：") : "";
-    if (t) { try { localStorage.setItem("wb_mcp_token", t.trim()); } catch (_) {} return rawRpc(method, params, notify, true); }
-  }
-  if (notify) return null;
-  const txt = await r.text();
-  if (!r.ok) throw new Error("MCP 返回 " + r.status + "：" + txt.slice(0, 160));
-  const msg = parseRpc(r.headers.get("content-type"), txt, body.id);
-  if (!msg) throw new Error("MCP 没有返回可识别的结果");
-  if (msg.error) throw new Error(msg.error.message || JSON.stringify(msg.error).slice(0, 200));
-  return msg.result;
-}
-function mcpInit() {
-  if (mcp.ready) return mcp.ready;
-  mcp.ready = (async () => {
-    await rawRpc("initialize", {protocolVersion: "2025-03-26", capabilities: {}, clientInfo: {name: "openmanus-frontend", version: "1"}});
-    try { await rawRpc("notifications/initialized", {}, true); } catch (_) {}
-  })();
-  mcp.ready.catch(() => { mcp.ready = null; });
-  return mcp.ready;
-}
-async function mcpTools() { if (mcp.tools) return mcp.tools; await mcpInit(); const r = await rawRpc("tools/list", {}); mcp.tools = (r && r.tools) || []; return mcp.tools; }
-function pickTool(tools, exact, re) { return tools.find(t => t.name === exact) || tools.find(t => re.test(t.name)); }
-async function callTool(tool, args) {
-  const r = await rawRpc("tools/call", {name: tool.name, arguments: args});
-  let txt = ((r && r.content) || []).filter(c => c && c.type === "text").map(c => c.text).join("\n");
-  if (!txt && r && r.structuredContent) txt = JSON.stringify(r.structuredContent);
-  if (r && r.isError) throw new Error(txt || (tool.name + " 报错"));
-  return txt;
-}
+/* MCP RPC is proxied by the authenticated Gateway; the browser never receives MCP_DISPATCH_TOKEN. */
 async function mcpGet(path) {
   const result = await wbApi("/api/code/file?repo=" + encodeURIComponent(workbenchRepoFull()) + "&path=" + encodeURIComponent(path) + "&ref=" + encodeURIComponent(REPO.branch || "main"), { cache: "no-store" });
   if (!result.exists) throw new Error("GitHub 文件不存在：" + path);
