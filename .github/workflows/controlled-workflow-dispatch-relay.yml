@@ -52,6 +52,7 @@ jobs:
           MANUAL_REF: ${{ inputs.target_ref }}
           MANUAL_INPUTS: ${{ inputs.target_inputs }}
           MANUAL_REQUEST_ID: ${{ inputs.request_id }}
+          TRIGGER_ACTOR: ${{ github.actor }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           COMMENT_BODY: ${{ github.event.comment.body }}
           COMMENT_NUMBER: ${{ github.event.issue.number }}
@@ -115,6 +116,13 @@ jobs:
               request_id = os.environ.get("MANUAL_REQUEST_ID", "").strip() or ("relay-" + os.environ.get("GITHUB_RUN_ID", ""))
           if not re.fullmatch(r"[A-Za-z0-9._:-]{8,160}", request_id):
               raise SystemExit("Invalid request_id")
+          if lower == "workbench-github-write.yml":
+              if os.environ["EVENT_NAME"] != "workflow_dispatch":
+                  raise SystemExit("Workbench writes cannot be dispatched through the public PR comment relay")
+              if os.environ.get("TRIGGER_ACTOR") != "github-actions[bot]":
+                  raise SystemExit("Workbench writes require the Gateway Actions bot dispatch identity")
+              if not re.fullmatch(r"mcp-[0-9a-f]{48}", request_id):
+                  raise SystemExit("Workbench writes require a Gateway-generated MCP request_id")
           # Production deployment is a narrow, explicitly authorized exception:
           # only these two existing workflows, only on main, and only with the
           # exact ref/request_id input pair. Other production/release workflows stay blocked.
