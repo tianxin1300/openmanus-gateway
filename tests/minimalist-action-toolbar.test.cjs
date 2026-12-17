@@ -43,7 +43,7 @@ test("composer toolbar remains unchanged at its existing neutral dimensions", ()
   assert.match(composerStyles, /\.composer-toolbar button,[\s\S]*?\.composer-toolbar select/);
   assert.match(composerStyles, /height: 30px !important/);
   assert.match(composerStyles, /border-radius: 9px !important/);
-  assert.match(composerStyles, /background: var\\(--om-surface-2\\) !important/);
+  assert.match(composerStyles, /background: var\(--om-surface-2\) !important/);
   assert.doesNotMatch(composerStyles, /#f3f4f6/);
   assert.match(composerStyles, /#om-code-project\[hidden\]/);
   assert.match(composerStyles, /#intent-mode-switch > button\[aria-pressed="true"\]/);
