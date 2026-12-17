@@ -1,11 +1,20 @@
-name: Cleanup merged branches (manual only)
-run-name: Cleanup merged branches · ${{ inputs.mode || 'preview' }}
+name: Cleanup merged branches (automatic lifecycle)
+run-name: Cleanup merged branches · ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'automatic' }}
 
 on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+  workflow_run:
+    workflows: ["deploy-project", "deploy-worker"]
+    branches: [main]
+    types: [completed]
+  schedule:
+    - cron: "23 4 * * 1"
   workflow_dispatch:
     inputs:
       mode:
-        description: Preview candidates first, or explicitly delete eligible branches
+        description: Preview candidates or explicitly delete eligible branches
         required: true
         type: choice
         options:
@@ -47,7 +56,7 @@ jobs:
         uses: actions/github-script@v7
         env:
           CLEANUP_MODE: ${{ inputs.mode }}
-          MIN_AGE_DAYS: ${{ inputs.min_age_days }}
+          MIN_AGE_DAYS: ${{ github.event_name == 'workflow_dispatch' && inputs.min_age_days || (github.event_name == 'pull_request' && '0' || '30') }}
           CONFIRM_DELETE: ${{ inputs.confirm }}
         with:
           script: |
@@ -62,10 +71,13 @@ jobs:
             } = require("./scripts/branch-cleanup-policy.cjs");
             const defaultBranch = context.payload.repository?.default_branch;
             const mode = process.env.CLEANUP_MODE;
+            const eventName = context.eventName;
+            const eventPayload = context.payload;
             const minAgeDays = Number(process.env.MIN_AGE_DAYS);
             const confirmation = process.env.CONFIRM_DELETE || "";
 
-            // This workflow is deliberately manual and restricted to the canonical main ref.
+            // Automatic lifecycle triggers are narrowly allow-listed and always run the
+            // cleanup policy from the canonical main branch.
             if (repository !== "tianxin1300/openmanus-gateway") {
               core.setFailed("Repository identity mismatch; refusing to run.");
               return;
@@ -74,8 +86,28 @@ jobs:
               core.setFailed("Run this workflow from the repository's main branch only.");
               return;
             }
-            if (!["preview", "delete"].includes(mode)) {
-              core.setFailed("Invalid mode; choose preview or delete.");
+            const automaticPR = eventName === "pull_request" &&
+              eventPayload.pull_request?.merged === true &&
+              eventPayload.pull_request?.base?.ref === "main" &&
+              eventPayload.pull_request?.base?.repo?.full_name === repository;
+            const allowedDeployWorkflows = new Set(["deploy-project", "deploy-worker"]);
+            const automaticDeploy = eventName === "workflow_run" &&
+              eventPayload.workflow_run?.conclusion === "success" &&
+              allowedDeployWorkflows.has(eventPayload.workflow_run?.name) &&
+              eventPayload.workflow_run?.head_branch === "main" &&
+              eventPayload.workflow_run?.head_repository?.full_name === repository;
+            const automaticSchedule = eventName === "schedule";
+            const manual = eventName === "workflow_dispatch";
+            if (!(automaticPR || automaticDeploy || automaticSchedule || manual)) {
+              core.notice("Cleanup skipped: event is not an authorized merge, successful production deployment, scheduled sweep, or manual request.");
+              return;
+            }
+            if (mode === "automatic" && !(automaticPR || automaticDeploy || automaticSchedule)) {
+              core.setFailed("Automatic mode is reserved for allow-listed lifecycle events.");
+              return;
+            }
+            if (!["preview", "delete", "automatic"].includes(mode)) {
+              core.setFailed("Invalid mode; choose preview, delete, or automatic.");
               return;
             }
             if (!Number.isInteger(minAgeDays) || minAgeDays < 0 || minAgeDays > 3650) {
@@ -292,7 +324,8 @@ jobs:
               }
 
               const proof = await integrationProof(sha, mainSha, mainTreeSha);
-              if (proof.integrated) {
+              const branchCommitDate = Date.parse(proof.branchCommit.committer?.date || "");
+              if (proof.integrated && Number.isFinite(branchCommitDate) && branchCommitDate <= cutoff) {
                 candidates.push({
                   kind: "integrated branch",
                   name,
