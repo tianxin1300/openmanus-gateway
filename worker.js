@@ -1726,7 +1726,7 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   const dispatched = await codeMcpCall(env, user, repo, taskId, "dispatch_workflow", dispatchArgs, {
     internalWorkbench: true, requestId
   });
-  if (!dispatched.ok) return { ok: false, status: dispatched.status || 502, files, msg: "创建 PR 的受控 Relay 调度失败；临时分支保留：" + (dispatched.msg || "MCP 调度失败") };
+  if (!dispatched.ok) return { ok: false, status: dispatched.status || 502, conflict: !!dispatched.conflict || dispatched.status === 409 || dispatched.status === 422, files, msg: "创建 PR 的受控 Relay 调度失败；临时分支保留：" + (dispatched.msg || "MCP 调度失败") };
   let prInfo = null;
   try { prInfo = JSON.parse(String(dispatched.text || "{}").split("\n")[0] || "{}"); } catch {}
   if (!prInfo || prInfo.status !== "completed" || prInfo.conclusion !== "success" ||

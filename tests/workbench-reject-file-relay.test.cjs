@@ -43,7 +43,7 @@ test("authenticated MCP status reconciliation accepts only Manifest-scoped delet
 test("Workbench merge gate matches the exact-SHA L1/L2, L3 and L4 job checks", () => {
   const workflow = fs.readFileSync(path.resolve(__dirname, "../.github/workflows/workbench-github-write.yml"), "utf8");
   assert.ok(workflow.includes('check_required_run "L1/L2 impact-based tests (exact SHA evidence)" "false"'));
-  assert.ok(workflow.includes('check_required_run "L3 integration E2E (GitHub lifecycle and merge APIs)" "false"'));
+  assert.ok(workflow.includes('check_required_run "L3 integration E2E (GitHub PR lifecycle and approval authorization)" "false"'));
   assert.ok(workflow.includes('check_required_run "L4 browser, device and isolated preview matrix" "false"'));
   assert.equal(workflow.includes('.name == "test-project"'), false);
 });
