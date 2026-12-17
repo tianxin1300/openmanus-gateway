@@ -3374,6 +3374,49 @@ function codeEditProposalNormalize(reply) {
   if (normalized.some(edit => !edit.path || !codePathOk(edit.path) || codePathProtected(edit.path) || !edit.old.trim())) return null;
   return { schema_version: 1, edits: normalized };
 }
+
+function codeUnifiedPatch(path, beforeValue, afterValue) {
+  const name = String(path || "");
+  if (!name || name.startsWith("/") || name.split("/").some(part => !part || part === "." || part === "..") ||
+      /[\r]/.test(String(beforeValue) + String(afterValue))) return null;
+  const before = String(beforeValue), after = String(afterValue);
+  if (!before.endsWith("\n") || !after.endsWith("\n")) return null;
+  const oldLines = before.slice(0, -1).split("\n");
+  const newLines = after.slice(0, -1).split("\n");
+  if (oldLines.length === newLines.length && oldLines.every((line, i) => line === newLines[i])) return "";
+  let prefix = 0;
+  while (prefix < oldLines.length && prefix < newLines.length && oldLines[prefix] === newLines[prefix]) prefix++;
+  let suffix = 0;
+  while (suffix < oldLines.length - prefix && suffix < newLines.length - prefix &&
+      oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]) suffix++;
+  const oldEnd = oldLines.length - suffix;
+  const newEnd = newLines.length - suffix;
+  const contextStart = Math.max(0, prefix - 3);
+  const contextAfter = Math.min(3, suffix);
+  const oldHunkEnd = oldEnd + contextAfter;
+  const newHunkEnd = newEnd + contextAfter;
+  const patchLines = [
+    "diff --git a/" + name + " b/" + name,
+    "--- a/" + name,
+    "+++ b/" + name,
+    "@@ -" + (contextStart + 1) + "," + (oldHunkEnd - contextStart) +
+      " +" + (contextStart + 1) + "," + (newHunkEnd - contextStart) + " @@"
+  ];
+  for (let i = contextStart; i < prefix; i++) patchLines.push(" " + oldLines[i]);
+  for (let i = prefix; i < oldEnd; i++) patchLines.push("-" + oldLines[i]);
+  for (let i = prefix; i < newEnd; i++) patchLines.push("+" + newLines[i]);
+  for (let i = 0; i < contextAfter; i++) patchLines.push(" " + oldLines[oldEnd + i]);
+  return patchLines.join("\n") + "\n";
+}
+function codeMcpBase64(value) {
+  const bytes = new TextEncoder().encode(String(value || ""));
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
 function codeApply(files, edits) {   // 在完整文件上逐块替换；SEARCH 必须找得到且唯一，否则这一块算失败
   const out = { ...files }, errs = [], done = [], paths = Object.keys(out);
   edits.forEach((ed, i) => {
@@ -4408,8 +4451,62 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       }).catch(() => null);
       return { ok: false, task_id: taskId, conflict: true, reply: "❌ 仓库文件在任务分析后发生变化（" + path + "），与不可变检查点不一致；已清理临时分支，避免覆盖新改动。" };
     }
-    const staged = await codeUpdateFile(env, proj.repo, path, final.out[path], "OpenManus preview: " + summary, temp.branch, current.sha);
-    if (!staged.ok) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, reply: "❌ 临时分支暂存失败：" + path + "：" + staged.msg + "；临时分支已清理。" }; }
+    if (proj.repo !== "tianxin1300/openmanus-gateway") {
+      const staged = await codeUpdateFile(env, proj.repo, path, final.out[path], "OpenManus preview: " + summary, temp.branch, current.sha);
+      if (!staged.ok) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, reply: "❌ 临时分支暂存失败：" + path + "：" + staged.msg + "；临时分支已清理。" }; }
+      continue;
+    }
+    const patch = codeUnifiedPatch(path, current.text, final.out[path]);
+    if (!patch) {
+      await codeDeleteBranch(env, proj.repo, temp.branch);
+      return { ok: false, task_id: taskId, reply: "❌ 无法为 " + path + " 安全生成统一补丁（文件必须使用 LF 且以换行结束）；未写入，临时分支已清理。" };
+    }
+    const patchB64 = codeMcpBase64(patch);
+    if (!patchB64 || patchB64.length > 50000) {
+      await codeDeleteBranch(env, proj.repo, temp.branch);
+      return { ok: false, task_id: taskId, reply: "❌ " + path + " 的补丁超过现有 Relay 输入上限；未改用直写绕过，临时分支已清理。" };
+    }
+    const dispatchArgs = {
+      target_workflow: "workbench-github-write.yml",
+      target_ref: "main",
+      target_inputs: {
+        operation: "patch_file", repo: proj.repo, branch: temp.branch, base_ref: temp.base,
+        path, patch_b64: patchB64, message: "OpenManus preview: " + summary,
+        allowed_paths_json: JSON.stringify(taskManifest.allowed_paths)
+      }
+    };
+    const requestId = await codeMcpRequestId(user, taskId, "dispatch_workflow", dispatchArgs);
+    let completedPatch = null, lastPatch = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const dispatched = await codeMcpCall(env, user, proj.repo, taskId, "dispatch_workflow", dispatchArgs, {
+        internalWorkbench: true, requestId, reconcile: attempt > 0
+      });
+      if (!dispatched.ok) {
+        await codeDeleteBranch(env, proj.repo, temp.branch);
+        return { ok: false, task_id: taskId, reply: "❌ patch_file Relay 写入失败：" + (dispatched.msg || "MCP 调度失败") + "；临时分支已清理。" };
+      }
+      try { lastPatch = JSON.parse(String(dispatched.text || "{}")); } catch { lastPatch = null; }
+      const commitSha = String(lastPatch && lastPatch.commit_sha || "");
+      if (lastPatch && lastPatch.status === "completed" && lastPatch.conclusion === "success" && /^[0-9a-f]{40}$/i.test(commitSha)) {
+        completedPatch = lastPatch;
+        break;
+      }
+      if (lastPatch && lastPatch.status === "completed" && lastPatch.conclusion && lastPatch.conclusion !== "success") {
+        await codeDeleteBranch(env, proj.repo, temp.branch);
+        return { ok: false, task_id: taskId, request_id: requestId, reply: "❌ patch_file Relay 目标 Job 失败：" + lastPatch.conclusion + "；临时分支已清理。" };
+      }
+      if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 900));
+    }
+    if (!completedPatch) {
+      await codeTaskRecord(env, user, scopeRepo, taskId, {
+        status: "running", stage: "patch_file_pending", branch: temp.branch, mcp_request_id: requestId,
+        event: { type: "patch_file_pending", request_id: requestId, path, relay_run_id: lastPatch && lastPatch.run_id || "", target_run_id: lastPatch && lastPatch.target_run_id || "" }
+      }).catch(() => null);
+      return {
+        ok: true, pending: true, task_id: taskId, request_id: requestId, branch: temp.branch,
+        reply: "patch_file 已通过受保护 Relay 接受，目标 Job 仍在运行；当前没有报告提交成功。请保留任务，不要重复创建写入。"
+      };
+    }
   }
   const autoDebugEnabled = proj.repo === "tianxin1300/openmanus-gateway";
   let autoDebug = null, pendingStatus = "awaiting_approval";
@@ -12717,7 +12814,7 @@ async function codeMcpHash(value) {
 async function codeMcpSyntheticTaskId(user, repo, args) {
   return "task-" + (await codeMcpHash(String(user) + "\0" + String(repo) + "\0" + JSON.stringify(args || {}))).slice(0, 32);
 }
-function codeMcpClaimReplay(claim, requestId) {
+function codeMcpClaimReplay(claim, requestId, options = {}) {
   if (!claim || claim.ok !== true || claim.duplicate !== true) return null;
   const prior = claim.runner && typeof claim.runner === "object" ? claim.runner : {};
   const status = String(prior.status || (claim.dispatching ? "running" : "")).toLowerCase();
@@ -12727,6 +12824,7 @@ function codeMcpClaimReplay(claim, requestId) {
       text: String(prior.text || "MCP request already completed; no new dispatch was created.")
     };
   }
+  if (options.reconcile === true && status !== "completed" && status !== "failed" && status !== "failure") return null;
   if (status === "failed" || status === "failure") {
     return {
       ok: false, status: 502, request_id: requestId, replayed: true,
@@ -12848,7 +12946,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       return { ok: false, status: 409, msg: "文件 Blob SHA 已变化；拒绝覆盖，请重新读取后再保存。" };
     }
   }
-  const requestId = await codeMcpRequestId(principal, taskId, name, args);
+  const requestId = /^mcp-[0-9a-f]{48}$/.test(String(options.requestId || "")) ? String(options.requestId) : await codeMcpRequestId(principal, taskId, name, args);
   const now = Math.floor(Date.now() / 1000);
   const context = {
     aud: "my-github-mcp", iat: now, exp: now + 60,
@@ -12868,7 +12966,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, ref: branch, tool: name
     }).catch(() => null);
     if (!claim || claim.ok !== true) return { ok: false, status: 503, msg: claim && claim.msg || "MCP 幂等 Durable Object 不可用，拒绝无锁 dispatch。" };
-    const replay = codeMcpClaimReplay(claim, requestId);
+    const replay = codeMcpClaimReplay(claim, requestId, options);
     if (replay) return replay;
   }
   const payload = codeMcpB64url(new TextEncoder().encode(JSON.stringify(context)));
