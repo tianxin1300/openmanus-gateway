@@ -1244,7 +1244,7 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
             mcp_request: {
               request_id: requestId, task_id: taskId, repo, tool: "dispatch_workflow",
               target_workflow: "workbench-github-write.yml", target_ref: "main",
-              target_inputs: dispatchArgs.target_inputs, status: "running"
+              target_inputs: { ...dispatchArgs.target_inputs, expected_head_sha: patchShaContext.expected_head_sha, expected_blob_sha: patchShaContext.expected_blob_sha }, status: "running"
             },
             event: { type: "mcp_delete_file_pending", request_id: requestId, path: target, branch: current.branch }
           }).catch(() => null);
@@ -3691,6 +3691,7 @@ async function codeUpdateFile(env, repo, path, text, message, branch, sha, userV
         mcp_request: {
           request_id: saved.request_id, task_id: taskId, repo, tool: "update_file",
           args: { repo, path, branch: safeBranch, content: String(text), message: String(message || "Workbench update").slice(0, 500) },
+          expected_head_sha: saved.expected_head_sha || "", expected_blob_sha: saved.expected_blob_sha || "",
           status: "running"
         },
         event: { type: "mcp_update_pending", request_id: saved.request_id, path, branch: safeBranch }
@@ -4955,11 +4956,12 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       }
     };
     const requestId = await codeMcpRequestId(user, taskId, "dispatch_workflow", dispatchArgs);
-    let completedPatch = null, lastPatch = null;
+    let completedPatch = null, lastPatch = null, patchShaContext = { expected_head_sha: "", expected_blob_sha: "" };
     for (let attempt = 0; attempt < 3; attempt++) {
       const dispatched = await codeMcpCall(env, user, proj.repo, taskId, "dispatch_workflow", dispatchArgs, {
         internalWorkbench: true, requestId, reconcile: attempt > 0
       });
+      patchShaContext = { expected_head_sha: String(dispatched.expected_head_sha || ""), expected_blob_sha: String(dispatched.expected_blob_sha || "") };
       if (!dispatched.ok) {
         await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId);
         return { ok: false, task_id: taskId, reply: "❌ patch_file Relay 写入失败：" + (dispatched.msg || "MCP 调度失败") + "；临时分支已清理。" };
@@ -13386,6 +13388,16 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     ? (args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : null)
     : null;
   const workbenchOperation = workbenchInputs ? String(workbenchInputs.operation || "") : "";
+  const requestId = /^mcp-[0-9a-f]{48}$/.test(String(options.requestId || "")) ? String(options.requestId) : await codeMcpRequestId(principal, taskId, name, args);
+  const savedMcpRequest = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
+  const reconcileSaved = options.reconcile === true && !!savedMcpRequest &&
+    savedMcpRequest.request_id === requestId && savedMcpRequest.task_id === taskId && savedMcpRequest.repo === scope &&
+    ((name === "update_file" && savedMcpRequest.tool === "update_file" && savedMcpRequest.args &&
+      JSON.stringify(savedMcpRequest.args) === JSON.stringify(args)) ||
+     (name === "dispatch_workflow" && savedMcpRequest.tool === "dispatch_workflow" &&
+      savedMcpRequest.target_workflow === args.target_workflow && savedMcpRequest.target_ref === args.target_ref &&
+      JSON.stringify(savedMcpRequest.target_inputs) === JSON.stringify(args.target_inputs)));
+  if (options.reconcile === true && !reconcileSaved) return { ok: false, status: 403, msg: "MCP 回查 request_id 与任务中持久化的原始请求不匹配；拒绝重新派发。" };
   if (workbenchInputs && ["create_branch", "delete_branch", "create_pr", "merge_pr"].includes(workbenchOperation)) {
     const targetBranch = String(workbenchInputs.branch || "");
     const baseRef = String(workbenchInputs.base_ref || "main");
@@ -13417,13 +13429,17 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         return { ok: false, status: 403, msg: ownerError || "merge_pr 必须绑定当前仓库所有者的显式批准和确认。" };
       }
     }
-    const refToCheck = workbenchOperation === "create_branch" ? baseRef : targetBranch;
-    const refResult = await codeGhApi(requestEnv, "https://api.github.com/repos/" + scope + "/git/ref/heads/" + refToCheck.split("/").map(encodeURIComponent).join("/"));
-    if (!refResult.ok || !/^[0-9a-f]{40}$/i.test(String(refResult.data && refResult.data.object && refResult.data.object.sha || ""))) {
-      return { ok: false, status: refResult.status || 503, msg: "无法读取分支操作的当前 HEAD SHA，已拒绝写入。" };
+    if (reconcileSaved) {
+      expectedHeadSha = expectedInputSha;
+    } else {
+      const refToCheck = workbenchOperation === "create_branch" ? baseRef : targetBranch;
+      const refResult = await codeGhApi(requestEnv, "https://api.github.com/repos/" + scope + "/git/ref/heads/" + refToCheck.split("/").map(encodeURIComponent).join("/"));
+      if (!refResult.ok || !/^[0-9a-f]{40}$/i.test(String(refResult.data && refResult.data.object && refResult.data.object.sha || ""))) {
+        return { ok: false, status: refResult.status || 503, msg: "无法读取分支操作的当前 HEAD SHA，已拒绝写入。" };
+      }
+      expectedHeadSha = String(refResult.data.object.sha);
+      if (expectedHeadSha !== expectedInputSha) return { ok: false, status: 409, msg: "分支操作的目标 HEAD SHA 已变化，拒绝过期写入。" };
     }
-    expectedHeadSha = String(refResult.data.object.sha);
-    if (expectedHeadSha !== expectedInputSha) return { ok: false, status: 409, msg: "分支操作的目标 HEAD SHA 已变化，拒绝过期写入。" };
     if (isPrOperation) {
       const baseResult = await codeGhApi(requestEnv, "https://api.github.com/repos/" + scope + "/git/ref/heads/" + baseRef);
       expectedBaseSha = String(baseResult.data && baseResult.data.object && baseResult.data.object.sha || "");
@@ -13450,49 +13466,81 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         JSON.stringify([...suppliedAllowedPaths].sort()) !== JSON.stringify([...allowedPaths].sort())) {
       return { ok: false, status: 403, msg: "patch_file 必须绑定当前任务分支、仓库、Manifest.allowed_paths 和 base_ref。" };
     }
-    const branchPath = "/repos/" + scope + "/git/ref/heads/" + branch.split("/").map(encodeURIComponent).join("/");
-    const refResult = await codeGhApi(requestEnv, "https://api.github.com" + branchPath);
-    if (!refResult.ok || !/^[0-9a-f]{40}$/i.test(String(refResult.data && refResult.data.object && refResult.data.object.sha || ""))) {
-      return { ok: false, status: refResult.status || 503, msg: "无法读取 patch_file 当前分支 HEAD SHA，已拒绝写入。" };
+    if (reconcileSaved) {
+      expectedHeadSha = String(workbenchInputs.expected_head_sha || "");
+      expectedBlobSha = String(workbenchInputs.expected_blob_sha || "");
+      if (!/^[0-9a-f]{40}$/i.test(expectedHeadSha) || expectedBlobSha !== checkpointBlobSha) {
+        return { ok: false, status: 409, msg: "持久化 patch_file SHA 上下文缺失或与原始任务检查点不一致。" };
+      }
+    } else {
+      const branchPath = "/repos/" + scope + "/git/ref/heads/" + branch.split("/").map(encodeURIComponent).join("/");
+      const refResult = await codeGhApi(requestEnv, "https://api.github.com" + branchPath);
+      if (!refResult.ok || !/^[0-9a-f]{40}$/i.test(String(refResult.data && refResult.data.object && refResult.data.object.sha || ""))) {
+        return { ok: false, status: refResult.status || 503, msg: "无法读取 patch_file 当前分支 HEAD SHA，已拒绝写入。" };
+      }
+      expectedHeadSha = String(refResult.data.object.sha);
+      if (workbenchInputs.expected_head_sha && String(workbenchInputs.expected_head_sha) !== expectedHeadSha) {
+        return { ok: false, status: 409, msg: "patch_file 分支 HEAD SHA 已变化；拒绝使用过期补丁。" };
+      }
+      const filePath = "/repos/" + scope + "/contents/" + patchPath.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
+      const fileResult = await codeGhApi(requestEnv, "https://api.github.com" + filePath);
+      const liveBlobSha = String(fileResult.data && fileResult.data.sha || "");
+      if (!fileResult.ok || !/^[0-9a-f]{40}$/i.test(liveBlobSha)) {
+        return { ok: false, status: fileResult.status || 409, msg: "无法读取 patch_file 当前文件 Blob SHA，已拒绝写入。" };
+      }
+      expectedBlobSha = liveBlobSha;
+      if (expectedBlobSha !== checkpointBlobSha || (workbenchInputs.expected_blob_sha && String(workbenchInputs.expected_blob_sha) !== expectedBlobSha)) {
+        return { ok: false, status: 409, msg: "patch_file 请求 SHA 与服务端检查点不一致；拒绝写入。" };
+      }
     }
-    expectedHeadSha = String(refResult.data.object.sha);
-    if (workbenchInputs.expected_head_sha && String(workbenchInputs.expected_head_sha) !== expectedHeadSha) {
-      return { ok: false, status: 409, msg: "patch_file 分支 HEAD SHA 已变化；拒绝使用过期补丁。" };
+    args = { ...args, target_inputs: { ...workbenchInputs, expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha, allowed_paths_json: JSON.stringify(allowedPaths) } };
+  } else if (workbenchInputs && workbenchOperation === "delete_file") {
+    const deletePath = String(workbenchInputs.path || "");
+    const baseRef = String(checkpoint && checkpoint.base_ref || "main");
+    let suppliedAllowedPaths = [];
+    try { suppliedAllowedPaths = JSON.parse(String(workbenchInputs.allowed_paths_json || "[]")); } catch {}
+    if (options.internalWorkbench !== true || workbenchInputs.repo !== scope || workbenchInputs.branch !== branch ||
+        String(workbenchInputs.base_ref || "main") !== baseRef || !codePathOk(deletePath) || codePathProtected(deletePath) ||
+        !allowedPaths.includes(deletePath) || !Array.isArray(suppliedAllowedPaths) ||
+        JSON.stringify([...suppliedAllowedPaths].sort()) !== JSON.stringify([...allowedPaths].sort())) {
+      return { ok: false, status: 403, msg: "delete_file 必须绑定当前任务分支、仓库和 Manifest.allowed_paths。" };
     }
-    const filePath = "/repos/" + scope + "/contents/" + patchPath.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
-    const fileResult = await codeGhApi(requestEnv, "https://api.github.com" + filePath);
-    if (!fileResult.ok || !/^[0-9a-f]{40}$/i.test(String(fileResult.data && fileResult.data.sha || ""))) {
-      return { ok: false, status: fileResult.status === 404 ? 409 : (fileResult.status || 503), msg: "无法读取 patch_file 当前文件 Blob SHA，已拒绝写入。" };
+    if (reconcileSaved) {
+      expectedHeadSha = String(workbenchInputs.expected_head_sha || "");
+      expectedBlobSha = String(workbenchInputs.expected_blob_sha || "");
+      if (!/^[0-9a-f]{40}$/i.test(expectedHeadSha) || !/^[0-9a-f]{40}$/i.test(expectedBlobSha)) {
+        return { ok: false, status: 409, msg: "持久化 delete_file SHA 上下文缺失，拒绝回查。" };
+      }
+    } else {
+      const branchPath = "/repos/" + scope + "/git/ref/heads/" + branch.split("/").map(encodeURIComponent).join("/");
+      const refResult = await codeGhApi(requestEnv, "https://api.github.com" + branchPath);
+      expectedHeadSha = String(refResult.data && refResult.data.object && refResult.data.object.sha || "");
+      if (!refResult.ok || !/^[0-9a-f]{40}$/i.test(expectedHeadSha)) return { ok: false, status: refResult.status || 503, msg: "无法读取 delete_file 当前分支 HEAD SHA，已拒绝删除。" };
+      if (workbenchInputs.expected_head_sha && String(workbenchInputs.expected_head_sha) !== expectedHeadSha) return { ok: false, status: 409, msg: "delete_file 分支 HEAD SHA 已变化，拒绝使用过期请求。" };
+      const filePath = "/repos/" + scope + "/contents/" + deletePath.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
+      const fileResult = await codeGhApi(requestEnv, "https://api.github.com" + filePath);
+      expectedBlobSha = String(fileResult.data && fileResult.data.sha || "");
+      if (!fileResult.ok || !/^[0-9a-f]{40}$/i.test(expectedBlobSha)) return { ok: false, status: fileResult.status || 409, msg: "无法读取 delete_file 当前文件 Blob SHA，已拒绝删除。" };
+      if (workbenchInputs.expected_blob_sha && String(workbenchInputs.expected_blob_sha) !== expectedBlobSha) return { ok: false, status: 409, msg: "delete_file 文件 Blob SHA 已变化，拒绝删除。" };
     }
-    expectedBlobSha = String(fileResult.data.sha);
-    if (expectedBlobSha !== checkpointBlobSha) {
-      return { ok: false, status: 409, checkpoint_conflict: true, expected_blob_sha: checkpointBlobSha, actual_blob_sha: expectedBlobSha, msg: "patch_file 实时 Blob SHA 与服务端任务检查点不一致；拒绝写入。" };
-    }
-    if (workbenchInputs.expected_blob_sha && String(workbenchInputs.expected_blob_sha) !== checkpointBlobSha) {
-      return { ok: false, status: 409, msg: "patch_file 请求 SHA 与服务端检查点不一致；拒绝写入。" };
-    }
-    args = { ...args, target_inputs: {
-      ...workbenchInputs,
-      expected_head_sha: expectedHeadSha,
-      expected_blob_sha: checkpointBlobSha,
-      allowed_paths_json: JSON.stringify(allowedPaths)
-    } };
+    args = { ...args, target_inputs: { ...workbenchInputs, expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha, allowed_paths_json: JSON.stringify(allowedPaths) } };
   } else if (name === "update_file") {
-    const branchPath = "/repos/" + scope + "/git/ref/heads/" + branch.split("/").map(encodeURIComponent).join("/");
-    const refResult = await codeGhApi(requestEnv, "https://api.github.com" + branchPath);
-    if (!refResult.ok || !/^[0-9a-f]{40}$/i.test(String(refResult.data && refResult.data.object && refResult.data.object.sha || ""))) {
-      return { ok: false, status: refResult.status || 503, msg: "无法读取当前任务分支 HEAD SHA，已拒绝写入。" };
-    }
-    expectedHeadSha = String(refResult.data.object.sha);
-    const filePath = "/repos/" + scope + "/contents/" + requestedPath.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
-    const fileResult = await codeGhApi(requestEnv, "https://api.github.com" + filePath);
-    if (fileResult.ok) expectedBlobSha = String(fileResult.data && fileResult.data.sha || "");
-    else if (fileResult.status !== 404) return { ok: false, status: fileResult.status || 503, msg: "无法读取当前文件 Blob SHA，已拒绝写入。" };
-    if (options.expectedBlobSha != null && String(options.expectedBlobSha) !== expectedBlobSha) {
-      return { ok: false, status: 409, msg: "文件 Blob SHA 已变化；拒绝覆盖，请重新读取后再保存。" };
+    if (reconcileSaved) {
+      expectedHeadSha = String(savedMcpRequest.expected_head_sha || "");
+      expectedBlobSha = String(savedMcpRequest.expected_blob_sha || "");
+      if (!/^[0-9a-f]{40}$/i.test(expectedHeadSha) || (expectedBlobSha && !/^[0-9a-f]{40}$/i.test(expectedBlobSha))) return { ok: false, status: 409, msg: "持久化 update_file SHA 上下文缺失，拒绝回查。" };
+    } else {
+      const branchPath = "/repos/" + scope + "/git/ref/heads/" + branch.split("/").map(encodeURIComponent).join("/");
+      const refResult = await codeGhApi(requestEnv, "https://api.github.com" + branchPath);
+      if (!refResult.ok || !/^[0-9a-f]{40}$/i.test(String(refResult.data && refResult.data.object && refResult.data.object.sha || ""))) return { ok: false, status: refResult.status || 503, msg: "无法读取当前任务分支 HEAD SHA，已拒绝写入。" };
+      expectedHeadSha = String(refResult.data.object.sha);
+      const filePath = "/repos/" + scope + "/contents/" + requestedPath.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
+      const fileResult = await codeGhApi(requestEnv, "https://api.github.com" + filePath);
+      if (fileResult.ok) expectedBlobSha = String(fileResult.data && fileResult.data.sha || "");
+      else if (fileResult.status !== 404) return { ok: false, status: fileResult.status || 503, msg: "无法读取当前文件 Blob SHA，已拒绝写入。" };
+      if (options.expectedBlobSha != null && String(options.expectedBlobSha) !== expectedBlobSha) return { ok: false, status: 409, msg: "文件 Blob SHA 已变化；拒绝覆盖，请重新读取后再保存。" };
     }
   }
-  const requestId = /^mcp-[0-9a-f]{48}$/.test(String(options.requestId || "")) ? String(options.requestId) : await codeMcpRequestId(principal, taskId, name, args);
   const now = Math.floor(Date.now() / 1000);
   const context = {
     aud: "my-github-mcp", iat: now, exp: now + 60,
@@ -13571,7 +13619,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     }).catch(() => null);
     await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
   }
-  return { ok: true, status: 200, request_id: requestId, text, result: rpc.result };
+  return { ok: true, status: 200, request_id: requestId, text, result: rpc.result, expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha };
 }
 
 async function handle(request, env, ctx) {
