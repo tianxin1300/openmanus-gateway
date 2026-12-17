@@ -2106,18 +2106,24 @@ test('P2-CHECKPOINT-007: first original blob checkpoint is durable before manual
   const save = runFunction(sourceOf('async function codeWorkbenchBranchSaveFileUnlocked(', 'async function codeWorkbenchBranchPreview('), 'codeWorkbenchBranchSaveFileUnlocked', {
     codeRepoOk: () => true, codePathOk: () => true, codePushGuard: () => '',
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/save', task_id: taskId }),
+    codeMcpHash: async value => String(value).length.toString(16).padStart(64, '0'),
     codeGetFile: async () => (++reads === 1
-      ? { ok: true, exists: true, text: 'before', sha: originalSha }
-      : { ok: true, exists: true, text: 'after', sha: updatedSha }),
+      ? { ok: true, exists: true, text: 'before', content: 'before', sha: originalSha }
+      : { ok: true, exists: true, text: 'after', content: 'after', sha: updatedSha }),
     codeTaskRecord: async (_env, _user, _repo, id, patch) => {
       order.push(patch.checkpoint_files ? 'checkpoint' : 'event');
       return { task_id: id, checkpoint: { version: 1, files: { 'src/app.js': { base_blob_sha: originalSha } } } };
     },
     codeWorkbenchBranchKey: () => 'save-key',
-    codeUpdateFile: async () => { order.push('write'); return { ok: true, url: 'https://github.com/example/commit/1' }; }
+    codeMcpCall: async (_env, _user, _repo, _id, name, args, options) => {
+      assert.equal(name, 'update_file');
+      assert.equal(options.expectedBlobSha, originalSha);
+      order.push('write');
+      return { ok: true, request_id: 'mcp-save-checkpoint-0002', text: 'Update committed: ' + 'e'.repeat(40) };
+    }
   });
   const env = { KV: {
-    get: async () => ({ branch: 'code/save', save_events: [] }),
+    get: async () => ({ branch: 'code/save', task_id: taskId, save_events: [] }),
     put: async () => {}
   } };
   const result = await save(env, 'owner', {
