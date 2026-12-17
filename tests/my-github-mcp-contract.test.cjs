@@ -122,6 +122,9 @@ test('my-github-mcp update_file uses Installation Token and the original Relay, 
     if (url.pathname.endsWith('/actions/workflows/workbench-github-write.yml/runs')) {
       return new Response(JSON.stringify({ workflow_runs: [{ id: 11, display_title: 'Workbench Git write · ' + requestId, html_url: 'https://github.com/actions/runs/11', status: 'completed', conclusion: 'success', head_sha: 'c'.repeat(40) }] }), { status: 200 });
     }
+    if (url.pathname.endsWith('/actions/runs/11/jobs')) {
+      return new Response(JSON.stringify({ jobs: [{ id: 111, name: 'Execute one authorized Workbench Git operation', status: 'completed', conclusion: 'success', steps: [{ name: 'Validate request', status: 'completed', conclusion: 'success' }] }] }), { status: 200 });
+    }
     if (url.pathname.endsWith('/actions/runs/11/artifacts')) {
       return new Response(JSON.stringify({ artifacts: [{ id: 99, name: 'workbench-result-' + requestId, expired: false }] }), { status: 200 });
     }
@@ -142,6 +145,8 @@ test('my-github-mcp update_file uses Installation Token and the original Relay, 
     const payload = await response.json();
     assert.equal(payload.result.content[0].text, 'Update committed: ' + 'd'.repeat(40));
     assert.match(payload.result.content[1].text, /RESULT_COMMIT_SHA=/);
+    assert.match(payload.result.content[2].text, /"target_run_id":11/);
+    assert.match(payload.result.content[2].text, /"id":111/);
     assert.equal(calls.filter(call => call.path.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && call.method === 'POST').length, 1);
     assert.ok(calls.every(call => call.authorization === 'Bearer installation-token-a'));
     assert.equal(calls.some(call => call.path.includes('/contents/') && call.method === 'PUT'), false);
@@ -157,3 +162,27 @@ test('my-github-mcp source has no PAT binding dependency or direct Contents PUT 
   assert.match(source, /X-Openmanus-Signature/);
   assert.match(source, /access_token/);
 });
+
+test('my-github-mcp get_file denies reads when the signed task Manifest has no allowed paths', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    calls.push({ url: String(input), method: init.method || 'GET' });
+    return new Response(JSON.stringify({ message: 'unexpected request' }), { status: 404 });
+  };
+  try {
+    const emptyScope = { ...context, operation: 'get_file', allowed_paths: [] };
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'get_file',
+      arguments: { repo: context.repo, path: 'README.md', branch: context.branch }
+    }, signedHeaders(emptyScope)), { MCP_DISPATCH_TOKEN: secret }, {});
+    const payload = await response.json();
+    assert.equal(payload.error.code, -32000);
+    assert.match(payload.error.message, /path_outside_task_manifest/);
+    assert.equal(calls.length, 0, 'denied read must not issue a GitHub API request');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
