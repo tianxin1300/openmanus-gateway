@@ -12714,7 +12714,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   const principal = String(user || "").trim();
   const taskId = codeTaskId(taskIdValue);
   const scope = String(repo || "").trim().toLowerCase();
-  if (scope !== "tianxin1300/openmanus-gateway") return { ok: false, status: 403, msg: "当前原 MCP 只承载 tianxin1300/openmanus-gateway，其他仓库拒绝转发。" };
+  if (["get_file", "update_file"].includes(name) && scope !== "tianxin1300/openmanus-gateway") return { ok: false, status: 403, msg: "原 MCP get_file/update_file 的既有工具参数固定为 tianxin1300/openmanus-gateway；其他仓库仅允许通过授权 Installation 调度 Relay。" };
   if (!principal || !taskId || !scope || !["dispatch_workflow", "get_file", "update_file"].includes(name)) {
     return { ok: false, status: 400, msg: "MCP 调用缺少有效的登录身份、任务或工具。" };
   }
