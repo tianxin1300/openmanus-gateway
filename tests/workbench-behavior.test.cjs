@@ -1072,3 +1072,11 @@ test("MCP idempotency replays terminal results and never dispatches the same req
   assert.equal(running.replayed, true);
 });
 
+test("MCP request ID arguments are canonical across object key ordering", () => {
+  const canonical = loadFunction("codeMcpCanonicalJson");
+  const first = { repo: "tianxin1300/openmanus-gateway", target_inputs: { request_id: "same", ref: "code/test" } };
+  const reordered = { target_inputs: { ref: "code/test", request_id: "same" }, repo: "tianxin1300/openmanus-gateway" };
+  assert.equal(canonical(first), canonical(reordered));
+  assert.notEqual(canonical(first), canonical({ ...first, repo: "another/repo" }));
+});
+
