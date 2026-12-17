@@ -77,7 +77,7 @@ function githubMock({ repositories = repoRows, failInstall = false, oauthError =
         'if os.environ["EVENT_NAME"] != "workflow_dispatch":',
         'if os.environ.get("TRIGGER_ACTOR") != "openmanus-gateway-app[bot]":',
         'mcp-[0-9a-f]{48}',
-        'inputs["operation"] not in {"create_branch", "update_file", "patch_file", "delete_file", "delete_branch", "merge_branch", "rollback"}',
+        'inputs.get("operation") not in {"create_branch", "update_file", "patch_file", "delete_file", "delete_branch", "merge_branch", "rollback"}',
         'expected_branch_sha',
         'patch_file',
         'diff_paths != [(path, path)]',
