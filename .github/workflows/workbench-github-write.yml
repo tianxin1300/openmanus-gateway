@@ -1,5 +1,5 @@
 name: workbench-github-write
-run-name: Workbench Git write · ${{ inputs.request_id }}
+run-name: Workbench Git write · ${{ inputs.request_id }} · ${{ github.run_id }}
 
 on:
   workflow_dispatch:
@@ -116,7 +116,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: workbench-github-write-${{ inputs.request_id }}
+  group: workbench-github-write-${{ inputs.request_id }}-${{ github.workflow_ref == format('{0}/.github/workflows/workbench-github-write.yml@refs/heads/main', github.repository) && 'target' || github.run_id }}
   cancel-in-progress: false
 
 jobs:
