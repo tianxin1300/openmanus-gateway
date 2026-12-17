@@ -140,23 +140,29 @@ test("new files and non-LF files use the bounded Relay update_file path instead 
   assert.match(body, /staged\.pending/);
 });
 
-test("patch_file binds expected_blob_sha from the server checkpoint into Relay inputs", () => {
+test("patch_file binds checkpoint SHA, compares Gateway live SHA, and forwards checkpoint SHA", () => {
   const start = worker.indexOf("async function codeProject(");
-  const end = worker.indexOf("\\nasync function codeConfirm(", start);
+  const end = worker.indexOf("\nasync function codeConfirm(", start);
   const body = worker.slice(start, end);
-  assert.match(body, /const expectedBlob = checkpointFiles\\[path\\] && checkpointFiles\\[path\\]\\.base_blob_sha/);
+  assert.match(body, /const expectedBlob = checkpointFiles\[path\] && checkpointFiles\[path\]\.base_blob_sha/);
   assert.match(body, /expected_blob_sha: expectedBlob/);
-  assert.match(body, /workbenchInputs\\.expected_blob_sha[\\s\\S]{0,120}expectedBlobSha/);
+  const mcpStart = worker.indexOf("async function codeMcpCall(");
+  const mcpEnd = worker.indexOf("\nfunction ", mcpStart + 10);
+  const mcp = worker.slice(mcpStart, mcpEnd > mcpStart ? mcpEnd : undefined);
+  assert.match(mcp, /checkpointBlobSha = String\(checkpoint\.files && checkpoint\.files\[patchPath\] && checkpoint\.files\[patchPath\]\.base_blob_sha/);
+  assert.match(mcp, /expectedBlobSha !== checkpointBlobSha/);
+  assert.match(mcp, /expected_blob_sha: checkpointBlobSha/);
+  assert.match(mcp, /expected_blob_sha: checkpointBlobSha[\s\S]{0,100}allowed_paths_json/);
 });
 
 test("Gateway and Actions independently reject direct merge_branch and rollback main writes", () => {
   const start = worker.indexOf("async function codeMcpCall(");
-  const end = worker.indexOf("\\nfunction ", start + 10);
+  const end = worker.indexOf("\nfunction ", start + 10);
   const body = worker.slice(start, end > start ? end : undefined);
-  assert.match(body, /\\["merge_branch", "rollback"\\]\\.includes\\(operation\\)[\\s\\S]{0,220}direct_main_write_denied/);
+  assert.match(body, /\["merge_branch", "rollback"\]\.includes\(operation\)[\s\S]{0,220}direct_main_write_denied/);
   const workflow = fs.readFileSync(path.resolve(__dirname, "../.github/workflows/workbench-github-write.yml"), "utf8");
-  assert.match(workflow, /if v\\["OPERATION"\\] in \\{"merge_branch", "rollback"\\}:[\\s\\S]{0,160}Direct main mutation/);
-  assert.match(workflow, /merge_branch\\)[\\s\\S]{0,180}Direct merge_branch is forbidden/);
-  assert.match(workflow, /rollback\\)[\\s\\S]{0,180}Direct rollback is forbidden/);
-  assert.doesNotMatch(workflow, /git push origin HEAD:refs\\/heads\\/main/);
+  assert.match(workflow, /if v\["OPERATION"\] in \{"merge_branch", "rollback"\}:[\s\S]{0,160}Direct main mutation/);
+  assert.match(workflow, /merge_branch\)[\s\S]{0,180}Direct merge_branch is forbidden/);
+  assert.match(workflow, /rollback\)[\s\S]{0,180}Direct rollback is forbidden/);
+  assert.doesNotMatch(workflow, /git push origin HEAD:refs\/heads\/main/);
 });
