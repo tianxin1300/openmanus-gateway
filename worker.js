@@ -12955,7 +12955,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       return { ok: false, status: 409, confirmation_required: true, msg: "合并或回滚 main 必须先完成当前任务的明确确认。" };
     }
   }
-  let expectedHeadSha = "", expectedBlobSha = "";
+  let expectedHeadSha = "", expectedBlobSha = "", staleExpectedBlob = false;
   const workbenchInputs = name === "dispatch_workflow" && args.target_workflow === "workbench-github-write.yml"
     ? (args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : null)
     : null;
@@ -13022,9 +13022,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     const fileResult = await codeGhApi(requestEnv, "https://api.github.com" + filePath);
     if (fileResult.ok) expectedBlobSha = String(fileResult.data && fileResult.data.sha || "");
     else if (fileResult.status !== 404) return { ok: false, status: fileResult.status || 503, msg: "无法读取当前文件 Blob SHA，已拒绝写入。" };
-    if (options.expectedBlobSha != null && String(options.expectedBlobSha) !== expectedBlobSha) {
-      return { ok: false, status: 409, msg: "文件 Blob SHA 已变化；拒绝覆盖，请重新读取后再保存。" };
-    }
+    staleExpectedBlob = options.expectedBlobSha != null && String(options.expectedBlobSha) !== expectedBlobSha;
   }
   const requestId = await codeMcpRequestId(principal, taskId, name, args);
   const now = Math.floor(Date.now() / 1000);
@@ -13063,6 +13061,10 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha,
         confirmed: priorContext.confirmed === true, internal_workbench: priorContext.internal_workbench === true };
     } else if (replay) return replay;
+    else if (staleExpectedBlob) {
+      await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
+      return { ok: false, status: 409, msg: "文件 Blob SHA 已变化；未发现可回查的同一 request_id，拒绝覆盖，请重新读取后再保存。" };
+    }
   }
   const payload = codeMcpB64url(new TextEncoder().encode(JSON.stringify(context)));
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.MCP_DISPATCH_TOKEN), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
