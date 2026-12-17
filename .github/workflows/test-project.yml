@@ -887,7 +887,7 @@ jobs:
           for attempt in $(seq 1 60); do
             if curl --fail --silent --show-error --max-time 10 "$PREVIEW_URL" -o /tmp/pages-preview-index.html \
               && grep -q 'id="wb-open"' /tmp/pages-preview-index.html \
-              && grep -Eq '<script src="studio\.js[?" ]' /tmp/pages-preview-index.html; then
+              && grep -Eq '<script src="/?studio\.js[?" ]' /tmp/pages-preview-index.html; then
               echo "Preview application content is ready: HTTP 200, workbench entry and studio.js are present."
               exit 0
             fi
