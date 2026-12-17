@@ -80,14 +80,17 @@ function relaySourceContractValid(source) {
   ];
   return checks.every(pattern => pattern.test(source)) && !/^\s+contents:\s*write\s*$/m.test(source);
 }
-function workbenchSourceContractValid(source, validator) {
+function workbenchSourceContractValid(source, validator, runnerScript) {
   const workflowChecks = [
     /permissions:\s*\{\}/,
     /^name:\s*workbench-github-write\s*$/m,
     /contents:\s*write/,
     /actions:\s*read/,
+    /id-token:\s*write/,
     /TRIGGER_ACTOR:\s*\$\{\{\s*github\.actor\s*\}\}/,
     /python3 scripts\/workbench-github-write-validate\.py/,
+    /python3 scripts\/runner-log-stream\.py/,
+    /GATEWAY_RUNNER_LOG_URL:\s*https:\/\//,
     /git apply --check/,
     /git push origin --delete/, /actions\/upload-artifact@v4/
   ];
@@ -98,8 +101,17 @@ function workbenchSourceContractValid(source, validator) {
     /diff_paths != \[\(path, path\)\]/,
     /Direct main mutation via merge_branch\/rollback is forbidden/
   ];
+  const runnerChecks = [
+    /ACTIONS_ID_TOKEN_REQUEST_URL/,
+    /ACTIONS_ID_TOKEN_REQUEST_TOKEN/,
+    /openmanus-runner-log-v1/,
+    /source_sequence/,
+    /GITHUB_RUN_ID/,
+    /GITHUB_SHA/
+  ];
   return workflowChecks.every(pattern => pattern.test(source)) &&
     validatorChecks.every(pattern => pattern.test(String(validator || ""))) &&
+    runnerChecks.every(pattern => pattern.test(String(runnerScript || ""))) &&
     (source.match(/^\s+contents:\s*write\s*$/gm) || []).length === 1;
 }
 function workflowRunCorrelationValid(source) {
@@ -120,7 +132,8 @@ async function assertDispatchContracts(token, repo, targetWorkflow) {
   const target = await workflowSource(token, repo, targetWorkflow);
   if (targetWorkflow === "workbench-github-write.yml") {
     const validator = await repositoryFileSource(token, repo, "scripts/workbench-github-write-validate.py");
-    if (!workbenchSourceContractValid(target, validator)) throw new Error("workbench_write_workflow_contract_invalid");
+    const runnerScript = await repositoryFileSource(token, repo, "scripts/runner-log-stream.py");
+    if (!workbenchSourceContractValid(target, validator, runnerScript)) throw new Error("workbench_write_workflow_contract_invalid");
   } else if (!workflowRunCorrelationValid(target)) {
     throw new Error("target_workflow_missing_request_id_correlation_contract");
   }
