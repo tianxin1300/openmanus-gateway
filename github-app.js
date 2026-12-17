@@ -434,6 +434,20 @@ async function status(env, user) {
     const permissions = live.permissions || {};
     const canRead = value => ["read", "write"].includes(String(value || "").toLowerCase());
     const actionsWrite = String(permissions.actions || "").toLowerCase() === "write";
+    let relayAvailable = false;
+    if (actionsWrite) {
+      try {
+        const [relayWorkflow, relayContent] = await Promise.all([
+          githubRequest("/repos/" + live.record.account_login + "/" + live.repositories.find(repo => String(repo.id) === String(live.record.selected_repository_ids[0]))?.name + "/actions/workflows/" + RELAY_WORKFLOW, live.token),
+          githubRequest("/repos/" + live.record.account_login + "/" + live.repositories.find(repo => String(repo.id) === String(live.record.selected_repository_ids[0]))?.name + "/contents/" + RELAY_WORKFLOW_PATH + "?ref=main", live.token)
+        ]);
+        relayAvailable = relayWorkflow.data.state === "active" &&
+          relayWorkflow.data.path === RELAY_WORKFLOW_PATH &&
+          relayWorkflowContractValid(relayContent.data.content);
+      } catch {
+        relayAvailable = false;
+      }
+    }
     return json({
       ok: true, connected: true,
       account: { login: live.record.account_login, id: live.record.account_id },
@@ -446,7 +460,8 @@ async function status(env, user) {
         actions_dispatch: actionsWrite,
         direct_contents_write: false,
         direct_git_ref_write: false,
-        write_via_relay: actionsWrite,
+        write_via_relay: actionsWrite && relayAvailable,
+        relay_available: relayAvailable,
         write_transport: "controlled-workflow-dispatch-relay.yml"
       }
     });
