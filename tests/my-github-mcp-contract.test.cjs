@@ -11,7 +11,9 @@ const requestId = 'mcp-test-req-0001';
 async function workflowContentResponse(url) {
   const files = {
     "controlled-workflow-dispatch-relay.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8'),
-    "workbench-github-write.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/workbench-github-write.yml'), 'utf8')
+    "workbench-github-write.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/workbench-github-write.yml'), 'utf8'),
+    "verify-project.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/verify-project.yml'), 'utf8'),
+    "test-project.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/test-project.yml'), 'utf8')
   };
   const filename = Object.keys(files).find(name => url.pathname.endsWith('/contents/.github/workflows/' + name));
   if (!filename) return null;
@@ -142,6 +144,59 @@ test('my-github-mcp preserves original tool names and parameter schemas', async 
   assert.deepEqual(updateFile.inputSchema.required, ['repo', 'path', 'content']);
   assert.deepEqual(Object.keys(updateFile.inputSchema.properties), ['repo', 'path', 'branch', 'content', 'message']);
 });
+test('my-github-mcp dispatch correlates the target workflow Run separately from the Relay Run', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const targetRequestId = 'mcp-target-run-0001';
+  const targetContext = { ...context, operation: 'dispatch_workflow', request_id: targetRequestId, branch: 'main' };
+  let targetDispatchInputs = null;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = String(init.method || 'GET').toUpperCase();
+    const workflowResponse = await workflowContentResponse(url);
+    if (workflowResponse) return workflowResponse;
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') {
+      const body = JSON.parse(String(init.body || '{}'));
+      targetDispatchInputs = JSON.parse(body.inputs.target_inputs);
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/runs')) {
+      return new Response(JSON.stringify({ workflow_runs: [{
+        id: 200, display_title: 'Dispatch relay · ' + targetRequestId, status: 'completed', conclusion: 'success'
+      }] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/workflows/verify-project.yml/runs')) {
+      return new Response(JSON.stringify({ workflow_runs: [{
+        id: 201, display_title: 'verify-project · ' + targetRequestId, status: 'in_progress',
+        conclusion: null, head_sha: 'd'.repeat(40), html_url: 'https://github.com/tianxin1300/openmanus-gateway/actions/runs/201'
+      }] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/runs/200/jobs') || url.pathname.endsWith('/actions/runs/201/jobs')) {
+      return new Response(JSON.stringify({ jobs: [{
+        id: 300, name: 'verify', status: 'in_progress', conclusion: null,
+        steps: [{ name: 'npm test', status: 'in_progress', conclusion: null }]
+      }] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ message: 'unexpected request: ' + url.pathname }), { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'dispatch_workflow',
+      arguments: { target_workflow: 'verify-project.yml', target_ref: 'main', target_inputs: { ref: 'main' } }
+    }, signedHeaders(targetContext)), { MCP_DISPATCH_TOKEN: secret }, {});
+    const payload = await response.json();
+    const resultText = payload.result.content[0].text;
+    const result = JSON.parse(resultText);
+    assert.equal(targetDispatchInputs.request_id, targetRequestId, 'target workflow receives the server-generated correlation id');
+    assert.equal(result.relay_run_id, 200);
+    assert.equal(result.target_run_id, 201);
+    assert.equal(result.status, 'in_progress');
+    assert.equal(result.evidence_valid, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('my-github-mcp rejects tool calls without a signed Gateway identity context', async () => {
   const worker = await workerPromise;
   const response = await worker.fetch(rpc('tools/call', { name: 'get_file', arguments: { repo: context.repo, path: 'README.md' } }, {
