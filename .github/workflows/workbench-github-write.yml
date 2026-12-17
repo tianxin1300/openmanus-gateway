@@ -363,54 +363,10 @@ jobs:
               MERGE_JSON="$(GH_TOKEN="$GITHUB_TOKEN" gh api --method PUT "repos/$REPOSITORY/pulls/$PR_NUMBER/merge" -f sha="$EXPECTED_HEAD_SHA" -f merge_method=squash)"
               test "$(printf '%s' "$MERGE_JSON" | jq -r '.merged')" = "true" || { echo "GitHub did not confirm PR merge."; exit 1; }
               RESULT_SHA="$(printf '%s' "$MERGE_JSON" | jq -r '.sha // empty')"
-              test "$(printf '%s' "$RESULT_SHA" | grep -E '^[0-9a-f]{40}
-              echo "Direct merge_branch is forbidden; create a pull request for owner approval."
-              exit 1
-              ;;
-            rollback)
-              echo "Direct rollback is forbidden; create a pull request for owner approval."
-              exit 1
-              ;;
-          esac
-          export REQUEST_ID OPERATION BRANCH RESULT_SHA CHANGED_PATHS PR_NUMBER PR_URL MERGED
-          python3 - <<'PY'
-          import json, os
-          with open("workbench-result.json", "w", encoding="utf-8") as f:
-              json.dump({
-                  "request_id": os.environ.get("REQUEST_ID", ""),
-                  "operation": os.environ.get("OPERATION", ""),
-                  "branch": os.environ.get("BRANCH", ""),
-                  "commit_sha": os.environ.get("RESULT_SHA", ""),
-                  "changed_paths": json.loads(os.environ.get("CHANGED_PATHS", "[]")),
-                  "pr_number": int(os.environ["PR_NUMBER"]) if os.environ.get("PR_NUMBER", "").isdigit() else None,
-                  "pr_url": os.environ.get("PR_URL", ""),
-                  "merged": os.environ.get("MERGED", "false") == "true"
-              }, f)
-          PY
-          echo "result_commit_sha=$RESULT_SHA" >> "$GITHUB_OUTPUT"
-          echo "RESULT_COMMIT_SHA=$RESULT_SHA"
-          echo "RESULT_REQUEST_ID=$REQUEST_ID"
-          echo "## Workbench Git write result" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Request: $REQUEST_ID" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Operation: $OPERATION" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Branch: $BRANCH" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Commit SHA: $RESULT_SHA" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Changed paths: $CHANGED_PATHS" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload structured result
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: workbench-result-${{ inputs.request_id }}
-          path: |
-            workbench-result.json
-            workbench-run.log
-          if-no-files-found: warn
-          retention-days: 7)" = "$RESULT_SHA" || { echo "Merge response lacks a full merge commit SHA."; exit 1; }
+              test "$(printf '%s' "$RESULT_SHA" | grep -E '^[0-9a-f]{40}$')" = "$RESULT_SHA" || { echo "Merge response lacks a full merge commit SHA."; exit 1; }
               PR_JSON="$(GH_TOKEN="$GITHUB_TOKEN" gh api "repos/$REPOSITORY/pulls/$PR_NUMBER")"
               test "$(printf '%s' "$PR_JSON" | jq -r '.merged')" = "true" || { echo "PR merge could not be independently read back."; exit 1; }
               PR_URL="$(printf '%s' "$PR_JSON" | jq -r '.html_url')"
-              PR_NUMBER="$PR_NUMBER"
               MERGED="true"
               ;;
             merge_branch)

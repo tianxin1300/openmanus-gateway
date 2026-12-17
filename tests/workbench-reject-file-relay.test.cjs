@@ -3,6 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 
 const worker = fs.readFileSync(path.resolve(__dirname, "../worker.js"), "utf8");
 
@@ -37,4 +38,20 @@ test("authenticated MCP status reconciliation accepts only Manifest-scoped delet
   assert.match(body, /"patch_file", "create_branch", "delete_branch", "delete_file"/);
   assert.match(body, /\["patch_file", "delete_file"\]\.includes\(saved\.target_inputs\.operation\)/);
   assert.match(body, /manifest\.allowed_paths\.includes\(pathValue\)/);
+});
+
+test("Workbench Git write workflow shell syntax and merge readback stay inside the operation step", () => {
+  const workflow = fs.readFileSync(path.resolve(__dirname, "../.github/workflows/workbench-github-write.yml"), "utf8");
+  const stepStart = workflow.indexOf('      - name: Execute Git operation with optimistic concurrency');
+  const runStart = workflow.indexOf("        run: |\\n", stepStart);
+  const nextStep = workflow.indexOf("\\n      - name:", runStart);
+  assert.ok(stepStart >= 0 && runStart > stepStart && nextStep > runStart, "Git operation shell step exists");
+  const script = workflow.slice(runStart + "        run: |\\n".length, nextStep)
+    .split(/\\r?\\n/)
+    .map(line => line.startsWith("          ") ? line.slice(10) : line)
+    .join("\\n");
+  const syntax = spawnSync("bash", ["-n"], { input: script, encoding: "utf8" });
+  assert.equal(syntax.status, 0, syntax.stderr || syntax.stdout || "bash -n rejected the Workbench Git operation script");
+  assert.equal((workflow.match(/- name: Upload structured result/g) || []).length, 1, "structured result is uploaded once");
+  assert.ok(workflow.indexOf('MERGED="true"') < workflow.indexOf("- name: Upload structured result"), "merge readback completes before artifact upload");
 });
