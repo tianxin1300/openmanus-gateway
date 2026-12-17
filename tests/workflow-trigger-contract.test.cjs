@@ -89,7 +89,7 @@ test('Workbench Git writes are admitted only through the existing Relay with a r
   assert.ok(relay.includes('description: Server-generated idempotency key'));
   assert.ok(relay.includes('explicit_workbench_write = lower == "workbench-github-write.yml"'));
   assert.ok(relay.includes('SKIP_DUPLICATE_REQUEST_ID'));
-  assert.ok(relay.includes('inputs["operation"] not in {"create_branch", "update_file", "delete_file", "merge_branch", "rollback"}'));
+  assert.ok(relay.includes('inputs.get("operation") not in {"create_branch", "update_file", "delete_file", "merge_branch", "rollback"}'));
   assert.ok(relay.includes('inputs.get("request_id") != request_id'));
   assert.ok(target.includes('run-name: Workbench Git write'));
   assert.ok(target.includes('contents: write'));
