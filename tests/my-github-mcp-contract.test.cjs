@@ -14,7 +14,8 @@ async function workflowContentResponse(url) {
     "workbench-github-write.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/workbench-github-write.yml'), 'utf8'),
     "verify-project.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/verify-project.yml'), 'utf8'),
     "test-project.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/test-project.yml'), 'utf8'),
-    "scripts/workbench-github-write-validate.py": fs.readFileSync(path.join(__dirname, '../scripts/workbench-github-write-validate.py'), 'utf8')
+    "scripts/workbench-github-write-validate.py": fs.readFileSync(path.join(__dirname, '../scripts/workbench-github-write-validate.py'), 'utf8'),
+    "scripts/runner-log-stream.py": fs.readFileSync(path.join(__dirname, '../scripts/runner-log-stream.py'), 'utf8')
   };
   const filename = Object.keys(files).find(name => url.pathname.endsWith('/contents/' + name));
   if (!filename) return null;
@@ -454,6 +455,7 @@ test('Workbench write workflows reject public PR-comment and direct human dispat
   const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
   const write = fs.readFileSync(path.join(__dirname, '../.github/workflows/workbench-github-write.yml'), 'utf8');
   const writeValidator = fs.readFileSync(path.join(__dirname, '../scripts/workbench-github-write-validate.py'), 'utf8');
+  const runnerLogScript = fs.readFileSync(path.join(__dirname, '../scripts/runner-log-stream.py'), 'utf8');
   assert.match(relay, /TRIGGER_ACTOR:\s*\$\{\{\s*github\.actor\s*\}\}/);
   assert.match(relay, /EVENT_NAME.*workflow_dispatch/);
   assert.match(relay, /Workbench writes cannot be dispatched through the public PR comment relay/);
@@ -471,6 +473,11 @@ test('Workbench write workflows reject public PR-comment and direct human dispat
   assert.match(write, /"delete_branch"/);
   assert.match(write, /ACTUAL_BRANCH/);
   assert.match(write, /EXPECTED_BRANCH_SHA/);
+  assert.match(write, /id-token:\\s*write/);
+  assert.match(write, /python3 scripts\\/workbench-github-write-validate\\.py/);
+  assert.match(write, /python3 scripts\\/runner-log-stream\\.py/);
+  assert.match(runnerLogScript, /ACTIONS_ID_TOKEN_REQUEST_TOKEN/);
+  assert.match(runnerLogScript, /openmanus-runner-log-v1/);
   const mcpWorker = fs.readFileSync(path.join(__dirname, '../integrations/my-github-mcp/worker.js'), 'utf8');
   assert.match(mcpWorker, /workbench_expected_branch_sha_mismatch/);
 });
