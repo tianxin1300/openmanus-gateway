@@ -38,7 +38,7 @@ function loadFunction(name, deps = {}) {
     };
   }
   const sandbox = {
-    URL, Request, Response, Date, console,
+    URL, Request, Response, Date, console, crypto: require("node:crypto").webcrypto,
     codeVerifyRef: value => typeof value === "string" && value ? value : null,
     codeTaskLoad: async (env, owner, repository, id) => {
       const record = env && env.KV ? await env.KV.get(branchKey, "json").catch(() => null) : null;
