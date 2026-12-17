@@ -66,6 +66,12 @@ function githubMock({ repositories = repoRows, failInstall = false, oauthError =
         '  actions: write',
         '  workbench-github-write.yml',
         '  SKIP_DUPLICATE_REQUEST_ID',
+        'github.event.issue.number == 77',
+        'github.event.comment.author_association',
+        'RELAY_ACTIONS_TOKEN: ${{ github.token }}',
+        '"Authorization": "Bearer " + token',
+        'https://api.github.com/repos/{repo}/actions/workflows/{workflow}/dispatches',
+        'method="POST"',
         'if: startsWith(github.event.comment.body, \'/dispatch \')'
       ].join('\\n')).toString('base64')
     });
