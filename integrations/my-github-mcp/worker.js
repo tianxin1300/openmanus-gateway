@@ -45,10 +45,10 @@ function decodeWorkflowContent(encoded) {
   const binary = atob(String(encoded || "").replace(/\s/g, ""));
   return Uint8Array.from(binary, char => char.charCodeAt(0));
 }
-async function workflowSource(token, repo, filename) {
-  const result = await gh("/repos/" + repo + "/contents/.github/workflows/" + filename + "?ref=main", token);
+async function repositoryFileSource(token, repo, path) {
+  const result = await gh("/repos/" + repo + "/contents/" + path.split("/").map(encodeURIComponent).join("/") + "?ref=main", token);
   if (!result.response.ok || !result.data || result.data.encoding !== "base64" || typeof result.data.content !== "string") {
-    throw new Error("workflow_source_unavailable:" + filename);
+    throw new Error("repository_source_unavailable:" + path);
   }
   const bytes = decodeWorkflowContent(result.data.content);
   const prefix = enc.encode("blob " + bytes.length + "\0");
@@ -57,9 +57,12 @@ async function workflowSource(token, repo, filename) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-1", payload));
   const blobSha = Array.from(digest, value => value.toString(16).padStart(2, "0")).join("");
   if (!/^[0-9a-f]{40}$/.test(String(result.data.sha || "")) || blobSha !== result.data.sha) {
-    throw new Error("workflow_blob_sha_mismatch:" + filename);
+    throw new Error("repository_blob_sha_mismatch:" + path);
   }
   return new TextDecoder().decode(bytes).replace(/\r\n/g, "\n").replace(/\\n/g, "\n");
+}
+async function workflowSource(token, repo, filename) {
+  return await repositoryFileSource(token, repo, ".github/workflows/" + filename);
 }
 function relaySourceContractValid(source) {
   const checks = [
@@ -77,20 +80,27 @@ function relaySourceContractValid(source) {
   ];
   return checks.every(pattern => pattern.test(source)) && !/^\s+contents:\s*write\s*$/m.test(source);
 }
-function workbenchSourceContractValid(source) {
-  const checks = [
+function workbenchSourceContractValid(source, validator) {
+  const workflowChecks = [
     /permissions:\s*\{\}/,
     /^name:\s*workbench-github-write\s*$/m,
     /contents:\s*write/,
     /actions:\s*read/,
     /TRIGGER_ACTOR:\s*\$\{\{\s*github\.actor\s*\}\}/,
+    /python3 scripts\/workbench-github-write-validate\.py/,
+    /git apply --check/,
+    /git push origin --delete/, /actions\/upload-artifact@v4/
+  ];
+  const validatorChecks = [
     /v\["TRIGGER_ACTOR"\] != ["']github-actions\[bot\]["']/,
     /mcp-\[0-9a-f\]\{48\}/,
     /"patch_file"/, /"delete_branch"/, /expected_branch_sha/,
-    /git apply --check/, /diff_paths != \[\(path, path\)\]/,
-    /git push origin --delete/, /actions\/upload-artifact@v4/
+    /diff_paths != \[\(path, path\)\]/,
+    /Direct main mutation via merge_branch\/rollback is forbidden/
   ];
-  return checks.every(pattern => pattern.test(source)) && (source.match(/^\s+contents:\s*write\s*$/gm) || []).length === 1;
+  return workflowChecks.every(pattern => pattern.test(source)) &&
+    validatorChecks.every(pattern => pattern.test(String(validator || ""))) &&
+    (source.match(/^\s+contents:\s*write\s*$/gm) || []).length === 1;
 }
 function workflowRunCorrelationValid(source) {
   const start = String(source || "").indexOf("workflow_dispatch:");
@@ -109,7 +119,8 @@ async function assertDispatchContracts(token, repo, targetWorkflow) {
   if (!relaySourceContractValid(relay)) throw new Error("relay_workflow_contract_invalid");
   const target = await workflowSource(token, repo, targetWorkflow);
   if (targetWorkflow === "workbench-github-write.yml") {
-    if (!workbenchSourceContractValid(target)) throw new Error("workbench_write_workflow_contract_invalid");
+    const validator = await repositoryFileSource(token, repo, "scripts/workbench-github-write-validate.py");
+    if (!workbenchSourceContractValid(target, validator)) throw new Error("workbench_write_workflow_contract_invalid");
   } else if (!workflowRunCorrelationValid(target)) {
     throw new Error("target_workflow_missing_request_id_correlation_contract");
   }
