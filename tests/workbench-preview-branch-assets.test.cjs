@@ -51,7 +51,14 @@ test('Workbench editor preview rejects incomplete snapshots, floating refs, fore
   assert.throws(() => context.resolvePreviewAsset('https://zhineng-et5.pages.dev/visual-system.css', base, snapshot), /预览禁止加载生产/);
 });
 
-test('verified assets use iframe-compatible data URLs rather than parent-origin Blob URLs', () => {\n  assert.match(html, /workbenchPreviewDataUrl\\(body, mime\\)/);\n  assert.doesNotMatch(html, /URL\\.createObjectURL\\(new Blob\\(\\[body\\]/);\n  assert.match(html, /script-src \'unsafe-inline\' data:/);\n  assert.match(html, /style-src \'unsafe-inline\' data:/);\n});\n\ntest('Workbench iframe remains opaque, script-only sandboxed, and preview CSP denies network egress', () => {
+test('verified assets use iframe-compatible data URLs rather than parent-origin Blob URLs', () => {
+  assert.ok(html.includes('workbenchPreviewDataUrl(body, mime)'));
+  assert.doesNotMatch(html, /URL\.createObjectURL\(new Blob\(\[body\]/);
+  assert.match(html, /script-src 'unsafe-inline' data:/);
+  assert.match(html, /style-src 'unsafe-inline' data:/);
+});
+
+test('Workbench iframe remains opaque, script-only sandboxed, and preview CSP denies network egress', () => {
   const iframe = html.match(/<iframe[^>]*id="wb-preview"[^>]*>/)?.[0] || '';
   assert.match(iframe, /sandbox="allow-scripts"/);
   assert.doesNotMatch(iframe, /allow-same-origin|allow-forms|allow-popups|allow-downloads/);
@@ -61,8 +68,8 @@ test('verified assets use iframe-compatible data URLs rather than parent-origin 
   const source = html.slice(start, end);
   assert.match(source, /__OM_WORKBENCH_PREVIEW__=true/);
   assert.match(source, /connect-src 'none'/);
-  assert.match(source, /script-src 'unsafe-inline' blob:/);
-  assert.match(source, /style-src 'unsafe-inline' blob:/);
+  assert.match(source, /script-src 'unsafe-inline' data:/);
+  assert.match(source, /style-src 'unsafe-inline' data:/);
   assert.match(source, /workbenchPreviewVerifiedAsset/);
   assert.doesNotMatch(source, /openmanus_token|Authorization/);
 });
