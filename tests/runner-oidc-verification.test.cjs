@@ -245,5 +245,6 @@ test("Runner ingress uses the immutable per-request KV index rather than the mut
   assert.ok(!route.includes("code:mcp-task-repo:"));
   assert.ok(worker.includes("target_request_id: requestId,"));
   assert.ok(route.includes("owner_user: index.owner_user, repo, task_id: taskId"));
-  assert.ok(!route.includes("saved.target_workflow") && !route.includes("saved.target_ref") && !route.includes("saved.target_request_id"));
+  assert.ok(!route.includes("saved.target_workflow") && !route.includes("saved.target_ref") &&
+    !route.includes("saved.target_request_id") && !route.includes("saved.target_run_id") && !route.includes("saved.relay_run_id"));
 });

@@ -15827,8 +15827,8 @@ async function handle(request, env, ctx) {
             do_binding: { mismatches: runnerBindingMismatches },
             run_ids: {
               expected_target_run_id: runId,
-              task_target_run_id: String(saved.target_run_id || ""),
-              task_relay_run_id: String(saved.relay_run_id || ""),
+              task_target_run_id: String(currentMcpRequest.target_run_id || ""),
+              task_relay_run_id: String(currentMcpRequest.relay_run_id || ""),
               do_target_run_id: String(runner.target_run_id || ""),
               do_relay_run_id: String(runner.relay_run_id || ""),
               do_run_id_alias: String(runner.run_id || "")
