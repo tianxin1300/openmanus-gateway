@@ -45,10 +45,10 @@ function decodeWorkflowContent(encoded) {
   const binary = atob(String(encoded || "").replace(/\s/g, ""));
   return Uint8Array.from(binary, char => char.charCodeAt(0));
 }
-async function workflowSource(token, repo, filename) {
-  const result = await gh("/repos/" + repo + "/contents/.github/workflows/" + filename + "?ref=main", token);
+async function repositoryFileSource(token, repo, path) {
+  const result = await gh("/repos/" + repo + "/contents/" + path.split("/").map(encodeURIComponent).join("/") + "?ref=main", token);
   if (!result.response.ok || !result.data || result.data.encoding !== "base64" || typeof result.data.content !== "string") {
-    throw new Error("workflow_source_unavailable:" + filename);
+    throw new Error("repository_source_unavailable:" + path);
   }
   const bytes = decodeWorkflowContent(result.data.content);
   const prefix = enc.encode("blob " + bytes.length + "\0");
@@ -57,9 +57,12 @@ async function workflowSource(token, repo, filename) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-1", payload));
   const blobSha = Array.from(digest, value => value.toString(16).padStart(2, "0")).join("");
   if (!/^[0-9a-f]{40}$/.test(String(result.data.sha || "")) || blobSha !== result.data.sha) {
-    throw new Error("workflow_blob_sha_mismatch:" + filename);
+    throw new Error("repository_blob_sha_mismatch:" + path);
   }
   return new TextDecoder().decode(bytes).replace(/\r\n/g, "\n").replace(/\\n/g, "\n");
+}
+async function workflowSource(token, repo, filename) {
+  return await repositoryFileSource(token, repo, ".github/workflows/" + filename);
 }
 function relaySourceContractValid(source) {
   const checks = [
@@ -77,28 +80,72 @@ function relaySourceContractValid(source) {
   ];
   return checks.every(pattern => pattern.test(source)) && !/^\s+contents:\s*write\s*$/m.test(source);
 }
-function workbenchSourceContractValid(source) {
-  const checks = [
+function workbenchSourceContractValid(source, validator, runnerScript) {
+  const workflowChecks = [
     /permissions:\s*\{\}/,
     /^name:\s*workbench-github-write\s*$/m,
     /contents:\s*write/,
     /actions:\s*read/,
+    /id-token:\s*write/,
     /TRIGGER_ACTOR:\s*\$\{\{\s*github\.actor\s*\}\}/,
+    /python3 scripts\/workbench-github-write-validate\.py/,
+    /python3 scripts\/runner-log-stream\.py/,
+    /GATEWAY_RUNNER_LOG_URL:\s*https:\/\//,
+    /git apply --check/,
+    /git push origin --delete/, /actions\/upload-artifact@v4/
+  ];
+  const validatorChecks = [
     /v\["TRIGGER_ACTOR"\] != ["']github-actions\[bot\]["']/,
     /mcp-\[0-9a-f\]\{48\}/,
     /"patch_file"/, /"delete_branch"/, /expected_branch_sha/,
-    /git apply --check/, /diff_paths != \[\(path, path\)\]/,
-    /git push origin --delete/, /actions\/upload-artifact@v4/
+    /diff_paths != \[\(path, path\)\]/,
+    /Direct main mutation via merge_branch\/rollback is forbidden/
   ];
-  return checks.every(pattern => pattern.test(source)) && (source.match(/^\s+contents:\s*write\s*$/gm) || []).length === 1;
+  const runnerChecks = [
+    /ACTIONS_ID_TOKEN_REQUEST_URL/,
+    /ACTIONS_ID_TOKEN_REQUEST_TOKEN/,
+    /openmanus-runner-log-v1/,
+    /source_sequence/,
+    /source_attempt/,
+    /GITHUB_RUN_ID/,
+    /GITHUB_RUN_ATTEMPT/,
+    /GITHUB_SHA/
+  ];
+  const checkoutIndex = String(source || "").indexOf("Checkout trusted validator source");
+  const validationIndex = String(source || "").indexOf("Validate request and task scope");
+  const writeIndex = String(source || "").indexOf("\n  write:");
+  return workflowChecks.every(pattern => pattern.test(source)) &&
+    validatorChecks.every(pattern => pattern.test(String(validator || ""))) &&
+    runnerChecks.every(pattern => pattern.test(String(runnerScript || ""))) &&
+    checkoutIndex >= 0 && validationIndex > checkoutIndex && writeIndex > validationIndex &&
+    /needs:\s*validate/.test(source) &&
+    /Validate negative operation in the reusable Target workflow Job/.test(source) &&
+    (source.match(/^\s+contents:\s*write\s*$/gm) || []).length === 1;
+}
+function workflowRunCorrelationValid(source) {
+  const start = String(source || "").indexOf("workflow_dispatch:");
+  if (start < 0) return false;
+  const tail = String(source || "").slice(start);
+  const permissions = tail.search(/^permissions:/m);
+  const jobs = tail.search(/^jobs:/m);
+  const end = [permissions, jobs].filter(value => value >= 0).sort((a, b) => a - b)[0];
+  const dispatch = end >= 0 ? tail.slice(0, end) : tail;
+  const hasInput = /^\s{4,}request_id:\s*$/m.test(dispatch);
+  const hasRunName = /^run-name:[^\n]*request_id/m.test(String(source || ""));
+  return hasInput && hasRunName;
 }
 async function assertDispatchContracts(token, repo, targetWorkflow) {
   const relay = await workflowSource(token, repo, RELAY);
   if (!relaySourceContractValid(relay)) throw new Error("relay_workflow_contract_invalid");
+  const target = await workflowSource(token, repo, targetWorkflow);
   if (targetWorkflow === "workbench-github-write.yml") {
-    const target = await workflowSource(token, repo, targetWorkflow);
-    if (!workbenchSourceContractValid(target)) throw new Error("workbench_write_workflow_contract_invalid");
+    const validator = await repositoryFileSource(token, repo, "scripts/workbench-github-write-validate.py");
+    const runnerScript = await repositoryFileSource(token, repo, "scripts/runner-log-stream.py");
+    if (!workbenchSourceContractValid(target, validator, runnerScript)) throw new Error("workbench_write_workflow_contract_invalid");
+  } else if (!workflowRunCorrelationValid(target)) {
+    throw new Error("target_workflow_missing_request_id_correlation_contract");
   }
+  return target;
 }
 async function verifyContext(request, env) {
   const payload = request.headers.get("X-Openmanus-Context") || "";
@@ -198,8 +245,9 @@ async function fetchRunJobs(token, repo, runId) {
   }
 }
 async function findRun(token, repo, workflow, requestId, branch = "main") {
+  const branchFilter = branch ? "&branch=" + encodeURIComponent(branch) : "";
   const path = "/repos/" + repo + "/actions/workflows/" + encodeURIComponent(workflow) +
-    "/runs?event=workflow_dispatch&branch=" + encodeURIComponent(branch) + "&per_page=100";
+    "/runs?event=workflow_dispatch" + branchFilter + "&per_page=100";
   const result = await gh(path, token);
   if (!result.response.ok) throw new Error("workflow_run_lookup_failed_http_" + result.response.status);
   return (result.data?.workflow_runs || []).find(run => String(run.display_title || "").includes(requestId)) || null;
@@ -213,6 +261,10 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
   await assertDispatchContracts(context.installation_token, repo, targetWorkflow);
   if (targetWorkflow === "workbench-github-write.yml" && repo !== REPO) throw new Error("workbench_write_is_fixed_to_gateway_repository");
   const inputs = { ...targetInputs };
+  if (targetWorkflow !== "workbench-github-write.yml") {
+    if (inputs.request_id && inputs.request_id !== context.request_id) throw new Error("request_id_mismatch");
+    inputs.request_id = context.request_id;
+  }
   if (targetWorkflow === "workbench-github-write.yml") {
     if (context.operation !== "update_file" && context.internal_workbench !== true) throw new Error("workbench_target_requires_server_generated_operation");
     if (inputs.request_id && inputs.request_id !== context.request_id) throw new Error("request_id_mismatch");
@@ -275,15 +327,16 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
       await new Promise(resolve => setTimeout(resolve, 750));
     }
   }
+  const targetBranchFilter = /^[0-9a-f]{40}$/i.test(targetRef) ? "" : targetRef;
+  for (let i = 0; i < 8; i++) {
+    targetRun = await findRun(context.installation_token, repo, targetWorkflow, context.request_id, targetBranchFilter);
+    if (targetRun) break;
+    await new Promise(resolve => setTimeout(resolve, 750));
+  }
   if (targetWorkflow === "workbench-github-write.yml") {
-    for (let i = 0; i < 8; i++) {
-      targetRun = await findRun(context.installation_token, repo, targetWorkflow, context.request_id, targetRef);
-      if (targetRun) break;
-      await new Promise(resolve => setTimeout(resolve, 750));
-    }
     for (let i = 0; i < 8 && targetRun && targetRun.status !== "completed"; i++) {
       await new Promise(resolve => setTimeout(resolve, 750));
-      targetRun = await findRun(context.installation_token, repo, targetWorkflow, context.request_id, targetRef);
+      targetRun = await findRun(context.installation_token, repo, targetWorkflow, context.request_id, targetBranchFilter);
     }
   }
   let artifact = null;
@@ -307,13 +360,15 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
     artifactLog.includes("RESULT_REQUEST_ID=" + context.request_id);
   const targetJobsValid = targetJobs.available && targetJobs.jobs.length > 0 &&
     targetJobs.jobs.every(job => job.status === "completed" && job.conclusion === "success");
-  const evidenceValid = targetWorkflow !== "workbench-github-write.yml" ||
-    !(targetRun && targetRun.status === "completed" && targetRun.conclusion === "success") ||
-    (artifactValid && targetJobsValid);
-  const evidenceError = evidenceValid ? "" : [
-    !artifactValid ? "artifact_result_or_log_mismatch" : "",
-    !targetJobsValid ? (targetJobs.error || "target_jobs_missing_or_not_successful") : ""
-  ].filter(Boolean).join(";");
+  const evidenceValid = targetWorkflow === "workbench-github-write.yml"
+    ? (!(targetRun && targetRun.status === "completed" && targetRun.conclusion === "success") || (artifactValid && targetJobsValid))
+    : !!targetRun;
+  const evidenceError = evidenceValid ? "" : targetWorkflow === "workbench-github-write.yml"
+    ? [
+        !artifactValid ? "artifact_result_or_log_mismatch" : "",
+        !targetJobsValid ? (targetJobs.error || "target_jobs_missing_or_not_successful") : ""
+      ].filter(Boolean).join(";")
+    : "target_run_not_correlated";
   let status = targetRun?.status || "running";
   let conclusion = targetRun?.conclusion || null;
   if (!targetRun && relayRun?.status === "completed" && relayRun.conclusion && relayRun.conclusion !== "success") {
@@ -321,8 +376,18 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
     conclusion = relayRun.conclusion;
   }
   if (targetWorkflow !== "workbench-github-write.yml") {
-    status = targetRun?.status || relayRun?.status || "running";
-    conclusion = targetRun?.conclusion || relayRun?.conclusion || null;
+    if (targetRun) {
+      status = targetRun.status || "queued";
+      conclusion = targetRun.conclusion || null;
+    } else if (relayRun?.status === "completed" && relayRun.conclusion && relayRun.conclusion !== "success") {
+      status = "completed";
+      conclusion = relayRun.conclusion;
+    } else {
+      // A successful Relay proves only that GitHub accepted the dispatch.
+      // Until the target Run is correlated, never inherit Relay success.
+      status = "queued";
+      conclusion = null;
+    }
   }
   return {
     accepted: true,
@@ -338,6 +403,7 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
     relay_run_url: relayRun?.html_url || null,
     target_run_id: targetRun?.id || null,
     target_run_url: targetRun?.html_url || null,
+    target_run_pending: !targetRun,
     status,
     conclusion,
     head_sha: targetRun?.head_sha || null,
@@ -358,7 +424,7 @@ async function callTool(name, args, context) {
   if (name === "dispatch_workflow") {
     const result = await dispatchThroughRelay(context, args.target_workflow, args.target_ref, args.target_inputs);
     return { content: [
-      { type: "text", text: JSON.stringify({ accepted: result.accepted, repository: result.repository, workflow: result.workflow, dispatch_ref: result.dispatch_ref, target_ref: result.target_ref, run_id: result.run_id, run_url: result.run_url, relay_run_id: result.relay_run_id, target_run_id: result.target_run_id, target_run_url: result.target_run_url, status: result.status, conclusion: result.conclusion, commit_sha: result.commit_sha, head_sha: result.head_sha, jobs: result.jobs || [] }) },
+      { type: "text", text: JSON.stringify({ accepted: result.accepted, repository: result.repository, workflow: result.workflow, dispatch_ref: result.dispatch_ref, target_ref: result.target_ref, run_id: result.run_id, run_url: result.run_url, relay_run_id: result.relay_run_id, target_run_id: result.target_run_id, target_run_url: result.target_run_url, target_run_pending: result.target_run_pending, status: result.status, conclusion: result.conclusion, commit_sha: result.commit_sha, head_sha: result.head_sha, jobs: result.jobs || [], jobs_available: result.jobs_available, evidence_valid: result.evidence_valid, evidence_error: result.evidence_error }) },
       ...(result.artifact_log ? [{ type: "text", text: "Run logs (tail):\n" + result.artifact_log }] : [])
     ] };
   }

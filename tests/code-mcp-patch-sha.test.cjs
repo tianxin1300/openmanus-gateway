@@ -68,7 +68,11 @@ function makeSubject(overrides = {}) {
     filename: "worker-codeMcpCall-patch-sha.vm.js",
     timeout: 1000
   });
-  return { subject: sandbox.subject, calls };
+  const subject = async (env, ...args) => sandbox.subject({
+    ...env,
+    ...(Object.prototype.hasOwnProperty.call(env || {}, "KV") ? {} : { KV: { put: async () => undefined } })
+  }, ...args);
+  return { subject, calls };
 }
 
 function patchArgs(extra = {}) {
@@ -350,4 +354,16 @@ test("MCP-PATCH-SHA-14: running update_file retries reuse original SHA context i
   assert.equal(signedContext.expected_head_sha, priorHead);
   assert.equal(signedContext.expected_blob_sha, priorBlob);
   assert.equal(rpc.params.arguments.content, priorArgs.content);
+});
+
+test("MCP-PATCH-SHA-14: missing Runner correlation persistence refuses Workbench dispatch", async () => {
+  const { subject, calls } = makeSubject();
+  const result = await subject(
+    { MCP_DISPATCH_TOKEN: "test-dispatch-secret", KV: null },
+    user, repo, taskId, "dispatch_workflow", patchArgs(),
+    { internalWorkbench: true }
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 503);
+  assert.equal(calls.fetch.length, 0);
 });

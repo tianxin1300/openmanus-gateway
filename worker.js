@@ -13624,6 +13624,17 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     internal_workbench: options.internalWorkbench === true
   };
   if (!context.installation_id) return { ok: false, status: 503, msg: "当前用户 Installation ID 不可用，已拒绝 MCP 转发。" };
+  if (name === "dispatch_workflow" && String(args.target_workflow || "") === "workbench-github-write.yml") {
+    if (!env.KV) return { ok: false, status: 503, msg: "Runner request correlation storage is unavailable; dispatch refused." };
+    try {
+      await env.KV.put("code:mcp-runner:" + requestId, JSON.stringify({
+        owner_user: principal, repo: scope, task_id: taskId,
+        target_workflow: String(args.target_workflow || ""), created_at: new Date().toISOString()
+      }), { expirationTtl: 2592000 });
+    } catch {
+      return { ok: false, status: 503, msg: "Runner request correlation could not be persisted; dispatch refused." };
+    }
+  }
   if (name !== "get_file") {
     const claim = await codeRunnerCall(env, principal, requestId, "mcp-claim", {
       kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, ref: branch, task_id: taskId, tool: name
@@ -13631,6 +13642,19 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     if (!claim || claim.ok !== true) return { ok: false, status: 503, msg: claim && claim.msg || "MCP 幂等 Durable Object 不可用，拒绝无锁 dispatch。" };
     const replay = codeMcpClaimReplay(claim, requestId, options);
     if (replay) return replay;
+    if (name === "dispatch_workflow") {
+      const initialRunner = await codeRunnerCall(env, principal, requestId, "update", {
+        kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId,
+        tool: name, target_workflow: String(args.target_workflow || ""),
+        target_ref: String(args.target_ref || ""), ref: branch, dispatch_ref: "main",
+        status: "queued", target_run_pending: true, target_run_id: "", relay_run_id: "",
+        head_sha: "", jobs: [], artifacts: [], created_at: new Date().toISOString()
+      }).catch(() => null);
+      if (!initialRunner || initialRunner.ok !== true) {
+        await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
+        return { ok: false, status: 503, msg: "Target Run 监控记录无法持久化；拒绝无关联记录 dispatch。" };
+      }
+    }
   }
   const payload = codeMcpB64url(new TextEncoder().encode(JSON.stringify(context)));
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.MCP_DISPATCH_TOKEN), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -13677,17 +13701,83 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     const terminalFailure = /^Update failed:/i.test(text.split("\n")[0].trim()) ||
       (runInfo.status === "completed" && ((runInfo.conclusion && runInfo.conclusion !== "success") ||
         (workbenchRelayDispatch && runInfo.conclusion === "success" && !runHasCommitEvidence)));
+    const workbenchFinalEvidencePending = name === "dispatch_workflow" && args.target_workflow === "workbench-github-write.yml" &&
+      runInfo.status === "completed" && runInfo.conclusion === "success" && !runHasCommitEvidence;
+    const monitorTarget = name === "dispatch_workflow" && !!args.target_workflow &&
+      (!runInfo.target_run_id || runInfo.target_run_pending === true || runInfo.status !== "completed" || workbenchFinalEvidencePending);
     await codeRunnerCall(env, principal, requestId, "update", {
       kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId, tool: name,
-      status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running",
-      conclusion: terminalSuccess ? "success" : terminalFailure ? "failure" : null,
-      run_id: runInfo.run_id || "", run_url: runInfo.run_url || "",
-      target_run_id: runInfo.target_run_id || "", target_run_url: runInfo.target_run_url || "",
+      target_workflow: name === "dispatch_workflow" ? String(args.target_workflow || "") : "",
+      target_ref: name === "dispatch_workflow" ? String(args.target_ref || "") : "",
+      ref: branch, dispatch_ref: runInfo.dispatch_ref || "main",
+      status: terminalSuccess ? "completed" : terminalFailure ? "failed" : monitorTarget && runInfo.status === "queued" ? "queued" : "running",
+      conclusion: terminalSuccess ? "success" : terminalFailure ? "failure" : undefined,
+      run_id: runInfo.target_run_id || runInfo.run_id || undefined, run_url: runInfo.target_run_url || runInfo.run_url || undefined,
+      relay_run_id: runInfo.relay_run_id || undefined, relay_run_url: runInfo.relay_run_url || undefined,
+      relay_status: runInfo.relay_status || undefined, relay_conclusion: runInfo.relay_conclusion || undefined,
+      target_run_id: runInfo.target_run_id || undefined, target_run_url: runInfo.target_run_url || undefined,
+      target_run_pending: typeof runInfo.target_run_pending === "boolean" ? runInfo.target_run_pending : undefined,
+      head_sha: runInfo.head_sha || runInfo.commit_sha || undefined,
+      jobs: Array.isArray(runInfo.jobs) && runInfo.jobs.length ? runInfo.jobs : undefined,
+      jobs_available: typeof runInfo.jobs_available === "boolean" ? runInfo.jobs_available : undefined,
+      evidence_valid: typeof runInfo.evidence_valid === "boolean" ? runInfo.evidence_valid : undefined,
+      evidence_error: runInfo.evidence_error || undefined,
+      commit_sha: runInfo.commit_sha || undefined, artifact_result: runInfo.artifact_result || undefined,
+      artifact_log: runInfo.artifact_log ? String(runInfo.artifact_log).slice(-12000) : undefined,
+      changed_paths: runInfo.artifact_result && Array.isArray(runInfo.artifact_result.changed_paths) && runInfo.artifact_result.changed_paths.length ? runInfo.artifact_result.changed_paths : undefined,
       text: text.slice(0, 12000)
     }).catch(() => null);
-    await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
+    const needsFinalDiff = name === "dispatch_workflow" && runInfo.status === "completed" && /^[0-9a-f]{40}$/.test(String(runInfo.commit_sha || ""));
+    if (!monitorTarget && !needsFinalDiff) await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
   }
   return { ok: true, status: 200, request_id: requestId, text, result: rpc.result, expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha };
+}
+
+let codeRunnerOidcJwksCache = null;
+let codeRunnerOidcJwksExpiresAt = 0;
+function codeRunnerOidcBytes(value) {
+  const text = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(text + "=".repeat((4 - text.length % 4) % 4));
+  return Uint8Array.from(binary, char => char.charCodeAt(0));
+}
+function codeRunnerOidcJson(value) {
+  return JSON.parse(new TextDecoder().decode(codeRunnerOidcBytes(value)));
+}
+async function codeRunnerOidcClaims(request) {
+  const authorization = request.headers.get("Authorization") || "";
+  const token = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+  const parts = token.split(".");
+  if (parts.length !== 3 || !token) return null;
+  let header, claims;
+  try { header = codeRunnerOidcJson(parts[0]); claims = codeRunnerOidcJson(parts[1]); } catch { return null; }
+  const now = Math.floor(Date.now() / 1000);
+  const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+  if (header.alg !== "RS256" || !header.kid ||
+      claims.iss !== "https://token.actions.githubusercontent.com" ||
+      !audiences.includes("openmanus-runner-log-v1") ||
+      !Number.isFinite(claims.exp) || claims.exp <= now ||
+      !Number.isFinite(claims.iat) || claims.iat > now + 30 || now - claims.iat > 600 ||
+      (Number.isFinite(claims.nbf) && claims.nbf > now + 30)) return null;
+  try {
+    if (!codeRunnerOidcJwksCache || Date.now() >= codeRunnerOidcJwksExpiresAt) {
+      const response = await fetch("https://token.actions.githubusercontent.com/.well-known/jwks", { redirect: "error" });
+      if (!response.ok) return null;
+      codeRunnerOidcJwksCache = await response.json();
+      codeRunnerOidcJwksExpiresAt = Date.now() + 300000;
+    }
+    const jwk = (codeRunnerOidcJwksCache.keys || []).find(item => item.kid === header.kid && item.kty === "RSA");
+    if (!jwk) return null;
+    const key = await crypto.subtle.importKey("jwk", jwk, {
+      name: "RSASSA-PKCS1-v1_5", hash: "SHA-256"
+    }, false, ["verify"]);
+    const valid = await crypto.subtle.verify(
+      "RSASSA-PKCS1-v1_5", key, codeRunnerOidcBytes(parts[2]),
+      new TextEncoder().encode(parts[0] + "." + parts[1])
+    );
+    return valid ? claims : null;
+  } catch {
+    return null;
+  }
 }
 
 async function handle(request, env, ctx) {
@@ -15192,6 +15282,127 @@ async function handle(request, env, ctx) {
       return json(r, r.ok ? 200 : (r.status || 400));
     }
 
+    if (path === "/api/code/runner/logs" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const requestId = String(body.request_id || "");
+      const repo = String(body.repo || "").trim().toLowerCase();
+      const workflow = String(body.workflow || "");
+      const runId = String(body.run_id || "");
+      const sha = String(body.sha || "");
+      if (!/^mcp-[0-9a-f]{48}$/.test(requestId) || !env.KV) return json({ ok: false, msg: "runner_request_invalid" }, 400);
+      const claims = await codeRunnerOidcClaims(request);
+      if (!claims) return json({ ok: false, msg: "runner_oidc_invalid" }, 401);
+      if (workflow !== "workbench-github-write.yml" || !repo || !runId || !/^[0-9a-f]{40}$/.test(sha) ||
+          claims.repository !== repo || claims.ref !== "refs/heads/main" ||
+          claims.workflow_ref !== repo + "/.github/workflows/" + workflow + "@refs/heads/main" ||
+          String(claims.run_id || "") !== runId ||
+          String(claims.run_attempt || "") !== String(body.source_attempt || "1") ||
+          String(claims.sha || "") !== sha) {
+        return json({ ok: false, msg: "runner_oidc_scope_mismatch" }, 403);
+      }
+      let index;
+      try { index = await env.KV.get("code:mcp-runner:" + requestId, "json"); }
+      catch { return json({ ok: false, msg: "runner_request_index_unavailable" }, 503); }
+      if (!index || index.repo !== repo || index.target_workflow !== workflow || !index.owner_user || !index.task_id) {
+        return json({ ok: false, msg: "runner_request_not_found" }, 404);
+      }
+      const state = await codeRunnerCall(env, index.owner_user, requestId, "state", {}).catch(() => null);
+      const runner = state && state.runner;
+      if (!runner || runner.owner_user !== index.owner_user || runner.repo !== repo ||
+          runner.task_id !== index.task_id || runner.target_workflow !== workflow ||
+          (runner.target_run_id && String(runner.target_run_id) !== runId) ||
+          (runner.head_sha && String(runner.head_sha) !== sha)) {
+        return json({ ok: false, msg: "runner_task_binding_mismatch" }, 403);
+      }
+      if (!runner.target_run_id) {
+        const bound = await codeRunnerCall(env, index.owner_user, requestId, "bind-target", {
+          request_id: requestId, owner_user: index.owner_user, repo, task_id: index.task_id,
+          workflow, run_id: runId, sha
+        }).catch(() => null);
+        if (!bound || bound.ok !== true) {
+          return json({ ok: false, msg: bound && bound.msg || "runner_target_binding_failed" }, bound && bound.status === 409 ? 409 : 503);
+        }
+      }
+      const safeLine = codeVerifyRedact(String(body.line || ""));
+      const appended = await codeRunnerCall(env, index.owner_user, requestId, "append-log", {
+        ...body, request_id: requestId, repo, workflow, run_id: runId, sha, line: safeLine
+      }).catch(() => null);
+      if (!appended || appended.ok !== true) return json({ ok: false, msg: appended && appended.msg || "runner_log_persist_failed" }, 503);
+      return json({ ok: true, sequence: appended.sequence, duplicate: !!appended.duplicate }, 202);
+    }
+    if (path === "/api/code/runner/events" && request.method === "GET") {
+      const user = await userFromReq(request, env, url, "");
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const repo = String(url.searchParams.get("repo") || "").trim().toLowerCase();
+      const taskId = codeTaskId(url.searchParams.get("task_id"));
+      const requestId = String(url.searchParams.get("request_id") || "");
+      if (!repo || !taskId || !/^mcp-[0-9a-f]{48}$/.test(requestId)) return json({ ok: false, msg: "runner_event_scope_invalid" }, 400);
+      const access = await codeRepoReadAccess(env, user, repo);
+      if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
+      const initial = await codeRunnerCall(env, user, requestId, "state", {}).catch(() => null);
+      const runner = initial && initial.runner;
+      if (!runner || runner.owner_user !== user || runner.repo !== repo || runner.task_id !== taskId || runner.request_id !== requestId) {
+        return json({ ok: false, msg: "runner_event_task_not_found" }, 404);
+      }
+      const headerCursor = Number(request.headers.get("Last-Event-ID") || 0);
+      const queryCursor = Number(url.searchParams.get("after") || 0);
+      let cursor = Math.max(0, Number.isFinite(headerCursor) ? headerCursor : 0, Number.isFinite(queryCursor) ? queryCursor : 0);
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          const send = (event, data, id) => {
+            const idLine = Number.isSafeInteger(id) && id > 0 ? "id: " + id + "\n" : "";
+            controller.enqueue(encoder.encode(idLine + "event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n"));
+          };
+          (async () => {
+            let lastStatus = "";
+            for (let attempt = 0; attempt < 15; attempt++) {
+              if (request.signal && request.signal.aborted) break;
+              const snapshot = await codeRunnerCall(env, user, requestId, "events", { after: cursor }).catch(() => null);
+              if (!snapshot || snapshot.ok !== true) {
+                send("error", { message: "runner_event_read_failed" });
+                break;
+              }
+              if (snapshot.gap) send("gap", {
+                requested_after: cursor, oldest_sequence: snapshot.oldest_sequence || 0,
+                current_sequence: snapshot.sequence || cursor
+              });
+              for (const entry of snapshot.logs || []) {
+                if (Number(entry.sequence || 0) <= cursor) continue;
+                cursor = Number(entry.sequence);
+                send("log", entry, cursor);
+              }
+              const current = snapshot.runner || {};
+              const status = JSON.stringify({
+                status: current.status || "queued", conclusion: current.conclusion || null,
+                relay_run_id: current.relay_run_id || "", relay_run_url: current.relay_run_url || "",
+                target_run_id: current.target_run_id || "", target_run_url: current.target_run_url || "",
+                head_sha: current.head_sha || "", jobs: current.jobs || [], artifacts: current.artifacts || [],
+                log_sequence: snapshot.sequence || cursor
+              });
+              if (status !== lastStatus) { lastStatus = status; send("status", JSON.parse(status)); }
+              if (["completed", "failed", "cancelled"].includes(String(current.status || "").toLowerCase())) {
+                send("done", JSON.parse(status));
+                break;
+              }
+              if (attempt < 14) {
+                controller.enqueue(encoder.encode(": keepalive\n\n"));
+                await new Promise(resolve => setTimeout(resolve, 1000));
+              }
+            }
+            controller.close();
+          })().catch(() => { try { controller.close(); } catch {} });
+        }
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          ...CORS, "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-store, no-transform", "Connection": "keep-alive",
+          "X-Accel-Buffering": "no"
+        }
+      });
+    }
     if (path === "/api/code/mcp/status" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
@@ -15981,6 +16192,232 @@ export class CodeRunnerDO {
   async scheduleWatch() {
     if (this.state && this.state.storage && this.state.storage.setAlarm) await this.state.storage.setAlarm(Date.now() + 15000);
   }
+  async watchMcp(record) {
+    if (!record.target_workflow || !/^[A-Za-z0-9._-]+\.ya?ml$/.test(String(record.target_workflow))) {
+      record.watch_error = "target_workflow_missing_or_invalid";
+      await this.storage.put("runner", record);
+      await this.scheduleWatch();
+      return;
+    }
+    const appAccess = await githubAppAccess(this.env, record.owner_user, record.repo);
+    if (!appAccess.ok || !appAccess.token) {
+      record.watch_error = appAccess.msg || "GitHub App Installation 未授权，Target Run 监控已拒绝请求";
+      await this.storage.put("runner", record);
+      await this.scheduleWatch();
+      return;
+    }
+    const base = "https://api.github.com/repos/" + record.repo;
+    const headers = codeGhHeaders(appAccess.token);
+    try {
+      if (!record.target_run_id) {
+        const targetRef = String(record.target_ref || record.ref || "");
+        let query = "event=workflow_dispatch&per_page=50";
+        if (targetRef && !/^[0-9a-f]{40}$/i.test(targetRef)) query += "&branch=" + encodeURIComponent(targetRef);
+        const listed = await fetch(base + "/actions/workflows/" + encodeURIComponent(record.target_workflow) + "/runs?" + query, { headers, redirect: "error" });
+        if (listed.ok) {
+          const data = await listed.json();
+          const found = (data.workflow_runs || []).find(item =>
+            String(item.display_title || "").includes(record.request_id) ||
+            String(item.name || "").includes(record.request_id) ||
+            String(item.run_name || "").includes(record.request_id));
+          if (found) {
+            record.target_run_id = String(found.id);
+            record.target_run_url = found.html_url || "";
+            record.head_sha = found.head_sha || record.head_sha || "";
+            record.target_run_pending = false;
+          }
+        } else {
+          record.watch_error = "target_run_lookup_http_" + listed.status;
+        }
+      }
+      if (!record.target_run_id) {
+        record.watch_attempts = Number(record.watch_attempts || 0) + 1;
+        if (record.watch_attempts >= 40) {
+          record.status = "failed";
+          record.conclusion = "target_run_not_correlated";
+          record.state = "failure";
+          record.evidence_valid = false;
+          record.evidence_error = "target_run_not_found_after_40_polls";
+          record.updated_at = new Date().toISOString();
+          await this.storage.put("runner", record);
+          await this.storage.delete("active");
+          if (this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
+          return;
+        }
+        record.status = "queued";
+        record.state = "queued";
+        record.updated_at = new Date().toISOString();
+        record.watch_updated_at = record.updated_at;
+        await this.storage.put("runner", record);
+        await this.scheduleWatch();
+        return;
+      }
+      const response = await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.target_run_id)), { headers, redirect: "error" });
+      if (!response.ok) throw new Error("target_run_status_http_" + response.status);
+      const live = await response.json();
+      record.target_run_url = live.html_url || record.target_run_url || "";
+      record.head_sha = live.head_sha || record.head_sha || "";
+      record.status = live.status || record.status || "queued";
+      record.conclusion = live.conclusion || null;
+      record.state = record.conclusion
+        ? (record.conclusion === "success" ? "success" : record.conclusion === "cancelled" ? "cancelled" : "failure")
+        : (record.status || "running");
+      record.run_id = String(record.target_run_id);
+      record.run_url = record.target_run_url;
+      record.watch_error = "";
+      const jobsResponse = await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.target_run_id)) + "/jobs?per_page=100", { headers, redirect: "error" });
+      if (jobsResponse.ok) {
+        const jobsData = await jobsResponse.json();
+        record.jobs = (jobsData.jobs || []).map(job => ({
+          id: String(job.id), name: String(job.name || ""), status: job.status || "queued",
+          conclusion: job.conclusion || null,
+          steps: (job.steps || []).map(step => ({
+            name: String(step.name || ""), status: step.status || "queued",
+            conclusion: step.conclusion || null, number: step.number || null
+          }))
+        }));
+        record.jobs_available = true;
+      } else {
+        record.jobs_available = false;
+        record.jobs_error = "target_jobs_http_" + jobsResponse.status;
+      }
+      const artifactsResponse = await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.target_run_id)) + "/artifacts?per_page=100", { headers, redirect: "error" });
+      if (artifactsResponse.ok) {
+        const artifactsData = await artifactsResponse.json();
+        record.artifacts = (artifactsData.artifacts || []).map(item => ({
+          id: String(item.id), name: String(item.name || ""), expired: !!item.expired,
+          size_in_bytes: Number(item.size_in_bytes || 0), created_at: item.created_at || ""
+        }));
+      } else {
+        record.artifacts_error = "target_artifacts_http_" + artifactsResponse.status;
+      }
+      if (!/^[0-9a-f]{40}$/.test(String(record.commit_sha || ""))) {
+        const resultArtifact = (record.artifacts || []).find(item => !item.expired && /^workbench-result-/.test(item.name));
+        if (resultArtifact) {
+          try {
+            const zipResponse = await fetch(base + "/actions/artifacts/" + encodeURIComponent(resultArtifact.id) + "/zip", { headers, redirect: "follow" });
+            if (zipResponse.ok) {
+              const buffer = await zipResponse.arrayBuffer();
+              const bytes = new Uint8Array(buffer);
+              const view = new DataView(buffer);
+              let eocd = -1;
+              for (let cursor = bytes.length - 22; cursor >= Math.max(0, bytes.length - 65557); cursor--) {
+                if (view.getUint32(cursor, true) === 0x06054b50) { eocd = cursor; break; }
+              }
+              if (eocd >= 0) {
+                const count = view.getUint16(eocd + 10, true);
+                let cursor = view.getUint32(eocd + 16, true);
+                for (let index = 0; index < count; index++) {
+                  if (view.getUint32(cursor, true) !== 0x02014b50) break;
+                  const method = view.getUint16(cursor + 10, true);
+                  const compressedSize = view.getUint32(cursor + 20, true);
+                  const nameLength = view.getUint16(cursor + 28, true);
+                  const extraLength = view.getUint16(cursor + 30, true);
+                  const commentLength = view.getUint16(cursor + 32, true);
+                  const localOffset = view.getUint32(cursor + 42, true);
+                  const name = new TextDecoder().decode(bytes.slice(cursor + 46, cursor + 46 + nameLength));
+                  if (name === "workbench-result.json") {
+                    const localNameLength = view.getUint16(localOffset + 26, true);
+                    const localExtraLength = view.getUint16(localOffset + 28, true);
+                    const dataStart = localOffset + 30 + localNameLength + localExtraLength;
+                    const compressed = bytes.slice(dataStart, dataStart + compressedSize);
+                    let raw;
+                    if (method === 0) raw = compressed;
+                    else if (method === 8 && typeof DecompressionStream === "function") {
+                      const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+                      raw = new Uint8Array(await new Response(stream).arrayBuffer());
+                    }
+                    if (raw) {
+                      const result = JSON.parse(new TextDecoder().decode(raw));
+                      if (result.request_id === record.request_id && /^[0-9a-f]{40}$/.test(String(result.commit_sha || ""))) {
+                        record.commit_sha = result.commit_sha;
+                        record.changed_paths = Array.isArray(result.changed_paths) ? result.changed_paths.slice(0, 200) : [];
+                        record.operation = result.operation || record.operation || "";
+                        record.branch = result.branch || record.branch || "";
+                        record.result_artifact_id = resultArtifact.id;
+                      }
+                    }
+                    break;
+                  }
+                  cursor += 46 + nameLength + extraLength + commentLength;
+                }
+              }
+            }
+          } catch (artifactError) {
+            record.artifact_result_error = String(artifactError && artifactError.message || artifactError).slice(0, 200);
+          }
+        }
+      }
+      if (/^[0-9a-f]{40}$/.test(String(record.commit_sha || ""))) {
+        const commitResponse = await fetch(base + "/commits/" + encodeURIComponent(record.commit_sha), { headers, redirect: "error" });
+        if (commitResponse.ok) {
+          const commitData = await commitResponse.json();
+          record.diff = {
+            sha: record.commit_sha,
+            message: String(commitData.commit && commitData.commit.message || "").slice(0, 500),
+            files: (commitData.files || []).slice(0, 100).map(file => ({
+              filename: String(file.filename || ""), status: String(file.status || ""),
+              additions: Number(file.additions || 0), deletions: Number(file.deletions || 0),
+              changes: Number(file.changes || 0), patch: String(file.patch || "").slice(0, 5000)
+            }))
+          };
+        } else {
+          record.diff_error = "commit_diff_http_" + commitResponse.status;
+        }
+      }
+      if (record.relay_run_id) {
+        const relayResponse = await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.relay_run_id)), { headers, redirect: "error" });
+        if (relayResponse.ok) {
+          const relay = await relayResponse.json();
+          record.relay_status = relay.status || record.relay_status || "queued";
+          record.relay_conclusion = relay.conclusion || null;
+          record.relay_run_url = relay.html_url || record.relay_run_url || "";
+        }
+      }
+      record.updated_at = new Date().toISOString();
+      record.watch_updated_at = record.updated_at;
+      record.target_run_pending = false;
+      const workbenchEvidenceRequired = record.target_workflow === "workbench-github-write.yml" && record.conclusion === "success";
+      const workbenchEvidenceComplete = !workbenchEvidenceRequired || (/^[0-9a-f]{40}$/.test(String(record.commit_sha || "")) && !!record.diff && record.diff.sha === record.commit_sha);
+      let terminal = record.status === "completed" && !!record.conclusion && workbenchEvidenceComplete;
+      record.watch_attempts = Number(record.watch_attempts || 0) + 1;
+      if (!terminal && workbenchEvidenceRequired && record.watch_attempts >= 40) {
+        record.status = "failed";
+        record.conclusion = "evidence_incomplete";
+        record.state = "failure";
+        record.evidence_valid = false;
+        record.evidence_error = "target_result_artifact_or_commit_diff_unavailable";
+        terminal = true;
+      }
+      if (record.diff && (!Array.isArray(record.changed_paths) || !record.changed_paths.length)) {
+        record.changed_paths = (record.diff.files || []).map(file => file.filename).filter(Boolean).slice(0, 200);
+      }
+      const phase = codeTaskPhase(record);
+      const history = Array.isArray(record.phase_history) ? record.phase_history.slice() : [];
+      if (!history.length || history[history.length - 1].phase !== phase) history.push({ phase, at: record.updated_at, status: record.status, conclusion: record.conclusion });
+      record.phase = phase;
+      record.phase_history = history.slice(-30);
+      await this.storage.put("runner", record);
+      if (this.env.KV) {
+        const user = record.owner_user;
+        const runId = String(record.target_run_id || record.request_id);
+        record.log_key = codeRunLogKey(runId, user, record.repo);
+        await this.env.KV.put(record.log_key, JSON.stringify({ ok: true, ...record }), { expirationTtl: 31536000 });
+        await codeRunIndexSave(this.env, user, record);
+      }
+      if (terminal) {
+        await this.storage.delete("active");
+        if (this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
+      } else {
+        await this.scheduleWatch();
+      }
+    } catch (error) {
+      record.watch_error = String(error && error.message || error).slice(0, 300);
+      record.updated_at = new Date().toISOString();
+      await this.storage.put("runner", record);
+      await this.scheduleWatch();
+    }
+  }
   async alarm() {
     const active = await this.storage.get("active");
     if (active && Number(active.lease_expires_at || 0) <= Date.now()) {
@@ -15989,7 +16426,12 @@ export class CodeRunnerDO {
       await this.storage.setAlarm(Number(active.lease_expires_at));
     }
     const record = await this.load();
-    if (!record || record.kind !== "both" || !record.owner_user || !record.repo || !Array.isArray(record.runs)) return;
+    if (!record || !record.owner_user || !record.repo) return;
+    if (record.kind === "mcp") {
+      if (!record.target_workflow) { if (this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm(); return; }
+      await this.watchMcp(record); return;
+    }
+    if (record.kind !== "both" || !Array.isArray(record.runs)) return;
     if (record.dispatching && Date.now() - Date.parse(record.started_at || 0) < 60000) { await this.scheduleWatch(); return; }
     record.dispatching = false;
     const appAccess = await githubAppAccess(this.env, record.owner_user, record.repo);
@@ -16129,14 +16571,111 @@ export class CodeRunnerDO {
       if (result.ok && result.released && this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
       return this.response(result, result.ok ? 200 : 409);
     }
+    if (action === "bind-target") {
+      const result = await this.storage.transaction(async (txn) => {
+        const current = await txn.get("runner");
+        const runId = String(body.run_id || "");
+        const sha = String(body.sha || "");
+        if (!current || current.kind !== "mcp" || current.request_id !== body.request_id ||
+            current.owner_user !== body.owner_user || current.repo !== body.repo ||
+            current.task_id !== body.task_id || current.target_workflow !== body.workflow) {
+          return { ok: false, msg: "runner_task_binding_mismatch" };
+        }
+        if (!/^\d{1,20}$/.test(runId) || !/^[0-9a-f]{40}$/.test(sha)) {
+          return { ok: false, msg: "runner_target_identity_invalid" };
+        }
+        if (current.target_run_id && String(current.target_run_id) !== runId) {
+          return { ok: false, status: 409, msg: "runner_target_already_bound" };
+        }
+        if (current.head_sha && String(current.head_sha) !== sha) {
+          return { ok: false, status: 409, msg: "runner_target_sha_mismatch" };
+        }
+        const terminal = ["completed", "failed", "cancelled"].includes(String(current.status || "").toLowerCase());
+        const next = {
+          ...current, target_run_id: runId, run_id: runId, head_sha: sha,
+          target_run_pending: false, status: terminal ? current.status : "running",
+          updated_at: new Date().toISOString()
+        };
+        await txn.put("runner", next);
+        return { ok: true, runner: next, already_bound: String(current.target_run_id || "") === runId };
+      });
+      return this.response(result, result.ok ? 200 : result.status || 403);
+    }
+    if (action === "append-log") {
+      const result = await this.storage.transaction(async (txn) => {
+        const current = await txn.get("runner");
+        if (!current || current.kind !== "mcp" || current.request_id !== body.request_id) return { ok: false, msg: "runner_request_not_found" };
+        if (String(current.repo || "") !== String(body.repo || "") ||
+            String(current.target_workflow || "") !== String(body.workflow || "") ||
+            String(current.target_run_id || "") !== String(body.run_id || "") ||
+            String(current.head_sha || "") !== String(body.sha || "")) return { ok: false, msg: "runner_log_identity_mismatch" };
+        const jobId = String(body.job_id || "").slice(0, 160);
+        const sourceSequence = Number(body.source_sequence);
+        const sourceAttempt = Number(body.source_attempt || 1);
+        const line = String(body.line || "").slice(0, 8000);
+        if (!jobId || !Number.isSafeInteger(sourceSequence) || sourceSequence < 1 ||
+            !Number.isSafeInteger(sourceAttempt) || sourceAttempt < 1 || sourceAttempt > 1000 || !line) {
+          return { ok: false, msg: "runner_log_entry_invalid" };
+        }
+        const sources = await txn.get("log_sources") || {};
+        const sourceKey = String(body.run_id) + ":" + jobId + ":" + sourceAttempt;
+        if (sourceSequence <= Number(sources[sourceKey] || 0)) return { ok: true, duplicate: true, sequence: Number(await txn.get("log_sequence") || 0) };
+        const sequence = Number(await txn.get("log_sequence") || 0) + 1;
+        const entry = {
+          sequence, request_id: body.request_id, repo: body.repo, workflow: body.workflow,
+          run_id: String(body.run_id), sha: String(body.sha), job_id: jobId,
+          source_attempt: sourceAttempt,
+          step: String(body.step || "").slice(0, 200), line, at: new Date().toISOString()
+        };
+        const logs = await txn.get("logs") || [];
+        logs.push(entry);
+        if (logs.length > 20000) logs.splice(0, logs.length - 20000);
+        sources[sourceKey] = sourceSequence;
+        await txn.put("logs", logs);
+        await txn.put("log_sources", sources);
+        await txn.put("log_sequence", sequence);
+        await txn.put("runner", { ...current, log_sequence: sequence, updated_at: entry.at });
+        return { ok: true, duplicate: false, sequence, entry };
+      });
+      return this.response(result, result.ok ? 200 : 403);
+    }
+    if (action === "events") {
+      const after = Math.max(0, Number(body.after || 0));
+      const runner = await this.load();
+      const allLogs = await this.storage.get("logs") || [];
+      const oldestSequence = allLogs.length ? Number(allLogs[0].sequence || 0) : 0;
+      const logs = allLogs.filter(entry => Number(entry.sequence || 0) > after).slice(0, 250);
+      const sequence = Number(await this.storage.get("log_sequence") || 0);
+      return this.response({ ok: true, runner, logs, sequence, oldest_sequence: oldestSequence,
+        gap: oldestSequence > 0 && after < oldestSequence - 1 });
+    }
     if (action === "update") {
-      const current = { ...(await this.load() || {}), ...body, updated_at: new Date().toISOString() };
-      await this.storage.put("runner", current);
-      if (current.kind === "both" && current.state !== "success" && current.state !== "failure") await this.scheduleWatch();
+      const current = await this.storage.transaction(async (txn) => {
+        const previous = await txn.get("runner") || {};
+        const next = { ...previous, ...body, updated_at: new Date().toISOString() };
+        if (previous.kind === "mcp") {
+          for (const key of ["target_run_id", "target_run_url", "head_sha", "commit_sha", "diff", "relay_run_id", "relay_run_url", "relay_status", "relay_conclusion", "conclusion"]) {
+            if ((body[key] === undefined || body[key] === "" || body[key] === null) && previous[key] !== undefined) next[key] = previous[key];
+          }
+          for (const key of ["jobs", "artifacts", "changed_paths"]) {
+            if ((!Array.isArray(body[key]) || !body[key].length) && Array.isArray(previous[key]) && previous[key].length) next[key] = previous[key];
+          }
+          if (previous.status === "running" && body.status === "queued") next.status = "running";
+          if (next.target_run_id) next.target_run_pending = false;
+        }
+        await txn.put("runner", next);
+        return next;
+      });
+      if ((current.kind === "both" && current.state !== "success" && current.state !== "failure") ||
+          (current.kind === "mcp" && !!current.target_workflow && (!["completed", "failed", "cancelled"].includes(String(current.status || "").toLowerCase()) ||
+            (/^[0-9a-f]{40}$/.test(String(current.commit_sha || "")) && !current.diff)))) await this.scheduleWatch();
       return this.response({ ok: true, runner: current });
     }
     if (action === "clear") {
       await this.storage.delete("runner");
+      await this.storage.delete("logs");
+      await this.storage.delete("log_sources");
+      await this.storage.delete("log_sequence");
       if (this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
       return this.response({ ok: true });
     }

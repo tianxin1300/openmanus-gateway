@@ -1150,14 +1150,12 @@ for (const relativeFile of ['frontend/studio.js']) {
     assert.equal(input.getAttribute('placeholder'), 'ordinary chat');
   });
 
-  test(`${relativeFile}: omStudio state is exposed before eager init`, () => {
+  test(`${relativeFile}: omStudio and success marker are exposed after eager init`, () => {
     const source = fs.readFileSync(path.join(root, relativeFile), 'utf8');
     const tail = extract(source, 'function init()', '})();');
     const state = { on: true };
     const window = {};
     let mounts = 0;
-    // Root studio assigns omStudio before calling init; older frontend assigns after
-    const assignsBeforeInit = /window\.omStudio\s*=[\s\S]{0,400}?if\s*\(\s*document\.readyState/.test(source);
     const context = vm.createContext({
       state, window, box: null, check() {}, hide() {},
       document: { readyState: 'complete' },
@@ -1166,17 +1164,30 @@ for (const relativeFile of ['frontend/studio.js']) {
       setTimeout() {},
       mountToggle() {
         mounts++;
-        if (assignsBeforeInit) {
-          assert.equal(window.omStudio && window.omStudio.state, state,
-            'A persisted enabled mode must be visible to renderModelMenu during init');
-        }
+        assert.equal(window.omStudio, undefined, 'omStudio must not be exposed before init completes');
       }
     });
     vm.runInContext(tail, context, { filename: relativeFile + '.init.vm.js', timeout: 1000 });
     assert.equal(mounts, 1);
-    // Functional: after the init path, omStudio is always exposed with the live state object
     assert.ok(window.omStudio, 'window.omStudio must be assigned');
     assert.equal(window.omStudio.state, state);
+    assert.equal(window.__omStudio, true, 'Studio success marker must follow completed init');
+  });
+
+  test(`${relativeFile}: synchronous init failure does not leave the success marker`, () => {
+    const source = fs.readFileSync(path.join(root, relativeFile), 'utf8');
+    const tail = extract(source, 'function init()', '})();');
+    const window = {};
+    const context = vm.createContext({
+      state: { on: false, project: '聚合体' }, window, box: null, check() {}, hide() {},
+      document: { readyState: 'complete' },
+      loadProjects() { return Promise.resolve(); },
+      setTimeout() {},
+      mountToggle() { throw new Error('simulated synchronous mount failure'); }
+    });
+    assert.throws(() => vm.runInContext(tail, context, { filename: relativeFile + '.init-failure.vm.js', timeout: 1000 }), /simulated synchronous mount failure/);
+    assert.equal(window.__omStudio, undefined, 'failed init must not publish a success marker');
+    assert.equal(window.omStudio, undefined, 'failed init must not publish a partial API');
   });
 }
 
@@ -1259,7 +1270,9 @@ test('workbench exposes one Pages/Worker log panel and no fake terminal command 
   assert.match(frontendSource, /id="wb-pages-run-link"/);
   assert.match(frontendSource, /id="wb-worker-run-link"/);
   assert.match(frontendSource, /id="wb-open-logs"/);
-  assert.doesNotMatch(frontendSource, /id="wb-terminal-command-form"|id="wb-terminal-command"|id="wb-terminal-tab"|id="wb-terminal-shortcuts"|id="wb-terminal-output"/);
+  assert.doesNotMatch(frontendSource, /id="wb-terminal-command-form"|id="wb-terminal-command"|id="wb-terminal-shortcuts"/);
+  assert.match(frontendSource, /id="wb-terminal"/);
+  assert.match(frontendSource, /id="wb-terminal-output"/);
   assert.doesNotMatch(frontendSource, /function appendTerminalCommand|function setTerminalPanel|terminalCommandInput/);
   assert.doesNotMatch(frontendSource, /xterm\.js|xterm\.css|WebContainer|WC_MODULES|localWc/);
 });
@@ -1499,7 +1512,9 @@ test("devbench standalone preview keeps independent preview/result and the Pages
   assert.match(frontendSource, /id="wb-res"/);
   assert.match(frontendSource, /id="wb-runlogs" aria-label="Pages 与 Worker 运行日志"/);
   assert.equal(frontendSource.includes('id="wb-runframe"'), false);
-  assert.doesNotMatch(frontendSource, /id="wb-terminal-command-form"|id="wb-terminal-tab"|id="wb-terminal-output"/);
+  assert.doesNotMatch(frontendSource, /id="wb-terminal-command-form"|id="wb-terminal-command"|id="wb-terminal-shortcuts"/);
+  assert.match(frontendSource, /id="wb-terminal"/);
+  assert.match(frontendSource, /id="wb-terminal-output"/);
 });
 
 function renderAcceptanceDeliveryChain(data, health = { run_id: '', state: 'idle', status: null, error: '', promise: null }) {

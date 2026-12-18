@@ -481,7 +481,9 @@ test("mobile workbench opens Pages and Worker logs in a bounded dialog without a
   await openWorkbench(page);
 
   await expect(page.locator("#wb-terminal-command-form")).toHaveCount(0);
-  await expect(page.locator("#wb-terminal-tab")).toHaveCount(0);
+  await expect(page.locator("#wb-terminal-tab")).toHaveCount(1);
+  await expect(page.locator("#wb-terminal")).toHaveCount(1);
+  await expect(page.locator("#wb-terminal-output")).toContainText("真实 Actions 输出");
   await expect(page.locator("#wb-terminal-shortcuts")).toHaveCount(0);
   const before = historyRequests;
   await page.locator("#wb-open-logs").click();

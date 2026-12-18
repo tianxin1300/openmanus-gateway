@@ -10,10 +10,14 @@ const secret = 'mcp-dispatch-test-secret';
 const requestId = 'mcp-test-req-0001';
 async function workflowContentResponse(url) {
   const files = {
-    "controlled-workflow-dispatch-relay.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8'),
-    "workbench-github-write.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/workbench-github-write.yml'), 'utf8')
+    ".github/workflows/controlled-workflow-dispatch-relay.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8'),
+    ".github/workflows/workbench-github-write.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/workbench-github-write.yml'), 'utf8'),
+    ".github/workflows/verify-project.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/verify-project.yml'), 'utf8'),
+    ".github/workflows/test-project.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/test-project.yml'), 'utf8'),
+    "scripts/workbench-github-write-validate.py": fs.readFileSync(path.join(__dirname, '../scripts/workbench-github-write-validate.py'), 'utf8'),
+    "scripts/runner-log-stream.py": fs.readFileSync(path.join(__dirname, '../scripts/runner-log-stream.py'), 'utf8')
   };
-  const filename = Object.keys(files).find(name => url.pathname.endsWith('/contents/.github/workflows/' + name));
+  const filename = Object.keys(files).find(name => url.pathname.endsWith('/contents/' + name));
   if (!filename) return null;
   const bytes = new TextEncoder().encode(files[filename]);
   const prefix = new TextEncoder().encode('blob ' + bytes.length + String.fromCharCode(0));
@@ -142,6 +146,108 @@ test('my-github-mcp preserves original tool names and parameter schemas', async 
   assert.deepEqual(updateFile.inputSchema.required, ['repo', 'path', 'content']);
   assert.deepEqual(Object.keys(updateFile.inputSchema.properties), ['repo', 'path', 'branch', 'content', 'message']);
 });
+test('my-github-mcp dispatch correlates the target workflow Run separately from the Relay Run', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const targetRequestId = 'mcp-target-run-0001';
+  const targetContext = { ...context, operation: 'dispatch_workflow', request_id: targetRequestId, branch: 'main' };
+  let targetDispatchInputs = null;
+  let dispatched = false;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = String(init.method || 'GET').toUpperCase();
+    const workflowResponse = await workflowContentResponse(url);
+    if (workflowResponse) return workflowResponse;
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') {
+      const body = JSON.parse(String(init.body || '{}'));
+      targetDispatchInputs = JSON.parse(body.inputs.target_inputs);
+      dispatched = true;
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/runs')) {
+      return new Response(JSON.stringify({ workflow_runs: dispatched ? [{
+        id: 200, display_title: 'Dispatch relay · ' + targetRequestId, status: 'completed', conclusion: 'success'
+      }] : [] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/workflows/verify-project.yml/runs')) {
+      return new Response(JSON.stringify({ workflow_runs: [{
+        id: 201, display_title: 'verify-project · ' + targetRequestId, status: 'in_progress',
+        conclusion: null, head_sha: 'd'.repeat(40), html_url: 'https://github.com/tianxin1300/openmanus-gateway/actions/runs/201'
+      }] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/runs/200/jobs') || url.pathname.endsWith('/actions/runs/201/jobs')) {
+      return new Response(JSON.stringify({ jobs: [{
+        id: 300, name: 'verify', status: 'in_progress', conclusion: null,
+        steps: [{ name: 'npm test', status: 'in_progress', conclusion: null }]
+      }] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ message: 'unexpected request: ' + url.pathname }), { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'dispatch_workflow',
+      arguments: { target_workflow: 'verify-project.yml', target_ref: 'main', target_inputs: { ref: 'main' } }
+    }, signedHeaders(targetContext)), { MCP_DISPATCH_TOKEN: secret }, {});
+    const payload = await response.json();
+    const resultText = payload.result.content[0].text;
+    const result = JSON.parse(resultText);
+    assert.equal(targetDispatchInputs.request_id, targetRequestId, 'target workflow receives the server-generated correlation id');
+    assert.equal(result.relay_run_id, 200);
+    assert.equal(result.target_run_id, 201);
+    assert.equal(result.status, 'in_progress');
+    assert.equal(result.evidence_valid, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('my-github-mcp never treats Relay success as target workflow success when Target Run is missing', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const targetRequestId = 'mcp-target-missing-0001';
+  const targetContext = { ...context, operation: 'dispatch_workflow', request_id: targetRequestId, branch: 'main' };
+  let dispatched = false;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = String(init.method || 'GET').toUpperCase();
+    const workflowResponse = await workflowContentResponse(url);
+    if (workflowResponse) return workflowResponse;
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') {
+      dispatched = true;
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/runs')) {
+      return new Response(JSON.stringify({ workflow_runs: dispatched ? [{
+        id: 210, display_title: 'Dispatch relay · ' + targetRequestId, status: 'completed', conclusion: 'success'
+      }] : [] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/workflows/verify-project.yml/runs')) {
+      return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/runs/210/jobs')) {
+      return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ message: 'unexpected request: ' + url.pathname }), { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'dispatch_workflow',
+      arguments: { target_workflow: 'verify-project.yml', target_ref: 'main', target_inputs: { ref: 'main' } }
+    }, signedHeaders(targetContext)), { MCP_DISPATCH_TOKEN: secret }, {});
+    const payload = await response.json();
+    const result = JSON.parse(payload.result.content[0].text);
+    assert.equal(result.relay_run_id, 210);
+    assert.equal(result.target_run_id, null);
+    assert.equal(result.target_run_pending, true);
+    assert.equal(result.status, 'queued');
+    assert.equal(result.conclusion, null);
+    assert.equal(result.evidence_valid, false);
+    assert.equal(result.evidence_error, 'target_run_not_correlated');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('my-github-mcp rejects tool calls without a signed Gateway identity context', async () => {
   const worker = await workerPromise;
   const response = await worker.fetch(rpc('tools/call', { name: 'get_file', arguments: { repo: context.repo, path: 'README.md' } }, {
@@ -193,6 +299,7 @@ test('my-github-mcp update_file uses Installation Token and the original Relay, 
       arguments: { repo: context.repo, path: 'README.md', branch: context.branch, content: 'new content', message: 'test update' }
     }), { MCP_DISPATCH_TOKEN: secret }, {});
     const payload = await response.json();
+    assert.ok(payload.result?.content?.[0]?.text, JSON.stringify(payload));
     assert.equal(payload.result.content[0].text, 'Update committed: ' + 'd'.repeat(40));
     assert.match(payload.result.content[1].text, /RESULT_COMMIT_SHA=/);
     assert.match(payload.result.content[2].text, /"target_run_id":11/);
@@ -281,6 +388,7 @@ test('my-github-mcp does not report Workbench write success when target job evid
       arguments: { repo: context.repo, path: 'README.md', branch: context.branch, content: 'new content', message: 'test update' }
     }, signedHeaders(pendingContext)), { MCP_DISPATCH_TOKEN: secret }, {});
     const payload = await response.json();
+    assert.ok(payload.result?.content?.[0]?.text, JSON.stringify(payload));
     assert.match(payload.result.content[0].text, /^Update pending:/);
     assert.match(payload.result.content[0].text, /target_jobs_missing_or_not_successful|jobs_lookup_failed_http_403/);
     assert.doesNotMatch(payload.result.content[0].text, /^Update committed:/);
@@ -348,23 +456,30 @@ test('Relay rejects Workbench writes from human actors and the public PR-comment
 test('Workbench write workflows reject public PR-comment and direct human dispatch paths', () => {
   const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
   const write = fs.readFileSync(path.join(__dirname, '../.github/workflows/workbench-github-write.yml'), 'utf8');
+  const writeValidator = fs.readFileSync(path.join(__dirname, '../scripts/workbench-github-write-validate.py'), 'utf8');
+  const runnerLogScript = fs.readFileSync(path.join(__dirname, '../scripts/runner-log-stream.py'), 'utf8');
   assert.match(relay, /TRIGGER_ACTOR:\s*\$\{\{\s*github\.actor\s*\}\}/);
   assert.match(relay, /EVENT_NAME.*workflow_dispatch/);
   assert.match(relay, /Workbench writes cannot be dispatched through the public PR comment relay/);
   assert.match(relay, /TRIGGER_ACTOR.*openmanus-gateway-app\[bot\]/);
   assert.match(relay, /mcp-\[0-9a-f\]\{48\}/);
   assert.match(write, /TRIGGER_ACTOR:\s*\$\{\{\s*github\.actor\s*\}\}/);
-  assert.match(write, /v\["TRIGGER_ACTOR"\] != "github-actions\[bot\]"/);
-  assert.match(write, /mcp-\[0-9a-f\]\{48\}/);
+  assert.match(writeValidator, /v\["TRIGGER_ACTOR"\] != "github-actions\[bot\]"/);
+  assert.match(writeValidator, /mcp-\[0-9a-f\]\{48\}/);
   assert.match(relay, /"patch_file"/);
   assert.match(relay, /"delete_branch"/);
   assert.match(relay, /expected_branch_sha/);
   assert.match(write, /PATCH_B64/);
   assert.match(write, /git apply --check/);
-  assert.match(write, /diff_paths != \[\(path, path\)\]/);
-  assert.match(write, /"delete_branch"/);
+  assert.match(writeValidator, /diff_paths != \[\(path, path\)\]/);
+  assert.match(writeValidator, /"delete_branch"/);
   assert.match(write, /ACTUAL_BRANCH/);
   assert.match(write, /EXPECTED_BRANCH_SHA/);
+  assert.match(write, /id-token:\s*write/);
+  assert.match(write, /python3 scripts\/workbench-github-write-validate\.py/);
+  assert.match(write, /python3 scripts\/runner-log-stream\.py/);
+  assert.match(runnerLogScript, /ACTIONS_ID_TOKEN_REQUEST_TOKEN/);
+  assert.match(runnerLogScript, /openmanus-runner-log-v1/);
   const mcpWorker = fs.readFileSync(path.join(__dirname, '../integrations/my-github-mcp/worker.js'), 'utf8');
   assert.match(mcpWorker, /workbench_expected_branch_sha_mismatch/);
 });
