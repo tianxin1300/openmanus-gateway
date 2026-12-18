@@ -280,7 +280,7 @@ test("pending Workbench branch creation is reconciled without dispatching a seco
   const end = worker.indexOf('if (path === "/api/code/pending"', start);
   assert.ok(start >= 0 && end > start);
   const route = worker.slice(start, end);
-  assert.match(route, /"patch_file", "create_branch", "delete_branch"/);
+  assert.match(route, /"patch_file", "create_branch", "delete_branch", "delete_file"/);
   assert.match(route, /task\.stage === "branch_creation_pending"/);
   assert.match(route, /codeWorkbenchBranchKey\(user, repo\)/);
   const helperStart = worker.indexOf("async function codeCreateTempBranch(");
