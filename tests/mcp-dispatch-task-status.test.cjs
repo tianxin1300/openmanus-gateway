@@ -33,7 +33,7 @@ test("DISPATCH-CLOSURE-02: each tracked dispatch writes one owner/task/request/w
   assert.match(block, /workbench-github-write\.yml/);
   assert.match(block, /test-project\.yml/);
   assert.match(block, /code:mcp-runner:/);
-  assert.match(block, /code:mcp-task:/);
+  assert.match(block, /code:mcp-task:/);\n  assert.match(block, /code:mcp-task-repo:/);
   assert.match(block, /owner_user: principal/);
   assert.match(block, /task_id: taskId/);
   assert.match(block, /target_workflow: runnerWorkflow/);
@@ -97,7 +97,7 @@ test("DISPATCH-CLOSURE-07: OIDC log ingress binds repo, workflow, ref, task id, 
   const end = worker.indexOf('if (path === "/api/code/runner/events" && request.method === "GET")', start);
   assert.ok(start >= 0 && end > start);
   const route = worker.slice(start, end);
-  for (const token of ["claims.repository !== repo", "claims.ref !== expectedRef", "claims.workflow_ref", "body.task_id !== taskId", "index.target_workflow !== workflow", "index.target_ref", "claims.run_attempt", "claims.sha", "saved.request_id !== requestId", "runner.task_id !== taskId"]) {
+  for (const token of ["claims.repository !== repo", "claims.ref !== expectedRef", "claims.workflow_ref", "codeTaskId(body.task_id)", "index.task_id !== taskId", "index.target_request_id !== targetRequestId", "index.target_workflow !== workflow", "index.target_ref", "claims.run_attempt", "claims.sha", "saved.request_id !== requestId", "runner.task_id !== taskId"]) {
     assert.ok(route.includes(token), "OIDC log route must bind " + token);
   }
   assert.match(route, /workbench-github-write\.yml/);
