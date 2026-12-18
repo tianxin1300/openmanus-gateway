@@ -15619,7 +15619,7 @@ async function handle(request, env, ctx) {
       const runId = String(body.run_id || "");
       const sha = String(body.sha || "");
       const taskId = codeTaskId(body.task_id);
-      if (!/^[A-Za-z0-9._:-]{8,160}$/.test(targetRequestId) || !taskId || !repo || !env.KV) return json({ ok: false, msg: "runner_request_invalid" }, 400);
+      if (!/^[A-Za-z0-9._:-]{8,160}$/.test(targetRequestId) || !taskId || body.task_id !== taskId || !repo || !env.KV) return json({ ok: false, msg: "runner_request_invalid" }, 400);
       const claims = await codeRunnerOidcClaims(request);
       if (!claims) return json({ ok: false, msg: "runner_oidc_invalid" }, 401);
       let index;
