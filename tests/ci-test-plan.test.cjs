@@ -96,7 +96,7 @@ test("Worker Wrangler config changes select integration validation without the b
 test("test-project captures large L1/L2 Node test output without the spawnSync default buffer ceiling", () => {
   const fs = require("node:fs");
   const script = fs.readFileSync(require("node:path").resolve(__dirname, "../scripts/run-test-project-validation.sh"), "utf8");
-  assert.match(script, /spawn\\(process\\.execPath, \\['--test', \.\.\.files\\]/);
+  assert.ok(script.includes("spawn(process.execPath, ['--test', ...files]"));
   assert.equal((script.match(/run_tests "L[12]/g) || []).length, 2);
-  assert.doesNotMatch(script, /spawnSync/);
+  assert.equal(script.includes("spawnSync"), false);
 });
