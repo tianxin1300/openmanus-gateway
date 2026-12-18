@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory() as temp:
         "RUNNER_LOG_WORKFLOW": "test-project.yml",
         "SECRET_CANARY": "canary-secret-value-123456"
     })
-    module.oidc_token = lambda: "ephemeral-oidc-token"
+    module.oidc_token = lambda *args: "ephemeral-oidc-token"
     delivered = []
     delivery_lock = threading.Lock()
 
