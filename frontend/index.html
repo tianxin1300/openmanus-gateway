@@ -898,6 +898,7 @@ a,.om-project-dot,.om-current-model{color:#d4d4d8!important}
         <div id="intent-mode-switch" class="intent-mode-switch" role="group" aria-label="执行模式切换">
           <button type="button" data-exec-mode="direct" aria-pressed="true" title="Direct：直接响应并执行">Direct</button>
           <button type="button" data-exec-mode="plan" aria-pressed="false" title="Plan：先输出认知规划与工具边界，再执行">Plan</button>
+          <button type="button" id="agent-mode-toggle" aria-pressed="false" title="Agent：此对话持续走工具执行；再次点击退出">Agent</button>
         </div>
       </div>
     </div>
@@ -2017,6 +2018,8 @@ function render() {
   updateArtUI();
   const box = $("msgs"); box.innerHTML = "";
   const c = getChat();
+  const agentModeToggle = $("agent-mode-toggle");
+  if (agentModeToggle) agentModeToggle.setAttribute("aria-pressed", c && c.commandMode === true ? "true" : "false");
   $("title").textContent = c ? c.title : "聚合体工作空间";
   if (!c || !c.msgs.length) {
     try {
@@ -2221,6 +2224,7 @@ async function send() {
   if (!text && !pending.length) return;
   if (!getChat()) newChat();
   const c = getChat();
+  const codeMode = isCodeModificationRequest(text);
   if (!pending.length && window.omTryRemind && window.omTryRemind(text)) return;   // v83：“明天9点提醒我…”直接记成定时任务
   if (isCommandModeExit(text)) c.commandMode = false;
   else if (isToolCommandIntent(text)) c.commandMode = true;
@@ -2261,7 +2265,8 @@ async function send() {
     window.WorkspaceStores.SessionStore.pushTrace({ stage: "understand", action: "提交目标", detail: (text || "(仅上传文件)").slice(0, 120), status: window.WorkspaceStores.SessionStore.get().executionMode });
   }
   if (commandMode) um.command_mode = true;
-  if (!commandMode && hardClassify(text) && !pending.length) um.mode = "route";   // 只有明确长文写作才进入写作路线
+  if (codeMode) um.code_mode = true;
+  if (!commandMode && !codeMode && hardClassify(text) && !pending.length) um.mode = "route";   // 只有明确长文写作才进入写作路线
   if (window.__omCtxExtra) { um.ctx = (um.ctx || um.text) + window.__omCtxExtra; window.__omCtxExtra = ""; }   // v71：提取全部链接模式
   c.msgs.push(um);
   if (c.title === "新对话") c.title = (text || pending[0]?.name || "新对话").slice(0, 20);
@@ -2312,6 +2317,16 @@ async function resendEdited(um, t) {
   um.task_id = newTaskId();
   um.ctx = (t || "请分析我上传的内容。") + rest;
   um.edited = true;
+  const priorUser = c.msgs.slice(0, idx).reverse().find(m => m && m.role === "user");
+  let editedCommandMode = !!(priorUser && priorUser.command_mode === true);
+  if (isCommandModeExit(t)) editedCommandMode = false;
+  else if (isToolCommandIntent(t)) editedCommandMode = true;
+  else if (isExplicitWritingRequest(t)) editedCommandMode = false;
+  c.commandMode = editedCommandMode;
+  delete um.command_mode; delete um.code_mode; delete um.mode;
+  if (editedCommandMode) um.command_mode = true;
+  if (isCodeModificationRequest(t)) um.code_mode = true;
+  if (!editedCommandMode && !um.code_mode && hardClassify(t)) um.mode = "route";
   c.msgs.splice(idx + 1);
   const am = {at: Date.now(), role: "assistant", text: ""}; c.msgs.push(am);
   if (idx === 0) c.title = (t || c.title).slice(0, 20);
@@ -2502,7 +2517,7 @@ function buildMessages(c, am) {
   if (window.WorkspaceStores && window.WorkspaceStores.SessionStore.get().executionMode === "plan") {
     sys.push({role: "system", content: "当前处于 Plan（认知规划）模式：先给出简明的步骤拆解、所需工具/权限范围与验收标准，再执行具体步骤；严禁伪造未实际执行的工具或验证结果。"});
   }
-  if (um.mode === "route") sys.push({role: "system", content: HARD_ROUTE_PROMPT});
+  if (um.mode === "route") sys.push({role: "system", content: WRITING_ROUTE_PROMPT});
   return sys.concat(history, [{role: "user", content: last}]);
 }
 function retry(am) {
@@ -2556,7 +2571,8 @@ async function readSSE(r, onDelta, extra = {}, onTaskEvent = () => {}) {
 }
 async function requestReply(c, am) {
   const taskMessage = c.msgs[c.msgs.indexOf(am) - 1] || {};
-  const commandMode = taskMessage.command_mode === true;
+  const commandMode = taskMessage.command_mode === true && taskMessage.code_mode !== true;
+  const taskMode = commandMode ? "agent" : taskMessage.code_mode === true ? "code" : taskMessage.mode === "route" ? "writing" : "chat";
   const targetMatch = commandMode ? null : String(taskMessage.text || "").match(/(?:不少于|至少|目标|约|大约|写到|写一篇|写出|完成)?\s*(\d{3,5})\s*(?:个)?\s*(?:字|汉字|字符)/);
   const targetChars = targetMatch ? Number(targetMatch[1]) : 0;
   am.taskStatus = {state:"running",summary:commandMode ? "正在交给 Agent 工具执行…" : "任务已提交，等待服务器状态…",events:[],expanded:false,warning:false,chars:0,provider:commandMode ? "AgentOS" : "",model:commandMode ? "Tool Hub" : ""};
@@ -2575,15 +2591,15 @@ async function requestReply(c, am) {
   const taskEventLabel = (type, e) => {
     const provider = e.provider || taskStatus.provider || "", model = e.model || taskStatus.model || "";
     const count = Number(e.chars_written || e.total_chars || e.chars || taskStatus.chars || 0);
-    const target = targetChars ? " / " + targetChars : "";
+    const target = taskMode === "writing" && targetChars ? " / " + targetChars : "";
     if (type === "task_created") return "任务已创建";
     if (type === "task_queued") return "任务已进入执行队列";
-    if (type === "model_start") return "正在用 " + provider + " " + model + " 写长文，已写 " + count + target + " 字";
+    if (type === "model_start") { const phase = taskMode === "writing" ? "执行写作" : taskMode === "code" ? "生成代码" : taskMode === "agent" ? "规划工具调用" : "生成回复"; return "正在用 " + provider + " " + model + " " + phase + "，已生成 " + count + target + " 字"; }
     if (type === "model_timeout") return provider + " " + model + " 超时，错误码 " + (e.error_code || "timeout") + "，准备切换";
     if (type === "model_retry") return provider + " " + model + " 重试（" + (e.error_code || "上游失败") + "）";
     if (type === "model_error") return provider + " " + model + " 失败：" + (e.error_code || "unknown");
-    if (type === "token_progress") return (provider && model ? "正在用 " + provider + " " + model + " 写长文，" : "正在写长文，") + "已写 " + count + target + " 字";
-    if (type === "task_continue") return "正在续写，已写 " + count + target + " 字";
+    if (type === "token_progress") { const phase = taskMode === "writing" ? "正在写作，" : taskMode === "code" ? "正在生成代码，" : taskMode === "agent" ? "Agent 正在处理，" : "正在生成回复，"; return (provider && model ? "正在用 " + provider + " " + model + " " + phase : phase) + "已生成 " + count + target + " 字"; }
+    if (type === "task_continue") return taskMode === "writing" ? "正在续写，已写 " + count + target + " 字" : "正在继续生成，已生成 " + count + " 字";
     if (type === "task_done") return "任务完成，共 " + count + (targetChars ? " / " + targetChars : "") + " 字";
     if (type === "task_failed") return "任务失败：" + (e.error || "执行未完成");
     return type;
@@ -2655,7 +2671,7 @@ async function requestReply(c, am) {
   }
   const post = stream => authFetch(GATEWAY + "/v1/chat/completions", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(Object.assign({model: modelField(), messages, message: taskMessage.text || "", project_id: projKey(c), location_context: requestLocation, task_id: chatTaskId, parent_task_id: taskMessage.parent_task_id || "", execution_mode: execMode}, stream ? {stream: true} : {}, providerField())),
+    body: JSON.stringify(Object.assign({model: modelField(), messages, message: taskMessage.text || "", project_id: projKey(c), code_project: /^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/.test(projKey(c)) ? projKey(c) : "", location_context: requestLocation, task_id: chatTaskId, parent_task_id: taskMessage.parent_task_id || "", execution_mode: execMode, task_mode: taskMode, code_mode: taskMessage.code_mode === true}, stream ? {stream: true} : {}, providerField())),
     signal: ctrl.signal
   });
   let reply = "", extra = {}, commandPayload = null;
@@ -2665,7 +2681,7 @@ async function requestReply(c, am) {
       const r = await authFetch(GATEWAY + "/api/chat", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({message: taskMessage.text || "", history: [], chat: c.id, task_id: chatTaskId, command_mode: true, budget_ms: 60000, ...(repo ? {repo} : {})}),
+        body: JSON.stringify({message: taskMessage.text || "", history: [], chat: c.id, task_id: chatTaskId, command_mode: true, task_mode: "agent", budget_ms: 60000, ...(repo ? {repo} : {})}),
         signal: ctrl.signal
       });
       const payload = await r.json().catch(() => ({}));
@@ -4417,7 +4433,7 @@ async function llmCall(c, messages, signal, options = {}) {
   const parentTaskId = options.parent_task_id !== undefined ? options.parent_task_id : ((c.hard && c.hard.parent_task_id) || lastUser.parent_task_id || "");
   const base = { project_id: projKey(c), location_context: requestLocation, task_id: taskId, parent_task_id: parentTaskId, disable_kaggle_fallback: true };
   const request = async (provider, model, requestMessages, rotate) => {
-    const body = Object.assign({ model, messages: requestMessages, ...base, stream: true }, provider ? { provider } : providerField(), rotate ? { writing_rotation: true, max_tokens: 4096 } : {});
+    const body = Object.assign({ model, messages: requestMessages, ...base, stream: true, task_mode: rotate ? "writing" : "chat" }, provider ? { provider } : providerField(), rotate ? { writing_rotation: true, max_tokens: 4096 } : {});
     const r = await authFetch(GATEWAY + "/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
     if (!r.ok) throw new Error("服务返回 " + r.status);
     const ct = r.headers.get("content-type") || "";
@@ -4533,8 +4549,10 @@ function isStructuredCommand(t) {
     try {
       const value = JSON.parse(candidate);
       if (!value || typeof value !== "object" || Array.isArray(value)) continue;
-      const keys = Object.keys(value).map(key => key.toLowerCase());
-      if (keys.some(key => ["command", "tool", "operation", "workflow", "target_workflow", "target_inputs", "target_ref", "dispatch_workflow", "request_id", "action", "args"].includes(key))) return true;
+      const keys = new Set(Object.keys(value).map(key => key.toLowerCase()));
+      const commandShape = ["command", "tool", "operation", "workflow", "target_workflow", "dispatch_workflow", "action"].some(key => keys.has(key));
+      const dispatchShape = keys.has("target_inputs") && (keys.has("target_ref") || keys.has("target_workflow"));
+      if (commandShape || dispatchShape) return true;
     } catch (_) {}
   }
   return false;
@@ -4543,17 +4561,26 @@ const isToolCommandIntent = t => {
   const value = String(t || "").trim();
   return isStructuredCommand(value) ||
     /\b(?:dispatch_workflow|workflow_dispatch|target_workflow|target_inputs)\b/i.test(value) ||
-    /(?:直接|立即|现在|请)?\s*(?:执行|运行|调用|派发|触发)\s*(?:这个|以下|上述)?\s*(?:命令|指令|工具|工作流|dispatch)?/i.test(value) ||
-    /(?:进入|保持|切换到)\s*命令模式/i.test(value);
+    /(?:直接|立即|现在|请)?\s*(?:执行|运行|调用|派发|触发)\s*(?:这个|以下|上述|刚才的)?\s*(?:命令|指令|工具|工作流|dispatch|workflow|脚本|接口)/i.test(value) ||
+    /(?:进入|保持|切换到)\s*(?:命令|Agent)\s*模式/i.test(value);
 };
-const isCommandModeExit = t => /^(?:退出|结束|关闭|切回)(?:当前)?(?:命令|执行)模式[。.!！]?$/i.test(String(t || "").trim());
+const isCommandModeExit = t => /^(?:(?:退出|结束|关闭|切回)(?:当前)?(?:命令|Agent|执行)模式|切回普通(?:聊天|模式))[。.!！]?$/i.test(String(t || "").trim());
+const isCodeModificationRequest = t => {
+  const value = String(t || "").trim();
+  if (!value || isToolCommandIntent(value)) return false;
+  const action = /(?:修改|改(?:一下|动)?|编辑|修复|重构|补丁|新增|添加|删除|实现|接入|调整|补充|补上|加上|fix|patch|refactor|implement|update)/i;
+  const target = /(?:\b[\w./-]+\.(?:js|mjs|cjs|ts|tsx|jsx|py|go|rs|json|yaml|yml|html|css|md)\b|代码|源码|仓库|项目文件|文件|函数|模块|Worker|Gateway|前端|后端|测试)/i;
+  return action.test(value) && target.test(value);
+};
 const isExplicitWritingRequest = t => {
   const value = String(t || "").trim();
-  if (isToolCommandIntent(value)) return false;
-  return /(?:写|撰写|创作|起草|编写|续写|扩写|整理成文).{0,32}(?:长文|文章|论文|报告|文档|说明书|计划书|章节|正文)|(?:写一篇|写个长文|撰写一篇|起草一份|编写一份).{0,24}(?:文章|论文|报告|长文|文档|方案|计划书)/i.test(value);
+  if (isToolCommandIntent(value) || isCodeModificationRequest(value)) return false;
+  const negative = /(?:不要|别|不必|无需|不需要|不用|拒绝|禁止|避免)(?:再)?\s*(?:给我|帮我)?\s*(?:(?:写|撰写|创作|起草|编写|续写|扩写|整理成文|输出成文)\s*)?(?:一篇|一份|一个|个|这篇)?\s*(?:长文|文章|论文|报告|文档|说明书|计划书|章节|正文|方案|博客|白皮书|专栏)/i;
+  if (negative.test(value)) return false;
+  return /(?:写|撰写|创作|起草|编写|续写|扩写|整理成文|输出成文)[^。！？\n]{0,80}(?:长文|文章|论文|报告|文档|说明书|计划书|章节|正文|方案|博客|白皮书|专栏)/i.test(value);
 };
-const hardClassify = t => isExplicitWritingRequest(t) && /(?:长文|论文|文章|报告|章节|正文|计划书)/i.test(String(t || ""));
-const HARD_ROUTE_PROMPT = "【难任务·先出路线】这是一个难任务。现在先不要写任何成果，不要写正文，不要写文件。只回 3 条路线方案，每条 1 句话，格式严格如下：\nA. ……\nB. ……\nC. ……\n最后一行问：你选哪条路线？（回复 A / B / C）\n用户没选之前，不要往下写。";
+const hardClassify = t => isExplicitWritingRequest(t);
+const WRITING_ROUTE_PROMPT = "【明确写作请求·先出路线】用户明确要求撰写长篇成果。现在先不要写正文或文件，只回 3 条写作路线，每条 1 句话，格式严格如下：\\nA. ……\\nB. ……\\nC. ……\\n最后一行问：你选哪条路线？（回复 A / B / C）\\n用户没选之前，不要往下写。";
 const routeChoice = t => { const m = /^\s*(?:我?选(?:择)?|路线|走)?\s*([ABCabc])\s*(?:路线|方案|条|吧)?\s*[。.!！]?\s*$/.exec(String(t || "")); return m ? m[1].toUpperCase() : ""; };
 function hardAfterReply(c, am) {
   const um = c.msgs[c.msgs.indexOf(am) - 1];
@@ -8785,7 +8812,22 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
   });
   stores.ToolHubStore.subscribe(renderToolHub);
   if (modeWrap) modeWrap.querySelectorAll("[data-exec-mode]").forEach(btn => {
-    btn.addEventListener("click", () => stores.SessionStore.setExecutionMode(btn.dataset.execMode));
+    btn.addEventListener("click", () => {
+      stores.SessionStore.setExecutionMode(btn.dataset.execMode);
+      const chat = typeof getChat === "function" ? getChat() : null;
+      if (chat) { chat.commandMode = false; save(); }
+      const agentBtn = g("agent-mode-toggle");
+      if (agentBtn) agentBtn.setAttribute("aria-pressed", "false");
+    });
+  });
+  const agentModeBtn = g("agent-mode-toggle");
+  if (agentModeBtn) agentModeBtn.addEventListener("click", () => {
+    let chat = typeof getChat === "function" ? getChat() : null;
+    if (!chat) { newChat(); chat = getChat(); }
+    if (!chat) return;
+    chat.commandMode = chat.commandMode !== true;
+    save();
+    agentModeBtn.setAttribute("aria-pressed", chat.commandMode ? "true" : "false");
   });
   const bindMirror = (btn, targetId) => {
     if (!btn) return;
