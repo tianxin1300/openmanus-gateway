@@ -139,7 +139,7 @@ test("task-bound dispatch produces fresh, secret-scanned live Runner output", ()
   const fastValidation = targetWorkflow.slice(fastStart, fastEnd);
   const logJobStart = targetWorkflow.lastIndexOf("  runner-log-stream:");
   const logJob = targetWorkflow.slice(logJobStart);
-  const validationScript = fs.readFileSync(path.join(root, "scripts/run-test-project-validation.sh"), "utf8");
+  const validationScript = fs.readFileSync(path.resolve(__dirname, "../scripts/run-test-project-validation.sh"), "utf8");
 
   assert.ok(validate.includes("TASK_ID: ${{ inputs.task_id }}"));
   assert.ok(validate.includes('if [[ -n "$TASK_ID" ]]; then'));
