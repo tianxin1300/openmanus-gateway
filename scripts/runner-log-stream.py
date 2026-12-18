@@ -114,6 +114,17 @@ def post_line(endpoint, token, payload, last_success_sequence=0, source_sequence
         raise RunnerLogError("gateway_network_error", last_success_sequence=last_success_sequence, source_sequence=source_sequence)
 
 
+def safe_diagnostic_payload(error):
+    return {
+        "event": "runner_log_delivery_error",
+        "category": error.category,
+        "http_status": error.http_status or None,
+        "refusal_code": error.refusal_code or None,
+        "last_success_sequence": error.last_success_sequence,
+        "source_sequence": error.source_sequence
+    }
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--file", required=True)
@@ -222,14 +233,7 @@ if __name__ == "__main__":
     try:
         main()
     except RunnerLogError as error:
-        print(json.dumps({
-            "event": "runner_log_delivery_error",
-            "category": error.category,
-            "http_status": error.http_status or None,
-            "refusal_code": error.refusal_code or None,
-            "last_success_sequence": error.last_success_sequence,
-            "source_sequence": error.source_sequence
-        }, separators=(",", ":")), file=sys.stderr)
+        print(json.dumps(safe_diagnostic_payload(error), separators=(",", ":")), file=sys.stderr)
         sys.exit(1)
     except Exception:
         print(json.dumps({
