@@ -47,7 +47,8 @@ test('CHAT-CMD-002: explicit command mode is sticky until explicit exit or writi
   assert.equal(intent.isToolCommandIntent('请运行测试'), true);
   assert.equal(intent.isToolCommandIntent('不要切换到 Agent 模式'), false);
   assert.equal(intent.isCodeModificationRequest('不要修改 worker.js'), false);
-  assert.equal(intent.isStructuredCommand('请执行以下 JSON：\\n```json\\n{"target_workflow":"verify-project.yml","target_ref":"main","target_inputs":{}}\\n```'), true);
+  const fencedDispatch = ['请执行以下 JSON：', '```json', JSON.stringify({target_workflow:'verify-project.yml',target_ref:'main',target_inputs:{}}), '```'].join(String.fromCharCode(10));
+  assert.equal(intent.isStructuredCommand(fencedDispatch), true);
   assert.equal(intent.isStructuredCommand('{"request_id":"only-a-correlation-id"}'), false);
   assert.equal(intent.isCommandModeExit('切回普通聊天'), true);
   assert.match(frontend, /else if \(isToolCommandIntent\(text\)\) c\.commandMode = true/);
