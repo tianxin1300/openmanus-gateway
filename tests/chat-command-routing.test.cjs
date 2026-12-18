@@ -318,3 +318,13 @@ test('CHAT-ROUTE-005: route and actual model attempts are logged with task_id bu
   assert.match(worker, /task_id: String\(info\.task_id \|\| ""\)/);
   assert.doesNotMatch(worker, /console\.info\("\[chat_route\]", JSON\.stringify\(\{[^}]*text:/);
 });
+
+test('CHAT-ROUTE-006: provider diagnostics correlate request IDs, retain safe error detail, and use bodyless CORS 204', () => {
+  assert.match(worker, /const safeModelLogText = value =>/);
+  assert.match(worker, /request_id: apiRequestId/);
+  assert.match(worker, /error: safeModelLogText\(detail\.error \|\| detail\.message \|\| ""\)/);
+  assert.match(worker, /request_id: String\(info\.request_id \|\| ""\)/);
+  assert.match(worker, /error: safeModelLogText\(event\.error \|\| ""\)/);
+  assert.match(worker, /return new Response\(null, \{ status: 204, headers: CORS \}\)/);
+  assert.doesNotMatch(worker, /return new Response\("", \{ status: 204, headers: CORS \}\)/);
+});

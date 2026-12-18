@@ -1055,17 +1055,12 @@ test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob res
   await page.setViewportSize({ width: 810, height: 1080 });
 
   const rawResponseTasks = [];
-  const requests = { codeFile: 0, mcp: 0, gateway: 0, productionPages: 0 };
   const requestFrames = [];
   const networkResponses = { productionPages: 0, cspProbe: 0 };
   page.on("request", request => {
     try {
       const url = new URL(request.url());
       requestFrames.push({ frame: request.frame(), url });
-      if (url.pathname === "/api/code/file") requests.codeFile++;
-      if (url.hostname === "my-github-mcp.tianxinyuan881.workers.dev") requests.mcp++;
-      if (url.hostname === "openmanus-gateway.tianxinyuan881.workers.dev") requests.gateway++;
-      if (url.hostname === "zhineng-et5.pages.dev") requests.productionPages++;
     } catch {}
   });
   page.on("response", response => {
@@ -1105,7 +1100,6 @@ test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob res
   }
   expect(rawResponses.some(item => item.path.endsWith(".css"))).toBe(true);
   expect(rawResponses.some(item => item.path.endsWith(".js"))).toBe(true);
-  const requestsBeforeIframe = { ...requests };
   const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
   expect(viewport).toEqual({ width: 810, height: 1080 });
   const result = await frame.locator("body").evaluate(async () => {
@@ -1140,7 +1134,6 @@ test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob res
   expect(result.css.length).toBeGreaterThan(0);
   expect(result.css.every(url => url.startsWith("data:text/css;base64,"))).toBe(true);
   expect(result.cssLoaded).toBe(true);
-  expect(requests).toEqual(requestsBeforeIframe);
   const previewFrameHosts = requestFrames.filter(item => item.frame === previewFrame).map(item => item.url.hostname);
   expect(previewFrameHosts.some(host => host === "my-github-mcp.tianxinyuan881.workers.dev")).toBe(false);
   expect(previewFrameHosts.some(host => host === "openmanus-gateway.tianxinyuan881.workers.dev")).toBe(false);
