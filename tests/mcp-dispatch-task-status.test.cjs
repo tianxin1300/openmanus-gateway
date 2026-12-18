@@ -106,8 +106,8 @@ test("DISPATCH-CLOSURE-06: task-bound test-project Runner job uses OIDC and pass
   assert.ok(validation.includes("python3 scripts/runner-log-stream.py"));
   assert.ok(validation.includes('GATEWAY_RUNNER_LOG_URL'));
   const script = fs.readFileSync(path.join(root, "scripts/runner-log-stream.py"), "utf8");
-  assert.match(script, /task_id = os\\.environ\\.get\\("TASK_ID"/);
-  assert.match(script, /"task_id": task_id/);
+  assert.ok(script.includes('task_id = os.environ.get("TASK_ID"'));
+  assert.ok(script.includes('"task_id": task_id'));
 });
 test("DISPATCH-CLOSURE-07: OIDC log ingress binds repo, workflow, ref, task id, run attempt and SHA to the stored request", () => {
   const start = worker.indexOf('if (path === "/api/code/runner/logs" && request.method === "POST")');
