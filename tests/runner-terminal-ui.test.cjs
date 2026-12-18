@@ -22,7 +22,7 @@ test("studio readiness marker is published only after initialization", () => {
   assert.equal(studio.slice(0, init).includes("window.__omStudio = true;"), false);
 });
 
-test("Runner terminal is a dedicated full-screen page with file/code and composer entry points", () => {
+test("Runner terminal is a dedicated full-screen page with a file/code entry and no composer entry", () => {
   assert.match(index, /id="runner-terminal-page"[^>]*role="dialog"/);
   assert.match(index, /id="runner-terminal-toolbar"/);
   assert.match(index, /id="runner-terminal-task-id"/);
