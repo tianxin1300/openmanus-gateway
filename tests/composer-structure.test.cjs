@@ -7,15 +7,16 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'index.html'
 
 function between(startMarker, endMarker) {
   const start = html.indexOf(startMarker);
-  assert.notEqual(start, -1, `missing marker: ${startMarker}`);
+  assert.notEqual(start, -1, 'missing marker: ' + startMarker);
   const end = html.indexOf(endMarker, start + startMarker.length);
-  assert.notEqual(end, -1, `missing marker: ${endMarker}`);
+  assert.notEqual(end, -1, 'missing marker: ' + endMarker);
   return html.slice(start, end);
 }
 
-test('composer box is a single-layer message input', () => {
+test('composer box is a single-layer message input with no terminal entry', () => {
   const box = between('<div id="box"', '<div id="tr-tray"');
-  assert.match(box.trim(), /<button id="clip"[\\s\\S]*?<\\/button>\\s*<textarea id="inp"[\\s\\S]*?<\\/textarea>\\s*<button id="send"[\\s\\S]*?<\\/button>\\s*<\\/div>$/);\n  assert.doesNotMatch(box, /terminal/i, "chat composer must not contain a terminal entry");\n  assert.match(box, /class="runner-terminal-dot" data-terminal-status-dot/);
+  assert.match(box.trim(), /<button id="clip"[\s\S]*?<\/button>\s*<textarea id="inp"[\s\S]*?<\/textarea>\s*<button id="send"[\s\S]*?<\/button>\s*<\/div>$/);
+  assert.doesNotMatch(box, /terminal/i, 'chat composer must not contain a terminal entry');
   assert.doesNotMatch(box, /composer-field|id="loc-toggle"|id="mic"/);
 });
 
