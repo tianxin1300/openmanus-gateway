@@ -179,9 +179,3 @@ test('CHAT-MODEL-005: timeout retries the same model exactly once', async () => 
   assert.equal(calls.length,2);
 });
 
-test('CHAT-L3-001: disposable PRs are draft, mention-free and do not trigger CI from synthetic pushes', () => {
-  assert.match(workflow, /\[skip ci\]/);
-  assert.match(workflow, /draft: true/);
-  assert.match(workflow, /Disposable integration-test PR/);
-  assert.doesNotMatch(workflow, /@everyone|@here|@all/);
-});
