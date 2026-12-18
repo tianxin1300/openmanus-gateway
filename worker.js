@@ -445,16 +445,16 @@ async function codeLLM(env, msgs, budgetMs) {
       try {
         if (t.name === "Gemini") {
           const result = await tryGemini(msgs, key, t.model, { details: true, modelOnly: true, maxTokens: 16000 });
-          if (!result || !result.text) { tried.push(t.name + "·" + t.model + " 空回复/请求失败"); continue; }
+          if (!result || !result.text) { console.info("[chat_model_event]", JSON.stringify({ task_id: String(env && env.__codeTaskId || ""), task_mode: "code", event: "model_error", provider: t.name, model: t.model, error_code: "empty_or_failed_response", status: 0 })); tried.push(t.name + "·" + t.model + " 空回复/请求失败"); continue; }
           return { text: result.text, from: t.name + " · " + t.model, truncated: result.finish_reason === "length", tried };
         }
         const r = await modelProviderFetch(t.url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key }, body: JSON.stringify({ model: t.model, messages: msgs, temperature: 0.2, max_tokens: 16000 }), signal: T(Math.min(60000, left)) }, t.name);
-        if (!r.ok) { tried.push(t.name + "·" + t.model + " HTTP " + r.status); if (r.status === 404) break; continue; }
+        if (!r.ok) { console.info("[chat_model_event]", JSON.stringify({ task_id: String(env && env.__codeTaskId || ""), task_mode: "code", event: "model_error", provider: t.name, model: t.model, error_code: String(r.status), status: r.status })); tried.push(t.name + "·" + t.model + " HTTP " + r.status); if (r.status === 404) break; continue; }
         const j = await r.json().catch(() => null), c = j && j.choices && j.choices[0];
         const text = c && c.message && typeof c.message.content === "string" ? c.message.content.trim() : "";
-        if (!text) { tried.push(t.name + "·" + t.model + " 空回复"); continue; }
+        if (!text) { console.info("[chat_model_event]", JSON.stringify({ task_id: String(env && env.__codeTaskId || ""), task_mode: "code", event: "model_error", provider: t.name, model: t.model, error_code: "empty_response", status: 200 })); tried.push(t.name + "·" + t.model + " 空回复"); continue; }
         return { text, from: t.name + " · " + t.model, truncated: c.finish_reason === "length", tried };
-      } catch (e) { tried.push(t.name + "·" + t.model + " " + (e && e.name === "TimeoutError" ? "超时" : String(e && e.message || e).slice(0, 60))); }
+      } catch (e) { console.info("[chat_model_event]", JSON.stringify({ task_id: String(env && env.__codeTaskId || ""), task_mode: "code", event: e && e.name === "TimeoutError" ? "model_timeout" : "model_error", provider: t.name, model: t.model, error_code: String(e && e.name || "network_error"), status: 0 })); tried.push(t.name + "·" + t.model + " " + (e && e.name === "TimeoutError" ? "超时" : String(e && e.message || e).slice(0, 60))); }
     }
   }
   return { text: "", tried };
@@ -10115,8 +10115,9 @@ async function fsZhipu(env, msgs, ms) {      // 智谱直连（关掉“深度�
       for (const off of [true, false]) {
         const left = ms - (Date.now() - t0); if (left < 1500) return { text: "", why: "超过 " + Math.round(ms / 1000) + " 秒没回" };
         console.info("[chat_model_start]", JSON.stringify({ task_id: String(env && env.__codeTaskId || ""), task_mode: String(env && env.__chatTaskMode || "agent"), provider: "Zhipu", model }));
-        let res; try { res = await chatOpenAI(url, key, { model, messages: msgs, temperature: 0.3, max_tokens: 4096, ...(off ? { thinking: { type: "disabled" } } : {}) }, {}, left); } catch (e) { why = e && e.name === "TimeoutError" ? "超过 " + Math.round(ms / 1000) + " 秒没回" : "请求失败：" + String(e && e.message || e).slice(0, 60); break; }
+        let res; try { res = await chatOpenAI(url, key, { model, messages: msgs, temperature: 0.3, max_tokens: 4096, ...(off ? { thinking: { type: "disabled" } } : {}) }, {}, left); } catch (e) { console.info("[chat_model_event]", JSON.stringify({ task_id: String(env && env.__codeTaskId || ""), task_mode: String(env && env.__chatTaskMode || "agent"), event: e && e.name === "TimeoutError" ? "model_timeout" : "model_error", provider: "Zhipu", model, error_code: String(e && e.name || "network_error"), status: 0 })); why = e && e.name === "TimeoutError" ? "超过 " + Math.round(ms / 1000) + " 秒没回" : "请求失败：" + String(e && e.message || e).slice(0, 60); break; }
         if (res.ok) { const j = await res.json().catch(() => ({})), t = String(j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || "").trim(); if (t) return { text: t, why: "" }; why = "没有返回内容"; break; }
+        console.info("[chat_model_event]", JSON.stringify({ task_id: String(env && env.__codeTaskId || ""), task_mode: String(env && env.__chatTaskMode || "agent"), event: "model_error", provider: "Zhipu", model, error_code: String(res.status), status: res.status }));
         const d = String(await res.text().catch(() => "")).slice(0, 100); why = "HTTP " + res.status + " " + d;
         if (res.status === 400 && off) continue;
         break;
@@ -10144,6 +10145,7 @@ async function fsLLMMsgs(env, msgs, info, total, accept) {      // 多轮 messag
           const failures = [];
           const onModelEvent = async (type, event = {}) => {
             if (type === "model_start") console.info("[chat_model_start]", JSON.stringify({ task_id: String(info.task_id || ""), task_mode: String(info.task_mode || "agent"), command_mode: info.command_mode === true, provider: String(event.provider || name), model: String(event.model || "") }));
+            if (type === "model_error" || type === "model_timeout") console.info("[chat_model_event]", JSON.stringify({ task_id: String(info.task_id || ""), task_mode: String(info.task_mode || "agent"), command_mode: info.command_mode === true, event: type, provider: String(event.provider || name), model: String(event.model || ""), error_code: String(event.error_code || "unknown"), status: Number(event.status || 0) }));
             if (type !== "model_error" && type !== "model_timeout") return;
             failures.push(String(event.provider || name) + " " + String(event.model || "") + " " + String(event.error_code || "unknown") + (event.error ? " " + String(event.error).slice(0, 100) : ""));
           };
