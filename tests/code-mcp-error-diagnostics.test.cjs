@@ -65,13 +65,13 @@ test("chat and GitHub App dispatch surfaces retain structured MCP failure fields
 
 test("chat dispatch binds the task repository and signs the server-created web-chat entrypoint", async () => {
   const start = worker.indexOf("async function fsTMcpCall(");
-  const end = worker.indexOf("\\nasync function fsTDispatchWorkflow(", start);
+  const end = worker.indexOf("\nasync function fsTDispatchWorkflow(", start);
   assert.ok(start >= 0 && end > start);
   const calls = [];
   const sandbox = {
     codeMcpCall: async (...args) => { calls.push(args); return { ok: true, text: "accepted", request_id: "mcp-" + "a".repeat(48), task_id: args[3] }; }
   };
-  vm.runInNewContext(worker.slice(start, end) + "\\nglobalThis.subject = fsTMcpCall;", sandbox);
+  vm.runInNewContext(worker.slice(start, end) + "\nglobalThis.subject = fsTMcpCall;", sandbox);
   const taskId = "task-chat-context-123456";
   const result = await sandbox.subject({
     channel: "web_chat", memoryUser: "authenticated-user", repo: "", task_id: taskId,
@@ -91,9 +91,9 @@ test("chat dispatch binds the task repository and signs the server-created web-c
 
 test("chat MCP default repository does not apply to unrelated workflows or non-chat entrypoints", async () => {
   const start = worker.indexOf("async function fsTMcpCall(");
-  const end = worker.indexOf("\\nasync function fsTDispatchWorkflow(", start);
+  const end = worker.indexOf("\nasync function fsTDispatchWorkflow(", start);
   const sandbox = { codeMcpCall: async () => { throw new Error("must not dispatch"); } };
-  vm.runInNewContext(worker.slice(start, end) + "\\nglobalThis.subject = fsTMcpCall;", sandbox);
+  vm.runInNewContext(worker.slice(start, end) + "\nglobalThis.subject = fsTMcpCall;", sandbox);
   const missingRepo = await sandbox.subject({
     channel: "web_chat", memoryUser: "authenticated-user", repo: "", task_id: "task-chat-context-123456", env: {}
   }, "dispatch_workflow", { target_workflow: "other.yml", target_ref: "ci/test", target_inputs: {} });
@@ -107,8 +107,7 @@ test("chat MCP default repository does not apply to unrelated workflows or non-c
   assert.match(wrongEntry.text, /已登录的网页聊天任务/);
 });
 
-
 test("MCP signed Gateway context requires an allowlisted server-generated entrypoint", () => {
-  assert.match(mcpServer, /typeof context\\.entrypoint !== "string"/);
-  assert.match(mcpServer, /\["web_chat", "workbench", "github_app", "mcp_proxy", "gateway_internal"\]\.includes\(context\.entrypoint\)/);
+  assert.ok(mcpServer.includes('typeof context.entrypoint !== "string"'));
+  assert.ok(mcpServer.includes('["web_chat", "workbench", "github_app", "mcp_proxy", "gateway_internal"].includes(context.entrypoint)'));
 });
