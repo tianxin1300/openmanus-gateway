@@ -958,7 +958,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      actions: write
+      actions: read
       contents: read
       id-token: write
     steps:
