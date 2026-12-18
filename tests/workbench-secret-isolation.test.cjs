@@ -190,8 +190,8 @@ test('test-project gates artifact upload and generated PR content on the local c
   const testArtifact = validationScript.indexOf('cp "$TEST_LOG" .ci-evidence/runner-log/validation.log', testScan);
   assert.ok(testScan >= 0 && testPrint > testScan && testArtifact > testScan,
     'test stdout/stderr must be secret-scanned before printing or artifact publication');
-  assert.match(validationScript, /tee -a "\\$TEST_LOG" >\\/dev\\/null/);
-  assert.match(validationScript, /if \\[\\[ "\\$SCAN_STATUS" -eq 0 \\]\\]; then[\\s\\S]*?cat "\\$TEST_LOG"/);
+  assert.ok(validationScript.includes('tee -a "$TEST_LOG" >/dev/null'));
+  assert.ok(validationScript.includes('if [[ "$SCAN_STATUS" -eq 0 ]]; then\n  cat "$TEST_LOG"'));
   assert.ok(validationScript.includes('python3 scripts/runner-log-stream.py --file "$TEST_LOG" --done-file "$DONE_FILE"'));
   const redactAt = streamScript.indexOf('line = redact_line(raw_line, secrets');
   const payloadAt = streamScript.indexOf('payload = {', redactAt);
