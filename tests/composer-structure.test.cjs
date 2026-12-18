@@ -15,7 +15,9 @@ function between(startMarker, endMarker) {
 
 test('composer box is a single-layer message input', () => {
   const box = between('<div id="box"', '<div id="tr-tray"');
-  assert.match(box.trim(), /<button id="clip"[\s\S]*?<\/button>\s*<textarea id="inp"[\s\S]*?<\/textarea>\s*<button id="send"[\s\S]*?<\/button>\s*<\/div>$/);
+  assert.match(box.trim(), /<button id="clip"[\s\S]*?<\/button>\s*<textarea id="inp"[\s\S]*?<\/textarea>\s*<button id="composer-terminal-open"[\s\S]*?<\/button>\s*<button id="send"[\s\S]*?<\/button>\s*<\/div>$/);
+  assert.match(box, /id="composer-terminal-open"[^>]*aria-label="打开任务终端"/);
+  assert.match(box, /class="runner-terminal-dot" data-terminal-status-dot/);
   assert.doesNotMatch(box, /composer-field|id="loc-toggle"|id="mic"/);
 });
 
