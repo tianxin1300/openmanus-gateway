@@ -1282,9 +1282,10 @@ test('workbench keeps legacy Pages/Worker log data hidden and exposes only the t
   }
   assert.doesNotMatch(frontendSource, /id="wb-open-logs"|id="wb-logs-dialog"/);
   assert.doesNotMatch(frontendSource, /id="wb-terminal-command-form"|id="wb-terminal-command"|id="wb-terminal-shortcuts"/);
-  for (const id of ['runner-terminal-page', 'wb-terminal', 'wb-terminal-output', 'wb-terminal-open', 'composer-terminal-open']) {
+  for (const id of ['runner-terminal-page', 'wb-terminal', 'wb-terminal-output', 'wb-terminal-open']) {
     assert.ok(frontendSource.includes('id="' + id + '"'));
   }
+  assert.ok(!frontendSource.includes('id="composer-terminal-open"'), 'chat composer must not expose a terminal entry');
   assert.doesNotMatch(frontendSource, /function appendTerminalCommand|function setTerminalPanel|terminalCommandInput|xterm\.js|xterm\.css|WebContainer|WC_MODULES|localWc/);
 });
 test('delivery chain: generated, verified, submitted, deploying, deployed and live-health states stay distinct', () => {
