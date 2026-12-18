@@ -7,7 +7,7 @@ const { spawnSync } = require("node:child_process");
 
 test("Runner log uploader delivers sanitized lines before the producer marks the run complete", () => {
   const script = path.resolve(__dirname, "../scripts/runner-log-stream.py");
-  const harness = String.raw\`
+  const harness = String.raw`
 import importlib.util
 import os
 import pathlib
@@ -86,7 +86,7 @@ with tempfile.TemporaryDirectory() as temp:
     thread.join(timeout=5)
     assert not thread.is_alive(), "uploader did not stop after the done marker"
     assert not failures, "uploader failed: " + "; ".join(failures)
-\`;
+`;
   const result = spawnSync("python3", ["-c", harness, script], {
     encoding: "utf8",
     timeout: 10000,
