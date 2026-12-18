@@ -175,3 +175,15 @@ test("Runner OIDC identity binds Target run_id, never the Relay run_id, and reje
     { target_run_id: targetRunId }, wrongDoBinding, ["target_run_id"]
   ))), { target_run_id: { expected: targetRunId, actual: relayRunId } });
 });
+
+
+test("Runner 403 classification compares all identity layers and keeps storage outages out of the mismatch path", () => {
+  assert.match(worker, /runner_task_record_unavailable/);
+  assert.match(worker, /runner_task_state_unavailable/);
+  assert.match(worker, /claims: \{ mismatches: claimMismatches \}/);
+  assert.match(worker, /task_record: \{ mismatches: taskRecordMismatches \}/);
+  assert.match(worker, /do_binding: \{ mismatches: runnerBindingMismatches \}/);
+  assert.match(worker, /const claimScopeInvalid =/);
+  assert.match(worker, /const refusalCode = Object\.keys\(claimMismatches\)\.length/);
+  assert.match(worker, /target_run_id: targetRunId \|\| priorTargetRunId \|\| ""/);
+});
