@@ -5947,31 +5947,53 @@ async function tryGemini(messages, key, preferred, options = {}) {
     : [...(preferred ? [{ ver, model: preferred }] : []), ...configured, ...(model ? [{ ver, model }] : [])];
   const tries = candidates;
   const seen = new Set();
-  const contents = toGemini(messages);
   let lastStatus = 0, lastError = "", lastDuration = 0;
+  const baseMaxTokens = Number(options.maxTokens) > 0 ? Number(options.maxTokens) : 32768;
+  const timeoutMs = Math.max(1000, Math.min(60000, Number(options.timeoutMs) || 20000));
   for (const t of tries.filter((x) => { const k = x.ver + x.model; return seen.has(k) ? false : (seen.add(k), true); })) {
-    const attemptStartedAt = Date.now();
-    try {
-      const res = await modelProviderFetch(`https://generativelanguage.googleapis.com/${t.ver}/models/${t.model}:generateContent`, {
-        method: "POST", headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, signal: T(60000),
-        body: JSON.stringify({ contents, generationConfig: { maxOutputTokens: Number(options.maxTokens) > 0 ? Number(options.maxTokens) : 32768 } })
-      }, "Gemini");
-      if (!res.ok) {
-        lastStatus = res.status;
-        lastError = String(await res.text().catch(() => "HTTP " + res.status)).slice(0, 180);
+    let contents = toGemini(messages), maxOutputTokens = baseMaxTokens;
+    let compactRetried = false, timeoutRetries = 0;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (options.abortAt && Date.now() >= options.abortAt) break;
+      const attemptStartedAt = Date.now();
+      try {
+        const remaining = options.abortAt ? Math.max(1000, Math.min(timeoutMs, options.abortAt - Date.now())) : timeoutMs;
+        const res = await modelProviderFetch(`https://generativelanguage.googleapis.com/${t.ver}/models/${t.model}:generateContent`, {
+          method: "POST", headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, signal: T(remaining),
+          body: JSON.stringify({ contents, generationConfig: { maxOutputTokens } })
+        }, "Gemini");
+        if (!res.ok) {
+          lastStatus = res.status;
+          lastError = String(await res.text().catch(() => "HTTP " + res.status)).slice(0, 180);
+          lastDuration = Date.now() - attemptStartedAt;
+          if (!compactRetried && (lastStatus === 413 || (lastStatus === 400 && TOKEN_ERR.test(lastError)))) {
+            const compacted = toGemini(compactModelMessages(messages));
+            const nextMax = Math.min(maxOutputTokens, 2048);
+            if (JSON.stringify(compacted) !== JSON.stringify(contents) || nextMax !== maxOutputTokens) {
+              contents = compacted; maxOutputTokens = nextMax; compactRetried = true; continue;
+            }
+          }
+          if ((lastStatus === 408 || lastStatus === 504 || /timeout|timed out/i.test(lastError)) && timeoutRetries < 1 && (!options.abortAt || options.abortAt - Date.now() > 1000)) {
+            timeoutRetries++; continue;
+          }
+          break;
+        }
+        const candidate = (await res.json()).candidates?.[0] || {}, parts = candidate.content?.parts || [];
+        const out = parts.filter((p) => p.text && !p.thought).map((p) => p.text).join("").trim();
+        if (out) return options.details ? { text: out, finish_reason: candidate.finishReason === "MAX_TOKENS" ? "length" : String(candidate.finishReason || "").toLowerCase(), duration_ms: Date.now() - startedAt } : out;
+        lastStatus = 200;
+        lastError = "Gemini 返回空内容";
         lastDuration = Date.now() - attemptStartedAt;
-        continue;
+        break;
+      } catch (error) {
+        lastStatus = 0;
+        lastError = error && error.name === "TimeoutError" ? "Gemini 请求超时" : String(error && error.message || error).slice(0, 180);
+        lastDuration = Date.now() - attemptStartedAt;
+        if (/timeout|timed out|超时/i.test(lastError) && timeoutRetries < 1 && (!options.abortAt || options.abortAt - Date.now() > 1000)) {
+          timeoutRetries++; continue;
+        }
+        break;
       }
-      const candidate = (await res.json()).candidates?.[0] || {}, parts = candidate.content?.parts || [];
-      const out = parts.filter((p) => p.text && !p.thought).map((p) => p.text).join("").trim();
-      if (out) return options.details ? { text: out, finish_reason: candidate.finishReason === "MAX_TOKENS" ? "length" : String(candidate.finishReason || "").toLowerCase(), duration_ms: Date.now() - startedAt } : out;
-      lastStatus = 200;
-      lastError = "Gemini 返回空内容";
-      lastDuration = Date.now() - attemptStartedAt;
-    } catch (error) {
-      lastStatus = 0;
-      lastError = error && error.name === "TimeoutError" ? "Gemini 请求超时" : String(error && error.message || error).slice(0, 180);
-      lastDuration = Date.now() - attemptStartedAt;
     }
   }
   return options.details ? { text: "", status: lastStatus, error: lastError || "Gemini 模型请求失败", duration_ms: lastDuration || Date.now() - startedAt } : null;
@@ -6037,6 +6059,16 @@ const AUTO_SKIP = new Set([]);
 
 // v25/v29：400 且报错里提到 token/limit → 同一个模型把 max_tokens 逐级降（32768→16384→8192→2048）重试，而不是直接换模型。
 const TOKEN_ERR = /max_tokens|max_completion_tokens|tokens|limit/i;
+function compactModelMessages(messages) {
+  const rows = Array.isArray(messages) ? messages : [];
+  const system = rows.filter(item => item && item.role === "system");
+  const conversation = rows.filter(item => item && item.role !== "system" && ["user", "assistant"].includes(item.role));
+  const lastUserIndex = conversation.map(item => item.role).lastIndexOf("user");
+  const tail = lastUserIndex >= 0
+    ? [conversation.slice(0, lastUserIndex).reverse().find(item => item.role === "assistant"), conversation[lastUserIndex]].filter(Boolean)
+    : conversation.slice(-1);
+  return [...system, ...tail];
+}
 // ---- v33：自动续写。模型因为“长度上限”被截断（finish_reason=length）时，自动让它从断处接着写，最多 AUTO_CONT_MAX 轮，前端看到的是一整段连续输出 ----
 const AUTO_CONT_MAX = 4;
 const CONT_PROMPT = "（你上一条回复因为长度上限被截断了。请从被截断处的下一个字直接继续往下写：不要重复已写内容，不要重新开头，不要加任何说明。如果正在 artifact 文件块里，就直接继续文件内容，写完后照常用围栏结束。）";
@@ -6072,34 +6104,58 @@ const cbMark = (k) => { DOWN.set(k, Date.now() + DOWN_MS); if (DOWN.size > 200) 
 async function callOAI(src, key, model, messages, wantStream, emit, options = {}) {
   let body = src.body(model, src.trim ? trimMsgs(messages) : messages);
   if (Number.isFinite(options.maxTokens) && options.maxTokens > 0) body = { ...body, max_tokens: options.maxTokens };
-  for (let attempt = 0; attempt < 4; attempt++) {
-    if (attempt > 0 && options.onModelEvent) await options.onModelEvent("model_retry", { provider: options.provider || src.provider || "", model, attempt: attempt + 1, reason: "上游请求重试" });
+  let compactRetried = false, timeoutRetries = 0, retryReason = "";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (options.abortAt && Date.now() >= options.abortAt) return null;
+    if (attempt > 0 && options.onModelEvent) await options.onModelEvent("model_retry", { provider: options.provider || src.provider || "", model, attempt: attempt + 1, reason: retryReason || "上游请求重试" });
     const attemptStartedAt = Date.now();
     let status = 200, detail = "";
-    if (wantStream) {
-      const r = await streamWithContinue(src, key, body, emit, { noAutoContinue: options.noAutoContinue === true });
-      if (r.text.trim()) return { text: r.text, err: r.err, streamed: true, rounds: r.rounds, finish_reason: r.finish || "" };   // 保留最终 finish_reason，供长文跨模型续写判断
-      status = r.status || 0; detail = r.detail || r.err || "";
-    } else {
-      const res = await chatOpenAI(src.url, key, body, {}, src.nsMs || src.ms || 60000, src.provider || "");
-      if (res.ok) {
-        const payload = await res.json().catch(() => ({})), choice = payload.choices?.[0];
-        const t = String(choice?.message?.content || "").trim();
-        return t ? { text: t, err: "", streamed: false, finish_reason: choice?.finish_reason || "" } : null;
+    try {
+      if (wantStream) {
+        const remaining = options.abortAt ? Math.max(1000, options.abortAt - Date.now()) : 0;
+        const r = await streamWithContinue(src, key, body, emit, { noAutoContinue: options.noAutoContinue === true, abortAt: options.abortAt, timeoutMs: remaining || undefined });
+        if (r.text.trim()) return { text: r.text, err: r.err, streamed: true, rounds: r.rounds, finish_reason: r.finish || "" };
+        status = r.status || 0; detail = r.detail || r.err || "";
+      } else {
+        const requestTimeout = options.abortAt ? Math.max(1000, Math.min(src.nsMs || src.ms || 60000, options.abortAt - Date.now())) : (src.nsMs || src.ms || 60000);
+        const res = await chatOpenAI(src.url, key, body, {}, requestTimeout, src.provider || "");
+        if (res.ok) {
+          const payload = await res.json().catch(() => ({})), choice = payload.choices?.[0];
+          const t = String(choice?.message?.content || "").trim();
+          return t ? { text: t, err: "", streamed: false, finish_reason: choice?.finish_reason || "" } : null;
+        }
+        status = res.status; detail = String(await res.text().catch(() => "")).slice(0, 400);
       }
-      status = res.status; detail = String(await res.text().catch(() => "")).slice(0, 400);
+    } catch (error) {
+      status = 0;
+      detail = String(error && (error.name + ": " + error.message) || error || "上游请求失败").slice(0, 400);
     }
     const durationMs = Date.now() - attemptStartedAt;
-    const timedOut = !status || /timeout|timed out|超过 .*秒|aborted/i.test(detail);
-    const errorCode = status || (timedOut ? "timeout" : "unknown");
+    const timedOut = status === 408 || status === 504 || /timeout|timed out|超过 .*秒|aborted/i.test(detail) || (!status && /timeout|abort/i.test(detail));
+    const errorCode = status || (timedOut ? "timeout" : "network_error");
     if (options.failureMeta) Object.assign(options.failureMeta, { error_code: errorCode, duration_ms: durationMs });
     if (options.onModelEvent) await options.onModelEvent(timedOut ? "model_timeout" : "model_error", {
       provider: options.provider || src.provider || "", model, attempt: attempt + 1,
       error_code: errorCode, duration_ms: durationMs,
       error: String(detail || (timedOut ? "模型请求超时" : "模型请求失败")).replace(/Bearer\s+\S+/gi, "Bearer ***").slice(0, 180)
     });
-    const mt = body.max_tokens || body.max_completion_tokens || 0, next = mt > 16384 ? 16384 : mt > 8192 ? 8192 : mt > 2048 ? 2048 : 0;
-    if (status === 400 && next && TOKEN_ERR.test(detail)) { body = { ...body, max_tokens: next }; delete body.max_completion_tokens; continue; }
+    if (!compactRetried && (status === 413 || (status === 400 && TOKEN_ERR.test(detail)))) {
+      const compacted = compactModelMessages(body.messages || []);
+      const currentMax = Number(body.max_tokens || body.max_completion_tokens || 0);
+      const nextMax = currentMax > 2048 ? 2048 : (currentMax || 2048);
+      if (JSON.stringify(compacted) !== JSON.stringify(body.messages || []) || nextMax !== currentMax) {
+        body = { ...body, messages: compacted, max_tokens: nextMax };
+        delete body.max_completion_tokens;
+        compactRetried = true;
+        retryReason = "HTTP " + status + "：已缩小上下文/输出上限后重试一次";
+        continue;
+      }
+    }
+    if (timedOut && timeoutRetries < 1 && (!options.abortAt || options.abortAt - Date.now() > 1000)) {
+      timeoutRetries++;
+      retryReason = "上游超时，按策略重试一次";
+      continue;
+    }
     return null;
   }
   return null;
@@ -6540,7 +6596,7 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
           if (!opts.noBreaker && !forced && cbDown(ck)) { skippedCB = true; continue; }
           const failureMeta = {};
           try {
-            const r = await callOAI(src, key, model, withCode(build()), wantStream, emit2, { maxTokens: opts.maxTokens, noAutoContinue: opts.providerOnly === true || opts.canonicalRotation === true, onModelEvent: opts.onModelEvent, provider: name, failureMeta });
+            const r = await callOAI(src, key, model, withCode(build()), wantStream, emit2, { maxTokens: opts.maxTokens, noAutoContinue: opts.providerOnly === true || opts.canonicalRotation === true, onModelEvent: opts.onModelEvent, provider: name, failureMeta, abortAt: opts.abortAt });
             if (r) {
               lastFrom = name + ":" + model; lastFinish = r.finish_reason || ""; lastErr = r.err || ""; dbgStat(name, true);
               if (opts.canonicalRotation && r.finish_reason === "length") {
@@ -6577,7 +6633,8 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
         for (const geminiModel of geminiModels) {
           if (opts.abortAt && Date.now() > opts.abortAt) break;
           if (opts.onModelEvent) await opts.onModelEvent("model_start", { provider: "Gemini", model: geminiModel, attempt: attempts + 1 });
-          const r = await tryGemini(withCode(build()), key, geminiModel, { details: true, modelOnly: opts.canonicalRotation || opts.modelOnly, maxTokens: opts.maxTokens });
+          const geminiTimeoutMs = opts.abortAt ? Math.max(1000, Math.min(20000, opts.abortAt - Date.now())) : 20000;
+          const r = await tryGemini(withCode(build()), key, geminiModel, { details: true, modelOnly: opts.canonicalRotation || opts.modelOnly, maxTokens: opts.maxTokens, timeoutMs: geminiTimeoutMs, abortAt: opts.abortAt });
           dbgStat("Gemini", !!r, "没返回内容（过载 / 限流 / 超时）");
           if (r && r.text) {
             if (opts.canonicalRotation && r.finish_reason === "length") {
@@ -10082,8 +10139,14 @@ async function fsLLMMsgs(env, msgs, info, total, accept) {      // 多轮 messag
         let text = "", why = "";
         if (name === "Zhipu") { const z = await fsZhipu(env, msgs, Math.min(left, 12000)); text = z.text; why = z.why; dbgStat("Zhipu", !!text, why); }
         else {
-          const r = await Promise.race([tryAllFree(msgs, env, async () => {}, false, name, { raw: true, skip: SRC_ORDER.filter((x) => x !== name), abortAt: t0 + total }), new Promise((res) => setTimeout(() => res("__timeout__"), left))]);
-          if (r === "__timeout__") why = "超过 " + Math.round(left / 1000) + " 秒没回"; else { text = String(r && r.text || "").trim(); if (!text) why = "没有返回内容"; }
+          const failures = [];
+          const onModelEvent = async (type, event = {}) => {
+            if (type !== "model_error" && type !== "model_timeout") return;
+            failures.push(String(event.provider || name) + " " + String(event.model || "") + " " + String(event.error_code || "unknown") + (event.error ? " " + String(event.error).slice(0, 100) : ""));
+          };
+          const r = await Promise.race([tryAllFree(msgs, env, async () => {}, false, name, { raw: true, skip: SRC_ORDER.filter((x) => x !== name), abortAt: t0 + total, onModelEvent }), new Promise((res) => setTimeout(() => res("__timeout__"), left))]);
+          if (r === "__timeout__") why = "超过 " + Math.round(left / 1000) + " 秒没回";
+          else { text = String(r && r.text || "").trim(); if (!text) why = failures.length ? failures.slice(-2).join("；") : "没有返回内容"; }
         }
         if (text && fsBadAns(text)) { text = ""; why = "返回的是错误提示"; }
         if (text && accept && !accept(text)) { text = ""; why = "输出不是合法 JSON"; }
@@ -11768,16 +11831,18 @@ async function runWorkChat(o) {
   const env = o.env, cx = o.cx, text = String(o.text == null ? (cx.userText || "") : o.text).trim();
   cx.userText = text;
   cx.T = cx.T || fsTables(env);
+  const commandMode = cx.commandMode === true;
   const cognitive = await agentContextBuild(env, {
-    user: cx.memoryUser, repo: cx.repo, history: o.history, currentText: text,
+    user: cx.memoryUser, repo: cx.repo, history: commandMode ? [] : o.history, currentText: text,
+    includeUserMemory: !commandMode, includeProjectMemory: !commandMode, includePreferences: !commandMode,
     channel: cx.channel || "work_chat", source: cx.source || cx.channel || "work_chat",
     ref: cx.ref, task_id: cx.task_id, operation: cx.operation || "chat",
     request_id: cx.request_id, policy: cx.toolPolicy, budget: { deadline_at: cx.deadline },
     trace_id: cx.trace_id
   });
-  // v99z：统一认知上下文附加在完整 system prompt 上；紧凑 fallback 也保留同一份记忆边界。
-  const baseSystem = WORK_SYSTEM_PROMPT + workRuntime() + "\n\n" + fsAgentSystem(cx) + cognitive.systemPrompt;
-  const msgs = [{ role: "system", content: baseSystem }, ...cognitive.history, { role: "user", content: text }];
+  // 命令模式保留服务端工具契约与任务状态，但不注入长文历史、项目记忆或写作运行时。
+  const baseSystem = commandMode ? (fsAgentSystem(cx) + cognitive.systemPrompt) : (WORK_SYSTEM_PROMPT + workRuntime() + "\n\n" + fsAgentSystem(cx) + cognitive.systemPrompt);
+  const msgs = [{ role: "system", content: baseSystem }, ...(commandMode ? [] : cognitive.history), { role: "user", content: text }];
   let reply = "", direct = false, decided = false, awaiting = false, taskDone = false, taskNote = "", taskIntent = null, modelFail = "", bad = 0;
   for (let step = 0; step < FS_AGENT_MAX_STEPS; step++) {
     const left = cx.deadline - Date.now(); if (left < 3500) { modelFail = modelFail || "时间用完了"; break; }
@@ -15100,6 +15165,7 @@ async function handle(request, env, ctx) {
       if (env.REQUIRE_LOGIN === "1" && !user) return json({ ok: false, msg: "请先登录" }, 401);
       const selectedRepo = String(b.repo || b.project_repo || "").trim();
       const codeRequested = b.code_mode === true || b.code_mode === "true";
+      const commandMode = b.command_mode === true;
       if (!user && (selectedRepo || codeRequested)) return json({ ok: false, msg: "代码模式或项目操作请先登录" }, 401);
       const anonScope = "anon:" + ((typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2));
       const who = user ? String(user) : anonScope, chat = user ? String(b.chat || b.chat_id || ("web:" + who)) : anonScope;
@@ -15119,7 +15185,7 @@ async function handle(request, env, ctx) {
       const pkey = fsPendKey(chat, who), tkey = fsTurnKey(chat, who), taskKey = fsTaskKey(chat, who), resourceKey = fsResourceKey(chat, who);
       let userLink = null, userLinkUrl = "";
       for (const candidate of (text.match(/https?:\/\/[^\s)）\]>"']+/g) || [])) { const parsed = feishuParse(candidate); if (parsed) { userLink = parsed; userLinkUrl = candidate; break; } }
-      const cx = { request, env, ctx, chat, task_id: taskId, tag: "", msg: {}, openId: boundOpenId, feishuIdentityBound: !!boundOpenId, memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", source: "web", operation: "chat", request_id: requestId, trace_id: traceId, ref: String(b.ref || "").slice(0, 160), toolPolicy: { version: 1, mode: "user_task", channel: "web_chat", principal: String(user || ""), session: chat, taskKey }, link: userLink, linkUrl: userLinkUrl, resourceKey, resourceRefs: user ? await fsResourceGet(env, resourceKey) : [], userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: user ? await fsTurnGet(env, tkey) : null, pend: user ? await fsPendGet(env, pkey) : null, task: user ? await fsTaskGet(env, taskKey) : null, taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+      const cx = { request, env, ctx, chat, task_id: taskId, commandMode, tag: "", msg: {}, openId: boundOpenId, feishuIdentityBound: !!boundOpenId, memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", source: "web", operation: "chat", request_id: requestId, trace_id: traceId, ref: String(b.ref || "").slice(0, 160), toolPolicy: { version: 1, mode: "user_task", channel: "web_chat", principal: String(user || ""), session: chat, taskKey }, link: userLink, linkUrl: userLinkUrl, resourceKey, resourceRefs: user ? await fsResourceGet(env, resourceKey) : [], userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: user ? await fsTurnGet(env, tkey) : null, pend: user ? await fsPendGet(env, pkey) : null, task: user ? await fsTaskGet(env, taskKey) : null, taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
       const history = Array.isArray(b.history) ? b.history : [];
       if (!(await codeChannelExecutionRecord(env, execution, { type: "execution_started" }, { status: "running", stage: "execution_started" }))) return json({ ok: false, msg: "execution audit unavailable" }, 503);
       let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) {

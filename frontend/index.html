@@ -2222,7 +2222,12 @@ async function send() {
   if (!getChat()) newChat();
   const c = getChat();
   if (!pending.length && window.omTryRemind && window.omTryRemind(text)) return;   // v83：“明天9点提醒我…”直接记成定时任务
-  if (c.hard && c.hard.state === "await_route") {   // 难任务：等用户选路线。输入 A/B/C 就进入下一步，输入别的就当新问题
+  if (isCommandModeExit(text)) c.commandMode = false;
+  else if (isToolCommandIntent(text)) c.commandMode = true;
+  else if (isExplicitWritingRequest(text)) c.commandMode = false;
+  const commandMode = c.commandMode === true;
+  if (commandMode && c.hard && c.hard.state === "await_route") c.hard = null;
+  if (!commandMode && c.hard && c.hard.state === "await_route") {   // 难任务：等用户选路线。输入 A/B/C 就进入下一步，输入别的就当新问题
     const k = routeChoice(text); if (k) { $("inp").value = ""; updateInputUI(); chooseRoute(c, k); return; }
     c.hard = null;
   }
@@ -2255,7 +2260,8 @@ async function send() {
     window.WorkspaceStores.SessionStore.set({ chatId: c.id, taskId });
     window.WorkspaceStores.SessionStore.pushTrace({ stage: "understand", action: "提交目标", detail: (text || "(仅上传文件)").slice(0, 120), status: window.WorkspaceStores.SessionStore.get().executionMode });
   }
-  if (hardClassify(text) && !pending.length) um.mode = "route";   // 难任务：先出 3 条路线，不出结果
+  if (commandMode) um.command_mode = true;
+  if (!commandMode && hardClassify(text) && !pending.length) um.mode = "route";   // 只有明确长文写作才进入写作路线
   if (window.__omCtxExtra) { um.ctx = (um.ctx || um.text) + window.__omCtxExtra; window.__omCtxExtra = ""; }   // v71：提取全部链接模式
   c.msgs.push(um);
   if (c.title === "新对话") c.title = (text || pending[0]?.name || "新对话").slice(0, 20);
@@ -2550,10 +2556,11 @@ async function readSSE(r, onDelta, extra = {}, onTaskEvent = () => {}) {
 }
 async function requestReply(c, am) {
   const taskMessage = c.msgs[c.msgs.indexOf(am) - 1] || {};
-  const targetMatch = String(taskMessage.text || "").match(/(?:不少于|至少|目标|约|大约|写到|写一篇|写出|完成)?\s*(\d{3,5})\s*(?:个)?\s*(?:字|汉字|字符)/);
+  const commandMode = taskMessage.command_mode === true;
+  const targetMatch = commandMode ? null : String(taskMessage.text || "").match(/(?:不少于|至少|目标|约|大约|写到|写一篇|写出|完成)?\s*(\d{3,5})\s*(?:个)?\s*(?:字|汉字|字符)/);
   const targetChars = targetMatch ? Number(targetMatch[1]) : 0;
-  am.taskStatus = {state:"running",summary:"任务已提交，等待服务器状态…",events:[],expanded:false,warning:false,chars:0,provider:"",model:""};
-  const messages = buildMessages(c, am);
+  am.taskStatus = {state:"running",summary:commandMode ? "正在交给 Agent 工具执行…" : "任务已提交，等待服务器状态…",events:[],expanded:false,warning:false,chars:0,provider:commandMode ? "AgentOS" : "",model:commandMode ? "Tool Hub" : ""};
+  const messages = commandMode ? [] : buildMessages(c, am);
   [...ART.seen].forEach(k => { if (k.startsWith(mid(am) + "#")) ART.seen.delete(k); });
   const box = $("msgs");
   const findRow = () => { const rows = box.querySelectorAll(".row.assistant"); return rows[rows.length - 1]; };
@@ -2618,7 +2625,7 @@ async function requestReply(c, am) {
   };
   const tick = setInterval(() => { if (!got) paintWaiting(); }, 1000);
   paintWaiting();
-  const requestTimeoutMs = targetChars >= 2000 ? 480000 : 300000;
+  const requestTimeoutMs = commandMode ? 65000 : (targetChars >= 2000 ? 480000 : 300000);
   const killer = setTimeout(() => ctrl.abort(), requestTimeoutMs);
   let partial = "", raf = 0;
   const paint = () => {
@@ -2632,43 +2639,65 @@ async function requestReply(c, am) {
   const onDelta = full => { got = true; partial = full; if (!raf) raf = requestAnimationFrame(paint); };
   // v89：定位开时，每句话发送前都重新取一次浏览器 GPS；不能只依赖页面上一次的定位状态。
   // 取不到时明确传 null，让后端询问用户，不允许模型或 IP 定位猜成北京。
-  let requestLocation = window.__openmanusLastPlace || null;
-  try {
-    const OL = window.openmanusLocation;
-    if (OL && OL.on && OL.on()) requestLocation = await OL.fix();
-  } catch (e) { requestLocation = null; }
+  let requestLocation = commandMode ? null : (window.__openmanusLastPlace || null);
+  if (!commandMode) {
+    try {
+      const OL = window.openmanusLocation;
+      if (OL && OL.on && OL.on()) requestLocation = await OL.fix();
+    } catch (e) { requestLocation = null; }
+  }
   const chatTaskId = taskMessage.task_id || (taskMessage.task_id = newTaskId());
   if (codeModeOn()) { window.__openmanusActiveTaskId = chatTaskId; window.__omActiveTaskId = chatTaskId; }
   const execMode = window.WorkspaceStores ? window.WorkspaceStores.SessionStore.get().executionMode : "direct";
   if (window.WorkspaceStores) {
     window.WorkspaceStores.SessionStore.set({ chatId: c.id, busy: true, taskId: chatTaskId });
-    window.WorkspaceStores.SessionStore.pushTrace({ stage: execMode === "plan" ? "plan" : "execute", action: "调用模型网关", tool: modelField() || "auto", detail: "模式：" + execMode, status: "running" });
+    window.WorkspaceStores.SessionStore.pushTrace({ stage: commandMode ? "execute" : (execMode === "plan" ? "plan" : "execute"), action: commandMode ? "Agent 工具执行" : "调用模型网关", tool: commandMode ? "Tool Hub" : (modelField() || "auto"), detail: commandMode ? "命令模式：最小上下文" : ("模式：" + execMode), status: "running" });
   }
   const post = stream => authFetch(GATEWAY + "/v1/chat/completions", {
     method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify(Object.assign({model: modelField(), messages, message: taskMessage.text || "", project_id: projKey(c), location_context: requestLocation, task_id: chatTaskId, parent_task_id: taskMessage.parent_task_id || "", execution_mode: execMode}, stream ? {stream: true} : {}, providerField())),
     signal: ctrl.signal
   });
-  let reply = "", extra = {};
+  let reply = "", extra = {}, commandPayload = null;
   try {
-    let r, fellBack = false;
-    if (streamSupported !== false) {
-      r = await post(true);
-      if (!r.ok && [400, 404, 405, 415, 422, 501].includes(r.status)) { streamSupported = false; fellBack = true; r = await post(false); }
-    } else r = await post(false);
-    if (!r.ok) { const t = await r.text(); throw new Error("服务返回 " + r.status + (t ? "：" + t.slice(0, 200) : "")); }
-    const ct = r.headers.get("content-type") || "";
-    if (!fellBack && r.body && ct.includes("text/event-stream")) {
-      streamSupported = true;
-      reply = await readSSE(r, onDelta, extra, window.__omTaskStatusEvent || onTaskEvent);
-      if (!reply.trim()) throw new Error("模型没有返回内容");
+    if (commandMode) {
+      const repo = typeof c.project === "string" && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(c.project) ? c.project : "";
+      const r = await authFetch(GATEWAY + "/api/chat", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({message: taskMessage.ctx || taskMessage.text || "", history: [], chat: c.id, task_id: chatTaskId, command_mode: true, budget_ms: 60000, ...(repo ? {repo} : {})}),
+        signal: ctrl.signal
+      });
+      const payload = await r.json().catch(() => ({}));
+      if (!r.ok || !payload.ok) throw new Error("Agent 工具执行失败（HTTP " + r.status + "）：" + String(payload.msg || payload.message || "未返回结构化结果").slice(0, 180));
+      commandPayload = payload;
+      reply = String(payload.reply || "").trim() || (payload.awaiting ? "等待用户确认后继续。" : "Agent 工具执行已返回。");
+      const steps = Array.isArray(payload.steps) ? payload.steps : [];
+      taskStatus.events.push({time:new Date().toLocaleTimeString("zh-CN",{hour12:false}),label:"Agent 工具执行入口已接收命令",status:"tool_execution",chars:0});
+      for (const step of steps) taskStatus.events.push({time:new Date().toLocaleTimeString("zh-CN",{hour12:false}),label:(step.ok ? "✓ " : "✗ ") + String(step.tool || "工具") + (step.text ? "：" + String(step.text).slice(0, 120) : ""),status:"tool_execution",provider:"AgentOS",model:"Tool Hub",chars:0});
+      taskStatus.summary = payload.awaiting ? "等待用户确认" : ("Agent 工具执行完成，调用 " + steps.length + " 个工具");
+      am.commandExecution = {task_id:payload.task_id || chatTaskId,request_id:payload.request_id || "",tools:Array.isArray(payload.tools) ? payload.tools : [],steps};
+      am.awaitingConfirmation = !!payload.awaiting;
     } else {
-      const t = await r.text();
-      // 某些后端忽略 stream 但仍按 SSE 文本返回
-      if (/^\s*data:/m.test(t)) {
-        reply = t.split("\n").filter(l => l.startsWith("data:") && !l.includes("[DONE]")).map(l => { try { const j = JSON.parse(l.slice(5)); return j.choices?.[0]?.delta?.content ?? j.choices?.[0]?.message?.content ?? ""; } catch (e) { return ""; } }).join("");
-      } else { if (!fellBack && streamSupported === null) streamSupported = false; reply = parseFull(t); }
-      if (!String(reply).trim()) throw new Error("模型没有返回内容");
+      let r, fellBack = false;
+      if (streamSupported !== false) {
+        r = await post(true);
+        if (!r.ok && [400, 404, 405, 415, 422, 501].includes(r.status)) { streamSupported = false; fellBack = true; r = await post(false); }
+      } else r = await post(false);
+      if (!r.ok) { const t = await r.text(); throw new Error("服务返回 " + r.status + (t ? "：" + t.slice(0, 200) : "")); }
+      const ct = r.headers.get("content-type") || "";
+      if (!fellBack && r.body && ct.includes("text/event-stream")) {
+        streamSupported = true;
+        reply = await readSSE(r, onDelta, extra, window.__omTaskStatusEvent || onTaskEvent);
+        if (!reply.trim()) throw new Error("模型没有返回内容");
+      } else {
+        const t = await r.text();
+        // 某些后端忽略 stream 但仍按 SSE 文本返回
+        if (/^\s*data:/m.test(t)) {
+          reply = t.split("\n").filter(l => l.startsWith("data:") && !l.includes("[DONE]")).map(l => { try { const j = JSON.parse(l.slice(5)); return j.choices?.[0]?.delta?.content ?? j.choices?.[0]?.message?.content ?? ""; } catch (e) { return ""; } }).join("");
+        } else { if (!fellBack && streamSupported === null) streamSupported = false; reply = parseFull(t); }
+        if (!String(reply).trim()) throw new Error("模型没有返回内容");
+      }
     }
     am.text = am.cont ? mergeContinuation(am.cont, reply) : reply;
     if (extra.notice) am.notes = [...(am.notes || []), "⚠ " + extra.notice + "（内容可能不完整，可点“重新生成”）"];
@@ -2700,8 +2729,8 @@ async function requestReply(c, am) {
   await autoContinuePartial(c, am);
   if (!am.failed && !am.stopped) {
     const finalChars = Array.from(String(am.text || "")).length;
-    taskStatus.state = "done"; taskStatus.warning = false; taskStatus.chars = finalChars;
-    taskStatus.summary = "任务完成，共 " + finalChars + (targetChars ? " / " + targetChars : "") + " 字";
+    taskStatus.state = am.awaitingConfirmation ? "warning" : "done"; taskStatus.warning = false; taskStatus.chars = finalChars;
+    taskStatus.summary = am.awaitingConfirmation ? "等待用户确认后继续" : (commandMode ? "Agent 工具执行完成" : ("任务完成，共 " + finalChars + (targetChars ? " / " + targetChars : "") + " 字"));
     if (!taskStatus.events.some(item => item.status === "task_done")) {
       taskStatus.expanded = true;
       taskStatus.completedServerTime = null;
@@ -4423,10 +4452,12 @@ async function llmCall(c, messages, signal, options = {}) {
     { provider: "智谱", model: "glm-4.7-flash" }
   ];
   let full = "", lastError = "";
+  const rotationStartedAt = Date.now(), rotationBudgetMs = 90000;
   for (const slot of slots) {
     if (signal && signal.aborted) { const error = new DOMException("Aborted", "AbortError"); if (full.trim()) error.partial = full.trim(); throw error; }
+    if (Date.now() - rotationStartedAt >= rotationBudgetMs) { lastError = "模型轮换总时限 90 秒已到"; break; }
     const requestMessages = full
-      ? [...messages, { role: "assistant", content: full }, { role: "user", content: "上一模型的输出已作为完整上下文附上。请紧接最后一个字继续本章节，不要重复开头、标题或任何已写内容；达到章节目标或完整结束时，最后一行输出 <!-- CHAPTER_COMPLETE -->。" }]
+      ? [...messages, { role: "assistant", content: full.slice(-1500) }, { role: "user", content: "上一模型的正文结尾（最多 1500 字）已附上。请紧接最后一个字继续本章节，不要重复开头、标题或任何已写内容；达到章节目标或完整结束时，最后一行输出 <!-- CHAPTER_COMPLETE -->。" }]
       : messages;
     try {
       const result = await request(slot.provider, slot.model, requestMessages, true);
@@ -4449,7 +4480,11 @@ async function llmCall(c, messages, signal, options = {}) {
       lastError = result.err || (result.finish_reason === "length" ? slot.provider + " 输出触及长度上限" : slot.provider + " 输出未达到本节目标长度");
     } catch (e) {
       if (signal && signal.aborted) { if (full.trim()) e.partial = full.trim(); throw e; }
-      lastError = String(e && e.message || e);
+      const detail = String(e && e.message || e);
+      const status = Number((detail.match(/(?:服务返回|HTTP)\s*(\d{3})/i) || [])[1] || 0);
+      const timedOut = /timeout|timed out|超时|首字超时/i.test(detail);
+      if (typeof window.__omTaskStatusEvent === "function") window.__omTaskStatusEvent(timedOut ? "model_timeout" : "model_error", {provider:slot.provider,model:slot.model,error_code:status || (timedOut ? "timeout" : "unknown"),error:detail.slice(0,160)});
+      lastError = detail;
     }
   }
   if (full.trim()) {
@@ -4490,8 +4525,34 @@ function syncMemory(c, now) {
 }
 
 /* ---------- 7. 难任务交付：先出 3 条路线 → 选路线 → 一部分一部分建议（同意 / 改一下 / 跳过）→ 追加写进同一个文件 ---------- */
-const HARD_RE = /很难|复杂|做个方案|写个长文/, EASY_RE = /翻一下|总结一下|写个作文/;
-const hardClassify = t => { t = String(t || ""); return !EASY_RE.test(t) && HARD_RE.test(t); };   // 普通问题直接交，不出路线、不弹窗
+function isStructuredCommand(t) {
+  const source = String(t || "").trim();
+  const candidates = [source.replace(/^\x60{3}(?:json|javascript|js)?\s*/i, "").replace(/\s*\x60{3}\s*$/, "").trim()];
+  for (const candidate of candidates) {
+    if (!/^[{[]/.test(candidate)) continue;
+    try {
+      const value = JSON.parse(candidate);
+      if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+      const keys = Object.keys(value).map(key => key.toLowerCase());
+      if (keys.some(key => ["command", "tool", "operation", "workflow", "target_workflow", "target_inputs", "target_ref", "dispatch_workflow", "request_id", "action", "args"].includes(key))) return true;
+    } catch (_) {}
+  }
+  return false;
+}
+const isToolCommandIntent = t => {
+  const value = String(t || "").trim();
+  return isStructuredCommand(value) ||
+    /\b(?:dispatch_workflow|workflow_dispatch|target_workflow|target_inputs)\b/i.test(value) ||
+    /(?:直接|立即|现在|请)?\s*(?:执行|运行|调用|派发|触发)\s*(?:这个|以下|上述)?\s*(?:命令|指令|工具|工作流|dispatch)?/i.test(value) ||
+    /(?:进入|保持|切换到)\s*命令模式/i.test(value);
+};
+const isCommandModeExit = t => /^(?:退出|结束|关闭|切回)(?:当前)?(?:命令|执行)模式[。.!！]?$/i.test(String(t || "").trim());
+const isExplicitWritingRequest = t => {
+  const value = String(t || "").trim();
+  if (isToolCommandIntent(value)) return false;
+  return /(?:写|撰写|创作|起草|编写|续写|扩写|整理成文).{0,32}(?:长文|文章|论文|报告|文档|说明书|计划书|章节|正文)|(?:写一篇|写个长文|撰写一篇|起草一份|编写一份).{0,24}(?:文章|论文|报告|长文|文档|方案|计划书)/i.test(value);
+};
+const hardClassify = t => isExplicitWritingRequest(t) && /(?:长文|论文|文章|报告|章节|正文|计划书)/i.test(String(t || ""));
 const HARD_ROUTE_PROMPT = "【难任务·先出路线】这是一个难任务。现在先不要写任何成果，不要写正文，不要写文件。只回 3 条路线方案，每条 1 句话，格式严格如下：\nA. ……\nB. ……\nC. ……\n最后一行问：你选哪条路线？（回复 A / B / C）\n用户没选之前，不要往下写。";
 const routeChoice = t => { const m = /^\s*(?:我?选(?:择)?|路线|走)?\s*([ABCabc])\s*(?:路线|方案|条|吧)?\s*[。.!！]?\s*$/.exec(String(t || "")); return m ? m[1].toUpperCase() : ""; };
 function hardAfterReply(c, am) {
