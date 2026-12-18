@@ -39,10 +39,12 @@ test('MCP calls use the Service Binding and never fall back to public global fet
   assert.match(block, /mcp_tools_list_preflight/);
 });
 
-test('main merges automatically deploy both Gateway Worker and Pages', () => {
+test('Cloudflare Git integration owns main-push deployments; Actions production deploys do not auto-run on push', () => {
   for (const file of ['deploy-worker.yml', 'deploy-project.yml']) {
     const workflow = fs.readFileSync(path.join(root, '.github', 'workflows', file), 'utf8');
-    assert.match(workflow, /^on:\s+push:\s+branches:\s+- main/m);
-    assert.match(workflow, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
+    assert.match(workflow, /^on:\s*$/m);
+    assert.match(workflow, /^  workflow_dispatch:\s*$/m);
+    assert.doesNotMatch(workflow, /^  push:\s*$/m);
+    assert.doesNotMatch(workflow, /github\.event_name == 'push'/);
   }
 });
