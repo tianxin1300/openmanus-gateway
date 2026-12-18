@@ -13787,10 +13787,11 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     if (!env.KV) return { ok: false, status: 503, msg: "Runner request correlation storage is unavailable; dispatch refused." };
     const runnerIndex = {
       owner_user: principal, repo: scope, task_id: taskId, request_id: requestId,
-      target_workflow: runnerWorkflow, target_ref: String(args.target_ref || ""),
+      target_workflow: runnerWorkflow, target_ref: String(args.target_ref || ""), target_request_id: "",
       created_at: new Date().toISOString()
     };
     const taskKey = "code:mcp-task:" + encodeURIComponent(principal) + ":" + taskId;
+    const repoTaskKey = "code:mcp-task-repo:" + encodeURIComponent(scope) + ":" + taskId;
     const taskRequest = {
       request_id: requestId, task_id: taskId, repo: scope, tool: "dispatch_workflow",
       target_workflow: runnerWorkflow, target_ref: String(args.target_ref || ""),
@@ -13800,6 +13801,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     try {
       await env.KV.put("code:mcp-runner:" + requestId, JSON.stringify(runnerIndex), { expirationTtl: 2592000 });
       await env.KV.put(taskKey, JSON.stringify(runnerIndex), { expirationTtl: 2592000 });
+      await env.KV.put(repoTaskKey, JSON.stringify(runnerIndex), { expirationTtl: 2592000 });
       const savedTask = await codeTaskRecord(env, principal, scope, taskId, {
         status: "running", stage: "mcp_request_pending", mcp_request: taskRequest,
         event: { type: "mcp_dispatch_accepted_for_tracking", request_id: requestId, workflow: runnerWorkflow, ref: String(args.target_ref || "") }
@@ -14011,13 +14013,16 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         : "";
       if (targetRequestId && env.KV) {
         const taskIndexKey = "code:mcp-task:" + encodeURIComponent(principal) + ":" + taskId;
+        const repoTaskKey = "code:mcp-task-repo:" + encodeURIComponent(scope) + ":" + taskId;
         const requestIndexKey = "code:mcp-runner:" + requestId;
-        const [requestIndex, taskIndex] = await Promise.all([
+        const [requestIndex, taskIndex, repoTaskIndex] = await Promise.all([
           env.KV.get(requestIndexKey, "json").catch(() => null),
-          env.KV.get(taskIndexKey, "json").catch(() => null)
+          env.KV.get(taskIndexKey, "json").catch(() => null),
+          env.KV.get(repoTaskKey, "json").catch(() => null)
         ]);
         if (requestIndex) await env.KV.put(requestIndexKey, JSON.stringify({ ...requestIndex, target_request_id: targetRequestId }), { expirationTtl: 2592000 });
         if (taskIndex) await env.KV.put(taskIndexKey, JSON.stringify({ ...taskIndex, target_request_id: targetRequestId }), { expirationTtl: 2592000 });
+        if (repoTaskIndex) await env.KV.put(repoTaskKey, JSON.stringify({ ...repoTaskIndex, target_request_id: targetRequestId }), { expirationTtl: 2592000 });
       }
       await codeTaskRecord(env, principal, scope, taskId, {
         status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running",
@@ -15604,20 +15609,22 @@ async function handle(request, env, ctx) {
 
     if (path === "/api/code/runner/logs" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
-      const requestId = String(body.request_id || "");
+      const targetRequestId = String(body.request_id || "");
       const repo = String(body.repo || "").trim().toLowerCase();
       const workflow = String(body.workflow || "");
       const runId = String(body.run_id || "");
       const sha = String(body.sha || "");
       const taskId = codeTaskId(body.task_id);
-      if (!/^mcp-[0-9a-f]{48}$/.test(requestId) || !taskId || !env.KV) return json({ ok: false, msg: "runner_request_invalid" }, 400);
+      if (!/^[A-Za-z0-9._:-]{8,160}$/.test(targetRequestId) || !taskId || !repo || !env.KV) return json({ ok: false, msg: "runner_request_invalid" }, 400);
       const claims = await codeRunnerOidcClaims(request);
       if (!claims) return json({ ok: false, msg: "runner_oidc_invalid" }, 401);
       let index;
-      try { index = await env.KV.get("code:mcp-runner:" + requestId, "json"); }
+      try { index = await env.KV.get("code:mcp-task-repo:" + encodeURIComponent(repo) + ":" + taskId, "json"); }
       catch { return json({ ok: false, msg: "runner_request_index_unavailable" }, 503); }
-      if (!index || !index.owner_user || index.request_id !== requestId || index.task_id !== taskId ||
-          index.repo !== repo || index.target_workflow !== workflow || !index.target_ref) {
+      const requestId = String(index && index.request_id || "");
+      if (!index || !index.owner_user || !/^mcp-[0-9a-f]{48}$/.test(requestId) ||
+          index.request_id !== requestId || index.task_id !== taskId || index.repo !== repo ||
+          index.target_workflow !== workflow || !index.target_ref || index.target_request_id !== targetRequestId) {
         return json({ ok: false, msg: "runner_request_not_found" }, 404);
       }
       const expectedRef = workflow === "workbench-github-write.yml"
@@ -15658,7 +15665,8 @@ async function handle(request, env, ctx) {
       }
       const safeLine = codeVerifyRedact(String(body.line || ""));
       const appended = await codeRunnerCall(env, index.owner_user, requestId, "append-log", {
-        ...body, request_id: requestId, repo, workflow, run_id: runId, task_id: taskId, sha, line: safeLine
+        ...body, request_id: requestId, target_request_id: targetRequestId,
+        repo, workflow, run_id: runId, task_id: taskId, sha, line: safeLine
       }).catch(() => null);
       if (!appended || appended.ok !== true) return json({ ok: false, msg: appended && appended.msg || "runner_log_persist_failed" }, 503);
       return json({ ok: true, sequence: appended.sequence, duplicate: !!appended.duplicate }, 202);
@@ -16929,7 +16937,7 @@ export class CodeRunnerDO {
         const previous = await txn.get("runner") || {};
         const next = { ...previous, ...body, updated_at: new Date().toISOString() };
         if (previous.kind === "mcp") {
-          for (const key of ["target_run_id", "target_run_url", "head_sha", "commit_sha", "diff", "relay_run_id", "relay_run_url", "relay_status", "relay_conclusion", "conclusion"]) {
+          for (const key of ["target_run_id", "target_run_url", "target_request_id", "head_sha", "commit_sha", "diff", "relay_run_id", "relay_run_url", "relay_status", "relay_conclusion", "conclusion"]) {
             if ((body[key] === undefined || body[key] === "" || body[key] === null) && previous[key] !== undefined) next[key] = previous[key];
           }
           for (const key of ["jobs", "artifacts", "changed_paths"]) {
