@@ -419,8 +419,70 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
     evidence_error: evidenceError
   };
 }
+async function fetchBranchProtection(token, branch) {
+  const encodedBranch = encodeURIComponent(branch);
+  const branchResult = await gh("/repos/" + REPO + "/branches/" + encodedBranch, token);
+  if (branchResult.response.status === 404) throw new Error("branch_not_found");
+  if (branchResult.response.status === 401) throw new Error("installation_token_invalid_or_expired");
+  if (branchResult.response.status === 403) throw new Error("repository_contents_read_permission_required");
+  if (!branchResult.response.ok) throw new Error("github_branch_lookup_failed_http_" + branchResult.response.status);
+
+  const result = await gh("/repos/" + REPO + "/branches/" + encodedBranch + "/protection", token);
+  if (result.response.status === 404) return { repository: REPO, branch, protected: false, reason: "branch_not_protected" };
+  if (result.response.status === 401) throw new Error("installation_token_invalid_or_expired");
+  if (result.response.status === 403) throw new Error("administration_read_permission_required");
+  if (result.response.status === 422) throw new Error("github_branch_protection_validation_failed");
+  if (result.response.status >= 500) throw new Error("github_api_unavailable_http_" + result.response.status);
+  if (!result.response.ok || !result.data || typeof result.data !== "object") {
+    throw new Error("github_branch_protection_lookup_failed_http_" + result.response.status);
+  }
+
+  const protection = result.data;
+  const checks = protection.required_status_checks;
+  const reviews = protection.required_pull_request_reviews;
+  const restrictions = protection.restrictions;
+  return {
+    repository: REPO,
+    branch,
+    protected: true,
+    required_status_checks: checks ? {
+      strict: checks.strict === true,
+      contexts: Array.isArray(checks.contexts) ? checks.contexts : [],
+      checks: Array.isArray(checks.checks) ? checks.checks.map(item => ({ context: item.context || "", app_id: item.app_id ?? null })) : []
+    } : null,
+    enforce_admins: protection.enforce_admins?.enabled === true,
+    required_pull_request_reviews: reviews ? {
+      dismiss_stale_reviews: reviews.dismiss_stale_reviews === true,
+      require_code_owner_reviews: reviews.require_code_owner_reviews === true,
+      required_approving_review_count: Number(reviews.required_approving_review_count || 0),
+      require_last_push_approval: reviews.require_last_push_approval === true
+    } : null,
+    restrictions: restrictions ? {
+      users: Array.isArray(restrictions.users) ? restrictions.users.map(item => item.login || item.name || "").filter(Boolean) : [],
+      teams: Array.isArray(restrictions.teams) ? restrictions.teams.map(item => item.slug || item.name || "").filter(Boolean) : [],
+      apps: Array.isArray(restrictions.apps) ? restrictions.apps.map(item => item.slug || item.name || "").filter(Boolean) : []
+    } : null,
+    required_linear_history: protection.required_linear_history?.enabled === true,
+    allow_force_pushes: protection.allow_force_pushes?.enabled === true,
+    allow_deletions: protection.allow_deletions?.enabled === true,
+    required_conversation_resolution: protection.required_conversation_resolution?.enabled === true,
+    lock_branch: protection.lock_branch?.enabled === true,
+    allow_fork_syncing: protection.allow_fork_syncing?.enabled === true,
+    required_signatures: protection.required_signatures?.enabled === true
+  };
+}
+
 async function callTool(name, args, context) {
   const token = context.installation_token;
+  if (name === "get_branch_protection") {
+    if (context.operation !== "get_branch_protection" || context.internal_tool !== "get_branch_protection" ||
+        context.repo !== REPO || args.repo !== REPO) {
+      throw new Error("internal_branch_protection_read_only_context_required");
+    }
+    if (!validRef(args.branch) || args.branch !== context.branch) throw new Error("branch_outside_signed_context");
+    const result = await fetchBranchProtection(token, args.branch);
+    return { content: [{ type: "text", text: JSON.stringify(result) }] };
+  }
   if (name === "dispatch_workflow") {
     const result = await dispatchThroughRelay(context, args.target_workflow, args.target_ref, args.target_inputs);
     return { content: [
@@ -480,7 +542,8 @@ async function callTool(name, args, context) {
 const TOOLS = [
   { name: "dispatch_workflow", description: "Dispatch only controlled-workflow-dispatch-relay.yml in tianxin1300/openmanus-gateway.", inputSchema: { type: "object", properties: { target_workflow: { type: "string" }, target_ref: { type: "string" }, target_inputs: { type: "object" } }, required: ["target_workflow", "target_ref", "target_inputs"], additionalProperties: false } },
   { name: "get_file", description: "Read a file from the allowlisted repository.", inputSchema: { type: "object", properties: { repo: { type: "string", enum: [REPO] }, path: { type: "string" }, branch: { type: "string" } }, required: ["repo", "path"], additionalProperties: false } },
-  { name: "update_file", description: "Update a file in the allowlisted repository.", inputSchema: { type: "object", properties: { repo: { type: "string", enum: [REPO] }, path: { type: "string" }, branch: { type: "string" }, content: { type: "string" }, message: { type: "string" } }, required: ["repo", "path", "content"], additionalProperties: false } }
+  { name: "update_file", description: "Update a file in the allowlisted repository.", inputSchema: { type: "object", properties: { repo: { type: "string", enum: [REPO] }, path: { type: "string" }, branch: { type: "string" }, content: { type: "string" }, message: { type: "string" } }, required: ["repo", "path", "content"], additionalProperties: false } },
+  { name: "get_branch_protection", description: "Internal read-only lookup of branch protection for the allowlisted repository. Requires signed Gateway context.", inputSchema: { type: "object", properties: { repo: { type: "string", enum: [REPO] }, branch: { type: "string" } }, required: ["repo", "branch"], additionalProperties: false } }
 ];
 export default {
   async fetch(request, env) {

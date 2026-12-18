@@ -137,14 +137,16 @@ test('my-github-mcp preserves original tool names and parameter schemas', async 
   const worker = await workerPromise;
   const response = await worker.fetch(rpc('tools/list', {}), { MCP_DISPATCH_TOKEN: secret }, {});
   const payload = await response.json();
-  assert.deepEqual(payload.result.tools.map(tool => tool.name), ['dispatch_workflow', 'get_file', 'update_file']);
-  const [dispatch, getFile, updateFile] = payload.result.tools;
+  assert.deepEqual(payload.result.tools.map(tool => tool.name), ['dispatch_workflow', 'get_file', 'update_file', 'get_branch_protection']);
+  const [dispatch, getFile, updateFile, branchProtection] = payload.result.tools;
   assert.deepEqual(dispatch.inputSchema.required, ['target_workflow', 'target_ref', 'target_inputs']);
   assert.deepEqual(Object.keys(dispatch.inputSchema.properties), ['target_workflow', 'target_ref', 'target_inputs']);
   assert.deepEqual(getFile.inputSchema.required, ['repo', 'path']);
   assert.deepEqual(Object.keys(getFile.inputSchema.properties), ['repo', 'path', 'branch']);
   assert.deepEqual(updateFile.inputSchema.required, ['repo', 'path', 'content']);
   assert.deepEqual(Object.keys(updateFile.inputSchema.properties), ['repo', 'path', 'branch', 'content', 'message']);
+  assert.deepEqual(branchProtection.inputSchema.required, ['repo', 'branch']);
+  assert.deepEqual(Object.keys(branchProtection.inputSchema.properties), ['repo', 'branch']);
 });
 test('my-github-mcp dispatch correlates the target workflow Run separately from the Relay Run', async () => {
   const worker = await workerPromise;
@@ -515,4 +517,159 @@ test('Workbench write workflows reject public PR-comment and direct human dispat
   assert.match(runnerLogScript, /openmanus-runner-log-v1/);
   const mcpWorker = fs.readFileSync(path.join(__dirname, '../integrations/my-github-mcp/worker.js'), 'utf8');
   assert.match(mcpWorker, /workbench_expected_branch_sha_mismatch/);
+});
+
+test('get_branch_protection requires a signed internal read-only context and exact branch scope', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response('{}', { status: 200 }); };
+  try {
+    const unsignedForTool = { ...context, operation: 'get_branch_protection', branch: 'main' };
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'get_branch_protection', arguments: { repo: context.repo, branch: 'main' }
+    }, signedHeaders(unsignedForTool)), { MCP_DISPATCH_TOKEN: secret }, {});
+    const payload = await response.json();
+    assert.equal(payload.error.message, 'internal_branch_protection_read_only_context_required');
+    assert.equal(calls, 0);
+
+    const internalContext = { ...context, operation: 'get_branch_protection', internal_tool: 'get_branch_protection', branch: 'main' };
+    const mismatch = await worker.fetch(rpc('tools/call', {
+      name: 'get_branch_protection', arguments: { repo: context.repo, branch: 'develop' }
+    }, signedHeaders(internalContext)), { MCP_DISPATCH_TOKEN: secret }, {});
+    const mismatchPayload = await mismatch.json();
+    assert.equal(mismatchPayload.error.message, 'branch_outside_signed_context');
+    assert.equal(calls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('get_branch_protection reads only the allowlisted branch and returns normalized protection data', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = String(init.method || 'GET').toUpperCase();
+    calls.push({ path: url.pathname, method, authorization: new Headers(init.headers || {}).get('Authorization') });
+    if (url.pathname.endsWith('/branches/main') && !url.pathname.endsWith('/protection')) {
+      return new Response(JSON.stringify({ name: 'main' }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/branches/main/protection')) {
+      return new Response(JSON.stringify({
+        required_status_checks: { strict: true, contexts: ['L1/L2', 'L3'], checks: [{ context: 'L4', app_id: 123 }] },
+        enforce_admins: { enabled: true },
+        required_pull_request_reviews: { dismiss_stale_reviews: true, require_code_owner_reviews: true, required_approving_review_count: 2, require_last_push_approval: true },
+        restrictions: { users: [{ login: 'owner' }], teams: [{ slug: 'maintainers' }], apps: [{ slug: 'ci-app' }] },
+        required_linear_history: { enabled: true },
+        allow_force_pushes: { enabled: false },
+        allow_deletions: { enabled: false },
+        required_conversation_resolution: { enabled: true },
+        lock_branch: { enabled: false },
+        allow_fork_syncing: { enabled: false },
+        required_signatures: { enabled: true }
+      }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ message: 'unexpected request' }), { status: 404 });
+  };
+  try {
+    const internalContext = { ...context, operation: 'get_branch_protection', internal_tool: 'get_branch_protection', branch: 'main' };
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'get_branch_protection', arguments: { repo: context.repo, branch: 'main' }
+    }, signedHeaders(internalContext)), { MCP_DISPATCH_TOKEN: secret }, {});
+    const payload = await response.json();
+    assert.ok(payload.result?.content?.[0]?.text, JSON.stringify(payload));
+    const result = JSON.parse(payload.result.content[0].text);
+    assert.equal(result.repository, context.repo);
+    assert.equal(result.branch, 'main');
+    assert.equal(result.protected, true);
+    assert.deepEqual(result.required_status_checks.contexts, ['L1/L2', 'L3']);
+    assert.equal(result.required_pull_request_reviews.required_approving_review_count, 2);
+    assert.deepEqual(result.restrictions.teams, ['maintainers']);
+    assert.equal(result.required_signatures, true);
+    assert.equal(calls.length, 2);
+    assert.ok(calls.every(call => call.method === 'GET'), 'the tool must never perform writes');
+    assert.ok(calls.every(call => call.authorization === 'Bearer installation-token-a'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('get_branch_protection distinguishes an existing unprotected branch from a missing branch', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  let protectionCalls = 0;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/branches/main/protection')) {
+      protectionCalls++;
+      return new Response(JSON.stringify({ message: 'Branch not protected' }), { status: 404 });
+    }
+    if (url.pathname.endsWith('/branches/main')) return new Response(JSON.stringify({ name: 'main' }), { status: 200 });
+    if (url.pathname.endsWith('/branches/missing')) return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+    return new Response('{}', { status: 404 });
+  };
+  try {
+    const internalContext = { ...context, operation: 'get_branch_protection', internal_tool: 'get_branch_protection', branch: 'main' };
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'get_branch_protection', arguments: { repo: context.repo, branch: 'main' }
+    }, signedHeaders(internalContext)), { MCP_DISPATCH_TOKEN: secret }, {});
+    const payload = await response.json();
+    assert.equal(JSON.parse(payload.result.content[0].text).protected, false);
+    assert.equal(protectionCalls, 1);
+
+    const missingContext = { ...internalContext, branch: 'missing' };
+    const missing = await worker.fetch(rpc('tools/call', {
+      name: 'get_branch_protection', arguments: { repo: context.repo, branch: 'missing' }
+    }, signedHeaders(missingContext)), { MCP_DISPATCH_TOKEN: secret }, {});
+    const missingPayload = await missing.json();
+    assert.equal(missingPayload.error.message, 'branch_not_found');
+    assert.equal(protectionCalls, 1, 'a missing branch must not query its protection endpoint');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('get_branch_protection classifies missing Administration read permission separately', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/branches/main') && !url.pathname.endsWith('/protection')) {
+      return new Response(JSON.stringify({ name: 'main' }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/branches/main/protection')) {
+      return new Response(JSON.stringify({ message: 'Resource not accessible by integration' }), { status: 403 });
+    }
+    return new Response('{}', { status: 404 });
+  };
+  try {
+    const internalContext = { ...context, operation: 'get_branch_protection', internal_tool: 'get_branch_protection', branch: 'main' };
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'get_branch_protection', arguments: { repo: context.repo, branch: 'main' }
+    }, signedHeaders(internalContext)), { MCP_DISPATCH_TOKEN: secret }, {});
+    const payload = await response.json();
+    assert.equal(payload.error.message, 'administration_read_permission_required');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('get_branch_protection classifies invalid Installation Token without attempting a protection read', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response(JSON.stringify({ message: 'Bad credentials' }), { status: 401 }); };
+  try {
+    const internalContext = { ...context, operation: 'get_branch_protection', internal_tool: 'get_branch_protection', branch: 'main' };
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'get_branch_protection', arguments: { repo: context.repo, branch: 'main' }
+    }, signedHeaders(internalContext)), { MCP_DISPATCH_TOKEN: secret }, {});
+    const payload = await response.json();
+    assert.equal(payload.error.message, 'installation_token_invalid_or_expired');
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
