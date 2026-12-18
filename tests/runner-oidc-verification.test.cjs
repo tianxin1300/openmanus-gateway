@@ -121,3 +121,51 @@ test("Runner log uploader has valid Python syntax and does not depend on a long-
   assert.match(source, /GITHUB_TOKEN/, "ephemeral token values are redacted if printed");
   assert.doesNotMatch(source, /GH_PAT/, "uploader must not use a long-lived PAT");
 });
+
+
+test("Runner OIDC identity binds Target run_id, never the Relay run_id, and rejects a wrong run", () => {
+  const helperStart = worker.indexOf("function codeRunnerIdentityMismatches(");
+  const helperEnd = worker.indexOf("\nlet codeRunnerOidcJwksCache", helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart, "dual-run identity helpers must exist");
+  const sandbox = {};
+  vm.runInNewContext(worker.slice(helperStart, helperEnd) + "\nglobalThis.diff = codeRunnerIdentityMismatches; globalThis.targetId = codeRunnerTargetRunIdentity;", sandbox);
+
+  const relayRunId = "50313204499";
+  const targetRunId = "50313239836";
+  const sha = "25aeff9be115f71e21f012bb1f598efbf244af8b";
+  const runInfo = { relay_run_id: relayRunId, target_run_id: targetRunId, run_id: relayRunId };
+  assert.equal(sandbox.targetId(runInfo), targetRunId);
+  assert.equal(sandbox.targetId({ relay_run_id: relayRunId, target_run_id: relayRunId }), "",
+    "a Relay ID must never be accepted as the Target binding");
+
+  const claims = {
+    iss: "https://token.actions.githubusercontent.com",
+    aud: "openmanus-runner-log-v1",
+    repository: "tianxin1300/openmanus-gateway",
+    workflow_ref: "tianxin1300/openmanus-gateway/.github/workflows/test-project.yml@refs/heads/ci/terminal-acceptance-20261218",
+    ref: "refs/heads/ci/terminal-acceptance-20261218",
+    run_id: targetRunId,
+    run_attempt: "1",
+    sha
+  };
+  const expected = {
+    repository: claims.repository,
+    workflow_ref: claims.workflow_ref,
+    ref: claims.ref,
+    run_id: targetRunId,
+    run_attempt: "1",
+    sha
+  };
+  const fields = ["repository", "workflow_ref", "ref", "run_id", "run_attempt", "sha"];
+  assert.deepEqual(JSON.parse(JSON.stringify(sandbox.diff(expected, claims, fields))), {});
+
+  const wrongRunClaims = { ...claims, run_id: relayRunId };
+  assert.deepEqual(JSON.parse(JSON.stringify(sandbox.diff(expected, wrongRunClaims, fields))), {
+    run_id: { expected: targetRunId, actual: relayRunId }
+  });
+
+  const wrongDoBinding = { target_run_id: relayRunId, relay_run_id: relayRunId };
+  assert.deepEqual(JSON.parse(JSON.stringify(sandbox.diff(
+    { target_run_id: targetRunId }, wrongDoBinding, ["target_run_id"]
+  ))), { target_run_id: { expected: targetRunId, actual: relayRunId } });
+});

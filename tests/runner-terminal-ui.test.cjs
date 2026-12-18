@@ -179,3 +179,11 @@ test("mobile terminal header uses compact back control and non-overlapping verti
   assert.match(mobile[1], /runner-terminal-meta:nth-of-type\(2\)[^}]*grid-row:4/);
   assert.match(mobile[1], /runner-terminal-meta:nth-of-type\(4\)[^}]*grid-row:5/);
 });
+
+
+test("Runner SSE preflight explicitly permits the authenticated Last-Event-ID header", () => {
+  assert.match(worker, /"Access-Control-Allow-Headers": "Content-Type,Authorization,Last-Event-ID"/);
+  const routeStart = worker.indexOf('if (path === "/api/code/runner/events" && request.method === "GET")');
+  assert.ok(routeStart > 0);
+  assert.match(worker, /"Access-Control-Allow-Origin": "\*"/);
+});

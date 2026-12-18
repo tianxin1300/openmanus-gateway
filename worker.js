@@ -5312,7 +5312,7 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type,Authorization",
+  "Access-Control-Allow-Headers": "Content-Type,Authorization,Last-Event-ID",
   "Access-Control-Max-Age": "86400"
 };
 const JH = { "Content-Type": "application/json; charset=utf-8", ...CORS };
@@ -14045,6 +14045,9 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     const monitorTarget = name === "dispatch_workflow" && !!args.target_workflow &&
       (!runInfo.target_run_id || runInfo.target_run_pending === true || runInfo.status !== "completed" || workbenchFinalEvidencePending);
     const relayRunId = String(runInfo.relay_run_id || "");
+    // Relay and Target are separate GitHub Actions runs. Only target_run_id
+    // may populate the Runner OIDC binding; never fall back to generic run_id.
+    const targetRunId = codeRunnerTargetRunIdentity(runInfo);
     const targetRequestId = runnerTracked
       ? String(runInfo.target_request_id || runInfo.request_id || requestId || "")
       : "";
@@ -14056,11 +14059,13 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       ref: branch, dispatch_ref: runInfo.dispatch_ref || String(args.target_ref || "main"),
       status: terminalSuccess ? "completed" : terminalFailure ? "failed" : monitorTarget && runInfo.status === "queued" ? "queued" : "running",
       conclusion: terminalSuccess ? "success" : terminalFailure ? "failure" : undefined,
-      run_id: runInfo.target_run_id || runInfo.run_id || undefined, run_url: runInfo.target_run_url || runInfo.run_url || undefined,
-      relay_run_id: runInfo.relay_run_id || undefined, relay_run_url: runInfo.relay_run_url || undefined,
+      run_id: targetRunId || undefined, run_url: targetRunId ? (runInfo.target_run_url || undefined) : undefined,
+      relay_run_id: relayRunId || undefined, relay_run_url: runInfo.relay_run_url || undefined,
       relay_status: runInfo.relay_status || undefined, relay_conclusion: runInfo.relay_conclusion || undefined,
-      target_run_id: runInfo.target_run_id || undefined, target_run_url: runInfo.target_run_url || undefined,
-      target_run_pending: typeof runInfo.target_run_pending === "boolean" ? runInfo.target_run_pending : undefined,
+      target_run_id: targetRunId || undefined, target_run_url: targetRunId ? (runInfo.target_run_url || undefined) : undefined,
+      target_run_pending: targetRunId
+        ? (typeof runInfo.target_run_pending === "boolean" ? runInfo.target_run_pending : undefined)
+        : true,
       head_sha: runInfo.head_sha || runInfo.commit_sha || undefined,
       jobs: Array.isArray(runInfo.jobs) && runInfo.jobs.length ? runInfo.jobs : undefined,
       jobs_available: typeof runInfo.jobs_available === "boolean" ? runInfo.jobs_available : undefined,
@@ -14111,6 +14116,23 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     if (!monitorTarget && !needsFinalDiff) await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
   }
   return { ok: true, status: 200, request_id: requestId, text, result: rpc.result, expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha };
+}
+
+function codeRunnerIdentityMismatches(expected, actual, fields) {
+  const mismatches = {};
+  for (const field of fields) {
+    const expectedValue = String(expected && expected[field] != null ? expected[field] : "");
+    const actualValue = String(actual && actual[field] != null ? actual[field] : "");
+    if (expectedValue !== actualValue) {
+      mismatches[field] = { expected: expectedValue.slice(0, 256), actual: actualValue.slice(0, 256) };
+    }
+  }
+  return mismatches;
+}
+function codeRunnerTargetRunIdentity(runInfo) {
+  const targetRunId = String(runInfo && runInfo.target_run_id || "");
+  const relayRunId = String(runInfo && runInfo.relay_run_id || "");
+  return /^\d{1,20}$/.test(targetRunId) && targetRunId !== relayRunId ? targetRunId : "";
 }
 
 let codeRunnerOidcJwksCache = null;
@@ -15699,29 +15721,88 @@ async function handle(request, env, ctx) {
         ? "refs/heads/main"
         : workflow === "test-project.yml" && /^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+)$/.test(String(index.target_ref || "")) && index.target_ref !== "main"
           ? "refs/heads/" + index.target_ref : "";
-      if (!expectedRef || !index.target_request_id || String(body.request_id || "") !== String(index.target_request_id) ||
-          !repo || !runId || !/^[0-9a-f]{40}$/.test(sha) ||
-          claims.repository !== repo || claims.ref !== expectedRef ||
-          claims.workflow_ref !== repo + "/.github/workflows/" + workflow + "@" + expectedRef ||
-          String(claims.run_id || "") !== runId ||
-          String(claims.run_attempt || "") !== String(body.source_attempt || "1") ||
-          String(claims.sha || "") !== sha) {
-        return json({ ok: false, msg: "runner_oidc_scope_mismatch" }, 403);
+      const expectedClaims = {
+        repository: repo,
+        workflow_ref: repo + "/.github/workflows/" + workflow + "@" + expectedRef,
+        ref: expectedRef,
+        run_id: runId,
+        run_attempt: String(body.source_attempt || "1"),
+        sha,
+        request_id: String(index && index.target_request_id || "")
+      };
+      const actualClaims = { ...claims, request_id: String(body.request_id || "") };
+      const claimMismatches = codeRunnerIdentityMismatches(expectedClaims, actualClaims,
+        ["repository", "workflow_ref", "ref", "run_id", "run_attempt", "sha", "request_id"]);
+      if (!expectedRef || !index.target_request_id || !repo || !runId ||
+          !/^[0-9a-f]{40}$/.test(sha) || Object.keys(claimMismatches).length) {
+        return json({
+          ok: false, code: "runner_oidc_scope_mismatch", msg: "runner_oidc_scope_mismatch",
+          diagnostic: { mismatches: claimMismatches, expected_target_run_id: runId }
+        }, 403);
       }
       const task = await codeTaskLoad(env, index.owner_user, repo, taskId, { strictRead: true }).catch(() => null);
       const saved = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
-      if (!saved || saved.request_id !== requestId || saved.task_id !== taskId ||
-          saved.target_workflow !== workflow || saved.target_ref !== index.target_ref ||
-          saved.target_request_id !== targetRequestId) {
-        return json({ ok: false, msg: "runner_task_record_mismatch" }, 403);
+      const taskRecordMismatches = codeRunnerIdentityMismatches({
+        request_id: requestId, task_id: taskId, repo, target_workflow: workflow,
+        target_ref: index.target_ref, target_request_id: targetRequestId
+      }, saved || {}, ["request_id", "task_id", "repo", "target_workflow", "target_ref", "target_request_id"]);
+      if (saved && saved.target_run_id && String(saved.target_run_id) !== runId) {
+        taskRecordMismatches.target_run_id = {
+          expected: runId, actual: String(saved.target_run_id).slice(0, 256)
+        };
+      }
+      if (!saved || Object.keys(taskRecordMismatches).length) {
+        return json({
+          ok: false, code: "runner_task_record_mismatch", msg: "runner_task_record_mismatch",
+          diagnostic: {
+            mismatches: taskRecordMismatches,
+            run_ids: {
+              expected_target_run_id: runId,
+              task_target_run_id: String(saved && saved.target_run_id || ""),
+              task_relay_run_id: String(saved && saved.relay_run_id || "")
+            }
+          }
+        }, 403);
       }
       const state = await codeRunnerCall(env, index.owner_user, requestId, "state", {}).catch(() => null);
       const runner = state && state.runner;
-      if (!runner || runner.owner_user !== index.owner_user || runner.repo !== repo ||
-          runner.task_id !== taskId || runner.request_id !== requestId || runner.target_workflow !== workflow ||
-          runner.target_ref !== index.target_ref || (runner.target_run_id && String(runner.target_run_id) !== runId) ||
-          (runner.head_sha && String(runner.head_sha) !== sha)) {
-        return json({ ok: false, msg: "runner_task_binding_mismatch" }, 403);
+      const runnerExpected = {
+        record_present: "true", repo, task_id: taskId, request_id: requestId,
+        target_workflow: workflow, target_ref: index.target_ref
+      };
+      const runnerActual = {
+        record_present: runner ? "true" : "false",
+        repo: runner && runner.repo, task_id: runner && runner.task_id,
+        request_id: runner && runner.request_id, target_workflow: runner && runner.target_workflow,
+        target_ref: runner && runner.target_ref
+      };
+      const runnerBindingMismatches = codeRunnerIdentityMismatches(
+        runnerExpected, runnerActual,
+        ["record_present", "repo", "task_id", "request_id", "target_workflow", "target_ref"]
+      );
+      if (runner && runner.target_run_id && String(runner.target_run_id) !== runId) {
+        runnerBindingMismatches.target_run_id = {
+          expected: runId, actual: String(runner.target_run_id).slice(0, 256)
+        };
+      }
+      if (runner && runner.head_sha && String(runner.head_sha) !== sha) {
+        runnerBindingMismatches.head_sha = {
+          expected: sha, actual: String(runner.head_sha).slice(0, 256)
+        };
+      }
+      if (Object.keys(runnerBindingMismatches).length) {
+        return json({
+          ok: false, code: "runner_task_binding_mismatch", msg: "runner_task_binding_mismatch",
+          diagnostic: {
+            mismatches: runnerBindingMismatches,
+            run_ids: {
+              expected_target_run_id: runId,
+              do_target_run_id: String(runner && runner.target_run_id || ""),
+              do_relay_run_id: String(runner && runner.relay_run_id || ""),
+              do_run_id_alias: String(runner && runner.run_id || "")
+            }
+          }
+        }, 403);
       }
       if (!runner.target_run_id) {
         const bound = await codeRunnerCall(env, index.owner_user, requestId, "bind-target", {

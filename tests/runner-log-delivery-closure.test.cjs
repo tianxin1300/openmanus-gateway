@@ -47,7 +47,10 @@ import importlib.util, io, json, pathlib, sys, urllib.error
 spec = importlib.util.spec_from_file_location("uploader", sys.argv[1])
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 for status, code in [(401, "runner_oidc_invalid"), (403, "runner_oidc_scope_mismatch"), (503, "runner_request_index_unavailable")]:
-    body = json.dumps({"msg": code}).encode()
+    body = json.dumps({"code": code, "msg": code, "diagnostic": {
+      "mismatches": {"run_id": {"expected": "50313239836", "actual": "50313204499"}},
+      "run_ids": {"expected_target_run_id": "50313239836", "do_relay_run_id": "50313204499"}
+    }}).encode()
     def fail(*args, **kwargs):
         raise urllib.error.HTTPError("https://gateway.invalid", status, "rejected", {}, io.BytesIO(body))
     m.urllib.request.urlopen = fail
@@ -59,6 +62,10 @@ for status, code in [(401, "runner_oidc_invalid"), (403, "runner_oidc_scope_mism
         assert result["category"] == "gateway_http_rejected"
         assert result["http_status"] == status
         assert result["refusal_code"] == code
+        assert result["refusal_code_source"] == "gateway_response"
+        assert result["response_body_kind"] == "json"
+        assert result["refusal_details"]["mismatches"]["run_id"]["actual"] == "50313204499"
+        assert result["refusal_details"]["run_ids"]["expected_target_run_id"] == "50313239836"
         assert result["last_success_sequence"] == 4
         assert "secret-token" not in json.dumps(result)
 print("ok")
@@ -130,6 +137,7 @@ test("RUNNER-DELIVERY-005: normal SSE EOF is silent; real HTTP/network failures 
   assert.match(connect, /network_error/);
   assert.match(connect, /runnerLastSeq/);
   assert.match(connect, /Last-Event-ID/);
+  assert.match(worker, /"Access-Control-Allow-Headers": "Content-Type,Authorization,Last-Event-ID"/);
   assert.match(worker, /request\.headers\.get\("Last-Event-ID"\)/);
   assert.match(worker, /mark-pushed/);
 });
@@ -140,7 +148,18 @@ test("RUNNER-DELIVERY-006: direct dispatch returns human text and keeps raw JSON
   const direct = worker.slice(start, end);
   assert.match(direct, /dispatchReply = "已受理，正在等待 Runner 执行。"/);
   assert.match(direct, /text: result\.text/);
-  assert.match(chat, /am\.dispatchReceipt\.rawDetails = String\(dispatchStep\.text \|\| ""\)/);
+  assert.match(chat, /am\.dispatchReceipt\.rawDetails = String\(dispatchStep\.text \|\| reply \|\| ""\)/);
+  assert.match(chat, /reply = dispatchReceiptHumanReply\(reply, dispatchStep\)/);
+  const replyStart = chat.indexOf("function dispatchReceiptHumanReply(");
+  const replyEnd = chat.indexOf("\nasync function requestReply(", replyStart);
+  assert.ok(replyStart >= 0 && replyEnd > replyStart);
+  const sandbox = {};
+  require("node:vm").runInNewContext(chat.slice(replyStart, replyEnd) + "\nglobalThis.subject = dispatchReceiptHumanReply;", sandbox);
+  const raw = JSON.stringify({ target_workflow: "test-project.yml", target_run_id: "50313239836" });
+  const human = "已受理，正在等待 Runner 执行。";
+  assert.equal(sandbox.subject(raw, { ok: true }), human, "reply equal to raw JSON must be replaced");
+  assert.equal(sandbox.subject("accepted " + raw + " trailing", { ok: true }), human, "reply containing JSON must be replaced");
+  assert.equal(sandbox.subject(raw, { ok: false }), "调度未受理，具体原因请展开下方原始详情。");
   assert.match(chat, /dispatch-receipt-details/);
   assert.match(chat, /调度原始详情/);
   assert.match(chat, /raw\.textContent = String\(receipt\.rawDetails\)/);
@@ -155,6 +174,8 @@ test("RUNNER-DELIVERY-007: test result and log-delivery failure are reported as 
   assert.match(shell, /runner-log-stream\.stderr/);
   assert.match(uploader, /last_success_sequence/);
   assert.match(uploader, /refusal_code/);
+  assert.match(uploader, /gateway_http_rejected_without_safe_code/);
+  assert.match(uploader, /refusal_details/);
   assert.match(uploader, /oidc_fetch_failed/);
   assert.doesNotMatch(uploader, /print\([^\n]*(token|credential)/i);
   assert.match(workflow, /test_result: \$\{\{ steps\.validation\.outputs\.test_result \}\}/);
