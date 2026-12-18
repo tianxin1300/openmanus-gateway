@@ -88,18 +88,27 @@ test("DISPATCH-CLOSURE-05: developer workbench resolves task_id from URL, opens 
   assert.match(studio, /Last-Event-ID/);
 });
 
-test("DISPATCH-CLOSURE-06: test-project target workflow grants OIDC and passes its task id to the real log uploader", () => {
-  assert.match(targetWorkflow, /task_id:/);
-  assert.match(targetWorkflow, /id-token:\s*write/);
-  assert.match(targetWorkflow, /TASK_ID: \$\{\{ inputs\.task_id \}\}/);
-  assert.match(targetWorkflow, /REQUEST_ID: \$\{\{ inputs\.request_id \}\}/);
-  assert.match(targetWorkflow, /RUNNER_LOG_WORKFLOW: test-project\.yml/);
-  assert.match(targetWorkflow, /python3 scripts\/runner-log-stream\.py/);
+test("DISPATCH-CLOSURE-06: task-bound test-project Runner job uses OIDC and passes its task correlation", () => {
+  assert.ok(targetWorkflow.includes("task_id:"));
+  assert.ok(targetWorkflow.includes("id-token: write"));
+  assert.ok(targetWorkflow.includes("TASK_ID: ${{ inputs.task_id }}"));
+  assert.ok(targetWorkflow.includes("REQUEST_ID: ${{ inputs.request_id }}"));
+  assert.ok(targetWorkflow.includes("RUNNER_LOG_WORKFLOW: test-project.yml"));
+  assert.ok(targetWorkflow.includes("RUNNER_LOG_SOURCE_JOB: runner-log-stream"));
+  assert.ok(targetWorkflow.includes('STREAM_LOGS: "true"'));
+  assert.ok(targetWorkflow.includes("bash scripts/run-test-project-validation.sh"));
+  const jobStart = targetWorkflow.lastIndexOf("  runner-log-stream:");
+  assert.ok(jobStart > 0);
+  const job = targetWorkflow.slice(jobStart);
+  assert.ok(job.includes("if: ${{ github.event_name == 'workflow_dispatch' && inputs.task_id != ''"));
+  assert.ok(job.includes("id-token: write"));
+  const validation = fs.readFileSync(path.join(root, "scripts/run-test-project-validation.sh"), "utf8");
+  assert.ok(validation.includes("python3 scripts/runner-log-stream.py"));
+  assert.ok(validation.includes('GATEWAY_RUNNER_LOG_URL'));
   const script = fs.readFileSync(path.join(root, "scripts/runner-log-stream.py"), "utf8");
-  assert.match(script, /task_id = os\.environ\.get\("TASK_ID"/);
+  assert.match(script, /task_id = os\\.environ\\.get\\("TASK_ID"/);
   assert.match(script, /"task_id": task_id/);
 });
-
 test("DISPATCH-CLOSURE-07: OIDC log ingress binds repo, workflow, ref, task id, run attempt and SHA to the stored request", () => {
   const start = worker.indexOf('if (path === "/api/code/runner/logs" && request.method === "POST")');
   const end = worker.indexOf('if (path === "/api/code/runner/events" && request.method === "GET")', start);
