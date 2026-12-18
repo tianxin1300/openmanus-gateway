@@ -2671,7 +2671,7 @@ async function requestReply(c, am) {
   }
   const post = stream => authFetch(GATEWAY + "/v1/chat/completions", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(Object.assign({model: modelField(), messages, message: taskMessage.text || "", project_id: projKey(c), code_project: /^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/.test(projKey(c)) ? projKey(c) : "", location_context: requestLocation, task_id: chatTaskId, parent_task_id: taskMessage.parent_task_id || "", execution_mode: execMode, task_mode: taskMode, code_mode: taskMessage.code_mode === true}, stream ? {stream: true} : {}, providerField())),
+    body: JSON.stringify(Object.assign({model: modelField(), messages, message: taskMessage.text || "", project_id: projKey(c), code_project: String(projKey(c) || "").split("/").length === 2 && String(projKey(c) || "").split("/").every(part => /^[A-Za-z0-9_.-]+$/.test(part)) ? projKey(c) : "", location_context: requestLocation, task_id: chatTaskId, parent_task_id: taskMessage.parent_task_id || "", execution_mode: execMode, task_mode: taskMode, code_mode: taskMessage.code_mode === true}, stream ? {stream: true} : {}, providerField())),
     signal: ctrl.signal
   });
   let reply = "", extra = {}, commandPayload = null;
