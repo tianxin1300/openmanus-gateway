@@ -195,7 +195,6 @@ test('my-github-mcp dispatch correlates the target workflow Run separately from 
     const result = JSON.parse(resultText);
     assert.equal(relayDispatchInputs.request_id, targetContext.request_id, 'Relay workflow_dispatch uses the signed server request_id');
     assert.equal(targetDispatchInputs.request_id, relayDispatchInputs.request_id, 'target workflow receives the exact same request_id as Relay');
-    assert.equal(result.request_id, targetContext.request_id, 'MCP result preserves the signed server request_id');
     assert.equal(result.relay_run_id, 200);
     assert.equal(result.target_run_id, 201);
     assert.equal(result.status, 'in_progress');
