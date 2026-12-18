@@ -14,7 +14,7 @@ const streamScript = fs.readFileSync(path.join(__dirname, "../scripts/runner-log
 test("studio readiness marker is published only after initialization", () => {
   const init = studio.indexOf("function init()");
   const marker = studio.indexOf("window.__omStudio = true;");
-  const api = studio.indexOf("window.omStudio = { state: state");
+  const api = studio.indexOf("window.omStudio = {");
   assert.ok(init >= 0 && marker > init, "readiness marker must follow init");
   assert.ok(api > init && api < marker, "studio API must be exposed before readiness");
   assert.equal(studio.slice(0, init).includes("window.__omStudio = true;"), false);
