@@ -1,0 +1,117 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const { spawnSync } = require("node:child_process");
+
+const workflow = fs.readFileSync(
+  path.resolve(__dirname, "../.github/workflows/controlled-workflow-dispatch-relay.yml"),
+  "utf8"
+);
+
+function extractRelayValidator() {
+  const stepStart = workflow.indexOf("      - name: Parse and validate dispatch request");
+  const runMarker = "        run: |\n";
+  const runStart = workflow.indexOf(runMarker, stepStart);
+  const nextStep = workflow.indexOf("\n      - name:", runStart);
+  assert.ok(stepStart >= 0 && runStart > stepStart && nextStep > runStart, "Relay validation step exists");
+  const shell = workflow.slice(runStart + runMarker.length, nextStep)
+    .split("\n")
+    .map(line => line.startsWith("          ") ? line.slice(10) : line)
+    .join("\n");
+  const match = shell.match(/(?:^|\n)python3 - <<'PY'\n([\s\S]*?)\nPY(?:\n|$)/);
+  assert.ok(match, "Relay Python validator heredoc exists");
+  return match[1];
+}
+
+const validator = extractRelayValidator();
+
+function validate(targetRef, inputs) {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "relay-policy-"));
+  try {
+    return spawnSync("python3", ["-c", validator], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        EVENT_NAME: "workflow_dispatch",
+        CURRENT_REPOSITORY: "tianxin1300/openmanus-gateway",
+        MANUAL_WORKFLOW: "test-project.yml",
+        MANUAL_REF: targetRef,
+        MANUAL_INPUTS: JSON.stringify(inputs),
+        MANUAL_REQUEST_ID: "relay-policy-test-20261218",
+        TRIGGER_ACTOR: "tianxin1300",
+        GITHUB_RUN_ID: "50250000001",
+        GITHUB_OUTPUT: path.join(tempDir, "output.txt")
+      }
+    });
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
+test("Relay allows matching ci/* branches for test-project with explicit authorization", () => {
+  const branch = "ci/actions-first-phase-20261218";
+  const result = validate(branch, { ref: branch, authorize_l4: "yes" });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /passed repository, workflow-category, ref, and input validation/i);
+});
+
+test("Relay continues to allow matching legacy fix/p0-* branches", () => {
+  const branch = "fix/p0-agent-execution-chain";
+  const result = validate(branch, { ref: branch, authorize_l4: "yes" });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+});
+
+test("Relay rejects main for test-project even when ref matches", () => {
+  const result = validate("main", { ref: "main", authorize_l4: "yes" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /matching P0 branch ref/i);
+});
+
+test("Relay rejects a ref input that differs from target_ref", () => {
+  const result = validate("ci/actions-first-phase-20261218", {
+    ref: "ci/another-branch",
+    authorize_l4: "yes"
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /matching P0 branch ref/i);
+});
+
+test("Relay rejects test-project requests without explicit authorize_l4", () => {
+  const result = validate("ci/actions-first-phase-20261218", {
+    ref: "ci/actions-first-phase-20261218"
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /requires ref\/authorize_l4/i);
+});
+
+test("Relay rejects invalid authorize_l4 values", () => {
+  const branch = "ci/actions-first-phase-20261218";
+  const result = validate(branch, { ref: branch, authorize_l4: "maybe" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /authorize_l4 must be the explicit no\/yes choice/i);
+});
+
+const targetWorkflow = fs.readFileSync(
+  path.resolve(__dirname, "../.github/workflows/test-project.yml"),
+  "utf8"
+);
+const workbenchWriteWorkflow = fs.readFileSync(
+  path.resolve(__dirname, "../.github/workflows/workbench-github-write.yml"),
+  "utf8"
+);
+
+test("Relay allowlist change preserves merge_branch and rollback runtime denials", () => {
+  assert.match(targetWorkflow, /target-job-negative-merge-branch:/);
+  assert.match(targetWorkflow, /target-job-negative-rollback:/);
+  assert.match(workbenchWriteWorkflow, /Direct main mutation via merge_branch\/rollback is forbidden/);
+  assert.match(workbenchWriteWorkflow, /Direct merge_branch is forbidden/);
+  assert.match(workbenchWriteWorkflow, /Direct rollback is forbidden/);
+  const operationStart = workflow.indexOf("              operation_fields = {");
+  const operationEnd = workflow.indexOf(String.fromCharCode(10) + "              }", operationStart);
+  assert.ok(operationStart >= 0 && operationEnd > operationStart, "Relay Workbench operation allowlist exists");
+  assert.doesNotMatch(workflow.slice(operationStart, operationEnd), /merge_branch|rollback/);
+});
