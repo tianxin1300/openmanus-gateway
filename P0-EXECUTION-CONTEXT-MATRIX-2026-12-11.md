@@ -149,6 +149,6 @@ This does **not** close the production execution chain. The real task `task-8123
 - PR #2070 exact reviewed head `e4dfc2e7c01ad7c12a57393675c2e4f2932bf4a1` was squash-merged as `6e015b9fbe2c8fbc1714a4547de54306d255c602`.
 - Exact-SHA Run `50300127506`: L1 success (1186 tests, 0 failed), L3 success, L4 success. Four devices: Chromium iPhone 14 37/37; WebKit iPhone 14 37/37; WebKit iPhone 13 Pro 37/37; WebKit iPad 9 36 passed / 1 phone-only assertion skipped.
 - Pages Production Deployment `f16faff6-c4af-435d-a26c-55b63a04104c` and Gateway Build `c3159bd1-38ae-43c4-9398-070763fd64a4` both match merge SHA exactly. Gateway active Deployment `5205e528-8275-4e80-94c5-e84175e22dd6`, Version 1113 `ed00bf4b-7378-484c-b404-b88edbd535c9`, 100% traffic.
-- Restored `ci/dispatch-task-terminal-closure-20261218` from the new main merge SHA; identical to main.
+- Created `ci/terminal-acceptance-20261218` from PR #2070 merge SHA `6e015b9fbe2c8fbc1714a4547de54306d255c602`; the deleted PR #2011 branch name was not restored.
 - OIDC Runner log streaming and execution-level `merge_branch` / `rollback` denial remain unverified (PR jobs skipped); must be exercised during the real task.
 - Follow-up error classification is being implemented separately on `fix/mcp-dispatch-error-diagnostics-20261218`; do not mark production acceptance ready until it is validated, merged and deployed.
