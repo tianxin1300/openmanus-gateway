@@ -14140,6 +14140,16 @@ function codeRunnerIdentityMismatches(expected, actual, fields) {
   return mismatches;
 }
 
+function codeRunnerLogRefusal(code, taskId, requestId, diagnostic) {
+  // Only bounded identity metadata is logged; OIDC tokens and credentials are never included.
+  console.warn("runner_log_ingress_refused", {
+    refusal_code: String(code || "").slice(0, 96),
+    task_id: String(taskId || "").slice(0, 160),
+    request_id: String(requestId || "").slice(0, 160),
+    diagnostic: diagnostic && typeof diagnostic === "object" ? diagnostic : {}
+  });
+}
+
 let codeRunnerOidcJwksCache = null;
 let codeRunnerOidcJwksExpiresAt = 0;
 function codeRunnerOidcBytes(value) {
@@ -15743,9 +15753,10 @@ async function handle(request, env, ctx) {
         claims.repository !== repo || claims.ref !== expectedRef ||
         claims.workflow_ref !== expectedClaims.workflow_ref;
       if (claimScopeInvalid) {
+        const diagnostic = { claims: { mismatches: claimMismatches }, expected_target_run_id: runId };
+        codeRunnerLogRefusal("runner_oidc_scope_mismatch", taskId, requestId, diagnostic);
         return json({
-          ok: false, code: "runner_oidc_scope_mismatch", msg: "runner_oidc_scope_mismatch",
-          diagnostic: { claims: { mismatches: claimMismatches }, expected_target_run_id: runId }
+          ok: false, code: "runner_oidc_scope_mismatch", msg: "runner_oidc_scope_mismatch", diagnostic
         }, 403);
       }
       let task;
@@ -15758,12 +15769,13 @@ async function handle(request, env, ctx) {
         owner_user: index.owner_user, repo, task_id: taskId
       }, task || {}, ["owner_user", "repo", "task_id"]);
       if (!task || Object.keys(taskRecordMismatches).length) {
+        const diagnostic = {
+          claims: { mismatches: claimMismatches },
+          task_record: { mismatches: taskRecordMismatches }
+        };
+        codeRunnerLogRefusal("runner_task_record_mismatch", taskId, requestId, diagnostic);
         return json({
-          ok: false, code: "runner_task_record_mismatch", msg: "runner_task_record_mismatch",
-          diagnostic: {
-            claims: { mismatches: claimMismatches },
-            task_record: { mismatches: taskRecordMismatches }
-          }
+          ok: false, code: "runner_task_record_mismatch", msg: "runner_task_record_mismatch", diagnostic
         }, 403);
       }
       // mcp_request is a mutable "latest operation" pointer on the task. A later
@@ -15819,22 +15831,21 @@ async function handle(request, env, ctx) {
         const refusalCode = Object.keys(claimMismatches).length
           ? "runner_oidc_scope_mismatch"
           : Object.keys(taskRecordMismatches).length ? "runner_task_record_mismatch" : "runner_task_binding_mismatch";
-        return json({
-          ok: false, code: refusalCode, msg: refusalCode,
-          diagnostic: {
-            claims: { mismatches: claimMismatches },
-            task_record: { mismatches: taskRecordMismatches, current_mcp_request_mismatches: currentMcpPointerMismatches },
-            do_binding: { mismatches: runnerBindingMismatches },
-            run_ids: {
-              expected_target_run_id: runId,
-              task_target_run_id: String(currentMcpRequest.target_run_id || ""),
-              task_relay_run_id: String(currentMcpRequest.relay_run_id || ""),
-              do_target_run_id: String(runner.target_run_id || ""),
-              do_relay_run_id: String(runner.relay_run_id || ""),
-              do_run_id_alias: String(runner.run_id || "")
-            }
+        const diagnostic = {
+          claims: { mismatches: claimMismatches },
+          task_record: { mismatches: taskRecordMismatches, current_mcp_request_mismatches: currentMcpPointerMismatches },
+          do_binding: { mismatches: runnerBindingMismatches },
+          run_ids: {
+            expected_target_run_id: runId,
+            task_target_run_id: String(currentMcpRequest.target_run_id || ""),
+            task_relay_run_id: String(currentMcpRequest.relay_run_id || ""),
+            do_target_run_id: String(runner.target_run_id || ""),
+            do_relay_run_id: String(runner.relay_run_id || ""),
+            do_run_id_alias: String(runner.run_id || "")
           }
-        }, 403);
+        };
+        codeRunnerLogRefusal(refusalCode, taskId, requestId, diagnostic);
+        return json({ ok: false, code: refusalCode, msg: refusalCode, diagnostic }, 403);
       }
       if (!runner.target_run_id) {
         const bound = await codeRunnerCall(env, index.owner_user, requestId, "bind-target", {
