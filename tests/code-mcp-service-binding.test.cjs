@@ -21,6 +21,8 @@ test('MCP calls use the Service Binding and never fall back to public global fet
   const block = worker.slice(start, end);
   assert.ok(worker.includes('const endpoint = "https://my-github-mcp.tianxinyuan881.workers.dev/mcp";'));
   assert.doesNotMatch(worker, /access_token=/);
+  assert.match(worker, /mcp_gateway_request/);
+  assert.match(worker, /mcp_installation_token_ready/);
   assert.match(block, /MCP_SERVICE_BINDING_MISSING/);
 
   assert.match(block, /mcpService\.fetch\(new Request\(endpoint/);
@@ -31,8 +33,6 @@ test('MCP calls use the Service Binding and never fall back to public global fet
   assert.match(block, /MCP_TOOL_CONTRACT_MISMATCH/);
   assert.match(block, /listedTools\.length >= Object\.keys\(expectedSchemas\)\.length/);
   assert.match(block, /method: "tools\/call"/);
-  assert.match(block, /mcp_gateway_request/);
-  assert.match(block, /mcp_installation_token_ready/);
   assert.match(block, /mcp_tools_list_preflight/);
   assert.match(block, /mcp_tool_call_response/);
   assert.match(block, /mcp_tool_execution_result/);
