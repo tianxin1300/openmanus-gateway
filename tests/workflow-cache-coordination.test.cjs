@@ -33,8 +33,12 @@ test('layered validation runs L1/L2 independently and uses the local browser mat
   const l3Job = testProject.split('  l3-e2e:')[1]?.split('  l4-device-matrix:')[0] || '';
   const l4Job = testProject.split('  l4-device-matrix:')[1] || '';
   assert.ok(fastJob.includes('Build L1/L2 test plan from changed files'));
-  assert.ok(fastJob.includes('Execute L1 unit tests'));
-  assert.ok(fastJob.includes('Execute L2 affected module integration tests'));
+  assert.ok(fastJob.includes('Run planned L1/L2 tests without task-bound streaming'));
+  const validationScript = fs.readFileSync(path.join(root, 'scripts/run-test-project-validation.sh'), 'utf8');
+  assert.ok(validationScript.includes('run_tests "L1 unit tests"'));
+  assert.ok(validationScript.includes('run_tests "L2 affected module integration tests"'));
+  assert.ok(validationScript.includes('L1_STATUS=$?'));
+  assert.ok(validationScript.includes('L2_STATUS=$?'));
   assert.ok(fastJob.includes('REUSED_PASS_EVIDENCE'));
   assert.ok(fastJob.includes('layered-validation-v1-${{ runner.os }}-${{ runner.arch }}-node22-${{ github.sha }}'));
   assert.doesNotMatch(fastJob, /npm run build|npm test/);

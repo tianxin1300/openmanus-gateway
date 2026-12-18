@@ -65,6 +65,19 @@ test("Relay continues to allow matching legacy fix/p0-* branches", () => {
   assert.equal(result.status, 0, result.stderr || result.stdout);
 });
 
+test("Relay forwards a well-formed task_id for task-correlated test-project dispatch", () => {
+  const branch = "ci/dispatch-task-terminal-closure-20261218";
+  const result = validate(branch, { ref: branch, authorize_l4: "no", task_id: "task-12345678-1234-4234-9234-123456789abc" });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+});
+
+test("Relay rejects malformed task_id values for test-project", () => {
+  const branch = "ci/dispatch-task-terminal-closure-20261218";
+  const result = validate(branch, { ref: branch, authorize_l4: "no", task_id: "mcp-not-a-task-id" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /task_id is invalid/i);
+});
+
 test("Relay rejects main for test-project even when ref matches", () => {
   const result = validate("main", { ref: "main", authorize_l4: "yes" });
   assert.notEqual(result.status, 0);
@@ -114,4 +127,34 @@ test("Relay allowlist change preserves merge_branch and rollback runtime denials
   const operationEnd = workflow.indexOf(String.fromCharCode(10) + "              }", operationStart);
   assert.ok(operationStart >= 0 && operationEnd > operationStart, "Relay Workbench operation allowlist exists");
   assert.doesNotMatch(workflow.slice(operationStart, operationEnd), /merge_branch|rollback/);
+});
+
+test("task-bound dispatch produces fresh, secret-scanned live Runner output", () => {
+  const validate = targetWorkflow.slice(
+    targetWorkflow.indexOf("      - name: Validate reusable evidence manifest"),
+    targetWorkflow.indexOf("      - name: Create masked output-scan canary")
+  );
+  const fastStart = targetWorkflow.indexOf("  fast-validation:");
+  const fastEnd = targetWorkflow.indexOf("  target-job-negative-merge-branch:", fastStart);
+  const fastValidation = targetWorkflow.slice(fastStart, fastEnd);
+  const logJobStart = targetWorkflow.lastIndexOf("  runner-log-stream:");
+  const logJob = targetWorkflow.slice(logJobStart);
+  const validationScript = fs.readFileSync(path.resolve(__dirname, "../scripts/run-test-project-validation.sh"), "utf8");
+
+  assert.ok(validate.includes("TASK_ID: ${{ inputs.task_id }}"));
+  assert.ok(validate.includes('if [[ -n "$TASK_ID" ]]; then'));
+  assert.ok(validate.includes("reuse=false"));
+  assert.ok(fastValidation.includes("Run planned L1/L2 tests without task-bound streaming"));
+  assert.ok(fastValidation.includes("inputs.task_id != ''"));
+  assert.ok(logJobStart > 0, "task-bound OIDC Runner job must exist");
+  assert.ok(logJob.includes("STREAM_LOGS: \"true\""));
+  assert.ok(logJob.includes("TASK_ID: ${{ inputs.task_id }}"));
+  assert.ok(logJob.includes("REQUEST_ID: ${{ inputs.request_id }}"));
+  assert.ok(logJob.includes("RUNNER_LOG_SOURCE_JOB: runner-log-stream"));
+  assert.ok(logJob.includes("bash scripts/run-test-project-validation.sh"));
+  assert.ok(logJob.includes("Upload sanitized task-bound Runner output artifact"));
+  assert.ok(validationScript.includes('python3 scripts/runner-log-stream.py --file "$TEST_LOG" --done-file "$DONE_FILE"'));
+  assert.ok(validationScript.includes('node scripts/secret-canary-scan.mjs --paths "$TEST_LOG"'));
+  assert.ok(validationScript.includes('wait "$STREAM_PID"'));
+  assert.doesNotMatch(logJob, /REUSED_PASS_EVIDENCE|Download sanitized fast-validation Runner output|output was withheld|output was unavailable/);
 });

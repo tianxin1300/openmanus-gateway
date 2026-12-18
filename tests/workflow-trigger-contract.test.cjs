@@ -75,7 +75,8 @@ test('relay skips only overlapping test-project dispatches for the same source c
 test('relay permits only the exact authorized P0 test-project input schema and matching ref', () => {
   const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
   const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/test-project.yml'), 'utf8');
-  assert.match(relay, /not \{"ref", "authorize_l4"\}\.issubset\(inputs\) or set\(inputs\) - \{"ref", "authorize_l4", "request_id"\}/);
+  assert.match(relay, /not \{"ref", "authorize_l4"\}\.issubset\(inputs\) or set\(inputs\) - \{"ref", "authorize_l4", "request_id", "task_id"\}/);
+  assert.match(relay, /request_id\.startswith\("mcp-"\) and "task_id" not in inputs/);
   assert.match(relay, /inputs\.get\("ref"\) != ref or not \(ref\.startswith\("fix\/p0-"\) or ref\.startswith\("ci\/"\)\)/);
   assert.match(relay, /inputs\.get\("authorize_l4"\) not in \{"no", "yes"\}/);
   assert.match(workflow, /inputs\.ref != ''.*github\.ref == format\('refs\/heads\/\{0\}', inputs\.ref\).*inputs\.authorize_l4 == 'yes'/);
@@ -100,6 +101,7 @@ test('Workbench Git writes are admitted only through the existing Relay with a r
   assert.ok(relay.includes('SKIP_DUPLICATE_REQUEST_ID'));
   assert.ok(relay.includes('inputs.get("operation") not in {"create_branch", "update_file", "patch_file", "delete_file", "delete_branch", "merge_branch", "rollback"}'));
   assert.ok(relay.includes('inputs.get("request_id") != request_id'));
+  assert.ok(relay.includes('inputs["request_id"] = request_id'), "Relay must forward its authenticated request id to the target workflow");
   assert.ok(target.includes('run-name: Workbench Git write'));
   assert.ok(target.includes('contents: write'));
   assert.ok(target.includes('allowed_paths_json'));

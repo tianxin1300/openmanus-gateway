@@ -3,28 +3,46 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 
 const index = fs.readFileSync(path.join(__dirname, "../frontend/index.html"), "utf8");
 const studio = fs.readFileSync(path.join(__dirname, "../frontend/studio.js"), "utf8");
 const worker = fs.readFileSync(path.join(__dirname, "../worker.js"), "utf8");
 const workflow = fs.readFileSync(path.join(__dirname, "../.github/workflows/workbench-github-write.yml"), "utf8");
+const targetWorkflow = fs.readFileSync(path.join(__dirname, "../.github/workflows/test-project.yml"), "utf8");
 const streamScript = fs.readFileSync(path.join(__dirname, "../scripts/runner-log-stream.py"), "utf8");
+const validationScript = fs.readFileSync(path.join(__dirname, "../scripts/run-test-project-validation.sh"), "utf8");
 
 test("studio readiness marker is published only after initialization", () => {
   const init = studio.indexOf("function init()");
   const marker = studio.indexOf("window.__omStudio = true;");
-  const api = studio.indexOf("window.omStudio = { state: state");
+  const api = studio.indexOf("window.omStudio = {");
   assert.ok(init >= 0 && marker > init, "readiness marker must follow init");
   assert.ok(api > init && api < marker, "studio API must be exposed before readiness");
   assert.equal(studio.slice(0, init).includes("window.__omStudio = true;"), false);
 });
 
-test("Workbench renders a real Runner terminal beside historical deployment logs", () => {
-  assert.match(index, /id="wb-term-tabs"/);
-  assert.match(index, /id="wb-terminal"[^>]*aria-label="GitHub Actions Runner 实时日志"/);
-  assert.match(index, /id="wb-terminal-output"/);
-  assert.match(index, /id="wb-runlogs"/);
-  assert.match(index, /此处只显示经 GitHub OIDC 验证并持久化的真实 Actions 输出/);
+test("Runner terminal is a dedicated full-screen page with a file/code entry and no composer entry", () => {
+  assert.match(index, /id="runner-terminal-page"[^>]*role="dialog"/);
+  assert.match(index, /id="runner-terminal-toolbar"/);
+  assert.match(index, /id="runner-terminal-task-id"/);
+  assert.match(index, /id="runner-terminal-run-id"/);
+  assert.match(index, /id="runner-terminal-branch"/);
+  assert.match(index, /id="wb-terminal-status"/);
+  assert.match(index, /id="runner-terminal-stop"/);
+  assert.match(index, /id="runner-terminal-back"/);
+  assert.match(index, /id="runner-terminal-mount">\s*<section id="wb-terminal"/);
+  assert.doesNotMatch(index, /id="wb-open-logs"/);
+  assert.doesNotMatch(index, /id="wb-logs-dialog"/);
+  assert.match(index, /id="wb-terminal-open"/);
+  assert.doesNotMatch(index, /id="composer-terminal-open"/);
+  assert.doesNotMatch(studio, /"composer-terminal-open"/);
+  assert.match(index, /aria-label="GitHub Actions Runner 实时日志"/);
+  assert.match(studio, /function mountRunnerTerminalPage\(\)/);
+  assert.match(studio, /mount\.appendChild\(terminal\)/);
+  assert.match(studio, /function openRunnerTerminalPage\(taskId\)/);
+  assert.match(studio, /function closeRunnerTerminalPage\(\)/);
+  assert.doesNotMatch(studio, /document\.getElementById\("wb-open-logs"\);\s*if \(logsButton\) logsButton\.click\(\);/);
 });
 
 test("Workbench terminal consumes authenticated SSE with sequence replay and no simulated EventSource output", () => {
@@ -33,7 +51,11 @@ test("Workbench terminal consumes authenticated SSE with sequence replay and no 
   assert.match(studio, /runnerLastSeq/);
   assert.match(studio, /appendRunnerTerminalEntry/);
   assert.match(studio, /output\.textContent/);
-  assert.match(studio, /connectRunnerTerminal\(j\.request_id, taskId, state\.project\)/);
+  assert.match(studio, /connectRunnerTerminal\(j\.request_id, taskId, j\.repo \|\| state\.project\)/);
+  assert.match(studio, /terminalPage && !terminalPage\.hidden/);
+  assert.match(studio, /new URLSearchParams\(window\.location\.search/);
+  assert.match(studio, /requestedTaskId/);
+  assert.match(studio, /var statusPath = "\/api\/code\/mcp\/status\?task_id="/);
   assert.doesNotMatch(studio, /new EventSource/);
   assert.match(worker, /path === "\/api\/code\/runner\/events"/);
   assert.match(worker, /request\.headers\.get\("Last-Event-ID"\)/);
@@ -48,15 +70,98 @@ test("terminal keeps a closed stream sentinel after a done event to prevent poll
   assert.doesNotMatch(done[1], /runnerEventController = null/);
 });
 
-test("Runner log uploader uses GitHub OIDC and the target job grants only id-token permission", () => {
-  assert.match(workflow, /id-token:\s*write/);
-  assert.match(workflow, /python3 scripts\/runner-log-stream\.py/);
-  assert.match(workflow, /GATEWAY_RUNNER_LOG_URL:/);
-  assert.match(streamScript, /ACTIONS_ID_TOKEN_REQUEST_URL/);
-  assert.match(streamScript, /openmanus-runner-log-v1/);
-  assert.match(worker, /claims\.workflow_ref !== repo \+ "\/\.github\/workflows\/" \+ workflow \+ "@refs\/heads\/main"/);
-  assert.match(worker, /claims\.run_id/);
-  assert.match(worker, /claims\.run_attempt/);
-  assert.match(worker, /body\.source_attempt/);
-  assert.match(worker, /claims\.sha/);
+test("Runner log OIDC is restricted to the task-bound validation job", () => {
+  assert.ok(workflow.includes("id-token: write"));
+  assert.ok(streamScript.includes("ACTIONS_ID_TOKEN_REQUEST_URL"));
+  assert.ok(streamScript.includes("openmanus-runner-log-v1"));
+  assert.ok(targetWorkflow.includes("task_id:"));
+  assert.ok(targetWorkflow.includes("RUNNER_LOG_WORKFLOW: test-project.yml"));
+  assert.ok(targetWorkflow.includes("TASK_ID: ${{ inputs.task_id }}"));
+
+  const logJobStart = targetWorkflow.lastIndexOf("  runner-log-stream:");
+  assert.ok(logJobStart > 0, "task-bound OIDC Runner job must exist");
+  const logJob = targetWorkflow.slice(logJobStart);
+  assert.ok(logJob.includes("github.event_name == 'workflow_dispatch' && inputs.task_id != ''"));
+  assert.ok(logJob.includes("id-token: write"));
+  assert.ok(logJob.includes('STREAM_LOGS: "true"'));
+  assert.ok(logJob.includes("RUNNER_LOG_SOURCE_JOB: runner-log-stream"));
+  assert.ok(logJob.includes("bash scripts/run-test-project-validation.sh"));
+  assert.ok(logJob.includes("Upload sanitized task-bound Runner output artifact"));
+
+  const fastStart = targetWorkflow.indexOf("  fast-validation:");
+  const fastEnd = targetWorkflow.indexOf("  target-job-negative-merge-branch:", fastStart);
+  assert.ok(fastStart > 0 && fastEnd > fastStart, "fast-validation job boundary exists");
+  assert.equal(targetWorkflow.slice(fastStart, fastEnd).includes("id-token: write"), false,
+    "untrusted PR validation must not receive an OIDC token");
+  assert.ok(targetWorkflow.includes("Run planned L1/L2 tests without task-bound streaming"));
+  assert.ok(targetWorkflow.includes("l1_files: ${{ steps.plan.outputs.l1_files }}"));
+
+  assert.ok(worker.includes("claims.workflow_ref !== repo"));
+  assert.ok(worker.includes("index.target_ref"));
+  assert.ok(worker.includes("codeTaskId(body.task_id)"));
+  assert.ok(worker.includes("index.task_id !== taskId"));
+  assert.ok(worker.includes("claims.run_id"));
+  assert.ok(worker.includes("claims.run_attempt"));
+  assert.ok(worker.includes("body.source_attempt"));
+  assert.ok(worker.includes("claims.sha"));
+});
+test("full-screen Stop control calls the authenticated task-scoped cancellation endpoint", () => {
+  assert.match(studio, /api\("\/api\/code\/mcp\/cancel"/);
+  assert.match(studio, /runner-terminal-stop/);
+  assert.match(worker, /path === "\/api\/code\/mcp\/cancel"/);
+  const start = worker.indexOf('if (path === "/api/code/mcp/cancel" && request.method === "POST")');
+  const end = worker.indexOf("// ---- v105", start);
+  assert.ok(start >= 0 && end > start);
+  const route = worker.slice(start, end);
+  for (const token of ["codeOwnerGuard", "code:mcp-task:", "codeTaskLoad", "codeRepoReadAccess", "runner.target_run_id", "codeGhApi", "/cancel", "status: \"cancelling\""]) {
+    assert.ok(route.includes(token), "cancel route must enforce " + token);
+  }
+});
+
+test("chat dispatch receipt labels cancelling distinctly from running", () => {
+  assert.match(index, /receipt\.status === "cancelling" \? "cancelling · 正在请求停止"/);
+});
+
+test("dispatch status polling continues while the Target Run is cancelling", () => {
+  const start = studio.indexOf("function refreshMcpStatus()");
+  const end = studio.indexOf("function openRunnerTerminalPage", start);
+  assert.ok(start >= 0 && end > start, "task status polling function exists");
+  const poll = studio.slice(start, end);
+  assert.match(poll, /\["queued", "running", "in_progress", "cancelling"\]\.includes/);
+});
+
+test("task-bound validation streams real Runner output while tests execute and redacts secrets", () => {
+  const logJobStart = targetWorkflow.lastIndexOf("  runner-log-stream:");
+  const logJob = targetWorkflow.slice(logJobStart);
+  assert.ok(logJobStart > 0);
+  assert.ok(validationScript.includes('python3 scripts/runner-log-stream.py --file "$TEST_LOG" --done-file "$DONE_FILE"'));
+  assert.ok(validationScript.includes("spawn(process.execPath, ['--test'"));
+  assert.ok(validationScript.includes('tee -a "$TEST_LOG"'));
+  assert.ok(validationScript.includes('node scripts/secret-canary-scan.mjs --paths "$TEST_LOG"'));
+  assert.ok(validationScript.includes('touch "$DONE_FILE"'));
+  assert.ok(validationScript.includes('wait "$STREAM_PID"'));
+  assert.equal(validationScript.includes("sleep 0.05"), false);
+  assert.ok(streamScript.includes("def secret_values()"));
+  assert.ok(streamScript.includes("def redact_line(line, secrets)"));
+  assert.ok(streamScript.includes("line = redact_line(raw_line, secrets"));
+  assert.ok(streamScript.includes("ACTIONS_ID_TOKEN_REQUEST_TOKEN"));
+  assert.ok(logJob.includes("RUNNER_LOG_SOURCE_JOB: runner-log-stream"));
+  assert.ok(logJob.includes("GATEWAY_RUNNER_LOG_URL:"));
+  assert.equal(logJob.includes("Download sanitized fast-validation Runner output"), false);
+});
+
+test("live validation shell syntax and credential redaction are executable", () => {
+  const shell = spawnSync("bash", ["-n", path.join(__dirname, "../scripts/run-test-project-validation.sh")], { encoding: "utf8" });
+  assert.equal(shell.status, 0, shell.stderr || shell.stdout);
+
+  const probe = spawnSync("python3", ["-c", [
+    "import os, runpy, sys",
+    "os.environ['SECRET_CANARY'] = 'canary-secret-value-123456'",
+    "os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN'] = 'oidc-request-token-value-123456'",
+    "ns = runpy.run_path(sys.argv[1], run_name='runner_log_stream_test')",
+    "values = ns['secret_values']()",
+    "print(ns['redact_line']('prefix ' + os.environ['SECRET_CANARY'] + ' ' + os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN'] + ' suffix', values))"
+  ].join("; "), path.join(__dirname, "../scripts/runner-log-stream.py")], { encoding: "utf8" });
+  assert.equal(probe.status, 0, probe.stderr);
+  assert.equal(probe.stdout.trim(), "prefix [REDACTED] [REDACTED] suffix");
 });

@@ -96,6 +96,16 @@ test("Runner log ingestion binds the supplied attempt to the signed OIDC run_att
   const route = worker.slice(start, end);
   assert.match(route, /claims\.run_attempt/);
   assert.match(route, /body\.source_attempt/);
+  assert.match(route, /String\(claims\.run_attempt \|\| ""\) !== String\(body\.source_attempt \|\| "1"\)/);
+  assert.match(route, /codeTaskId\(body\.task_id\)/);
+  assert.match(route, /body\.task_id !== taskId/, "OIDC task_id must be canonical, not merely normalize to an existing task");
+  assert.match(route, /index\.task_id !== taskId/);
+  assert.match(route, /index\.target_request_id !== targetRequestId/);
+  assert.match(route, /index\.target_workflow !== workflow/);
+  assert.match(route, /index\.target_ref/);
+  assert.match(route, /claims\.ref !== expectedRef/);
+  assert.match(route, /claims\.workflow_ref !== repo \+ "\/\.github\/workflows\/" \+ workflow \+ "@" \+ expectedRef/);
+  assert.match(route, /claims\.repository !== repo/);
 });
 
 test("Runner log uploader has valid Python syntax and does not depend on a long-lived PAT", () => {
@@ -106,5 +116,8 @@ test("Runner log uploader has valid Python syntax and does not depend on a long-
   assert.match(source, /ACTIONS_ID_TOKEN_REQUEST_TOKEN/);
   assert.match(source, /GITHUB_RUN_ATTEMPT/);
   assert.match(source, /source_attempt/);
-  assert.doesNotMatch(source, /GH_PAT|GITHUB_TOKEN/);
+  assert.match(source, /TASK_ID/);
+  assert.match(source, /"task_id": task_id/);
+  assert.match(source, /GITHUB_TOKEN/, "ephemeral token values are redacted if printed");
+  assert.doesNotMatch(source, /GH_PAT/, "uploader must not use a long-lived PAT");
 });

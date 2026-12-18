@@ -41,28 +41,31 @@ test('mobile code mode keeps the editor and result pane mounted together', () =>
     'short viewports must not reserve a permanent bottom row for run logs');
   assert.match(html, /#wb-bar\{height:46px!important;min-height:46px!important;max-height:46px!important/,
     'short mobile toolbar must have a bounded row so it cannot consume the editor');
-  assert.match(html, /#wb-term\{display:none!important\}/,
-    'run logs must not render as a permanent workbench pane');
-  assert.match(html, /<dialog id="wb-logs-dialog" aria-labelledby="wb-runlogs-title">[\s\S]*<div id="wb-term"/,
-    'the existing run-log DOM must live inside an accessible modal dialog');
-  assert.match(html, /#wb-logs-dialog #wb-term\{display:flex!important/,
-    'the run-log content must become visible inside the dialog');
-  assert.match(html, /logsDialog\.showModal\(\)/,
-    'the dedicated run-log button must open the dialog');
+  assert.doesNotMatch(html, /id="wb-term"/,
+    'legacy inline run-log pane is removed rather than kept as a permanent workbench area');
+  assert.match(html, /id="wb-legacy-runlog-storage" hidden/,
+    'legacy Pages/Worker log data remains hidden and is not an on-screen panel');
+  assert.doesNotMatch(html, /id="wb-logs-dialog"|id="wb-open-logs"/,
+    'the legacy log dialog and button are removed');
+  assert.match(html, /id="runner-terminal-page"/,
+    'Runner output is displayed only in the dedicated full-screen terminal');
 });
 
-test('run logs are opened on demand without switching the selected workbench page', () => {
-  assert.match(html, /id="wb-open-logs"[^>]*>运行日志<\/button>/);
-  assert.match(html, /g\("wb-open-logs"\)\.addEventListener\("click", \(\) => \{[\s\S]*?loadRunHistory\(\);[\s\S]*?\}\);/);
-  assert.match(html, /g\("wb-logs-close"\)\.addEventListener\("click"/);
-  assert.match(html, /logsDialog\.addEventListener\("click", event => \{ if \(event\.target === logsDialog\) logsDialog\.close\(\); \}\)/);
-  assert.match(html, /logsDialog\.addEventListener\("close", \(\) => g\("wb-open-logs"\)\.setAttribute\("aria-expanded", "false"\)\)/);
-  assert.doesNotMatch(html, /g\("wb-open-logs"\)\.addEventListener\("click", \(\) => \{ showTab\("run"\)/);
+test('Runner logs are opened only in the full-screen task terminal', () => {
+  assert.doesNotMatch(html, /id="wb-open-logs"|id="wb-logs-dialog"|id="wb-logs-close"/);
+  assert.match(html, /id="runner-terminal-page"[^>]*role="dialog"/);
+  assert.match(html, /id="runner-terminal-toolbar"/);
+  assert.match(html, /id="runner-terminal-task-id"/);
+  assert.match(html, /id="runner-terminal-run-id"/);
+  assert.match(html, /id="runner-terminal-branch"/);
+  assert.match(html, /id="runner-terminal-stop"/);
+  assert.match(html, /id="wb-terminal-output"/);
+  assert.match(html, /id="wb-terminal-open"/);
+  assert.doesNotMatch(html, /id="composer-terminal-open"/);
   for (const id of ['wb-history', 'wb-run-detail-content', 'wb-front-log', 'wb-back-log', 'wb-pages-run-link', 'wb-worker-run-link']) {
-    assert.ok(html.includes('id="' + id + '"'), 'existing run-log feature must remain: ' + id);
+    assert.ok(html.includes('id="' + id + '"'), 'legacy Pages/Worker data remains available only as hidden storage: ' + id);
   }
 });
-
 test('Build Studio reuses the authenticated chat and existing Workbench Worker contracts', () => {
   for (const route of ['/api/code/projects', '/api/code/file', '/api/code/tree', '/api/code/branch/save-file', '/api/code/branch/preview']) {
     assert.ok(html.includes(route), 'frontend must continue using ' + route);

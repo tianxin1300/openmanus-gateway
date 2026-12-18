@@ -183,10 +183,20 @@ test('test-project gates artifact upload and generated PR content on the local c
   const prCheck = source.indexOf('prTitle.includes(canary) || prBody.includes(canary)');
   const prCreate = source.indexOf('github.rest.pulls.create', prCheck);
   assert.ok(prCheck >= 0 && prCreate > prCheck, 'generated PR title/body must be scanned before API publication');
-  const testCapture = source.indexOf("TEST_OUTPUT=/tmp/l1-unit-tests.log");
-  const testScan = source.indexOf('node scripts/secret-canary-scan.mjs --paths "$TEST_OUTPUT"', testCapture);
-  const testPrint = source.indexOf('cat "$TEST_OUTPUT"', testScan);
-  assert.ok(testCapture >= 0 && testScan > testCapture && testPrint > testScan, 'test stdout/stderr must be scanned before printing');
+  const validationScript = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'run-test-project-validation.sh'), 'utf8');
+  const streamScript = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'runner-log-stream.py'), 'utf8');
+  const testScan = validationScript.indexOf('node scripts/secret-canary-scan.mjs --paths "$TEST_LOG"');
+  const testPrint = validationScript.indexOf('cat "$TEST_LOG"', testScan);
+  const testArtifact = validationScript.indexOf('cp "$TEST_LOG" .ci-evidence/runner-log/validation.log', testScan);
+  assert.ok(testScan >= 0 && testPrint > testScan && testArtifact > testScan,
+    'test stdout/stderr must be secret-scanned before printing or artifact publication');
+  assert.ok(validationScript.includes('tee -a "$TEST_LOG" >/dev/null'));
+  assert.ok(validationScript.includes('if [[ "$SCAN_STATUS" -eq 0 ]]; then\n  cat "$TEST_LOG"'));
+  assert.ok(validationScript.includes('python3 scripts/runner-log-stream.py --file "$TEST_LOG" --done-file "$DONE_FILE"'));
+  const redactAt = streamScript.indexOf('line = redact_line(raw_line, secrets');
+  const payloadAt = streamScript.indexOf('payload = {', redactAt);
+  assert.ok(redactAt >= 0 && payloadAt > redactAt,
+    'OIDC uploader must redact each real Runner line before creating the Gateway request payload');
 });
 
 
