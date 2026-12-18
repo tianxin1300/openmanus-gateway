@@ -1169,7 +1169,8 @@ for (const relativeFile of ['frontend/studio.js']) {
     const window = {};
     let mounts = 0;
     const context = vm.createContext({
-      state, window, box: null, check() {}, hide() {},
+      state, window, box: null, check() {}, hide() {}, requestedTaskId: '',
+      mountRunnerTerminalPage() {}, bindRunnerTerminalControls() {},
       document: { readyState: 'complete' },
       PROJECTS: [],
       loadProjects() { return Promise.resolve(); },
@@ -1191,7 +1192,8 @@ for (const relativeFile of ['frontend/studio.js']) {
     const tail = extract(source, 'function init()', '})();');
     const window = {};
     const context = vm.createContext({
-      state: { on: false, project: '聚合体' }, window, box: null, check() {}, hide() {},
+      state: { on: false, project: '聚合体' }, window, box: null, check() {}, hide() {}, requestedTaskId: '',
+      mountRunnerTerminalPage() {}, bindRunnerTerminalControls() {},
       document: { readyState: 'complete' },
       loadProjects() { return Promise.resolve(); },
       setTimeout() {},
