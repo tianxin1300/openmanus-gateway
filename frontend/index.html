@@ -2227,7 +2227,7 @@ async function send() {
   if (!getChat()) newChat();
   const c = getChat();
   if (!pending.length && window.omTryRemind && window.omTryRemind(text)) return;   // v83：“明天9点提醒我…”直接记成定时任务
-  const resolvedMode = resolveChatMode(text, c.commandMode === true);
+  const resolvedMode = resolveChatMode(text, c.commandMode === true, codeModeOn());
   c.commandMode = resolvedMode.commandMode;
   const commandMode = resolvedMode.commandMode;
   const codeMode = resolvedMode.codeMode;
@@ -2319,7 +2319,7 @@ async function resendEdited(um, t) {
   um.ctx = (t || "请分析我上传的内容。") + rest;
   um.edited = true;
   const priorUser = c.msgs.slice(0, idx).reverse().find(m => m && m.role === "user");
-  const editedMode = resolveChatMode(t, !!(priorUser && priorUser.command_mode === true));
+  const editedMode = resolveChatMode(t, !!(priorUser && priorUser.command_mode === true), codeModeOn());
   c.commandMode = editedMode.commandMode;
   delete um.command_mode; delete um.code_mode; delete um.mode;
   if (editedMode.commandMode) um.command_mode = true;
@@ -2569,8 +2569,9 @@ async function readSSE(r, onDelta, extra = {}, onTaskEvent = () => {}) {
 }
 async function requestReply(c, am) {
   const taskMessage = c.msgs[c.msgs.indexOf(am) - 1] || {};
-  const commandMode = taskMessage.command_mode === true && taskMessage.code_mode !== true;
-  const taskMode = commandMode ? "agent" : taskMessage.code_mode === true ? "code" : taskMessage.mode === "route" ? "writing" : "chat";
+  const codeMode = taskMessage.code_mode === true || codeModeOn();
+  const commandMode = taskMessage.command_mode === true && !codeMode;
+  const taskMode = commandMode ? "agent" : codeMode ? "code" : taskMessage.mode === "route" ? "writing" : "chat";
   const targetMatch = commandMode ? null : String(taskMessage.text || "").match(/(?:不少于|至少|目标|约|大约|写到|写一篇|写出|完成)?\s*(\d{3,5})\s*(?:个)?\s*(?:字|汉字|字符)/);
   const targetChars = targetMatch ? Number(targetMatch[1]) : 0;
   am.taskStatus = {state:"running",summary:commandMode ? "正在交给 Agent 工具执行…" : "任务已提交，等待服务器状态…",events:[],expanded:false,warning:false,chars:0,provider:commandMode ? "AgentOS" : "",model:commandMode ? "Tool Hub" : ""};
@@ -2669,7 +2670,7 @@ async function requestReply(c, am) {
   }
   const post = stream => authFetch(GATEWAY + "/v1/chat/completions", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(Object.assign({model: modelField(), messages, message: taskMessage.text || "", project_id: projKey(c), code_project: String(projKey(c) || "").split("/").length === 2 && String(projKey(c) || "").split("/").every(part => /^[A-Za-z0-9_.-]+$/.test(part)) ? projKey(c) : "", location_context: requestLocation, task_id: chatTaskId, parent_task_id: taskMessage.parent_task_id || "", execution_mode: execMode, task_mode: taskMode, code_mode: taskMessage.code_mode === true}, stream ? {stream: true} : {}, providerField())),
+    body: JSON.stringify(Object.assign({model: modelField(), messages, message: taskMessage.text || "", project_id: projKey(c), code_project: codeMode && window.omStudio && window.omStudio.state && window.omStudio.state.project ? String(window.omStudio.state.project) : (String(projKey(c) || "").split("/").length === 2 && String(projKey(c) || "").split("/").every(part => /^[A-Za-z0-9_.-]+$/.test(part)) ? projKey(c) : ""), location_context: requestLocation, task_id: chatTaskId, parent_task_id: taskMessage.parent_task_id || "", execution_mode: execMode, task_mode: taskMode, code_mode: codeMode}, stream ? {stream: true} : {}, providerField())),
     signal: ctrl.signal
   });
   let reply = "", extra = {}, commandPayload = null;
@@ -4587,13 +4588,13 @@ const isExplicitWritingRequest = t => {
   return /(?:写|撰写|创作|起草|编写|续写|扩写|整理成文|输出成文)[^。！？\n]{0,80}(?:长文|文章|论文|报告|文档|说明书|计划书|章节|正文|方案|博客|白皮书|专栏)/i.test(value);
 };
 const hardClassify = t => isExplicitWritingRequest(t);
-const resolveChatMode = (text, currentCommandMode = false) => {
+const resolveChatMode = (text, currentCommandMode = false, explicitCodeMode = false) => {
   const value = String(text || "");
   let commandMode = currentCommandMode === true;
   if (isCommandModeExit(value)) commandMode = false;
   else if (isToolCommandIntent(value)) commandMode = true;
   else if (isExplicitWritingRequest(value)) commandMode = false;
-  const codeMode = isCodeModificationRequest(value);
+  const codeMode = explicitCodeMode === true || isCodeModificationRequest(value);
   const writingMode = !commandMode && !codeMode && isExplicitWritingRequest(value);
   return { commandMode, codeMode, writingMode, taskMode: codeMode ? "code" : commandMode ? "agent" : writingMode ? "writing" : "chat" };
 };
