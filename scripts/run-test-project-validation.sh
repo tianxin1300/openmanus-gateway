@@ -27,15 +27,15 @@ run_tests() {
 
   test_files="$(node -e 'const a=JSON.parse(process.argv[1]||"[]"); if(!Array.isArray(a)) process.exit(2); process.stdout.write(JSON.stringify(a));' "$files_json" 2>/dev/null)"
   if [[ "$label" == "L1 unit tests" && "$test_files" == "[]" ]]; then
-    printf 'ENVIRONMENT_BLOCKED: L1 planner returned no tests; refusing an empty green run.\n' | tee -a "$TEST_LOG"
+    printf 'ENVIRONMENT_BLOCKED: L1 planner returned no tests; refusing an empty green run.\n' | tee -a "$TEST_LOG" >/dev/null
     return 78
   fi
   if [[ "$test_files" == "[]" ]]; then
     return 0
   fi
 
-  printf '\n=== %s ===\n' "$label" | tee -a "$TEST_LOG"
-  TEST_FILES="$test_files" node - <<'NODE' 2>&1 | tee -a "$TEST_LOG"
+  printf '\n=== %s ===\n' "$label" | tee -a "$TEST_LOG" >/dev/null
+  TEST_FILES="$test_files" node - <<'NODE' 2>&1 | tee -a "$TEST_LOG" >/dev/null
 const { spawn } = require('node:child_process');
 const files = JSON.parse(process.env.TEST_FILES || '[]');
 if (!files.length) {
@@ -61,7 +61,7 @@ if [[ "$L2_FILES" != "[]" ]]; then
   run_tests "L2 affected module integration tests" "$L2_FILES"
   L2_STATUS=$?
 else
-  printf '\nL2_NOT_REQUIRED: no affected module integration scope was identified.\n' | tee -a "$TEST_LOG"
+  printf '\nL2_NOT_REQUIRED: no affected module integration scope was identified.\n' | tee -a "$TEST_LOG" >/dev/null
 fi
 
 SCAN_STATUS=0
@@ -79,6 +79,7 @@ if [[ "$STREAM_LOGS" == "true" ]]; then
 fi
 
 if [[ "$SCAN_STATUS" -eq 0 ]]; then
+  cat "$TEST_LOG"
   mkdir -p .ci-evidence/runner-log
   cp "$TEST_LOG" .ci-evidence/runner-log/validation.log
 fi
