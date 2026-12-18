@@ -13519,13 +13519,19 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   console.info("mcp_gateway_request", { tool: name, repo: scope, request_id: requestId, task_id: taskId, argument_summary: argumentSummary });
   console.info("mcp_installation_token_ready", { request_id: requestId, task_id: taskId, installation_id: String(access.installation_id || ""), token_ready: !!access.token });
   const savedMcpRequest = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
+  const withoutCallerRequestId = value => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    const copy = { ...value };
+    delete copy.request_id;
+    return copy;
+  };
   const reconcileSaved = options.reconcile === true && !!savedMcpRequest &&
     savedMcpRequest.request_id === requestId && savedMcpRequest.task_id === taskId && savedMcpRequest.repo === scope &&
     ((name === "update_file" && savedMcpRequest.tool === "update_file" && savedMcpRequest.args &&
       JSON.stringify(savedMcpRequest.args) === JSON.stringify(args)) ||
      (name === "dispatch_workflow" && savedMcpRequest.tool === "dispatch_workflow" &&
       savedMcpRequest.target_workflow === args.target_workflow && savedMcpRequest.target_ref === args.target_ref &&
-      JSON.stringify(savedMcpRequest.target_inputs) === JSON.stringify(args.target_inputs)));
+      JSON.stringify(withoutCallerRequestId(savedMcpRequest.target_inputs)) === JSON.stringify(withoutCallerRequestId(args.target_inputs))));
   if (options.reconcile === true && !reconcileSaved) return { ok: false, status: 403, msg: "MCP 回查 request_id 与任务中持久化的原始请求不匹配；拒绝重新派发。" };
   if (workbenchInputs && ["create_branch", "delete_branch", "create_pr", "merge_pr"].includes(workbenchOperation)) {
     const targetBranch = String(workbenchInputs.branch || "");
