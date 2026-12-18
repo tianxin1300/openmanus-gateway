@@ -100,7 +100,7 @@ test("Runner log OIDC is restricted to the task-bound validation job", () => {
   assert.ok(worker.includes("index.target_ref"));
   assert.ok(worker.includes("codeTaskId(body.task_id)"));
   assert.ok(worker.includes("index.task_id !== taskId"));
-  assert.ok(worker.includes("claims.run_id"));
+  assert.ok(worker.includes("run_id: runId"));
   assert.ok(worker.includes('run_attempt: String(body.source_attempt || "1")'));
   assert.ok(worker.includes("body.source_attempt"));
   assert.ok(worker.includes("sha,"));
