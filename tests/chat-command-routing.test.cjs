@@ -128,6 +128,7 @@ test('CHAT-MODEL-003: Agent tool failure reports the actual provider HTTP/timeou
   assert.match(worker, /failures\.push\(String\(event\.provider \|\| name\).*event\.error_code/);
   assert.match(worker, /why = failures\.length \? failures\.slice\(-2\)\.join\("；"\)/);
   assert.match(worker, /modelFail = "模型没接上（" \+ \(info\.tried \|\| \[\]\)\.join/);
+  assert.match(worker, /if \(!raw && !commandMode && !cx\.steps\.length/);
 });
 test('CHAT-MODEL-004: Gemini 413 shrinks request and timeout retries once', async () => {
   const helperStart = worker.indexOf('function compactModelMessages(messages) {');
