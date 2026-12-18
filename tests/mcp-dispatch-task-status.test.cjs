@@ -35,6 +35,7 @@ test("DISPATCH-CLOSURE-02: each tracked dispatch writes one owner/task/request/w
   assert.doesNotMatch(block, /workbench-github-write\.yml/);
   assert.match(worker, /saved\.tool === "update_file"/);
   assert.match(worker, /saved\.target_workflow === "workbench-github-write\.yml"/);
+  assert.match(worker, /const targetRequestId = runnerTracked\s*\?\s*String\(runInfo\.target_request_id \|\| runInfo\.request_id \|\| requestId \|\| ""\)/);
   assert.match(block, /code:mcp-runner:/);
   assert.match(block, /code:mcp-task:/);
   assert.match(block, /code:mcp-task-repo:/);
@@ -140,4 +141,16 @@ test("DISPATCH-CLOSURE-09: stop endpoint cancels only the authenticated task-bou
   assert.match(route, /runner\.target_run_id/);
   assert.match(route, /codeGhApi/);
   assert.match(route, /status: "cancelling"/);
+});
+
+test("test-project status monitoring always reaches a terminal conclusion", () => {
+  const start = worker.indexOf("export class CodeRunnerDO");
+  const end = worker.indexOf("export default WORKER_DEFAULT", start);
+  assert.ok(start >= 0 && end > start, "Runner Durable Object must exist");
+  const runner = worker.slice(start, end);
+  assert.match(runner, /async failTestProjectMonitor\(record, reason\)/);
+  assert.match(runner, /record\.watch_attempts < 120/);
+  assert.match(runner, /record\.conclusion = "target_run_monitor_timeout"/);
+  assert.match(runner, /record\.evidence_error = "target_run_not_terminal_after_120_polls"/);
+  assert.match(runner, /record\.watch_attempts >= 40/);
 });
