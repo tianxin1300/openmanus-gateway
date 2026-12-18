@@ -252,6 +252,21 @@ async function findRun(token, repo, workflow, requestId, branch = "main") {
   if (!result.response.ok) throw new Error("workflow_run_lookup_failed_http_" + result.response.status);
   return (result.data?.workflow_runs || []).find(run => String(run.display_title || "").includes(requestId)) || null;
 }
+async function assertTargetRefExists(token, repo, targetRef) {
+  const ref = String(targetRef || "");
+  if (/^[0-9a-f]{40}$/i.test(ref)) return;
+  const suffix = ref.split("/").map(encodeURIComponent).join("/");
+  const [branch, tag] = await Promise.all([
+    gh("/repos/" + repo + "/git/ref/heads/" + suffix, token),
+    gh("/repos/" + repo + "/git/ref/tags/" + suffix, token)
+  ]);
+  if (branch.response.ok || tag.response.ok) return;
+  if (branch.response.status === 404 && tag.response.status === 404) {
+    throw new Error("target_ref_not_found:" + ref);
+  }
+  const status = branch.response.status !== 404 ? branch.response.status : tag.response.status;
+  throw new Error("target_ref_lookup_failed_http_" + status);
+}
 async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetInputs) {
   if (!/^[A-Za-z0-9._-]+\.ya?ml$/i.test(targetWorkflow) || !validRef(targetRef) ||
       !targetInputs || typeof targetInputs !== "object" || Array.isArray(targetInputs)) {
@@ -259,6 +274,7 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
   }
   const repo = context.repo;
   await assertDispatchContracts(context.installation_token, repo, targetWorkflow);
+  await assertTargetRefExists(context.installation_token, repo, targetRef);
   if (targetWorkflow === "workbench-github-write.yml" && repo !== REPO) throw new Error("workbench_write_is_fixed_to_gateway_repository");
   const inputs = { ...targetInputs };
   if (targetWorkflow !== "workbench-github-write.yml") {
@@ -372,8 +388,8 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
   let status = targetRun?.status || "running";
   let conclusion = targetRun?.conclusion || null;
   if (!targetRun && relayRun?.status === "completed" && relayRun.conclusion && relayRun.conclusion !== "success") {
-    status = "completed";
-    conclusion = relayRun.conclusion;
+    throw new Error("relay_protocol_rejected: Relay Run " + String(relayRun.id || "unknown") +
+      " concluded " + String(relayRun.conclusion) + " before target workflow " + targetWorkflow + " was created");
   }
   if (targetWorkflow !== "workbench-github-write.yml") {
     if (targetRun) {

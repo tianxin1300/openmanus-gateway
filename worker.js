@@ -11623,17 +11623,36 @@ function fsSourceBlock(cx) {      // 读文件 / 读邮箱的来源信息：来�
     + "【文档结构】建文档 / 建知识库页面只有三个字段：[库名、标题、正文]。正文有没有、写没写完由你自己判断：一两句话的便条也是正文，照建；只有标题、没有正文，就回“正文是空的，我没法建”，不要调工具。\n"
 }
 
+function fsTMcpContextFailure(cx, name) {
+  const tool = String(name || "unknown").slice(0, 80);
+  const base = { ok: false, status: 403, tool, request_id: "", task_id: String(cx && cx.task_id || "") };
+  if (!cx || cx.channel !== "web_chat") {
+    return { ...base, code: "MCP_ENTRYPOINT_NOT_ALLOWED", text: "入口不允许：MCP 工具只接受已登录的网页聊天入口；当前请求未发送到 MCP。" };
+  }
+  if (!cx.memoryUser) {
+    return { ...base, code: "MCP_AUTHENTICATED_IDENTITY_MISSING", text: "身份缺失：当前网页聊天会话未解析出有效的登录用户身份；请求在 Gateway 身份门禁处被拒绝。" };
+  }
+  if (!cx.repo) {
+    return { ...base, code: "MCP_REPOSITORY_SCOPE_MISSING", text: "仓库作用域缺失：当前聊天请求没有有效的仓库选择；未推断默认仓库，也未发送 MCP 请求。" };
+  }
+  if (!cx.task_id) {
+    return { ...base, code: "MCP_TASK_ID_MISSING", text: "任务身份缺失：当前请求没有 Gateway 持久化 task_id；MCP 请求已拒绝。" };
+  }
+  return null;
+}
 async function fsTMcpCall(cx, name, args) {
-  if (!cx || cx.channel !== "web_chat" || !cx.memoryUser || !cx.repo || !cx.task_id) {
+  const contextFailure = fsTMcpContextFailure(cx, name);
+  if (contextFailure) {
     console.warn("[mcp_context_rejected]", {
       task_id: String(cx && cx.task_id || "").slice(0, 160),
       entrypoint: String(cx && cx.channel || ""),
       has_authenticated_user: !!(cx && cx.memoryUser),
       has_task_id: !!(cx && cx.task_id),
       has_repo: !!(cx && cx.repo),
-      tool: String(name || "")
+      tool: String(name || ""),
+      reason: contextFailure.code
     });
-    return { ok: false, text: "MCP 工具仅在已登录的网页聊天任务中开放；当前登录身份、仓库或 task_id 不可用。" };
+    return contextFailure;
   }
   const repo = String(cx.repo).trim().toLowerCase();
   console.info("[mcp_context_resolved]", {
@@ -11649,7 +11668,7 @@ async function fsTMcpCall(cx, name, args) {
       result.code || ("HTTP_" + String(result.status || 502)), requestId,
       result.task_id || cx.task_id, result.error_summary || result.msg);
     return {
-      ok: false, text: failure.msg, status: failure.status, code: failure.code,
+      ok: false, text: codeMcpUserFacingFailure(failure), status: failure.status, code: failure.code,
       tool: failure.tool, request_id: failure.request_id, task_id: failure.task_id,
       error_summary: failure.error_summary
     };
@@ -13562,6 +13581,22 @@ function codeMcpFailureResult(name, status, code, requestId, taskId, summary) {
     msg: "MCP 工具执行失败 · 工具名：" + tool + " · 错误码：" + errorCode +
       " · request_id：" + request + " · task_id：" + task + " · 服务端错误摘要：" + safeSummary
   };
+}
+function codeMcpUserFacingFailure(failure) {
+  const summary = String(failure && failure.error_summary || "");
+  if (summary.startsWith("target_ref_not_found:")) {
+    const ref = summary.slice("target_ref_not_found:".length).trim().slice(0, 180);
+    return "目标分支不存在：" + (ref || "指定 ref") + "。GitHub 未找到该分支；目标 workflow 未触发。";
+  }
+  if (summary.startsWith("relay_protocol_rejected:")) {
+    const detail = summary.slice("relay_protocol_rejected:".length).trim().slice(0, 180);
+    return "Relay 协议拒绝：请求已到达受控 Relay，但 Relay 未能通过协议/权限/参数校验，目标 workflow 未创建。" +
+      (detail ? " Relay 证据：" + detail : "");
+  }
+  if (failure && failure.code === "MCP_AUTHENTICATED_IDENTITY_MISSING") {
+    return "身份缺失：网页聊天会话没有提供有效的已登录用户身份；请求在 Gateway 身份门禁处被拒绝。";
+  }
+  return failure && failure.msg || "MCP 工具执行失败，未返回可用的错误详情。";
 }
 
 async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {}) {
