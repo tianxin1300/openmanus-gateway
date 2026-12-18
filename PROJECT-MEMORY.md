@@ -855,11 +855,14 @@ Status: implementation and PR validation complete; production acceptance remains
 ### Branch / PR results ledger
 | Item | Result |
 |---|---|
-| PR #2070 | Open; 8 commits ahead of main, no commits behind; 9 changed files; no merge or deployment |
+| PR #2070 | Open; 9 commits ahead of main, no commits behind; 12 changed files including three documentation updates; no merge or deployment |
 | PR #2008 | Separate read-only branch-protection feature; zero overlapping files with #2070; remains open and untouched; 2 unique commits, 1 commit behind main |
 | PR #2011 | Squash-merged as `b2395abec269d0782d51b7e3a73683538c89a9cb` |
 | `ci/dispatch-task-terminal-closure-20261218` | Was PR #2011's head branch and was deleted after merge; restore it from merge SHA `b2395abec269d0782d51b7e3a73683538c89a9cb` before the real task dispatch |
 | `fix/dispatch-task-terminal-closure-20261218` | 0 commits ahead / 1 behind main, no unique diff; not deleted pending explicit cleanup authorization |
+
+
+Documentation-only follow-up: `PROJECT-MEMORY.md`, the P0 execution-context matrix, and `ACCEPTANCE.md` now record the evidence and remaining gates. Runtime code remains at tested code SHA `107420c6417bb5c3b54aee2d74ba35781d3fa71e`; the documentation follow-up contains no runtime code changes.
 
 ### Remaining acceptance gates
 1. Explicit authorization to squash-merge PR #2070 at the exact reviewed head, then verify Gateway and Pages production deployment against the merge SHA.
