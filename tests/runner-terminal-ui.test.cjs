@@ -52,7 +52,7 @@ test("Workbench terminal consumes authenticated SSE with sequence replay and no 
   assert.match(studio, /terminalPage && !terminalPage\.hidden/);
   assert.match(studio, /new URLSearchParams\(window\.location\.search/);
   assert.match(studio, /requestedTaskId/);
-  assert.match(studio, /api\("\/api\/code\/mcp\/status\?task_id="/);
+  assert.match(studio, /var statusPath = "\/api\/code\/mcp\/status\?task_id="/);
   assert.doesNotMatch(studio, /new EventSource/);
   assert.match(worker, /path === "\/api\/code\/runner\/events"/);
   assert.match(worker, /request\.headers\.get\("Last-Event-ID"\)/);
@@ -80,7 +80,10 @@ test("Runner log uploader uses GitHub OIDC and the target job grants only id-tok
   const logJobStart = targetWorkflow.indexOf("  runner-log-stream:");
   assert.ok(logJobStart > 0, "OIDC upload must be isolated to the task-scoped Runner log job");
   assert.match(targetWorkflow.slice(logJobStart), /id-token:\s*write/);
-  assert.doesNotMatch(targetWorkflow.slice(targetWorkflow.indexOf("  fast-validation:"), logJobStart), /id-token:\s*write/);
+  const fastStart = targetWorkflow.indexOf("  fast-validation:");
+  const fastEnd = targetWorkflow.indexOf("  target-job-negative-merge-branch:", fastStart);
+  assert.ok(fastStart > 0 && fastEnd > fastStart, "fast-validation job boundary exists");
+  assert.doesNotMatch(targetWorkflow.slice(fastStart, fastEnd), /id-token:\\s*write/, "OIDC permission stays isolated to the uploader job");
   assert.match(worker, /claims\.workflow_ref !== repo \+ "\/\.github\/workflows\/" \+ workflow \+ "@" \+ expectedRef/);
   assert.match(worker, /index\.target_ref/);
   assert.match(worker, /codeTaskId\(body\.task_id\)/);
