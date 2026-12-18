@@ -71,7 +71,8 @@ function makeSubject(overrides = {}) {
   const tools = [
     { name: "dispatch_workflow", inputSchema: { type: "object", properties: { target_workflow: {}, target_ref: {}, target_inputs: {} }, required: ["target_workflow", "target_ref", "target_inputs"], additionalProperties: false } },
     { name: "get_file", inputSchema: { type: "object", properties: { repo: {}, path: {}, branch: {} }, required: ["repo", "path"], additionalProperties: false } },
-    { name: "update_file", inputSchema: { type: "object", properties: { repo: {}, path: {}, branch: {}, content: {}, message: {} }, required: ["repo", "path", "content"], additionalProperties: false } }
+    { name: "update_file", inputSchema: { type: "object", properties: { repo: {}, path: {}, branch: {}, content: {}, message: {} }, required: ["repo", "path", "content"], additionalProperties: false } },
+    { name: "future_approved_tool", inputSchema: { type: "object", properties: { value: {} }, required: ["value"], additionalProperties: false } }
   ];
   const subject = async (env, ...args) => sandbox.subject({
     ...env,
