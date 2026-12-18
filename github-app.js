@@ -579,7 +579,18 @@ async function dispatch(env, user, request) {
       target_ref: targetRef,
       target_inputs: { ref: targetRef, request_id: requestId }
     }, { confirmed: false });
-    if (!dispatched || !dispatched.ok) return json({ ok: false, msg: String(dispatched && (dispatched.msg || dispatched.text) || "MCP Relay dispatch 失败").slice(0, 300) }, dispatched && dispatched.status || 502);
+    if (!dispatched || !dispatched.ok) {
+      const status = dispatched && dispatched.status || 502;
+      return json({
+        ok: false,
+        code: dispatched && dispatched.code || ("HTTP_" + String(status)),
+        tool: dispatched && dispatched.tool || "dispatch_workflow",
+        task_id: dispatched && dispatched.task_id || "",
+        request_id: dispatched && dispatched.request_id || "",
+        error_summary: dispatched && dispatched.error_summary || String(dispatched && (dispatched.msg || dispatched.text) || "MCP Relay dispatch failed").slice(0, 240),
+        msg: String(dispatched && (dispatched.msg || dispatched.text) || "MCP Relay dispatch 失败").slice(0, 700)
+      }, status);
+    }
     let result = {};
     try { result = JSON.parse(String(dispatched.text || "{}")); } catch {}
     return json({

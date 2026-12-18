@@ -11555,8 +11555,18 @@ async function fsTMcpCall(cx, name, args) {
     return { ok: false, text: "MCP 工具仅在已登录的网页聊天/开发台任务中开放；当前入口或任务身份不可用。" };
   }
   const result = await codeMcpCall(cx.env, cx.memoryUser, cx.repo, cx.task_id, name, args, { confirmed: cx.pendUsed === true });
-  if (!result.ok) return { ok: false, text: result.msg || "MCP 调用失败", status: result.status, request_id: result.request_id };
-  return { ok: true, text: result.text || "MCP 已返回空结果", request_id: result.request_id, result: result.result };
+  if (!result.ok) {
+    const requestId = result.request_id || await codeMcpRequestId(cx.memoryUser, cx.task_id, name, args);
+    const failure = codeMcpFailureResult(name, result.status || 502,
+      result.code || ("HTTP_" + String(result.status || 502)), requestId,
+      result.task_id || cx.task_id, result.error_summary || result.msg);
+    return {
+      ok: false, text: failure.msg, status: failure.status, code: failure.code,
+      tool: failure.tool, request_id: failure.request_id, task_id: failure.task_id,
+      error_summary: failure.error_summary
+    };
+  }
+  return { ok: true, text: result.text || "MCP 已返回空结果", request_id: result.request_id, task_id: result.task_id || cx.task_id, result: result.result };
 }
 async function fsTDispatchWorkflow(cx, args) {
   const result = await fsTMcpCall(cx, "dispatch_workflow", args);
@@ -13395,6 +13405,35 @@ function codeMcpClaimReplay(claim, requestId, options = {}) {
   };
 }
 
+function codeMcpSafeErrorSummary(value) {
+  return String(value || "No upstream error detail returned")
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [redacted]")
+    .replace(/\b(?:github_pat_|gh[pousr]_)[A-Za-z0-9_]+/gi, "[redacted]")
+    .replace(/([?&](?:access_token|token|authorization)=)[^&\s]+/gi, "$1[redacted]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 240) || "No upstream error detail returned";
+}
+function codeMcpFailureResult(name, status, code, requestId, taskId, summary) {
+  const tool = String(name || "unknown").slice(0, 80);
+  const errorCode = String(code || "MCP_CALL_FAILED").slice(0, 80);
+  const safeSummary = codeMcpSafeErrorSummary(summary);
+  const request = String(requestId || "not-generated").slice(0, 160);
+  const task = String(taskId || "not-generated").slice(0, 160);
+  return {
+    ok: false,
+    status: Number(status) || 502,
+    code: errorCode,
+    tool,
+    request_id: requestId || "",
+    task_id: taskId || "",
+    error_summary: safeSummary,
+    msg: "MCP 工具执行失败 · 工具名：" + tool + " · 错误码：" + errorCode +
+      " · request_id：" + request + " · task_id：" + task + " · 服务端错误摘要：" + safeSummary
+  };
+}
+
 async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {}) {
   const principal = String(user || "").trim();
   const taskId = codeTaskId(taskIdValue);
@@ -13674,20 +13713,39 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       body: JSON.stringify({ jsonrpc: "2.0", id: requestId, method: "tools/call", params: { name, arguments: args } })
     });
   } catch {
+    const failure = codeMcpFailureResult(name, 502, "MCP_TRANSPORT_ERROR", requestId, taskId,
+      "独立 MCP 请求未能建立；没有收到可解析的 HTTP 响应。");
     if (name !== "get_file") {
-      await codeRunnerCall(env, principal, requestId, "update", { kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId, tool: name, status: "failed", error: "mcp_transport_failed" }).catch(() => null);
+      await codeRunnerCall(env, principal, requestId, "update", {
+        kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId,
+        tool: name, status: "failed", error: failure.error_summary, error_code: failure.code,
+        error_summary: failure.error_summary
+      }).catch(() => null);
       await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
     }
-    return { ok: false, status: 502, msg: "独立 MCP 服务不可达或签名转发失败；没有报告执行成功。" };
+    return failure;
   }
-  const rpc = await response.json().catch(() => null);
+  const responseText = await response.text().catch(() => "");
+  let rpc = null;
+  try { rpc = responseText ? JSON.parse(responseText) : null; } catch {}
   if (!response.ok || !rpc || rpc.error) {
-    const message = String(rpc && rpc.error && rpc.error.message || "MCP 工具执行失败").slice(0, 300);
+    const rpcError = rpc && rpc.error && typeof rpc.error === "object" ? rpc.error : null;
+    const errorCode = rpcError && rpcError.code != null
+      ? "JSONRPC_" + String(rpcError.code)
+      : (!response.ok ? "HTTP_" + String(response.status) : "MCP_INVALID_RESPONSE");
+    const upstreamSummary = rpcError && rpcError.message || rpc && rpc.message || responseText ||
+      ("HTTP " + String(response.status) + " with an empty response body");
+    const failure = codeMcpFailureResult(name, response.status >= 400 ? response.status : 502,
+      errorCode, requestId, taskId, upstreamSummary);
     if (name !== "get_file") {
-      await codeRunnerCall(env, principal, requestId, "update", { kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId, tool: name, status: "failed", error: message }).catch(() => null);
+      await codeRunnerCall(env, principal, requestId, "update", {
+        kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId,
+        tool: name, status: "failed", error: failure.error_summary, error_code: failure.code,
+        error_summary: failure.error_summary
+      }).catch(() => null);
       await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
     }
-    return { ok: false, status: response.status >= 400 ? response.status : 502, msg: message, request_id: requestId };
+    return failure;
   }
   const content = rpc.result && Array.isArray(rpc.result.content) ? rpc.result.content : [];
   const text = content.map(item => String(item && item.text || "")).filter(Boolean).join("\n");
@@ -13828,7 +13886,16 @@ async function handle(request, env, ctx) {
         ...env,
         __codeMcpCall: async (principal, repository, taskValue, toolName, toolArgs, options = {}) => {
           const scopedTask = codeTaskId(taskValue) || await codeMcpSyntheticTaskId(principal, repository, toolArgs);
-          return codeMcpCall(env, principal, repository, scopedTask, toolName, toolArgs, options);
+          const result = await codeMcpCall(env, principal, repository, scopedTask, toolName, toolArgs, options);
+          if (!result || result.ok !== true) {
+            const requestId = result && result.request_id ||
+              await codeMcpRequestId(principal, scopedTask, toolName, toolArgs);
+            return codeMcpFailureResult(toolName, result && result.status || 502,
+              result && result.code || ("HTTP_" + String(result && result.status || 502)),
+              requestId, result && result.task_id || scopedTask,
+              result && (result.error_summary || result.msg) || "Gateway MCP call failed without an upstream summary");
+          }
+          return result;
         }
       };
       return await githubAppRoute(request, githubAppEnv, githubAppUser, url);
