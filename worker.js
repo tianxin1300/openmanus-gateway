@@ -13715,6 +13715,53 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   }
   let response;
   try {
+    const listResponse = await mcpService.fetch(new Request(endpoint, {
+      method: "POST",
+      redirect: "error",
+      headers: {
+        Authorization: "Bearer " + env.MCP_DISPATCH_TOKEN,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: requestId + ":tools-list", method: "tools/list", params: {} })
+    }));
+    const listText = await listResponse.text().catch(() => "");
+    let listRpc = null;
+    try { listRpc = listText ? JSON.parse(listText) : null; } catch {}
+    const listedTools = listRpc && listRpc.result && Array.isArray(listRpc.result.tools) ? listRpc.result.tools : [];
+    const expectedSchemas = {
+      dispatch_workflow: { required: ["target_workflow", "target_ref", "target_inputs"], properties: ["target_workflow", "target_ref", "target_inputs"] },
+      get_file: { required: ["repo", "path"], properties: ["repo", "path", "branch"] },
+      update_file: { required: ["repo", "path", "content"], properties: ["repo", "path", "branch", "content", "message"] }
+    };
+    const schemaMatches = listedTools.length === 3 && Object.entries(expectedSchemas).every(([toolName, expected]) => {
+      const tool = listedTools.find(item => item && item.name === toolName);
+      const schema = tool && tool.inputSchema;
+      const required = schema && Array.isArray(schema.required) ? [...schema.required].sort() : [];
+      const properties = schema && schema.properties && typeof schema.properties === "object" ? Object.keys(schema.properties).sort() : [];
+      return schema && schema.type === "object" &&
+        JSON.stringify(required) === JSON.stringify([...expected.required].sort()) &&
+        JSON.stringify(properties) === JSON.stringify([...expected.properties].sort()) &&
+        schema.additionalProperties === false;
+    });
+    if (!listResponse.ok || !listRpc || listRpc.error || !schemaMatches) {
+      const rpcError = listRpc && listRpc.error && typeof listRpc.error === "object" ? listRpc.error : null;
+      const errorCode = rpcError && rpcError.code != null
+        ? "JSONRPC_" + String(rpcError.code)
+        : (!listResponse.ok ? "HTTP_" + String(listResponse.status) : "MCP_TOOL_CONTRACT_MISMATCH");
+      const summary = rpcError && rpcError.message || listRpc && listRpc.message ||
+        (schemaMatches ? listText : "tools/list 未返回原有三个工具及其兼容参数 Schema。");
+      const failure = codeMcpFailureResult(name, listResponse.status >= 400 ? listResponse.status : 502,
+        errorCode, requestId, taskId, summary);
+      if (name !== "get_file") {
+        await codeRunnerCall(env, principal, requestId, "update", {
+          kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId,
+          tool: name, status: "failed", error: failure.error_summary, error_code: failure.code,
+          error_summary: failure.error_summary
+        }).catch(() => null);
+        await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
+      }
+      return failure;
+    }
     response = await mcpService.fetch(new Request(endpoint, {
       method: "POST",
       redirect: "error",
