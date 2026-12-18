@@ -4,9 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { createServer } = await import('../server.js');
-
 test('local static server mirrors Pages cache headers for HTML and versioned assets', async (t) => {
+  const { createServer } = await import('../server.js');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'openmanus-static-cache-'));
   const frontend = path.join(root, 'frontend');
   await fs.mkdir(frontend, { recursive: true });
