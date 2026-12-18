@@ -13788,7 +13788,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     const runnerIndex = {
       owner_user: principal, repo: scope, task_id: taskId, request_id: requestId,
       target_workflow: runnerWorkflow, target_ref: String(args.target_ref || ""),
-      target_request_id: runnerWorkflow === "workbench-github-write.yml" ? requestId : "",
+      target_request_id: "",
       created_at: new Date().toISOString()
     };
     const taskKey = "code:mcp-task:" + encodeURIComponent(principal) + ":" + taskId;
@@ -13983,13 +13983,9 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     const monitorTarget = name === "dispatch_workflow" && !!args.target_workflow &&
       (!runInfo.target_run_id || runInfo.target_run_pending === true || runInfo.status !== "completed" || workbenchFinalEvidencePending);
     const relayRunId = String(runInfo.relay_run_id || "");
-    const targetRequestId = runnerTracked && runnerWorkflow === "workbench-github-write.yml"
-      ? requestId
-      : runnerTracked && runnerWorkflow === "test-project.yml"
-        ? (String(runInfo.target_request_id || "") ||
-          (/^relay-/.test(String(runInfo.request_id || "")) ? String(runInfo.request_id) : "") ||
-          (relayRunId ? (relayRunId.startsWith("relay-") ? relayRunId : "relay-" + relayRunId) : ""))
-        : "";
+    const targetRequestId = runnerTracked
+      ? String(runInfo.target_request_id || runInfo.request_id || requestId || "")
+      : "";
     await codeRunnerCall(env, principal, requestId, "update", {
       kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId, tool: name,
       target_workflow: name === "dispatch_workflow" ? String(args.target_workflow || "") : "",
