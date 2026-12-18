@@ -764,6 +764,12 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 .assistant .bub .task-live-detail{min-width:0;overflow-wrap:anywhere}
 .assistant .bub .task-live-detail small{display:block;color:var(--muted,#6b7280);margin-top:2px}
 .assistant .bub .task-live-warning{padding:7px 0;color:#a16207}
+.assistant .bub .dispatch-receipt{display:flex;flex-direction:column;gap:6px;margin:12px 0 2px;padding:10px 12px;border:1px solid var(--line,#e5e7eb);border-radius:11px;background:var(--panel,#fff);font-size:12px;line-height:1.45}
+.assistant .bub .dispatch-receipt-row{display:flex;align-items:center;gap:8px;min-width:0}
+.assistant .bub .dispatch-receipt-label{color:var(--muted,#6b7280);flex:0 0 auto}
+.assistant .bub .dispatch-receipt-id{min-width:0;overflow-wrap:anywhere;font-family:ui-monospace,monospace}
+.assistant .bub .dispatch-receipt-status{font-weight:650;overflow-wrap:anywhere}
+.assistant .bub .dispatch-receipt a{color:var(--accent,#3569d4);text-decoration:underline}
 @media(prefers-color-scheme:dark){.assistant .bub .task-live[data-state="warning"]{background:#422006;color:#fde68a;border-color:#a16207}.assistant .bub .task-live[data-state="warning"] .task-live-text{color:#fde68a!important}.assistant .bub .task-live[data-state="warning"] .task-live-detail small{color:#fcd34d}}
 @media(max-width:600px){.assistant .bub .task-live{margin-top:10px}.assistant .bub .task-live-trigger{min-height:44px;padding:9px 10px}.assistant .bub .task-live-panel{max-height:38vh}}
 </style>
@@ -1853,8 +1859,74 @@ function openLightbox(url) {
   const onKey = e => { if (e.key === "Escape") close(); }, close = () => { ov.remove(); document.removeEventListener("keydown", onKey); };
   ov.onclick = close; document.addEventListener("keydown", onKey); ov.appendChild(im); document.body.appendChild(ov);
 }
+function createDispatchReceiptUI(m) {
+  const receipt = m.dispatchReceipt;
+  if (!receipt || !receipt.task_id) return null;
+  const root = document.createElement("section"); root.className = "dispatch-receipt"; root.setAttribute("aria-label", "Agent dispatch 任务回执");
+  const taskRow = document.createElement("div"); taskRow.className = "dispatch-receipt-row";
+  const taskLabel = document.createElement("span"); taskLabel.className = "dispatch-receipt-label"; taskLabel.textContent = "task_id";
+  const taskValue = document.createElement("code"); taskValue.className = "dispatch-receipt-id"; taskValue.textContent = receipt.task_id;
+  taskRow.append(taskLabel, taskValue);
+  const statusRow = document.createElement("div"); statusRow.className = "dispatch-receipt-row";
+  const statusLabel = document.createElement("span"); statusLabel.className = "dispatch-receipt-label"; statusLabel.textContent = "状态";
+  const statusValue = document.createElement("span"); statusValue.className = "dispatch-receipt-status"; statusValue.textContent = receipt.statusLabel || "正在提交调度…";
+  statusRow.append(statusLabel, statusValue);
+  const linkRow = document.createElement("div"); linkRow.className = "dispatch-receipt-row";
+  const link = document.createElement("a"); link.textContent = "打开开发台任务与 Runner 终端";
+  link.href = window.location.origin + "/?task_id=" + encodeURIComponent(receipt.task_id) + "&panel=terminal";
+  link.target = "_blank"; link.rel = "noopener noreferrer";
+  linkRow.appendChild(link);
+  root.append(taskRow, statusRow, linkRow);
+  let timer = 0, stopped = false, missingAttempts = 0;
+  const terminal = new Set(["completed", "failed", "cancelled"]);
+  const refresh = () => {
+    if (receipt.status === "failed" && receipt.accepted === false) {
+      statusValue.textContent = receipt.statusLabel || "调度未受理";
+      stopped = true;
+      return;
+    }
+    if (stopped) return;
+    statusValue.textContent = receipt.statusLabel || "等待 Gateway 任务记录…";
+  };
+  const poll = async () => {
+    if (stopped) return;
+    try {
+      const response = await authFetch(GATEWAY + "/api/code/mcp/status?task_id=" + encodeURIComponent(receipt.task_id), { cache: "no-store" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) throw new Error(data.msg || ("HTTP " + response.status));
+      if (!data.found) {
+        missingAttempts++;
+        if (missingAttempts >= 20) {
+          receipt.statusLabel = "未获取到调度记录，请在开发台检查";
+          stopped = true; refresh(); return;
+        }
+      } else {
+        missingAttempts = 0;
+        receipt.status = String(data.status || "queued").toLowerCase();
+        receipt.conclusion = data.conclusion || data.target_conclusion || null;
+        if (terminal.has(receipt.status)) {
+          receipt.statusLabel = "conclusion=" + String(receipt.conclusion || receipt.status);
+          stopped = true; refresh(); return;
+        }
+        receipt.statusLabel = receipt.status === "queued" ? "queued · 等待 Runner" : "running · Runner 执行中";
+        refresh();
+      }
+    } catch (error) {
+      missingAttempts++;
+      if (missingAttempts >= 20) {
+        receipt.statusLabel = "状态读取失败，请在开发台检查";
+        stopped = true; refresh(); return;
+      }
+    }
+    if (!stopped) timer = setTimeout(poll, 2500);
+  };
+  refresh();
+  if (receipt.accepted !== false) timer = setTimeout(poll, 500);
+  return { root, refresh, stop: () => { stopped = true; clearTimeout(timer); } };
+}
 function createTaskStatusUI(m) {
   if (!m || m.role !== "assistant" || !m.taskStatus) return null;
+  if (m.dispatchReceipt) return createDispatchReceiptUI(m);
   const state = m.taskStatus;
   const root = document.createElement("section"); root.className = "task-live"; root.dataset.state = state.state || "running"; root.setAttribute("aria-label", "此回答的任务状态");
   const trigger = document.createElement("button"); trigger.type = "button"; trigger.className = "task-live-trigger"; trigger.setAttribute("aria-expanded", String(!!state.expanded));
@@ -2591,6 +2663,10 @@ async function requestReply(c, am) {
   const taskMode = storedTaskMode || (commandMode ? "agent" : codeMode ? "code" : taskMessage.mode === "route" ? "writing" : "chat");
   const targetMatch = taskMode === "writing" ? String(taskMessage.text || "").match(/(?:不少于|至少|目标|约|大约|写到|写一篇|写出|完成)?\s*(\d{3,5})\s*(?:个)?\s*(?:字|汉字|字符)/) : null;
   const targetChars = targetMatch ? Number(targetMatch[1]) : 0;
+  const chatTaskId = taskMessage.task_id || (taskMessage.task_id = newTaskId());
+  const dispatchIntent = commandMode && /"target_workflow"\s*:\s*"test-project\.yml"/.test(String(taskMessage.text || "")) &&
+    /"authorize_l4"\s*:\s*"no"/.test(String(taskMessage.text || ""));
+  if (dispatchIntent) am.dispatchReceipt = { task_id: chatTaskId, status: "submitting", statusLabel: "正在提交调度…" };
   am.taskStatus = {state:"running",summary:commandMode ? "正在交给 Agent 工具执行…" : "任务已提交，等待服务器状态…",events:[],expanded:false,warning:false,chars:0,provider:commandMode ? "AgentOS" : "",model:commandMode ? "Tool Hub" : ""};
   const messages = commandMode ? [] : buildMessages(c, am);
   [...ART.seen].forEach(k => { if (k.startsWith(mid(am) + "#")) ART.seen.delete(k); });
@@ -2620,8 +2696,8 @@ async function requestReply(c, am) {
     if (type === "task_failed") return "任务失败：" + (e.error || "执行未完成");
     return type;
   };
-  const taskUI = live.taskStatusUI;
-  const refreshTaskUI = () => { if (taskUI) taskUI.refresh(); };
+  let taskUI = live.taskStatusUI;
+  const refreshTaskUI = () => { if (live.taskStatusUI) live.taskStatusUI.refresh(); };
     const onTaskEvent = (type, e) => {
     window.__omTaskStatusEventCallCount = (window.__omTaskStatusEventCallCount || 0) + 1;
     if (e && e.task_id && e.task_id !== chatTaskId) return;
@@ -2678,7 +2754,6 @@ async function requestReply(c, am) {
       if (OL && OL.on && OL.on()) requestLocation = await OL.fix();
     } catch (e) { requestLocation = null; }
   }
-  const chatTaskId = taskMessage.task_id || (taskMessage.task_id = newTaskId());
   if (codeMode) { window.__openmanusActiveTaskId = chatTaskId; window.__omActiveTaskId = chatTaskId; }
   const execMode = window.WorkspaceStores ? window.WorkspaceStores.SessionStore.get().executionMode : "direct";
   if (window.WorkspaceStores) {
@@ -2705,6 +2780,18 @@ async function requestReply(c, am) {
       commandPayload = payload;
       reply = String(payload.reply || "").trim() || (payload.awaiting ? "等待用户确认后继续。" : "Agent 工具执行已返回。");
       const steps = Array.isArray(payload.steps) ? payload.steps : [];
+      const dispatchStep = steps.find(step => step && step.tool === "dispatch_workflow");
+      if (dispatchStep) {
+        am.dispatchReceipt = am.dispatchReceipt || { task_id: chatTaskId };
+        am.dispatchReceipt.accepted = !!dispatchStep.ok;
+        am.dispatchReceipt.status = dispatchStep.ok ? "queued" : "failed";
+        am.dispatchReceipt.statusLabel = dispatchStep.ok ? "queued · 等待 Runner" : "调度未受理";
+        if (live.taskStatusUI && typeof live.taskStatusUI.stop === "function" && !dispatchStep.ok) live.taskStatusUI.stop();
+        if (live.taskStatusUI && live.taskStatusUI.root) live.taskStatusUI.root.remove();
+        live.taskStatusUI = createTaskStatusUI(am);
+        taskUI = live.taskStatusUI;
+        if (taskUI) live.b.appendChild(taskUI.root);
+      }
       taskStatus.events.push({time:new Date().toLocaleTimeString("zh-CN",{hour12:false}),label:"Agent 工具执行入口已接收命令",status:"tool_execution",chars:0});
       for (const step of steps) taskStatus.events.push({time:new Date().toLocaleTimeString("zh-CN",{hour12:false}),label:(step.ok ? "✓ " : "✗ ") + String(step.tool || "工具") + (step.text ? "：" + String(step.text).slice(0, 120) : ""),status:"tool_execution",provider:"AgentOS",model:"Tool Hub",chars:0});
       taskStatus.summary = payload.awaiting ? "等待用户确认" : ("Agent 工具执行完成，调用 " + steps.length + " 个工具");
