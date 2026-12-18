@@ -34,7 +34,7 @@ test("Runner terminal is a dedicated full-screen page with file/code and compose
   assert.doesNotMatch(index, /id="wb-logs-dialog"/);
   assert.match(index, /id="wb-terminal-open"/);
   assert.match(index, /id="composer-terminal-open"/);
-  assert.match(index, /此处只显示经 GitHub OIDC 验证并持久化的真实 Actions 输出/);
+  assert.match(index, /aria-label="GitHub Actions Runner 实时日志"/);
   assert.match(studio, /function mountRunnerTerminalPage\(\)/);
   assert.match(studio, /mount\.appendChild\(terminal\)/);
   assert.match(studio, /function openRunnerTerminalPage\(taskId\)/);
