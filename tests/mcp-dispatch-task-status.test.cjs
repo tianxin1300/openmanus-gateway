@@ -119,7 +119,8 @@ test("DISPATCH-CLOSURE-08: Gateway request_id and Relay target request_id remain
   const requestIdBlock = worker.slice(requestIdStart, requestIdEnd);
   assert.match(requestIdBlock, /args\.target_workflow === "test-project\.yml"/);
   assert.match(requestIdBlock, /targetInputsBeforeRequestId/);
-  assert.doesNotMatch(requestIdBlock, /request_id: requestId/);
+  assert.match(requestIdBlock, /args\.target_workflow === "test-project\.yml"[\s\S]*?\? \{ \.\.\.targetInputsBeforeRequestId \}/, "test-project preserves the Gateway/Relay request-id boundary");
+  assert.match(requestIdBlock, /: \{ \.\.\.targetInputsBeforeRequestId, request_id: requestId \}/, "Workbench dispatch still forwards its request id");
   const relayIdStart = worker.indexOf("const relayRunId = String(runInfo.relay_run_id");
   const relayIdEnd = worker.indexOf('await codeRunnerCall(env, principal, requestId, "update"', relayIdStart);
   assert.ok(relayIdStart >= 0 && relayIdEnd > relayIdStart);
