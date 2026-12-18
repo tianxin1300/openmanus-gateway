@@ -300,6 +300,7 @@ test('CHAT-ROUTE-003: explicit code edits enter the existing code assistant path
 
 test('CHAT-ROUTE-004: task labels distinguish chat, Agent, code and explicit writing', () => {
   assert.match(frontend, /taskMode === "writing"/);
+  assert.match(frontend, /const targetMatch = taskMode === "writing"/);
   assert.match(frontend, /taskMode === "code"/);
   assert.match(frontend, /taskMode === "agent"/);
   assert.match(frontend, /正在生成回复/);
