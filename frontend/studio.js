@@ -902,7 +902,7 @@
         renderMcpTaskStatus(j);
         var terminalPage = document.getElementById("runner-terminal-page");
         if (j.request_id && (j.repo || state.project) && terminalPage && !terminalPage.hidden) connectRunnerTerminal(j.request_id, taskId, j.repo || state.project);
-        if (["queued", "running", "in_progress"].includes(String(j.status || "").toLowerCase())) {
+        if (["queued", "running", "in_progress", "cancelling"].includes(String(j.status || "").toLowerCase())) {
           if (!mcpPollTimer) mcpPollTimer = setTimeout(function () { mcpPollTimer = 0; refreshMcpStatus(); }, 2500);
           return j;
         }
