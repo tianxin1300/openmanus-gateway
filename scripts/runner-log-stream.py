@@ -13,6 +13,38 @@ import urllib.request
 AUDIENCE = "openmanus-runner-log-v1"
 
 
+def secret_values():
+    names = (
+        "SECRET_CANARY", "OPENMANUS_USER_TOKEN", "GH_TOKEN", "GITHUB_TOKEN",
+        "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_KEY", "CF_API_TOKEN",
+        "OPENROUTER_KEYS", "WORKBENCH_E2E_SECRET", "WORKER_TEST_TOKEN",
+        "BOOTSTRAP_SECRET", "ACTIONS_ID_TOKEN_REQUEST_TOKEN"
+    )
+    values = []
+    for name in names:
+        value = os.environ.get(name, "")
+        if not value:
+            continue
+        if len(value) >= 4:
+            values.append(value)
+        if name == "OPENROUTER_KEYS":
+            values.extend(part.strip() for part in value.split(",") if len(part.strip()) >= 4)
+        if "\\n" in value or "\\r" in value:
+            values.extend(part for part in value.splitlines() if len(part) >= 4)
+    for name, value in os.environ.items():
+        if any(marker in name.upper() for marker in ("_TOKEN", "_SECRET", "_PASSWORD", "_API_KEY", "_PRIVATE_KEY")):
+            if value and len(value) >= 8:
+                values.append(value)
+    return sorted(set(values), key=len, reverse=True)
+
+
+def redact_line(line, secrets):
+    for secret in secrets:
+        if secret:
+            line = line.replace(secret, "[REDACTED]")
+    return line
+
+
 def oidc_token():
     endpoint = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL", "")
     request_token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
@@ -66,6 +98,7 @@ def main():
     pending = ""
     token = ""
     token_refresh_at = 0.0
+    secrets = secret_values()
 
     while True:
         try:
@@ -90,6 +123,8 @@ def main():
             source_sequence += 1
             if not token or time.monotonic() >= token_refresh_at:
                 token = oidc_token()
+                if token not in secrets:
+                    secrets.append(token)
                 token_refresh_at = time.monotonic() + 180
             payload = {
                 "request_id": request_id,
@@ -114,6 +149,8 @@ def main():
                 except urllib.error.HTTPError as error:
                     if error.code == 401 and attempt < 4:
                         token = oidc_token()
+                        if token not in secrets:
+                            secrets.append(token)
                         token_refresh_at = time.monotonic() + 180
                     elif error.code in (408, 429, 500, 502, 503, 504) and attempt < 4:
                         time.sleep(min(2 ** attempt, 8))
