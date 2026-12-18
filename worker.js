@@ -13756,7 +13756,8 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       request_id: requestId, task_id: taskId, http_status: listResponse.status,
       tool_names: listedTools.map(item => String(item && item.name || "")).filter(Boolean).slice(0, 20),
       schema_matches: schemaMatches,
-      jsonrpc_error_code: listRpc && listRpc.error ? listRpc.error.code ?? null : null
+      jsonrpc_error_code: listRpc && listRpc.error ? listRpc.error.code ?? null : null,
+      error_summary: listRpc && listRpc.error ? codeMcpSafeErrorSummary(listRpc.error.message) : (!listResponse.ok ? codeMcpSafeErrorSummary(listText) : null)
     });
     if (!listResponse.ok || !listRpc || listRpc.error || !schemaMatches) {
       const rpcError = listRpc && listRpc.error && typeof listRpc.error === "object" ? listRpc.error : null;
@@ -13806,7 +13807,8 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   try { rpc = responseText ? JSON.parse(responseText) : null; } catch {}
   console.info("mcp_tool_call_response", {
     tool: name, request_id: requestId, task_id: taskId, http_status: response.status,
-    jsonrpc_ok: !!rpc && !rpc.error, jsonrpc_error_code: rpc && rpc.error ? rpc.error.code ?? null : null
+    jsonrpc_ok: !!rpc && !rpc.error, jsonrpc_error_code: rpc && rpc.error ? rpc.error.code ?? null : null,
+    error_summary: rpc && rpc.error ? codeMcpSafeErrorSummary(rpc.error.message) : (!response.ok ? codeMcpSafeErrorSummary(responseText) : null)
   });
   if (!response.ok || !rpc || rpc.error) {
     const rpcError = rpc && rpc.error && typeof rpc.error === "object" ? rpc.error : null;
