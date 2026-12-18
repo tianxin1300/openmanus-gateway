@@ -40,6 +40,20 @@ def safe_refusal_details(value):
             }
         if clean:
             safe["mismatches"] = clean
+    for group in ("claims", "task_record", "do_binding"):
+        group_value = value.get(group)
+        if isinstance(group_value, dict):
+            group_mismatches = group_value.get("mismatches")
+            clean_mismatches = {}
+            if isinstance(group_mismatches, dict):
+                for field, pair in group_mismatches.items():
+                    if field not in SAFE_DIAGNOSTIC_FIELDS or not isinstance(pair, dict):
+                        continue
+                    clean_mismatches[field] = {
+                        key: str(pair.get(key, ""))[:256]
+                        for key in ("expected", "actual")
+                    }
+            safe[group] = {"mismatches": clean_mismatches}
     values = value.get("run_ids")
     if isinstance(values, dict):
         clean = {

@@ -15743,67 +15743,82 @@ async function handle(request, env, ctx) {
           diagnostic: { mismatches: claimMismatches, expected_target_run_id: runId }
         }, 403);
       }
-      const task = await codeTaskLoad(env, index.owner_user, repo, taskId, { strictRead: true }).catch(() => null);
+      let task;
+      try {
+        task = await codeTaskLoad(env, index.owner_user, repo, taskId, { strictRead: true });
+      } catch {
+        return json({ ok: false, code: "runner_task_record_unavailable", msg: "runner_task_record_unavailable" }, 503);
+      }
       const saved = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
+      if (!saved) {
+        return json({
+          ok: false, code: "runner_task_record_missing", msg: "runner_task_record_missing",
+          diagnostic: {
+            claims: { mismatches: claimMismatches },
+            task_record: { mismatches: { record_present: { expected: "true", actual: "false" } } }
+          }
+        }, 403);
+      }
       const taskRecordMismatches = codeRunnerIdentityMismatches({
         request_id: requestId, task_id: taskId, repo, target_workflow: workflow,
         target_ref: index.target_ref, target_request_id: targetRequestId
-      }, saved || {}, ["request_id", "task_id", "repo", "target_workflow", "target_ref", "target_request_id"]);
-      if (saved && saved.target_run_id && String(saved.target_run_id) !== runId) {
+      }, saved, ["request_id", "task_id", "repo", "target_workflow", "target_ref", "target_request_id"]);
+      if (saved.target_run_id && String(saved.target_run_id) !== runId) {
         taskRecordMismatches.target_run_id = {
           expected: runId, actual: String(saved.target_run_id).slice(0, 256)
         };
       }
-      if (!saved || Object.keys(taskRecordMismatches).length) {
-        return json({
-          ok: false, code: "runner_task_record_mismatch", msg: "runner_task_record_mismatch",
-          diagnostic: {
-            mismatches: taskRecordMismatches,
-            run_ids: {
-              expected_target_run_id: runId,
-              task_target_run_id: String(saved && saved.target_run_id || ""),
-              task_relay_run_id: String(saved && saved.relay_run_id || "")
-            }
-          }
-        }, 403);
+      let state;
+      try {
+        state = await codeRunnerCall(env, index.owner_user, requestId, "state", {});
+      } catch {
+        return json({ ok: false, code: "runner_task_state_unavailable", msg: "runner_task_state_unavailable" }, 503);
       }
-      const state = await codeRunnerCall(env, index.owner_user, requestId, "state", {}).catch(() => null);
       const runner = state && state.runner;
+      if (!state || state.ok !== true || !runner) {
+        return json({ ok: false, code: "runner_task_state_unavailable", msg: "runner_task_state_unavailable" }, 503);
+      }
       const runnerExpected = {
         record_present: "true", owner_matches: "true", repo, task_id: taskId,
         request_id: requestId, target_workflow: workflow, target_ref: index.target_ref
       };
       const runnerActual = {
-        record_present: runner ? "true" : "false",
-        owner_matches: runner && runner.owner_user === index.owner_user ? "true" : "false",
-        repo: runner && runner.repo, task_id: runner && runner.task_id,
-        request_id: runner && runner.request_id, target_workflow: runner && runner.target_workflow,
-        target_ref: runner && runner.target_ref
+        record_present: "true",
+        owner_matches: runner.owner_user === index.owner_user ? "true" : "false",
+        repo: runner.repo, task_id: runner.task_id,
+        request_id: runner.request_id, target_workflow: runner.target_workflow,
+        target_ref: runner.target_ref
       };
       const runnerBindingMismatches = codeRunnerIdentityMismatches(
         runnerExpected, runnerActual,
         ["record_present", "owner_matches", "repo", "task_id", "request_id", "target_workflow", "target_ref"]
       );
-      if (runner && runner.target_run_id && String(runner.target_run_id) !== runId) {
+      if (runner.target_run_id && String(runner.target_run_id) !== runId) {
         runnerBindingMismatches.target_run_id = {
           expected: runId, actual: String(runner.target_run_id).slice(0, 256)
         };
       }
-      if (runner && runner.head_sha && String(runner.head_sha) !== sha) {
+      if (runner.head_sha && String(runner.head_sha) !== sha) {
         runnerBindingMismatches.head_sha = {
           expected: sha, actual: String(runner.head_sha).slice(0, 256)
         };
       }
-      if (Object.keys(runnerBindingMismatches).length) {
+      if (Object.keys(taskRecordMismatches).length || Object.keys(runnerBindingMismatches).length) {
+        const refusalCode = Object.keys(taskRecordMismatches).length
+          ? "runner_task_record_mismatch" : "runner_task_binding_mismatch";
         return json({
-          ok: false, code: "runner_task_binding_mismatch", msg: "runner_task_binding_mismatch",
+          ok: false, code: refusalCode, msg: refusalCode,
           diagnostic: {
-            mismatches: runnerBindingMismatches,
+            claims: { mismatches: claimMismatches },
+            task_record: { mismatches: taskRecordMismatches },
+            do_binding: { mismatches: runnerBindingMismatches },
             run_ids: {
               expected_target_run_id: runId,
-              do_target_run_id: String(runner && runner.target_run_id || ""),
-              do_relay_run_id: String(runner && runner.relay_run_id || ""),
-              do_run_id_alias: String(runner && runner.run_id || "")
+              task_target_run_id: String(saved.target_run_id || ""),
+              task_relay_run_id: String(saved.relay_run_id || ""),
+              do_target_run_id: String(runner.target_run_id || ""),
+              do_relay_run_id: String(runner.relay_run_id || ""),
+              do_run_id_alias: String(runner.run_id || "")
             }
           }
         }, 403);
