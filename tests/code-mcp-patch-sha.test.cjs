@@ -68,8 +68,37 @@ function makeSubject(overrides = {}) {
     filename: "worker-codeMcpCall-patch-sha.vm.js",
     timeout: 1000
   });
+  const tools = [
+    { name: "dispatch_workflow", inputSchema: { type: "object", properties: { target_workflow: {}, target_ref: {}, target_inputs: {} }, required: ["target_workflow", "target_ref", "target_inputs"], additionalProperties: false } },
+    { name: "get_file", inputSchema: { type: "object", properties: { repo: {}, path: {}, branch: {} }, required: ["repo", "path"], additionalProperties: false } },
+    { name: "update_file", inputSchema: { type: "object", properties: { repo: {}, path: {}, branch: {}, content: {}, message: {} }, required: ["repo", "path", "content"], additionalProperties: false } },
+    { name: "future_approved_tool", inputSchema: { type: "object", properties: { value: {} }, required: ["value"], additionalProperties: false } }
+  ];
   const subject = async (env, ...args) => sandbox.subject({
     ...env,
+    MY_GITHUB_MCP: {
+      fetch: async request => {
+        const rpc = await request.json();
+        if (rpc.method === "tools/list") {
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { tools } }), { status: 200 });
+        }
+        calls.fetch.push({
+          url: request.url,
+          init: {
+            method: request.method,
+            headers: {
+              "X-Openmanus-Context": request.headers.get("X-Openmanus-Context"),
+              "X-Openmanus-Signature": request.headers.get("X-Openmanus-Signature")
+            },
+            body: JSON.stringify(rpc)
+          }
+        });
+        return new Response(JSON.stringify({
+          jsonrpc: "2.0", id: rpc.id,
+          result: { content: [{ type: "text", text: JSON.stringify({ status: "running", run_id: "98765" }) }] }
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+    },
     ...(Object.prototype.hasOwnProperty.call(env || {}, "KV") ? {} : { KV: { put: async () => undefined } })
   }, ...args);
   return { subject, calls };

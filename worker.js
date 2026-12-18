@@ -13444,7 +13444,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   }
   if (!env.MCP_DISPATCH_TOKEN) return { ok: false, status: 503, msg: "Gateway 未配置 MCP_DISPATCH_TOKEN，已拒绝转发。" };
   const access = await githubAppAccess(env, principal, scope);
-  if (!access.ok) return { ok: false, status: access.status || 403, msg: access.msg || "当前用户 Installation 未授权此仓库。" };
+  if (!access.ok || !access.token) return { ok: false, status: access.status || 403, msg: access.msg || "当前用户 Installation Token 不可用或未授权此仓库。" };
   const requestEnv = { ...env, __codeGithubUser: principal, __codeGithubRepos: access.repositories.map(item => String(item.full_name || "").toLowerCase()) };
   let task = null;
   try { task = await codeTaskLoad(requestEnv, principal, scope, taskId, { strictRead: true }); }
@@ -13496,6 +13496,14 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     : null;
   const workbenchOperation = workbenchInputs ? String(workbenchInputs.operation || "") : "";
   const requestId = /^mcp-[0-9a-f]{48}$/.test(String(options.requestId || "")) ? String(options.requestId) : await codeMcpRequestId(principal, taskId, name, args);
+  const targetInputs = args && args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : {};
+  const argumentSummary = name === "dispatch_workflow"
+    ? { target_workflow: String(args.target_workflow || ""), target_ref: String(args.target_ref || ""), target_input_keys: Object.keys(targetInputs).sort() }
+    : name === "get_file" || name === "update_file"
+      ? { path: String(args.path || ""), branch: String(args.branch || branch) }
+      : {};
+  console.info("mcp_gateway_request", { tool: name, repo: scope, request_id: requestId, task_id: taskId, argument_summary: argumentSummary });
+  console.info("mcp_installation_token_ready", { request_id: requestId, task_id: taskId, installation_id: String(access.installation_id || ""), token_ready: !!access.token });
   const savedMcpRequest = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
   const reconcileSaved = options.reconcile === true && !!savedMcpRequest &&
     savedMcpRequest.request_id === requestId && savedMcpRequest.task_id === taskId && savedMcpRequest.repo === scope &&
@@ -13698,10 +13706,79 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   const payload = codeMcpB64url(new TextEncoder().encode(JSON.stringify(context)));
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.MCP_DISPATCH_TOKEN), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const signature = codeMcpB64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload))));
-  const endpoint = "https://my-github-mcp.tianxinyuan881.workers.dev/mcp?access_token=" + encodeURIComponent(env.MCP_DISPATCH_TOKEN);
+  const endpoint = "https://my-github-mcp.tianxinyuan881.workers.dev/mcp";
+  const mcpService = env.MY_GITHUB_MCP;
+  if (!mcpService || typeof mcpService.fetch !== "function") {
+    const failure = codeMcpFailureResult(name, 503, "MCP_SERVICE_BINDING_MISSING", requestId, taskId,
+      "Gateway 未配置 MY_GITHUB_MCP Service Binding；已拒绝退回公共网络请求。");
+    if (name !== "get_file") {
+      await codeRunnerCall(env, principal, requestId, "update", {
+        kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId,
+        tool: name, status: "failed", error: failure.error_summary, error_code: failure.code,
+        error_summary: failure.error_summary
+      }).catch(() => null);
+      await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
+    }
+    return failure;
+  }
   let response;
   try {
-    response = await fetch(endpoint, {
+    const listResponse = await mcpService.fetch(new Request(endpoint, {
+      method: "POST",
+      redirect: "error",
+      headers: {
+        Authorization: "Bearer " + env.MCP_DISPATCH_TOKEN,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: requestId + ":tools-list", method: "tools/list", params: {} })
+    }));
+    const listText = await listResponse.text().catch(() => "");
+    let listRpc = null;
+    try { listRpc = listText ? JSON.parse(listText) : null; } catch {}
+    const listedTools = listRpc && listRpc.result && Array.isArray(listRpc.result.tools) ? listRpc.result.tools : [];
+    const expectedSchemas = {
+      dispatch_workflow: { required: ["target_workflow", "target_ref", "target_inputs"], properties: ["target_workflow", "target_ref", "target_inputs"] },
+      get_file: { required: ["repo", "path"], properties: ["repo", "path", "branch"] },
+      update_file: { required: ["repo", "path", "content"], properties: ["repo", "path", "branch", "content", "message"] }
+    };
+    // Preserve the three legacy contracts while allowing separately approved future tools.
+    const schemaMatches = listedTools.length >= Object.keys(expectedSchemas).length && Object.entries(expectedSchemas).every(([toolName, expected]) => {
+      const tool = listedTools.find(item => item && item.name === toolName);
+      const schema = tool && tool.inputSchema;
+      const required = schema && Array.isArray(schema.required) ? [...schema.required].sort() : [];
+      const properties = schema && schema.properties && typeof schema.properties === "object" ? Object.keys(schema.properties).sort() : [];
+      return schema && schema.type === "object" &&
+        JSON.stringify(required) === JSON.stringify([...expected.required].sort()) &&
+        JSON.stringify(properties) === JSON.stringify([...expected.properties].sort()) &&
+        schema.additionalProperties === false;
+    });
+    console.info("mcp_tools_list_preflight", {
+      request_id: requestId, task_id: taskId, http_status: listResponse.status,
+      tool_names: listedTools.map(item => String(item && item.name || "")).filter(Boolean).slice(0, 20),
+      schema_matches: schemaMatches,
+      jsonrpc_error_code: listRpc && listRpc.error ? listRpc.error.code ?? null : null,
+      error_summary: listRpc && listRpc.error ? codeMcpSafeErrorSummary(listRpc.error.message) : (!listResponse.ok ? codeMcpSafeErrorSummary(listText) : null)
+    });
+    if (!listResponse.ok || !listRpc || listRpc.error || !schemaMatches) {
+      const rpcError = listRpc && listRpc.error && typeof listRpc.error === "object" ? listRpc.error : null;
+      const errorCode = rpcError && rpcError.code != null
+        ? "JSONRPC_" + String(rpcError.code)
+        : (!listResponse.ok ? "HTTP_" + String(listResponse.status) : "MCP_TOOL_CONTRACT_MISMATCH");
+      const summary = rpcError && rpcError.message || listRpc && listRpc.message ||
+        (schemaMatches ? listText : "tools/list 未返回原有三个工具及其兼容参数 Schema。");
+      const failure = codeMcpFailureResult(name, listResponse.status >= 400 ? listResponse.status : 502,
+        errorCode, requestId, taskId, summary);
+      if (name !== "get_file") {
+        await codeRunnerCall(env, principal, requestId, "update", {
+          kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId,
+          tool: name, status: "failed", error: failure.error_summary, error_code: failure.code,
+          error_summary: failure.error_summary
+        }).catch(() => null);
+        await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
+      }
+      return failure;
+    }
+    response = await mcpService.fetch(new Request(endpoint, {
       method: "POST",
       redirect: "error",
       headers: {
@@ -13711,7 +13788,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         "X-Openmanus-Signature": signature
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: requestId, method: "tools/call", params: { name, arguments: args } })
-    });
+    }));
   } catch {
     const failure = codeMcpFailureResult(name, 502, "MCP_TRANSPORT_ERROR", requestId, taskId,
       "独立 MCP 请求未能建立；没有收到可解析的 HTTP 响应。");
@@ -13728,6 +13805,11 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   const responseText = await response.text().catch(() => "");
   let rpc = null;
   try { rpc = responseText ? JSON.parse(responseText) : null; } catch {}
+  console.info("mcp_tool_call_response", {
+    tool: name, request_id: requestId, task_id: taskId, http_status: response.status,
+    jsonrpc_ok: !!rpc && !rpc.error, jsonrpc_error_code: rpc && rpc.error ? rpc.error.code ?? null : null,
+    error_summary: rpc && rpc.error ? codeMcpSafeErrorSummary(rpc.error.message) : (!response.ok ? codeMcpSafeErrorSummary(responseText) : null)
+  });
   if (!response.ok || !rpc || rpc.error) {
     const rpcError = rpc && rpc.error && typeof rpc.error === "object" ? rpc.error : null;
     const errorCode = rpcError && rpcError.code != null
@@ -13752,6 +13834,12 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   if (name !== "get_file") {
     let runInfo = {};
     if (name === "dispatch_workflow") { try { runInfo = JSON.parse(content[0] && content[0].text || "{}"); } catch {} }
+    console.info("mcp_tool_execution_result", {
+      tool: name, request_id: requestId, task_id: taskId, http_status: response.status,
+      relay_run_id: runInfo.relay_run_id || null, target_run_id: runInfo.target_run_id || null,
+      status: runInfo.status || (name === "dispatch_workflow" ? "unknown" : "completed"),
+      conclusion: runInfo.conclusion || null
+    });
     const workbenchRelayDispatch = name === "dispatch_workflow" && args.target_workflow === "workbench-github-write.yml";
     const runHasCommitEvidence = /^[0-9a-f]{40}$/i.test(String(runInfo.commit_sha || ""));
     const terminalSuccess = /^Update committed: [0-9a-f]{40}$/i.test(text.split("\n")[0].trim()) ||
