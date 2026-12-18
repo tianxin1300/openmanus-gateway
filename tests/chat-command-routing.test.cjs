@@ -55,8 +55,10 @@ test('CHAT-CMD-002: explicit command mode is sticky until explicit exit or writi
   assert.equal(intent.isStructuredCommand(fencedDispatch), true);
   assert.equal(intent.isStructuredCommand('{"request_id":"only-a-correlation-id"}'), false);
   assert.equal(intent.isCommandModeExit('切回普通聊天'), true);
-  assert.match(frontend, /else if \(isToolCommandIntent\(text\)\) c\.commandMode = true/);
-  assert.match(frontend, /const commandMode = c\.commandMode === true/);
+  assert.match(frontend, /const resolveChatMode = \(text, currentCommandMode = false\)/);
+  assert.match(frontend, /const resolvedMode = resolveChatMode\(text, c\.commandMode === true\)/);
+  assert.match(frontend, /const commandMode = resolvedMode\.commandMode/);
+  assert.match(frontend, /const editedMode = resolveChatMode\(t,/);
   assert.match(frontend, /if \(commandMode\) um\.command_mode = true/);
 });
 
