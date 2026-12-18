@@ -2572,7 +2572,7 @@ async function requestReply(c, am) {
   const codeMode = taskMessage.code_mode === true || codeModeOn();
   const commandMode = taskMessage.command_mode === true && !codeMode;
   const taskMode = commandMode ? "agent" : codeMode ? "code" : taskMessage.mode === "route" ? "writing" : "chat";
-  const targetMatch = commandMode ? null : String(taskMessage.text || "").match(/(?:不少于|至少|目标|约|大约|写到|写一篇|写出|完成)?\s*(\d{3,5})\s*(?:个)?\s*(?:字|汉字|字符)/);
+  const targetMatch = taskMode === "writing" ? String(taskMessage.text || "").match(/(?:不少于|至少|目标|约|大约|写到|写一篇|写出|完成)?\s*(\d{3,5})\s*(?:个)?\s*(?:字|汉字|字符)/) : null;
   const targetChars = targetMatch ? Number(targetMatch[1]) : 0;
   am.taskStatus = {state:"running",summary:commandMode ? "正在交给 Agent 工具执行…" : "任务已提交，等待服务器状态…",events:[],expanded:false,warning:false,chars:0,provider:commandMode ? "AgentOS" : "",model:commandMode ? "Tool Hub" : ""};
   const messages = commandMode ? [] : buildMessages(c, am);
