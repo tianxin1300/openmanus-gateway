@@ -466,7 +466,8 @@ test("mobile workbench opens the dedicated full-screen Runner terminal from the 
     body: JSON.stringify({ ok: true, found: false })
   }));
   await openWorkbench(page);
-  await expect(page.locator("#wb-terminal-open")).toBeHidden();
+  // openWorkbench selects the code panel; the toolbar terminal entry belongs here.
+  await expect(page.locator("#wb-terminal-open")).toBeVisible();
   await page.evaluate(() => { window.__omActiveTaskId = "task-fixture-12345678"; });
 
   await expect(page.locator("#wb-terminal-command-form")).toHaveCount(0);
