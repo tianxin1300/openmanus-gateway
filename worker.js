@@ -11729,25 +11729,15 @@ function fsDirectDispatchParse(text) {
   const fence = String.fromCharCode(96).repeat(3);
   source = source.replace(new RegExp("^" + fence + "(?:json)?\\s*", "i"), "").replace(new RegExp("\\s*" + fence + "\\s*$"), "").trim();
   if (!source.startsWith("{") || !source.endsWith("}")) return null;
-  const envelope = fsAgentParse(source);
-  if (envelope && envelope.tool === "dispatch_workflow" && envelope.args &&
-      typeof envelope.args === "object" && !Array.isArray(envelope.args)) {
-    return { args: envelope.args };
-  }
   let value;
   try { value = JSON.parse(source); } catch { return null; }
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  if (["target_workflow", "target_ref", "target_inputs"].some(key => Object.prototype.hasOwnProperty.call(value, key))) {
-    return { args: value };
-  }
-  if (["workflow", "ref", "inputs"].some(key => Object.prototype.hasOwnProperty.call(value, key))) {
-    if (Object.keys(value).every(key => ["workflow", "ref", "inputs"].includes(key))) {
-      return { args: { target_workflow: value.workflow, target_ref: value.ref, target_inputs: value.inputs } };
-    }
-    return { args: value };
-  }
-  return null;
+  if (!["target_workflow", "target_ref", "target_inputs", "protocol_version"].some(key => Object.prototype.hasOwnProperty.call(value, key))) return null;
+  const args = { ...value };
+  delete args.protocol_version;
+  return { args };
 }
+
 function fsFixJson(js) {      // 字符串里的裸换行 / 制表符 → 转义，救 JSON
   let out = "", inStr = false, esc = false;
   for (const c of js) {

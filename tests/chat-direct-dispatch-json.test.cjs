@@ -18,16 +18,14 @@ function loadDirectParser() {
   return sandbox.parse;
 }
 
-test("command JSON envelope dispatches the exact requested test-project workflow", () => {
+test("flat command JSON dispatches the exact requested test-project workflow", () => {
   const parse = loadDirectParser();
   const branch = "ci/dispatch-task-terminal-closure-20261218";
   const parsed = parse(JSON.stringify({
-    tool: "dispatch_workflow",
-    args: {
-      target_workflow: "test-project.yml",
-      target_ref: branch,
-      target_inputs: { ref: branch, authorize_l4: "no" }
-    }
+    protocol_version: 1,
+    target_workflow: "test-project.yml",
+    target_ref: branch,
+    target_inputs: { ref: branch, authorize_l4: "no" }
   }));
   assert.deepEqual(JSON.parse(JSON.stringify(parsed)), {
     args: {
@@ -36,16 +34,6 @@ test("command JSON envelope dispatches the exact requested test-project workflow
       target_inputs: { ref: branch, authorize_l4: "no" }
     }
   });
-});
-
-test("flat target-workflow JSON and Relay-shaped JSON normalize to the dispatch tool contract", () => {
-  const parse = loadDirectParser();
-  const branch = "ci/dispatch-task-terminal-closure-20261218";
-  const targetArgs = { target_workflow: "test-project.yml", target_ref: branch, target_inputs: { ref: branch, authorize_l4: "no" } };
-  assert.deepEqual(JSON.parse(JSON.stringify(parse(JSON.stringify(targetArgs)))), { args: targetArgs });
-  assert.deepEqual(JSON.parse(JSON.stringify(parse(JSON.stringify({
-    workflow: "test-project.yml", ref: branch, inputs: { ref: branch, authorize_l4: "no" }
-  })))), { args: targetArgs });
 });
 
 test("direct JSON does not turn unrelated or malformed content into a dispatch", () => {
@@ -76,7 +64,7 @@ test("runWorkChat executes direct dispatch JSON before any model call and throug
   const branch = "ci/dispatch-task-terminal-closure-20261218";
   const args = { target_workflow: "test-project.yml", target_ref: branch, target_inputs: { ref: branch, authorize_l4: "no" } };
   const cx = { commandMode: true, task_id: "task-direct-dispatch-123456", steps: [], T: {}, deadline: Date.now() + 30000 };
-  const result = await sandbox.subject({ env: {}, cx, text: JSON.stringify({ tool: "dispatch_workflow", args }) });
+  const result = await sandbox.subject({ env: {}, cx, text: JSON.stringify({ protocol_version: 1, ...args }) });
   assert.equal(calls.length, 1);
   assert.equal(calls[0][1].name, "dispatch_workflow");
   assert.deepEqual(JSON.parse(JSON.stringify(calls[0][2])), args);
