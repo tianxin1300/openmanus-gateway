@@ -1055,7 +1055,7 @@ jobs:
           name: test-project-runner-log
           path: .ci-evidence/runner-log
 
-      - name: Stream real test-project Runner output through GitHub OIDC
+      - name: Deliver actual test-project Runner lines through GitHub OIDC
         env:
           REQUEST_ID: ${{ inputs.request_id }}
           TASK_ID: ${{ inputs.task_id }}
@@ -1067,15 +1067,10 @@ jobs:
         run: |
           set -euo pipefail
           SOURCE_LOG=.ci-evidence/runner-log/l1-unit-tests.log
-          STREAM_LOG=/tmp/test-project-runner-stream.log
-          rm -f "$STREAM_LOG" "$STREAM_LOG.done" runner-log-push.stderr
-          touch "$STREAM_LOG"
-          python3 scripts/runner-log-stream.py --file "$STREAM_LOG" --done-file "$STREAM_LOG.done" >runner-log-push.stderr 2>&1 &
-          LOG_PUSH_PID=$!
-          trap 'main_status=$?; touch "$STREAM_LOG.done"; if wait "$LOG_PUSH_PID"; then push_status=0; else push_status=$?; fi; if [ "$push_status" -ne 0 ]; then echo "Runner log stream failed; see runner-log-push.stderr"; exit "$push_status"; fi; exit "$main_status"' EXIT
-          while IFS= read -r line || [[ -n "$line" ]]; do
-            printf '%s\n' "$line" | tee -a "$STREAM_LOG"
-            sleep 0.05
-          done < "$SOURCE_LOG"
-          touch "$STREAM_LOG.done"
-\n
+          DONE_FILE=/tmp/test-project-runner-log.done
+          rm -f "$DONE_FILE" runner-log-push.stderr
+          touch "$DONE_FILE"
+          if ! python3 scripts/runner-log-stream.py --file "$SOURCE_LOG" --done-file "$DONE_FILE" >runner-log-push.stderr 2>&1; then
+            echo "RUNNER_LOG_DELIVERY_FAILED: Gateway rejected or could not persist the verified Runner output." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
