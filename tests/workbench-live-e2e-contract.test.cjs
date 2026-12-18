@@ -78,13 +78,14 @@ test('WB3-CONTRACT-005: runtime E2E verifies main SHA and cleans all disposable 
 });
 
 
-test('WB3-CONTRACT-011: every mobile preview root navigation waits for the real Pages app', () => {
+test('WB3-CONTRACT-011: every mobile browser root navigation uses the CI-local app, not Pages Preview', () => {
   assert.match(mobile, /async function gotoReadyPreview\(page\)/);
-  assert.match(mobile, /waitForPagesPreview\(page, baseUrl/);
-  assert.match(mobile, /attempts:\s*60/);
-  assert.match(mobile, /requiredConsecutiveSuccesses:\s*2/);
+  assert.match(mobile, /const baseUrl = process\.env\.PLAYWRIGHT_BASE_URL/);
+  assert.match(mobile, /host !== '127\.0\.0\.1' && host !== 'localhost'/);
+  assert.match(mobile, /page\.goto\(baseUrl, \{ waitUntil: 'domcontentloaded' \}\)/);
+  assert.match(mobile, /response\.status\(\), 'local Gateway server must return HTTP 200'/);
+  assert.doesNotMatch(mobile, /waitForPagesPreview|https:\/\/.*pages\.dev/);
   assert.match(mobile, /await gotoReadyPreview\(page\)/);
-  assert.doesNotMatch(mobile, /page\.goto\(['"]\/['"]/);
 });
 
 

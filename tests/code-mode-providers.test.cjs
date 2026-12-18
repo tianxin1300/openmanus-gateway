@@ -1084,9 +1084,16 @@ function loadMenu({ on = false, selected = 'Groq', studioPresent = true, selecti
     toast() {},
     fetch() { throw new Error('Model-menu test must not call fetch'); }
   });
-  // Stop before the /api/models fetch, but include real initial render and click handlers.
-  vm.runInContext(extract(frontendSource, 'const FALLBACK_MODELS =', 'fetch(GATEWAY + "/api/models")'),
-    context, { filename: 'frontend-model-menu.vm.js', timeout: 1000 });
+  // Evaluate the real model-menu implementation and stop at the catalog loader declaration.
+  // Regex anchors deliberately tolerate whitespace changes in declaration formatting.
+  const menuStart = /const\s+FALLBACK_MODELS\s*=/;
+  const catalogStart = /let\s+modelCatalogPromise\s*=/;
+  const start = frontendSource.search(menuStart);
+  assert.ok(start >= 0, 'model menu implementation must exist');
+  const endMatch = catalogStart.exec(frontendSource.slice(start));
+  assert.ok(endMatch, 'model catalog boundary must exist');
+  const menuSource = frontendSource.slice(start, start + endMatch.index);
+  vm.runInContext(menuSource, context, { filename: 'frontend-model-menu.vm.js', timeout: 1000 });
   return {
     context, window, list, label, buttons, storage,
     selected: () => vm.runInContext('selectedProvider', context),
@@ -1105,15 +1112,18 @@ function assertButtonAvailable(button) {
   assert.equal(button.disabled, false);
 }
 
-test('frontend: retired provider is absent from model menu', () => {
+test('frontend behavior: retired providers cannot be selected in the rendered model menu', () => {
   const menu = loadMenu({ selected: 'Groq', studioPresent: false });
   assert.equal(menu.selected(), 'Groq');
-  assert.equal(menu.buttons.has('肖恩AI'), false);
-  assert.equal(menu.buttons.has('retired provider'), false);
-  assert.equal(menu.buttons.has('retired provider'), false);
+  for (const provider of ['肖恩AI', 'Kaggle', 'Poe', 'TOTER']) {
+    assert.equal(menu.buttons.has(provider), false, provider + ' must not be selectable');
+  }
+  for (const provider of ['Groq', 'Gemini', 'OpenRouter', '英伟达']) {
+    assertButtonAvailable(menu.buttons.get(provider));
+  }
 });
 
-test('frontend: code mode preserves supported providers without retired aliases', () => {
+test('frontend behavior: code-mode menu renders supported Groq models and keeps providers enabled', () => {
   const menu = loadMenu({ on: true, selected: 'Groq' });
   assert.equal(menu.selected(), 'Groq');
   assert.deepEqual(menu.list.querySelectorAll('.om-model-sub')[0].children.map(option => option.title), [
@@ -1121,7 +1131,9 @@ test('frontend: code mode preserves supported providers without retired aliases'
     'openai/gpt-oss-120b',
     'openai/gpt-oss-20b'
   ]);
-  for (const provider of ['Groq', 'OpenRouter', 'Gemini']) assertButtonAvailable(menu.buttons.get(provider));
+  for (const provider of ['Groq', 'OpenRouter', 'Gemini', '英伟达']) {
+    assertButtonAvailable(menu.buttons.get(provider));
+  }
 });
 
 for (const relativeFile of ['frontend/studio.js']) {

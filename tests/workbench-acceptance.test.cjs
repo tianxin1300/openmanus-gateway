@@ -2390,8 +2390,12 @@ test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-04: browser readiness rejects the Cloud
   assert.deepEqual(scriptLoadFailed, { ready: false, attempts: 2 });
 });
 
-test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-05: Pages preview checks the studio.js script tag using a literal dot', () => {
+test('ACCEPTANCE WORKBENCH-LOCAL-L4-05: browser matrix uses the CI-local app and never deploys Pages Preview', () => {
   const workflow = fs.readFileSync(path.join(root, '.github', 'workflows', 'test-project.yml'), 'utf8');
-  assert.ok(workflow.includes(String.raw`grep -Eq '<script src="/?studio\.js[?" ]'`));
-  assert.equal(workflow.includes(String.raw`studio\\.js`), false);
+  const l4 = workflow.split('  l4-device-matrix:')[1] || '';
+  assert.match(l4, /wrangler:\s*false/);
+  assert.match(l4, /PORT=3000 HOST=127\.0\.0\.1 node server\.js/);
+  assert.match(l4, /PLAYWRIGHT_BASE_URL=http:\/\/127\.0\.0\.1:3000/);
+  assert.match(l4, /Playwright UI E2E · Chromium · iPhone 14/);
+  assert.doesNotMatch(l4, /wrangler pages deploy|Deploy isolated Cloudflare Pages PR preview|pages-preview-deploy\.log/);
 });

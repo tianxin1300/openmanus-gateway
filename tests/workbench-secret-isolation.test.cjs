@@ -159,26 +159,27 @@ test('real Worker canary rejection failure still executes and verifies cleanup',
   assert.match(source, /test "\$CLEANUP_OUTCOME" = "success"/);
 });
 
-test('test-project gates artifact upload and generated PR content on the canary scan', () => {
+test('test-project gates artifact upload and generated PR content on the local canary scan', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'test-project.yml'), 'utf8');
-  const artifactScan = source.indexOf('Scan summaries, Playwright outputs and preview logs before artifact publication');
+  const artifactScan = source.indexOf('Scan summaries, Playwright outputs and local Gateway logs before artifact publication');
   const upload = source.indexOf('- name: Upload Playwright reports and screenshots');
   assert.ok(artifactScan >= 0 && upload > artifactScan, 'artifact scan must precede upload');
-  const scanStep = source.slice(artifactScan, upload);
-  assert.ok(scanStep.includes("github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository") &&
-    scanStep.includes("github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref)") &&
-    scanStep.includes("inputs.authorize_l4 == 'yes'") &&
-    scanStep.includes("needs.fast-validation.outputs.l4_required == 'true'"),
+  const scanBlock = source.slice(artifactScan, upload);
+  assert.ok(scanBlock.includes("github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository") &&
+    scanBlock.includes("github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref)") &&
+    scanBlock.includes("inputs.authorize_l4 == 'yes'") &&
+    scanBlock.includes("needs.fast-validation.outputs.l4_required == 'true'"),
     'artifact scan must run only for same-repository PR or explicitly authorized P0 workflow-dispatch E2E outputs');
   assert.match(source.slice(upload, upload + 500), /steps\.scan-artifacts\.outputs\.safe == 'true'/);
-  const scanBlock = source.slice(artifactScan, upload);
-  assert.match(scanBlock, /CANDIDATE_PATHS=\(test-results playwright-report \/tmp\/pages-preview-deploy\.log\)/);
+  assert.match(scanBlock, /CANDIDATE_PATHS=\(test-results playwright-report \/tmp\/local-gateway-server\.log\)/);
   assert.match(scanBlock, /if \[ -e "\$candidate" \]; then[\s\S]*SCAN_PATHS\+=\("\$candidate"\)/);
   assert.match(scanBlock, /-f "\$GITHUB_STEP_SUMMARY"/);
   assert.match(scanBlock, /steps\.output-canary\.outcome == 'success'/);
   assert.match(scanBlock, /DIAGNOSTICS_SKIPPED: no output surface was produced/);
   assert.match(scanBlock, /Record bounded L4 diagnostic status/);
-  assert.doesNotMatch(scanBlock, /SCAN_PATHS=\(test-results playwright-report \/tmp\/pages-preview-deploy\.log\)/);
+  assert.ok(scanBlock.includes('/tmp/local-gateway-server.log'), 'local Gateway logs must remain in the secret-canary scan');
+  assert.match(scanBlock, /node scripts\/secret-canary-scan\.mjs --paths "\$\{SCAN_PATHS\[@\]\}"/);
+  assert.doesNotMatch(source, /pages-preview-deploy\.log|wrangler pages deploy/);
   const prCheck = source.indexOf('prTitle.includes(canary) || prBody.includes(canary)');
   const prCreate = source.indexOf('github.rest.pulls.create', prCheck);
   assert.ok(prCheck >= 0 && prCreate > prCheck, 'generated PR title/body must be scanned before API publication');
@@ -186,12 +187,8 @@ test('test-project gates artifact upload and generated PR content on the canary 
   const testScan = source.indexOf('node scripts/secret-canary-scan.mjs --paths "$TEST_OUTPUT"', testCapture);
   const testPrint = source.indexOf('cat "$TEST_OUTPUT"', testScan);
   assert.ok(testCapture >= 0 && testScan > testCapture && testPrint > testScan, 'test stdout/stderr must be scanned before printing');
-  const pagesDeployCapture = source.indexOf('> /tmp/pages-preview-deploy.log 2>&1');
-  const pagesDeployScan = source.indexOf('node ../scripts/secret-canary-scan.mjs --paths /tmp/pages-preview-deploy.log');
-  const pagesDeployPrint = source.indexOf('cat /tmp/pages-preview-deploy.log', pagesDeployScan);
-  assert.ok(pagesDeployCapture >= 0 && pagesDeployScan > pagesDeployCapture && pagesDeployPrint > pagesDeployScan,
-    'Pages preview deploy output must be scanned before printing');
 });
+
 
 
 test('both Cloudflare E2E workflows wait/retry transient secret registration and avoid a redundant deploy', () => {

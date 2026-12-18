@@ -831,10 +831,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Restore prepared tooling only for browser/preview PR validation
+      - name: Restore prepared Playwright cache for local browser validation
         uses: ./.github/actions/installation-cache
         with:
+          wrangler: false
           playwright: true
+          container_runtime: true
 
       - name: Create masked output-scan canary
         id: output-canary
@@ -925,7 +927,7 @@ jobs:
           WORKBENCH_GITHUB_TOKEN: ${{ github.token }}
         run: ./node_modules/.bin/playwright test --project=webkit-ipad9 --output=test-results/webkit-ipad9
 
-      - name: Scan summaries, Playwright outputs and preview logs before artifact publication
+      - name: Scan summaries, Playwright outputs and local Gateway logs before artifact publication
         id: scan-artifacts
         # Push runs do not create PR preview or Playwright output paths.
         if: ${{ always() && steps.output-canary.outcome == 'success' && (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes'))) && needs.fast-validation.outputs.l4_required == 'true' }}
@@ -981,10 +983,12 @@ jobs:
         if: failure()
         shell: bash
         run: |
-          if [ -f /tmp/local-gateway-server.log ] && grep -Eiq 'HTTP[^0-9]*5[0-9][0-9]|(^|[^0-9])429([^0-9]|$)|ECONNRESET|ETIMEDOUT|ENOTFOUND|ECONNREFUSED|EAI_AGAIN' /tmp/pages-preview-deploy.log; then
-            echo "EXTERNAL_SERVICE_UNAVAILABLE: Preview deployment returned a transient service/network failure." >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          if [ -f /tmp/local-gateway-server.log ] && grep -Eiq 'HTTP[^0-9]*5[0-9][0-9]|(^|[^0-9])429([^0-9]|$)|ECONNRESET|ETIMEDOUT|ENOTFOUND|ECONNREFUSED|EAI_AGAIN' /tmp/local-gateway-server.log; then
+            echo "LOCAL_GATEWAY_UNAVAILABLE: local Gateway returned a transient service/network failure." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "L4_FAILURE_REQUIRES_LOG_TRIAGE: browser, UI assertion, Preview or runner failure; do not classify as PASS or assume a code defect without the failed-step log." >> "$GITHUB_STEP_SUMMARY"
+            echo "L4_FAILURE_REQUIRES_LOG_TRIAGE: local browser, UI assertion or runner failure; do not classify as PASS or assume a code defect without the failed-step log." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Stop local Gateway server
         if: always()
@@ -992,5 +996,4 @@ jobs:
         run: |
           if [ -f /tmp/local-gateway-server.pid ]; then
             kill "$(cat /tmp/local-gateway-server.pid)" 2>/dev/null || true
-          fi
           fi
