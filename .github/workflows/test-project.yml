@@ -395,6 +395,34 @@ jobs:
             const filePath = `e2e-workbench-${runKey}.txt`;
             const casFilePath = `e2e-workbench-cas-${runKey}.txt`;
             const mainBefore = (await github.rest.git.getRef({ owner, repo, ref: 'heads/main' })).data.object.sha;
+            // GitHub may transiently reject a just-created commit's ref with 422.
+            // Re-read the ref and retry only while it is absent; never overwrite a different SHA.
+            const createRefWithRetry = async (ref, sha) => {
+              let lastError = null;
+              for (let attempt = 1; attempt <= 3; attempt++) {
+                try {
+                  await github.rest.git.createRef({ owner, repo, ref, sha });
+                  return;
+                } catch (error) {
+                  lastError = error;
+                  if (error.status !== 422) throw error;
+                  try {
+                    const existing = await github.rest.git.getRef({
+                      owner, repo, ref: String(ref).replace(/^refs\\//, '')
+                    });
+                    if (existing.data.object.sha === sha) {
+                      core.info(`Ref ${ref} already points to the expected SHA; treating creation as idempotent.`);
+                      return;
+                    }
+                    throw new Error(`Ref ${ref} already exists at unexpected SHA ${existing.data.object.sha}.`);
+                  } catch (readError) {
+                    if (readError.status !== 404) throw readError;
+                  }
+                  if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 300 * attempt));
+                }
+              }
+              throw lastError || new Error(`Could not create ref ${ref}.`);
+            };
             let headCreated = false, casHeadCreated = false, pullNumber = null;
             let simulateConflict = false, mergeDispatchInputs = null, history = [], failure = null;
             const worker = fs.readFileSync('worker.js', 'utf8');
@@ -522,7 +550,7 @@ jobs:
                 owner, repo, message: `test: Workbench PR E2E ${runKey}`,
                 tree: tree.data.sha, parents: [mainBefore]
               });
-              await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${headBranch}`, sha: headCommit.data.sha });
+              await createRefWithRetry(`refs/heads/${headBranch}`, headCommit.data.sha);
               headCreated = true;
               const taskId = `task-e2e-${runKey}`;
               const recordRef = { value: { project: 'e2e', repo: `${owner}/${repo}`, branch: headBranch, baseBranch: 'main', baseCommit: mainBefore, task_id: taskId, status: 'active' } };
@@ -572,7 +600,7 @@ jobs:
                 owner, repo, message: `test: Workbench CAS E2E ${runKey}`,
                 tree: casTree.data.sha, parents: [mainBefore]
               });
-              await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${casHeadBranch}`, sha: casCommit.data.sha });
+              await createRefWithRetry(`refs/heads/${casHeadBranch}`, casCommit.data.sha);
               casHeadCreated = true;
               const casBaseBranch = 'main';
               const waitForComparePath = async (base, head, expectedPath) => {
