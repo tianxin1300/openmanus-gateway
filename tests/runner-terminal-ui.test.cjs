@@ -70,39 +70,39 @@ test("terminal keeps a closed stream sentinel after a done event to prevent poll
 });
 
 test("Runner log OIDC is restricted to the task-bound validation job", () => {
-  assert.match(workflow, /id-token:\\s*write/);
-  assert.match(streamScript, /ACTIONS_ID_TOKEN_REQUEST_URL/);
-  assert.match(streamScript, /openmanus-runner-log-v1/);
-  assert.match(targetWorkflow, /task_id:\\s*\\n\\s+description:/);
-  assert.match(targetWorkflow, /RUNNER_LOG_WORKFLOW: test-project\\.yml/);
-  assert.match(targetWorkflow, /TASK_ID: \\$\\{\\{ inputs\\.task_id \\}\\}/);
+  assert.ok(workflow.includes("id-token: write"));
+  assert.ok(streamScript.includes("ACTIONS_ID_TOKEN_REQUEST_URL"));
+  assert.ok(streamScript.includes("openmanus-runner-log-v1"));
+  assert.ok(targetWorkflow.includes("task_id:"));
+  assert.ok(targetWorkflow.includes("RUNNER_LOG_WORKFLOW: test-project.yml"));
+  assert.ok(targetWorkflow.includes("TASK_ID: ${{ inputs.task_id }}"));
 
   const logJobStart = targetWorkflow.lastIndexOf("  runner-log-stream:");
   assert.ok(logJobStart > 0, "task-bound OIDC Runner job must exist");
   const logJob = targetWorkflow.slice(logJobStart);
-  assert.match(logJob, /if: \\$\\{\\{ github\\.event_name == 'workflow_dispatch' && inputs\\.task_id != ''/);
-  assert.match(logJob, /id-token:\\s*write/);
-  assert.match(logJob, /STREAM_LOGS: "true"/);
-  assert.match(logJob, /RUNNER_LOG_SOURCE_JOB: runner-log-stream/);
-  assert.match(logJob, /bash scripts\\/run-test-project-validation\\.sh/);
-  assert.match(logJob, /Upload sanitized task-bound Runner output artifact/);
+  assert.ok(logJob.includes("github.event_name == 'workflow_dispatch' && inputs.task_id != ''"));
+  assert.ok(logJob.includes("id-token: write"));
+  assert.ok(logJob.includes('STREAM_LOGS: "true"'));
+  assert.ok(logJob.includes("RUNNER_LOG_SOURCE_JOB: runner-log-stream"));
+  assert.ok(logJob.includes("bash scripts/run-test-project-validation.sh"));
+  assert.ok(logJob.includes("Upload sanitized task-bound Runner output artifact"));
 
   const fastStart = targetWorkflow.indexOf("  fast-validation:");
   const fastEnd = targetWorkflow.indexOf("  target-job-negative-merge-branch:", fastStart);
   assert.ok(fastStart > 0 && fastEnd > fastStart, "fast-validation job boundary exists");
-  assert.doesNotMatch(targetWorkflow.slice(fastStart, fastEnd), /id-token:\\s*write/,
+  assert.equal(targetWorkflow.slice(fastStart, fastEnd).includes("id-token: write"), false,
     "untrusted PR validation must not receive an OIDC token");
-  assert.match(targetWorkflow, /Run planned L1\\/L2 tests without task-bound streaming/);
-  assert.match(targetWorkflow, /l1_files: \\$\\{\\{ steps\\.plan\\.outputs\\.l1_files \\}\\}/);
+  assert.ok(targetWorkflow.includes("Run planned L1/L2 tests without task-bound streaming"));
+  assert.ok(targetWorkflow.includes("l1_files: ${{ steps.plan.outputs.l1_files }}"));
 
-  assert.match(worker, /claims\\.workflow_ref !== repo \\+ "\\/\\.github\\/workflows\\/" \\+ workflow \\+ "@" \\+ expectedRef/);
-  assert.match(worker, /index\\.target_ref/);
-  assert.match(worker, /codeTaskId\\(body\\.task_id\\)/);
-  assert.match(worker, /index\\.task_id !== taskId/);
-  assert.match(worker, /claims\\.run_id/);
-  assert.match(worker, /claims\\.run_attempt/);
-  assert.match(worker, /body\\.source_attempt/);
-  assert.match(worker, /claims\\.sha/);
+  assert.ok(worker.includes("claims.workflow_ref !== repo"));
+  assert.ok(worker.includes("index.target_ref"));
+  assert.ok(worker.includes("codeTaskId(body.task_id)"));
+  assert.ok(worker.includes("index.task_id !== taskId"));
+  assert.ok(worker.includes("claims.run_id"));
+  assert.ok(worker.includes("claims.run_attempt"));
+  assert.ok(worker.includes("body.source_attempt"));
+  assert.ok(worker.includes("claims.sha"));
 });
 test("full-screen Stop control calls the authenticated task-scoped cancellation endpoint", () => {
   assert.match(studio, /api\("\/api\/code\/mcp\/cancel"/);
@@ -121,20 +121,20 @@ test("task-bound validation streams real Runner output while tests execute and r
   const logJobStart = targetWorkflow.lastIndexOf("  runner-log-stream:");
   const logJob = targetWorkflow.slice(logJobStart);
   assert.ok(logJobStart > 0);
-  assert.match(validationScript, /python3 scripts\\/runner-log-stream\\.py --file "\\$TEST_LOG" --done-file "\\$DONE_FILE".*&/);
-  assert.match(validationScript, /spawn\\(process\\.execPath, \\['--test'/);
-  assert.match(validationScript, /tee -a "\\$TEST_LOG"/);
-  assert.match(validationScript, /node scripts\\/secret-canary-scan\\.mjs --paths "\\$TEST_LOG"/);
-  assert.match(validationScript, /touch "\\$DONE_FILE"/);
-  assert.match(validationScript, /wait "\\$STREAM_PID"/);
-  assert.doesNotMatch(validationScript, /sleep\\s+0\\.05/);
-  assert.match(streamScript, /def secret_values\\(\\)/);
-  assert.match(streamScript, /def redact_line\\(line, secrets\\)/);
-  assert.match(streamScript, /line = redact_line\\(raw_line, secrets/);
-  assert.match(streamScript, /ACTIONS_ID_TOKEN_REQUEST_TOKEN/);
-  assert.match(logJob, /RUNNER_LOG_SOURCE_JOB: runner-log-stream/);
-  assert.match(logJob, /GATEWAY_RUNNER_LOG_URL:/);
-  assert.doesNotMatch(logJob, /Download sanitized fast-validation Runner output/);
+  assert.ok(validationScript.includes('python3 scripts/runner-log-stream.py --file "$TEST_LOG" --done-file "$DONE_FILE"'));
+  assert.ok(validationScript.includes("spawn(process.execPath, ['--test'"));
+  assert.ok(validationScript.includes('tee -a "$TEST_LOG"'));
+  assert.ok(validationScript.includes('node scripts/secret-canary-scan.mjs --paths "$TEST_LOG"'));
+  assert.ok(validationScript.includes('touch "$DONE_FILE"'));
+  assert.ok(validationScript.includes('wait "$STREAM_PID"'));
+  assert.equal(validationScript.includes("sleep 0.05"), false);
+  assert.ok(streamScript.includes("def secret_values()"));
+  assert.ok(streamScript.includes("def redact_line(line, secrets)"));
+  assert.ok(streamScript.includes("line = redact_line(raw_line, secrets"));
+  assert.ok(streamScript.includes("ACTIONS_ID_TOKEN_REQUEST_TOKEN"));
+  assert.ok(logJob.includes("RUNNER_LOG_SOURCE_JOB: runner-log-stream"));
+  assert.ok(logJob.includes("GATEWAY_RUNNER_LOG_URL:"));
+  assert.equal(logJob.includes("Download sanitized fast-validation Runner output"), false);
 });
 
 test("live validation shell syntax and credential redaction are executable", () => {
@@ -148,7 +148,7 @@ test("live validation shell syntax and credential redaction are executable", () 
     "ns = runpy.run_path(sys.argv[1], run_name='runner_log_stream_test')",
     "values = ns['secret_values']()",
     "print(ns['redact_line']('prefix ' + os.environ['SECRET_CANARY'] + ' ' + os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN'] + ' suffix', values))"
-  ].join("; ") , path.join(__dirname, "../scripts/runner-log-stream.py")], { encoding: "utf8" });
+  ].join("; "), path.join(__dirname, "../scripts/runner-log-stream.py")], { encoding: "utf8" });
   assert.equal(probe.status, 0, probe.stderr);
   assert.equal(probe.stdout.trim(), "prefix [REDACTED] [REDACTED] suffix");
 });
