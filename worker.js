@@ -13980,13 +13980,17 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       runInfo.status === "completed" && runInfo.conclusion === "success" && !runHasCommitEvidence;
     const monitorTarget = name === "dispatch_workflow" && !!args.target_workflow &&
       (!runInfo.target_run_id || runInfo.target_run_pending === true || runInfo.status !== "completed" || workbenchFinalEvidencePending);
+    const relayRunId = String(runInfo.relay_run_id || "");
+    const targetRequestId = runnerTracked && runnerWorkflow === "test-project.yml"
+      ? (String(runInfo.target_request_id || "") ||
+        (/^relay-/.test(String(runInfo.request_id || "")) ? String(runInfo.request_id) : "") ||
+        (relayRunId ? (relayRunId.startsWith("relay-") ? relayRunId : "relay-" + relayRunId) : ""))
+      : "";
     await codeRunnerCall(env, principal, requestId, "update", {
       kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId, tool: name,
       target_workflow: name === "dispatch_workflow" ? String(args.target_workflow || "") : "",
       target_ref: name === "dispatch_workflow" ? String(args.target_ref || "") : "",
-      target_request_id: runnerTracked && runnerWorkflow === "test-project.yml"
-        ? (String(runInfo.target_request_id || "") || (runInfo.relay_run_id ? "relay-" + String(runInfo.relay_run_id) : ""))
-        : undefined,
+      target_request_id: targetRequestId || undefined,
       ref: branch, dispatch_ref: runInfo.dispatch_ref || String(args.target_ref || "main"),
       status: terminalSuccess ? "completed" : terminalFailure ? "failed" : monitorTarget && runInfo.status === "queued" ? "queued" : "running",
       conclusion: terminalSuccess ? "success" : terminalFailure ? "failure" : undefined,
@@ -14008,9 +14012,6 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     if (runnerTracked) {
       const currentTask = await codeTaskLoad(env, principal, scope, taskId, { strictRead: true }).catch(() => null);
       const prior = currentTask && currentTask.mcp_request && typeof currentTask.mcp_request === "object" ? currentTask.mcp_request : {};
-      const targetRequestId = runnerWorkflow === "test-project.yml"
-        ? (String(runInfo.target_request_id || "") || (runInfo.relay_run_id ? "relay-" + String(runInfo.relay_run_id) : ""))
-        : "";
       if (targetRequestId && env.KV) {
         const taskIndexKey = "code:mcp-task:" + encodeURIComponent(principal) + ":" + taskId;
         const repoTaskKey = "code:mcp-task-repo:" + encodeURIComponent(scope) + ":" + taskId;
