@@ -149,7 +149,7 @@ test('CHAT-MODEL-004: Gemini 413 shrinks request and timeout retries once', asyn
       return {ok:true,json:async()=>({candidates:[{content:{parts:[{text:'Gemini recovered'}]},finishReason:'STOP'}]})};
     }
   };
-  vm.runInNewContext(source+'\\nglobalThis.testTryGemini = tryGemini;',sandbox);
+  vm.runInNewContext(source+'\nglobalThis.testTryGemini = tryGemini;',sandbox);
   const messages=[{role:'system',content:'tool contract'},{role:'user',content:'old'.repeat(100)},{role:'user',content:'current command'}];
   const result=await sandbox.testTryGemini(messages,'test-key','gemini-test',{details:true,modelOnly:true,maxTokens:8192,timeoutMs:5000});
   assert.equal(result.text,'Gemini recovered');

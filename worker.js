@@ -11850,7 +11850,6 @@ async function runWorkChat(o) {
     if (!raw && !cx.steps.length && cx.deadline - Date.now() > 4000) {      // v99z：全体模型都没回出有效 JSON → 用最小 system（时间 + 工具表，不带长静态提示词）再试一次：大提示词压垮小模型、全员空回复时的兑底
       const info2 = {}, fallbackMsgs = [{ role: "system", content: fsAgentSystem(cx) + cognitive.systemPrompt }, ...cognitive.history, { role: "user", content: text }], raw2 = await fsLLMMsgs(env, fallbackMsgs, info2, Math.min(9000, cx.deadline - Date.now() - 1500), (x) => !!fsAgentParse(x));
       if (raw2) { raw = raw2; info.tried = info2.tried; info.from = info2.from; }
-      else if (info2.tried && info2.tried.length) info.tried = [...(info.tried || []), ...info2.tried];
     }
     if (!raw) { modelFail = "模型没接上（" + (info.tried || []).join("；") + "）"; console.error("[llm] agent 全部模型没接上：" + modelFail); break; }
     const d = fsAgentParse(raw); msgs.push({ role: "assistant", content: raw }); decided = true;
@@ -11870,7 +11869,7 @@ async function runWorkChat(o) {
   if (!reply) {
     if (cx.confirmQ) reply = cx.confirmQ;
     else if (cx.steps.length) reply = cx.steps.slice(-3).map((s) => (s.ok ? "✅ " : "❌ ") + s.text).join("\n") + (modelFail ? "\n（没来得及总结。回复「继续」我再接着办。）" : "");
-    else reply = "❌ 这次没处理成：" + (modelFail || "模型这轮没接上") + "。任务已记下。回复「继续」我再试一次。";
+    else reply = "❌ 这次没处理成：模型这轮没接上，任务已记下。回复「继续」我再试一次。";
   }
   return { reply, direct, awaiting, taskDone, taskNote, taskIntent, modelFail, decided, steps: cx.steps, confirmQ: cx.confirmQ, execution: cognitive.execution };
 }
