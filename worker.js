@@ -11724,6 +11724,30 @@ function fsAgentParse(text) {      // 模型输出 → { tool, args, confirmed }
   if (o.reply != null) return { reply: String(o.reply), awaiting: o.awaiting === true || o.awaiting === "true", taskDone: o.task_done === true || o.task_done === "true", task: typeof o.task === "string" ? o.task.slice(0, 300) : "", intent: o.intent && typeof o.intent === "object" ? o.intent : (o.task_state && typeof o.task_state === "object" ? o.task_state : null) };
   return null;
 }
+function fsDirectDispatchParse(text) {
+  let source = String(text || "").trim();
+  const fence = String.fromCharCode(96).repeat(3);
+  source = source.replace(new RegExp("^" + fence + "(?:json)?\\s*", "i"), "").replace(new RegExp("\\s*" + fence + "\\s*$"), "").trim();
+  if (!source.startsWith("{") || !source.endsWith("}")) return null;
+  const envelope = fsAgentParse(source);
+  if (envelope && envelope.tool === "dispatch_workflow" && envelope.args &&
+      typeof envelope.args === "object" && !Array.isArray(envelope.args)) {
+    return { args: envelope.args };
+  }
+  let value;
+  try { value = JSON.parse(source); } catch { return null; }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (["target_workflow", "target_ref", "target_inputs"].some(key => Object.prototype.hasOwnProperty.call(value, key))) {
+    return { args: value };
+  }
+  if (["workflow", "ref", "inputs"].some(key => Object.prototype.hasOwnProperty.call(value, key))) {
+    if (Object.keys(value).every(key => ["workflow", "ref", "inputs"].includes(key))) {
+      return { args: { target_workflow: value.workflow, target_ref: value.ref, target_inputs: value.inputs } };
+    }
+    return { args: value };
+  }
+  return null;
+}
 function fsFixJson(js) {      // 字符串里的裸换行 / 制表符 → 转义，救 JSON
   let out = "", inStr = false, esc = false;
   for (const c of js) {
@@ -11857,6 +11881,27 @@ async function runWorkChat(o) {
   cx.userText = text;
   cx.T = cx.T || fsTables(env);
   const commandMode = cx.commandMode === true;
+  // A complete dispatch JSON is an executable request, not prose for the model to reinterpret.
+  // Keep the normal server-side tool policy and identity checks by routing it through fsAgentExec.
+  const directDispatch = commandMode ? fsDirectDispatchParse(text) : null;
+  if (directDispatch) {
+    const dispatchTool = FS_TOOLS.find(item => item.name === "dispatch_workflow");
+    if (!dispatchTool) return { reply: "dispatch_workflow 工具未登记；未执行。", direct: true, steps: [], decided: true };
+    const result = await fsAgentExec(cx, dispatchTool, directDispatch.args, false);
+    cx.steps.push({
+      tool: dispatchTool.name, ok: !!result.ok, text: result.text,
+      wikiSpaces: result.wikiSpaces, held: !!result.held,
+      args: directDispatch.args, w: fsIsWrite(dispatchTool, directDispatch.args)
+    });
+    if (result.aborted) return { reply: "", direct: false, aborted: true, steps: cx.steps, decided: true };
+    return {
+      reply: result.held ? (cx.confirmQ || result.text) : String(result.text || ""),
+      direct: true, awaiting: !!result.held, taskDone: false,
+      taskNote: String(result.pending || result.request_id || "").slice(0, 200),
+      taskIntent: null, modelFail: "", decided: true,
+      steps: cx.steps, confirmQ: cx.confirmQ, execution: null
+    };
+  }
   const cognitive = await agentContextBuild(env, {
     user: cx.memoryUser, repo: cx.repo, history: commandMode ? [] : o.history, currentText: text,
     includeUserMemory: !commandMode, includeProjectMemory: !commandMode, includePreferences: !commandMode,
