@@ -713,6 +713,8 @@
     }).catch(function (e) { busy(false); say("清空失败：" + (e && e.message || e), "om-errc"); });
   }
 
+  /* ---------- 读取待推送的修改 ---------- */
+
   function closeRunnerTerminal() {
     if (runnerEventController) {
       try { runnerEventController.abort(); } catch (e) {}
@@ -763,24 +765,6 @@
     });
     if (!data.length) return;
     try { applyRunnerTerminalEvent(event, JSON.parse(data.join("\n")), id); } catch (e) {}
-  }
-  function initRunnerTerminalTabs() {
-    var root = document.getElementById("wb-term");
-    var tabs = document.getElementById("wb-term-tabs");
-    if (!root || !tabs || tabs.__runnerTabsBound) return;
-    tabs.__runnerTabsBound = true;
-    tabs.addEventListener("click", function (event) {
-      var button = event.target && event.target.closest ? event.target.closest("button[data-panel]") : null;
-      if (!button) return;
-      var panel = button.getAttribute("data-panel");
-      if (panel !== "logs" && panel !== "task") return;
-      root.setAttribute("data-panel", panel);
-      var taskPanel = document.getElementById("wb-task-panel");
-      if (taskPanel) taskPanel.hidden = panel !== "task";
-      Array.prototype.forEach.call(tabs.querySelectorAll("button[data-panel]"), function (item) {
-        item.setAttribute("aria-selected", item === button ? "true" : "false");
-      });
-    });
   }
   function connectRunnerTerminal(requestId, taskId, repo) {
     var terminalPage = document.getElementById("runner-terminal-page");
@@ -837,14 +821,14 @@
     var label = document.getElementById("wb-task-status-label");
     var content = document.getElementById("wb-task-status-content");
     var links = document.getElementById("wb-task-run-links");
-    if (!content || !links || !data) return;
+    if (!data) return;
     if (label) label.textContent = String(data.status || "queued") + (data.conclusion ? " · conclusion=" + data.conclusion : "");
     var headerTask = document.getElementById("runner-terminal-task-id");
     var headerRun = document.getElementById("runner-terminal-run-id");
     var headerBranch = document.getElementById("runner-terminal-branch");
     var stopButton = document.getElementById("runner-terminal-stop");
     var terminalStatus = String(data.status || "queued").toLowerCase();
-    if (headerTask) headerTask.textContent = String(data.task_id || "—");
+    if (headerTask) headerTask.textContent = String(data.task_id || requestedTaskId || window.__omActiveTaskId || "—");
     if (headerBranch) headerBranch.textContent = String(data.ref || "—");
     if (headerRun) {
       var targetRunId = String(data.target_run_id || "");
@@ -862,6 +846,7 @@
       stopButton.disabled = !/^\d{1,20}$/.test(String(data.target_run_id || "")) ||
         ["completed", "failed", "cancelled"].includes(terminalStatus) || terminalStatus === "cancelling";
     }
+    if (!content || !links) return;
     content.replaceChildren(); links.replaceChildren();
     function item(name, value) {
       var card = document.createElement("div"); card.className = "wb-task-status-item";
@@ -898,7 +883,9 @@
     }
     var taskId = String(requestedTaskId || window.__omActiveTaskId || "");
     if (!taskId) return Promise.resolve(null);
-    return api("/api/code/mcp/status?task_id=" + encodeURIComponent(taskId), { cache: "no-store" })
+    var statusPath = "/api/code/mcp/status?task_id=" + encodeURIComponent(taskId);
+    if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(state.project || ""))) statusPath += "&repo=" + encodeURIComponent(state.project);
+    return api(statusPath, { cache: "no-store" })
       .then(function (r) { return r.json().catch(function () { return { ok: false }; }); })
       .then(function (j) {
         if (!j || j.ok !== true || j.found !== true) {
@@ -912,16 +899,22 @@
         if (j.repo) state.project = String(j.repo);
         renderMcpTaskStatus(j);
         var terminalPage = document.getElementById("runner-terminal-page");
-        if (j.request_id && j.repo && terminalPage && !terminalPage.hidden) connectRunnerTerminal(j.request_id, taskId, j.repo);
+        if (j.request_id && (j.repo || state.project) && terminalPage && !terminalPage.hidden) connectRunnerTerminal(j.request_id, taskId, j.repo || state.project);
         if (["queued", "running", "in_progress"].includes(String(j.status || "").toLowerCase())) {
           if (!mcpPollTimer) mcpPollTimer = setTimeout(function () { mcpPollTimer = 0; refreshMcpStatus(); }, 2500);
           return j;
         }
         if (mcpPollTimer) clearTimeout(mcpPollTimer); mcpPollTimer = 0;
-        var noticeKey = String(j.request_id || "") + ":" + String(j.status || "") + ":" + String(j.conclusion || "");
+        var noticeKey = String(j.request_id || "") + ":" + String(j.status || "") + ":" + String(j.conclusion || j.commit_sha || "");
         if (noticeKey !== mcpLastNotice) {
           mcpLastNotice = noticeKey;
-          if (requestedTaskId && j.conclusion) toast("任务已结束 · conclusion=" + String(j.conclusion));
+          if (j.workflow === "test-project.yml" || (requestedTaskId && j.conclusion && !j.tool)) {
+            if (j.conclusion) toast("任务已结束 · conclusion=" + String(j.conclusion));
+          } else if (j.status === "completed") {
+            toast(String(j.message || "MCP Relay 写入已完成") + " · commit " + String(j.commit_sha || "").slice(0, 12) + (j.needs_resume ? "；原多文件请求的后续阶段尚未自动恢复。" : ""));
+          } else {
+            toast(String(j.message || "MCP Relay 写入失败"));
+          }
         }
         return j;
       })
@@ -940,16 +933,10 @@
   }
 
   function mountRunnerTerminalPage() {
-    var page = document.getElementById("runner-terminal-page");
     var mount = document.getElementById("runner-terminal-mount");
     var terminal = document.getElementById("wb-terminal");
-    if (page && mount && terminal && terminal.parentNode !== mount) mount.appendChild(terminal);
-    var oldTab = document.getElementById("wb-terminal-tab");
-    if (oldTab) oldTab.remove();
-    var tabs = document.getElementById("wb-term-tabs");
-    if (tabs) tabs.setAttribute("aria-label", "任务状态与历史运行日志");
-    var root = document.getElementById("wb-term");
-    if (root) root.setAttribute("data-panel", "task");
+    if (mount && terminal && terminal.parentNode !== mount) mount.appendChild(terminal);
+    return !!(mount && terminal);
   }
 
   function openRunnerTerminalPage(taskId) {
@@ -964,6 +951,7 @@
     if (workbenchButton && !document.body.classList.contains("wb-open")) workbenchButton.click();
     var codeTab = document.querySelector('#wb-studio-tabs button[data-wbpanel="code"]');
     if (codeTab) codeTab.click();
+    mountRunnerTerminalPage();
     var page = document.getElementById("runner-terminal-page");
     if (!page) return false;
     page.hidden = false;
