@@ -778,7 +778,7 @@
     closeRunnerTerminal();
     runnerEventKey = key;
     runnerLastSeq = 0;
-    output.textContent = "正在连接真实 GitHub Actions Runner 日志…";
+    output.textContent = "";
     runnerTerminalStatus("OIDC 认证 · 等待 Runner 事件");
     var controller = new AbortController();
     runnerEventController = controller;
@@ -828,6 +828,8 @@
     var headerBranch = document.getElementById("runner-terminal-branch");
     var stopButton = document.getElementById("runner-terminal-stop");
     var terminalStatus = String(data.status || "queued").toLowerCase();
+    var visibleTerminalStatus = document.getElementById("wb-terminal-status");
+    if (visibleTerminalStatus) visibleTerminalStatus.textContent = String(data.status || "queued") + (data.conclusion ? " · conclusion=" + data.conclusion : "");
     if (headerTask) headerTask.textContent = String(data.task_id || requestedTaskId || window.__omActiveTaskId || "—");
     if (headerBranch) headerBranch.textContent = String(data.ref || "—");
     if (headerRun) {
