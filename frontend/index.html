@@ -713,6 +713,8 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
   .settings-token-value{display:block;width:100%;min-height:76px;box-sizing:border-box;resize:vertical;overflow-wrap:anywhere;word-break:break-all;padding:10px;border:1px solid var(--line,#d1d5db);border-radius:8px;background:var(--panel,#f8fafc);color:var(--text,#111827);font:12px/1.5 ui-monospace,SFMono-Regular,monospace;-webkit-user-select:text;user-select:text}
   .settings-token-copy{align-self:flex-start;min-height:38px;padding:8px 18px}
 
+#agent-mode-toggle[aria-pressed="true"]{background:var(--accent);color:#fff;border:1px solid var(--accent)}
+#agent-mode-toggle[aria-pressed="false"]{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
 </style>
 
 <style id="wb-mobile-runlogs-only">
@@ -898,7 +900,7 @@ a,.om-project-dot,.om-current-model{color:#d4d4d8!important}
         <div id="intent-mode-switch" class="intent-mode-switch" role="group" aria-label="执行模式切换">
           <button type="button" data-exec-mode="direct" aria-pressed="true" title="Direct：直接响应并执行">Direct</button>
           <button type="button" data-exec-mode="plan" aria-pressed="false" title="Plan：先输出认知规划与工具边界，再执行">Plan</button>
-          <button type="button" id="agent-mode-toggle" aria-pressed="false" title="Agent：此对话持续走工具执行；再次点击退出">Agent</button>
+          <button type="button" class="sec" id="agent-mode-toggle" aria-pressed="false" title="Agent：此对话持续走工具执行；再次点击退出">Agent</button>
         </div>
       </div>
     </div>
