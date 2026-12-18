@@ -140,7 +140,7 @@ test("RUNNER-DELIVERY-006: direct dispatch returns human text and keeps raw JSON
   const direct = worker.slice(start, end);
   assert.match(direct, /dispatchReply = "已受理，正在等待 Runner 执行。"/);
   assert.match(direct, /text: result\.text/);
-  assert.match(chat, /receipt\.rawDetails = String\(dispatchStep\.text \|\| ""\)/);
+  assert.match(chat, /am\.dispatchReceipt\.rawDetails = String\(dispatchStep\.text \|\| ""\)/);
   assert.match(chat, /dispatch-receipt-details/);
   assert.match(chat, /调度原始详情/);
   assert.match(chat, /raw\.textContent = String\(receipt\.rawDetails\)/);
