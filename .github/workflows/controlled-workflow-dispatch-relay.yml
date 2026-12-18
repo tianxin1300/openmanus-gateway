@@ -162,10 +162,9 @@ jobs:
               if operation == "merge_pr":
                   if inputs.get("approver") != "tianxin1300" or inputs.get("confirm_main_write") != "yes" or not re.fullmatch(r"[1-9][0-9]{0,8}", str(inputs.get("pr_number", ""))):
                       raise SystemExit("merge_pr requires explicit repository-owner approval and PR number")
-          # Production deployment is a narrow, explicitly authorized exception:
-          # only these two existing workflows, only on main, and only with the
-          # exact ref/request_id input pair. Other production/release workflows stay blocked.
-          production_deploys = {"deploy-project.yml", "deploy-worker.yml"}
+          # Pages retains its separate owner-authorized workflow. Worker production
+          # deployment is exclusively owned by Cloudflare Workers Builds Git integration.
+          production_deploys = {"deploy-project.yml"}
           blocked = {"apply-v105.yml"}
           if lower in production_deploys:
               if ref != "main" or set(inputs) != {"ref", "request_id", "authorize_deploy"} or inputs.get("ref") != "main":
