@@ -29,7 +29,7 @@ def secret_values():
             values.append(value)
         if name == "OPENROUTER_KEYS":
             values.extend(part.strip() for part in value.split(",") if len(part.strip()) >= 4)
-        if "\\n" in value or "\\r" in value:
+        if "\n" in value or "\r" in value:
             values.extend(part for part in value.splitlines() if len(part) >= 4)
     for name, value in os.environ.items():
         if any(marker in name.upper() for marker in ("_TOKEN", "_SECRET", "_PASSWORD", "_API_KEY", "_PRIVATE_KEY")):
@@ -117,15 +117,16 @@ def main():
             lines.append(pending)
             pending = ""
         for raw_line in lines:
-            line = raw_line.rstrip("\r")
-            if not line:
-                continue
+            raw_line = raw_line.rstrip("\r")
             source_sequence += 1
             if not token or time.monotonic() >= token_refresh_at:
                 token = oidc_token()
                 if token not in secrets:
                     secrets.append(token)
                 token_refresh_at = time.monotonic() + 180
+            line = redact_line(raw_line, secrets + ([token] if token else []))
+            if not line:
+                continue
             payload = {
                 "request_id": request_id,
                 "task_id": task_id,
