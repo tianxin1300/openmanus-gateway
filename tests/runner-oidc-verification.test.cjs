@@ -149,6 +149,11 @@ test("Runner OIDC identity binds Target run_id, never the Relay run_id, and reje
   assert.match(worker, /runner_task_binding_mismatch/);
   assert.match(worker, /do_relay_run_id/);
   assert.match(worker, /owner_matches/);
+  assert.match(worker, /function codeRunnerLogRefusal\(/);
+  assert.match(worker, /codeRunnerLogRefusal\("runner_oidc_scope_mismatch"/);
+  assert.match(worker, /codeRunnerLogRefusal\("runner_task_record_mismatch"/);
+  assert.match(worker, /codeRunnerLogRefusal\(refusalCode, taskId, requestId, diagnostic\)/);
+  assert.match(worker, /runner_log_ingress_refused/);
 
   const claims = {
     iss: "https://token.actions.githubusercontent.com",
