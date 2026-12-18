@@ -41,9 +41,10 @@ with tempfile.TemporaryDirectory() as temp:
     delivered = []
     delivery_lock = threading.Lock()
 
-    def capture(endpoint, token, payload):
+    def capture(endpoint, token, payload, last_success_sequence=0, source_sequence=0):
         with delivery_lock:
             delivered.append(dict(payload))
+        return int(last_success_sequence or 0) + 1
 
     module.post_line = capture
     sys.argv = [str(script), "--file", str(log_file), "--done-file", str(done_file)]
