@@ -272,7 +272,7 @@ test('CHAT-ROUTE-002: visible Agent toggle persists per chat and Direct/Plan exi
   assert.match(frontend, /id="agent-mode-toggle"/);
   assert.match(frontend, /chat\.commandMode = chat\.commandMode !== true/);
   assert.match(frontend, /chat\.commandMode = false; save\(\)/);
-  assert.match(frontend, /JSON\.stringify\(chats\)/);
+  assert.match(frontend, /localStorage\.setItem\(KEY, JSON\.stringify\(chats, stripThumb\)\)/);
   assert.match(frontend, /const commandMode = taskMessage\.command_mode === true && taskMessage\.code_mode !== true/);
 });
 
