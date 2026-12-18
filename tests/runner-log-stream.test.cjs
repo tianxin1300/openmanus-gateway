@@ -2,16 +2,13 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
 test("Runner log uploader delivers sanitized lines before the producer marks the run complete", () => {
   const script = path.resolve(__dirname, "../scripts/runner-log-stream.py");
-  const harness = String.raw`
+  const harness = String.raw\`
 import importlib.util
-import json
 import os
 import pathlib
 import sys
@@ -62,8 +59,8 @@ with tempfile.TemporaryDirectory() as temp:
     thread.start()
 
     with log_file.open("a", encoding="utf-8") as output:
-        output.write("L1 test started\\n")
-        output.write("credential=canary-secret-value-123456\\n")
+        output.write("L1 test started\n")
+        output.write("credential=canary-secret-value-123456\n")
         output.flush()
 
     deadline = time.monotonic() + 5
@@ -89,7 +86,7 @@ with tempfile.TemporaryDirectory() as temp:
     thread.join(timeout=5)
     assert not thread.is_alive(), "uploader did not stop after the done marker"
     assert not failures, "uploader failed: " + "; ".join(failures)
-`;
+\`;
   const result = spawnSync("python3", ["-c", harness, script], {
     encoding: "utf8",
     timeout: 10000,
