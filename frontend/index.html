@@ -6975,8 +6975,17 @@ const bestPlace = (list, q) => {
 #wb-term-tabs{flex:0 0 38px;display:flex;align-items:center;gap:6px;padding:3px 8px;background:#202733;border-bottom:1px solid #3b4352}
 #wb-term-tabs button{flex:1 1 0;min-width:0;height:32px;min-height:32px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #465267;border-radius:6px;background:#252c39;color:#cbd4e3;font:600 12px/1 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:0;white-space:nowrap;box-shadow:none}
 #wb-term-tabs button[aria-selected="true"]{background:#405b49;border-color:#5f8c6b;color:#fff}
-#wb-terminal,#wb-runlogs{flex:1 1 0;min-height:0;max-height:none;overflow:auto}
+#wb-terminal,#wb-runlogs,#wb-task-panel{flex:1 1 0;min-height:0;max-height:none;overflow:auto}
 #wb-terminal{display:flex;flex-direction:column;overflow:hidden;border:0;background:#171c25;color:#e5eaf2}
+#wb-task-panel{display:flex;flex-direction:column;gap:10px;padding:12px;background:#171c25;color:#e5eaf2}
+#wb-task-panel[hidden]{display:none!important}
+#wb-term[data-panel="task"] #wb-terminal,#wb-term[data-panel="task"] #wb-runlogs{display:none!important}
+#wb-task-status-content{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}
+.wb-task-status-item{min-width:0;padding:9px 10px;border:1px solid #3b4659;border-radius:8px;background:#202938}
+.wb-task-status-item small{display:block;color:#aab7ca;font-size:10px;margin-bottom:4px}
+.wb-task-status-item strong{display:block;overflow-wrap:anywhere;font-size:12px;font-weight:650}
+#wb-task-run-links{display:flex;flex-wrap:wrap;gap:10px}
+#wb-task-run-links a{color:#9fc0f5;text-decoration:underline;font-size:12px}
 #wb-runlogs{display:flex;flex-direction:column;gap:7px;padding:8px;background:#171c25;color:#e5eaf2}
 #wb-terminal[hidden],#wb-runlogs[hidden]{display:none!important}
 #wb-terminal-output{display:block;flex:1 1 0;min-height:0;max-height:none;overflow:auto;margin:0;padding:8px 10px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;color:#d8e0ec;background:#171c25;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
@@ -7088,10 +7097,16 @@ const bestPlace = (list, q) => {
       <button id="wb-logs-close" class="sec" type="button" aria-label="关闭运行日志">关闭</button>
     </div>
     <div id="wb-term" data-panel="terminal" aria-label="GitHub Actions Runner 与历史运行日志">
-      <div id="wb-term-tabs" role="tablist" aria-label="终端与历史日志">
+      <div id="wb-term-tabs" role="tablist" aria-label="任务、终端与历史日志">
+        <button id="wb-task-tab" type="button" role="tab" data-panel="task" aria-selected="false">任务状态</button>
         <button id="wb-terminal-tab" type="button" role="tab" data-panel="terminal" aria-selected="true">Runner 终端</button>
         <button id="wb-logs-tab" type="button" role="tab" data-panel="logs" aria-selected="false">历史日志</button>
       </div>
+      <section id="wb-task-panel" role="tabpanel" aria-labelledby="wb-task-tab" hidden>
+        <div class="wb-terminal-head"><strong>Agent 任务状态</strong><span id="wb-task-status-label" class="wb-terminal-hint" aria-live="polite">等待 task_id</span></div>
+        <div id="wb-task-status-content"><div class="wb-task-status-item"><small>任务</small><strong>尚未选择任务</strong></div></div>
+        <div id="wb-task-run-links"></div>
+      </section>
       <section id="wb-terminal" role="tabpanel" aria-labelledby="wb-terminal-tab" aria-label="GitHub Actions Runner 实时日志">
         <div class="wb-terminal-head"><strong>GitHub Actions Runner 实时日志</strong><span id="wb-terminal-status" class="wb-terminal-hint" aria-live="polite">等待真实 Runner 日志</span></div>
         <pre id="wb-terminal-output" aria-live="polite">尚无 Runner 日志。此处只显示经 GitHub OIDC 验证并持久化的真实 Actions 输出。</pre>
