@@ -412,3 +412,38 @@ test("MCP-PATCH-SHA-15: missing Service Binding fails closed without public-fetc
   assert.equal(calls.binding.length, 0);
   assert.equal(calls.fetch.length, 0, "missing binding must not fall back to public global fetch");
 });
+
+test("MCP-PATCH-SHA-16: caller request_id is replaced by one server-generated id across context, JSON-RPC, and Relay inputs", async () => {
+  const { subject, calls } = makeSubject();
+  const supplied = "user-controlled-request-id";
+  const args = patchArgs({ request_id: supplied });
+  const result = await subject(
+    { MCP_DISPATCH_TOKEN: "test-dispatch-secret" },
+    user, repo, taskId, "dispatch_workflow", args,
+    { internalWorkbench: true }
+  );
+  assert.equal(result.ok, true);
+  assert.equal(calls.binding.length, 1);
+  assert.equal(calls.fetch.length, 0);
+  const request = calls.binding[0].init;
+  const context = JSON.parse(Buffer.from(request.headers["X-Openmanus-Context"], "base64url").toString("utf8"));
+  const rpc = JSON.parse(request.body);
+  const relayInputs = rpc.params.arguments.target_inputs;
+  assert.match(context.request_id, /^mcp-[0-9a-f]{48}$/);
+  assert.notEqual(context.request_id, supplied);
+  assert.equal(rpc.id, context.request_id);
+  assert.equal(relayInputs.request_id, context.request_id);
+  assert.equal(relayInputs.request_id, result.request_id);
+});
+
+test("MCP-PATCH-SHA-17: caller request_id does not alter the server idempotency key", async () => {
+  const sandbox = { crypto: webcrypto, TextEncoder };
+  vm.runInNewContext(sourceFor("codeMcpCanonicalJson") + "\n" + sourceFor("codeMcpRequestId") +
+    "\nglobalThis.makeId = codeMcpRequestId;", sandbox);
+  const first = patchArgs({ request_id: "attacker-value-one" });
+  const second = patchArgs({ request_id: "attacker-value-two" });
+  assert.equal(
+    await sandbox.makeId(user, taskId, "dispatch_workflow", first),
+    await sandbox.makeId(user, taskId, "dispatch_workflow", second)
+  );
+});
