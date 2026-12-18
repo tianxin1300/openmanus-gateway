@@ -274,7 +274,6 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
   }
   const repo = context.repo;
   await assertDispatchContracts(context.installation_token, repo, targetWorkflow);
-  await assertTargetRefExists(context.installation_token, repo, targetRef);
   if (targetWorkflow === "workbench-github-write.yml" && repo !== REPO) throw new Error("workbench_write_is_fixed_to_gateway_repository");
   const inputs = { ...targetInputs };
   if (targetWorkflow !== "workbench-github-write.yml") {
@@ -318,6 +317,7 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
   }
   const serialized = JSON.stringify(inputs);
   if (serialized.length > 64000) throw new Error("target_inputs_exceed_workflow_dispatch_limit");
+  await assertTargetRefExists(context.installation_token, repo, targetRef);
   let relayRun = await findRun(context.installation_token, repo, RELAY, context.request_id, "main");
   let targetRun = null;
   if (!relayRun) {
