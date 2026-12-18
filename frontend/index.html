@@ -2665,7 +2665,7 @@ async function requestReply(c, am) {
       const r = await authFetch(GATEWAY + "/api/chat", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({message: taskMessage.ctx || taskMessage.text || "", history: [], chat: c.id, task_id: chatTaskId, command_mode: true, budget_ms: 60000, ...(repo ? {repo} : {})}),
+        body: JSON.stringify({message: taskMessage.text || "", history: [], chat: c.id, task_id: chatTaskId, command_mode: true, budget_ms: 60000, ...(repo ? {repo} : {})}),
         signal: ctrl.signal
       });
       const payload = await r.json().catch(() => ({}));
