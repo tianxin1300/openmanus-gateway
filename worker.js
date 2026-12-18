@@ -15785,6 +15785,21 @@ async function handle(request, env, ctx) {
           (index.target_request_id && runner.target_request_id !== index.target_request_id)) {
         return json({ ok: false, msg: "Runner 任务状态暂不可用或关联不匹配。" }, 503);
       }
+      if (index.target_workflow === "test-project.yml" &&
+          ["completed", "failed", "cancelled"].includes(String(runner.status || "").toLowerCase())) {
+        await codeTaskRecord(env, user, index.repo, taskId, {
+          status: runner.status, stage: runner.status === "completed" ? "mcp_request_completed" : "mcp_request_failed",
+          mcp_request: {
+            ...saved, status: runner.status, conclusion: runner.conclusion || null,
+            relay_run_id: runner.relay_run_id || saved.relay_run_id || "",
+            relay_run_url: runner.relay_run_url || saved.relay_run_url || "",
+            target_run_id: runner.target_run_id || saved.target_run_id || "",
+            target_run_url: runner.target_run_url || saved.target_run_url || "",
+            checked_at: runner.updated_at || new Date().toISOString()
+          },
+          event: { type: "mcp_dispatch_terminal", request_id: index.request_id, status: runner.status, conclusion: runner.conclusion || null }
+        }).catch(() => null);
+      }
       return json({
         ok: true, found: true, task_id: taskId, repo: index.repo, request_id: index.request_id,
         workflow: index.target_workflow, ref: index.target_ref, target_request_id: index.target_request_id || "",
