@@ -47,7 +47,7 @@ test("Gateway preserves upstream HTTP and JSON-RPC errors instead of replacing t
 });
 
 test("chat and GitHub App dispatch surfaces retain structured MCP failure fields", () => {
-  const fsCallStart = worker.indexOf("async function fsTMcpCall(");
+  const fsCallStart = worker.indexOf("function fsTMcpContextFailure(");
   const fsCallEnd = worker.indexOf("\nasync function fsTDispatchWorkflow(", fsCallStart);
   assert.ok(fsCallStart >= 0 && fsCallEnd > fsCallStart);
   const fsCall = worker.slice(fsCallStart, fsCallEnd);
@@ -64,7 +64,7 @@ test("chat and GitHub App dispatch surfaces retain structured MCP failure fields
 
 
 test("chat dispatch forwards authenticated task identity, repository and server-created web-chat entrypoint", async () => {
-  const start = worker.indexOf("async function fsTMcpCall(");
+  const start = worker.indexOf("function fsTMcpContextFailure(");
   const end = worker.indexOf("\nasync function fsTDispatchWorkflow(", start);
   assert.ok(start >= 0 && end > start);
   const calls = [];
@@ -101,13 +101,13 @@ test("chat MCP rejects missing repository scope instead of inferring a target re
     target_inputs: { ref: "ci/test", authorize_l4: "no" }
   });
   assert.equal(missingRepo.ok, false);
-  assert.match(missingRepo.text, /仓库或 task_id 不可用/);
+  assert.match(missingRepo.text, /仓库作用域缺失/);
   const wrongEntry = await sandbox.subject({
     channel: "github_app", memoryUser: "authenticated-user", repo: "tianxin1300/openmanus-gateway",
     task_id: "task-chat-context-123456", env: {}
   }, "dispatch_workflow", { target_workflow: "test-project.yml", target_ref: "ci/test", target_inputs: {} });
   assert.equal(wrongEntry.ok, false);
-  assert.match(wrongEntry.text, /已登录的网页聊天任务/);
+  assert.match(wrongEntry.text, /入口不允许/);
 });
 
 test("Gateway signs the server-created entrypoint and MCP passes verified context unchanged", () => {
