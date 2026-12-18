@@ -1686,7 +1686,7 @@ test('ACCEPTANCE AUTO-04: legacy run-log button/modal are removed and terminal e
   assert.equal(frontendSource.includes('g("wb-open-logs").addEventListener'), false);
   assert.ok(frontendSource.includes('id="runner-terminal-page"'));
   assert.ok(frontendSource.includes('id="wb-terminal-open"'));
-  assert.ok(frontendSource.includes('id="composer-terminal-open"'));
+  assert.ok(!frontendSource.includes('id="composer-terminal-open"'), 'terminal entry stays out of the chat composer');
   assert.ok(frontendStudioSource.includes("function bindRunnerTerminalControls()"));
   assert.ok(frontendStudioSource.includes("openRunnerTerminalPage(window.__omActiveTaskId || requestedTaskId)"));
   const scriptStart = frontendSource.indexOf('<script id="wb-devbench">');
