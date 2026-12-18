@@ -25,8 +25,11 @@ new_sqlite_classes = ["CodeClaimDO"]
 tag = "code-runner-v1"
 new_sqlite_classes = ["CodeRunnerDO"]
 
-# No network binding: Worker egress is fail-closed until a dedicated policy-enforcing
-# resolver/transport is provided. Gateway DNS/HTTP rules are inactive and not security evidence.
+# The only inter-Worker network capability is this dedicated Service Binding.
+# No public global fetch is enabled; other outbound network access remains fail-closed.
+[[services]]
+binding = "MY_GITHUB_MCP"
+service = "my-github-mcp"
 
 [triggers]
 crons = ["0 0 * * *"]
