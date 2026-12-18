@@ -14096,6 +14096,9 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running",
         stage: terminalSuccess ? "mcp_request_completed" : terminalFailure ? "mcp_request_failed" : "mcp_request_pending"
       } : {};
+      const priorTargetRunId = codeRunnerTargetRunIdentity({
+        target_run_id: prior.target_run_id, relay_run_id: prior.relay_run_id
+      });
       await codeTaskRecord(env, principal, scope, taskId, {
         ...taskStatusPatch,
         mcp_request: {
@@ -14106,7 +14109,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
           status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running",
           conclusion: runInfo.conclusion || (terminalSuccess ? "success" : terminalFailure ? "failure" : null),
           relay_run_id: runInfo.relay_run_id || prior.relay_run_id || "",
-          target_run_id: runInfo.target_run_id || prior.target_run_id || "",
+          target_run_id: targetRunId || priorTargetRunId || "",
           checked_at: new Date().toISOString()
         },
         event: { type: "mcp_dispatch_status_updated", request_id: requestId, status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running", workflow: runnerWorkflow }
