@@ -41,8 +41,8 @@ test('mobile code mode keeps the editor and result pane mounted together', () =>
     'short viewports must not reserve a permanent bottom row for run logs');
   assert.match(html, /#wb-bar\{height:46px!important;min-height:46px!important;max-height:46px!important/,
     'short mobile toolbar must have a bounded row so it cannot consume the editor');
-  assert.match(html, /#wb-term\{display:none!important\}/,
-    'run logs must not render as a permanent workbench pane');
+  assert.doesNotMatch(html, /id="wb-term"/,
+    'legacy inline run-log pane is removed rather than kept as a permanent workbench area');
   assert.match(html, /id="wb-legacy-runlog-storage" hidden/,
     'legacy Pages/Worker log data remains hidden and is not an on-screen panel');
   assert.doesNotMatch(html, /id="wb-logs-dialog"|id="wb-open-logs"/,
