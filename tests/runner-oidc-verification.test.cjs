@@ -137,6 +137,12 @@ test("Runner OIDC identity binds Target run_id, never the Relay run_id, and reje
   assert.equal(sandbox.targetId(runInfo), targetRunId);
   assert.equal(sandbox.targetId({ relay_run_id: relayRunId, target_run_id: relayRunId }), "",
     "a Relay ID must never be accepted as the Target binding");
+  assert.match(worker, /target_run_id: targetRunId \|\| priorTargetRunId \|\| ""/);
+  assert.match(worker, /code: "runner_oidc_scope_mismatch"/);
+  assert.match(worker, /code: "runner_task_record_mismatch"/);
+  assert.match(worker, /code: "runner_task_binding_mismatch"/);
+  assert.match(worker, /do_relay_run_id/);
+  assert.match(worker, /owner_matches/);
 
   const claims = {
     iss: "https://token.actions.githubusercontent.com",
