@@ -34,7 +34,7 @@ test("MCP failure diagnostics include tool, code, request/task IDs, and a redact
 
 test("Gateway preserves upstream HTTP and JSON-RPC errors instead of replacing them with a generic message", () => {
   const start = worker.indexOf("async function codeMcpCall(");
-  const end = worker.indexOf("\nfunction codeMcp", start + 1);
+  const end = worker.indexOf("\nfunction codeRunnerOidcBytes(", start + 1);
   assert.ok(start >= 0 && end > start);
   const body = worker.slice(start, end);
   assert.match(body, /const responseText = await response\.text\(\)/);
