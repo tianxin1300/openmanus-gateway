@@ -285,7 +285,8 @@ test('CHAT-ROUTE-002: visible Agent toggle persists per chat and Direct/Plan exi
   assert.match(frontend, /chat\.commandMode = chat\.commandMode !== true/);
   assert.match(frontend, /chat\.commandMode = false; save\(\)/);
   assert.match(frontend, /localStorage\.setItem\(KEY, JSON\.stringify\(chats, stripThumb\)\)/);
-  assert.match(frontend, /const codeMode = taskMessage\.code_mode === true \|\| codeModeOn\(\)/);\n  assert.match(frontend, /const commandMode = taskMessage\.command_mode === true && !codeMode/);
+  assert.match(frontend, /const codeMode = taskMessage\.code_mode === true \|\| codeModeOn\(\)/);
+  assert.match(frontend, /const commandMode = taskMessage\.command_mode === true && !codeMode/);
 });
 
 test('CHAT-ROUTE-003: explicit code edits enter the existing code assistant path', () => {
