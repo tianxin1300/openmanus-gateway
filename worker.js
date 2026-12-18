@@ -13444,7 +13444,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   }
   if (!env.MCP_DISPATCH_TOKEN) return { ok: false, status: 503, msg: "Gateway 未配置 MCP_DISPATCH_TOKEN，已拒绝转发。" };
   const access = await githubAppAccess(env, principal, scope);
-  if (!access.ok) return { ok: false, status: access.status || 403, msg: access.msg || "当前用户 Installation 未授权此仓库。" };
+  if (!access.ok || !access.token) return { ok: false, status: access.status || 403, msg: access.msg || "当前用户 Installation Token 不可用或未授权此仓库。" };
   const requestEnv = { ...env, __codeGithubUser: principal, __codeGithubRepos: access.repositories.map(item => String(item.full_name || "").toLowerCase()) };
   let task = null;
   try { task = await codeTaskLoad(requestEnv, principal, scope, taskId, { strictRead: true }); }
@@ -13496,6 +13496,14 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     : null;
   const workbenchOperation = workbenchInputs ? String(workbenchInputs.operation || "") : "";
   const requestId = /^mcp-[0-9a-f]{48}$/.test(String(options.requestId || "")) ? String(options.requestId) : await codeMcpRequestId(principal, taskId, name, args);
+  const targetInputs = args && args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : {};
+  const argumentSummary = name === "dispatch_workflow"
+    ? { target_workflow: String(args.target_workflow || ""), target_ref: String(args.target_ref || ""), target_input_keys: Object.keys(targetInputs).sort() }
+    : name === "get_file" || name === "update_file"
+      ? { path: String(args.path || ""), branch: String(args.branch || branch) }
+      : {};
+  console.info("mcp_gateway_request", { tool: name, repo: scope, request_id: requestId, task_id: taskId, argument_summary: argumentSummary });
+  console.info("mcp_installation_token_ready", { request_id: requestId, task_id: taskId, installation_id: String(access.installation_id || ""), token_ready: !!access.token });
   const savedMcpRequest = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
   const reconcileSaved = options.reconcile === true && !!savedMcpRequest &&
     savedMcpRequest.request_id === requestId && savedMcpRequest.task_id === taskId && savedMcpRequest.repo === scope &&
@@ -13744,6 +13752,12 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         JSON.stringify(properties) === JSON.stringify([...expected.properties].sort()) &&
         schema.additionalProperties === false;
     });
+    console.info("mcp_tools_list_preflight", {
+      request_id: requestId, task_id: taskId, http_status: listResponse.status,
+      tool_names: listedTools.map(item => String(item && item.name || "")).filter(Boolean).slice(0, 20),
+      schema_matches: schemaMatches,
+      jsonrpc_error_code: listRpc && listRpc.error ? listRpc.error.code ?? null : null
+    });
     if (!listResponse.ok || !listRpc || listRpc.error || !schemaMatches) {
       const rpcError = listRpc && listRpc.error && typeof listRpc.error === "object" ? listRpc.error : null;
       const errorCode = rpcError && rpcError.code != null
@@ -13790,6 +13804,10 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   const responseText = await response.text().catch(() => "");
   let rpc = null;
   try { rpc = responseText ? JSON.parse(responseText) : null; } catch {}
+  console.info("mcp_tool_call_response", {
+    tool: name, request_id: requestId, task_id: taskId, http_status: response.status,
+    jsonrpc_ok: !!rpc && !rpc.error, jsonrpc_error_code: rpc && rpc.error ? rpc.error.code ?? null : null
+  });
   if (!response.ok || !rpc || rpc.error) {
     const rpcError = rpc && rpc.error && typeof rpc.error === "object" ? rpc.error : null;
     const errorCode = rpcError && rpcError.code != null
@@ -13814,6 +13832,12 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   if (name !== "get_file") {
     let runInfo = {};
     if (name === "dispatch_workflow") { try { runInfo = JSON.parse(content[0] && content[0].text || "{}"); } catch {} }
+    console.info("mcp_tool_execution_result", {
+      tool: name, request_id: requestId, task_id: taskId, http_status: response.status,
+      relay_run_id: runInfo.relay_run_id || null, target_run_id: runInfo.target_run_id || null,
+      status: runInfo.status || (name === "dispatch_workflow" ? "unknown" : "completed"),
+      conclusion: runInfo.conclusion || null
+    });
     const workbenchRelayDispatch = name === "dispatch_workflow" && args.target_workflow === "workbench-github-write.yml";
     const runHasCommitEvidence = /^[0-9a-f]{40}$/i.test(String(runInfo.commit_sha || ""));
     const terminalSuccess = /^Update committed: [0-9a-f]{40}$/i.test(text.split("\n")[0].trim()) ||
