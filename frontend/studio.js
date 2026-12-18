@@ -723,6 +723,7 @@
   function runnerTerminalStatus(value) {
     var node = document.getElementById("wb-terminal-status");
     if (node) node.textContent = String(value || "");
+    if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(window.__omActiveTaskStatus || "running");
   }
   function appendRunnerTerminalEntry(entry, eventId) {
     var output = document.getElementById("wb-terminal-output");
@@ -772,7 +773,7 @@
       var button = event.target && event.target.closest ? event.target.closest("button[data-panel]") : null;
       if (!button) return;
       var panel = button.getAttribute("data-panel");
-      if (panel !== "terminal" && panel !== "logs" && panel !== "task") return;
+      if (panel !== "logs" && panel !== "task") return;
       root.setAttribute("data-panel", panel);
       var taskPanel = document.getElementById("wb-task-panel");
       if (taskPanel) taskPanel.hidden = panel !== "task";
@@ -782,6 +783,8 @@
     });
   }
   function connectRunnerTerminal(requestId, taskId, repo) {
+    var terminalPage = document.getElementById("runner-terminal-page");
+    if (terminalPage && terminalPage.hidden) return;
     if (!requestId || !taskId || !repo || !loggedIn() || (!state.on && !requestedTaskId)) return;
     var panel = document.getElementById("wb-terminal");
     var output = document.getElementById("wb-terminal-output");
@@ -793,12 +796,6 @@
     runnerLastSeq = 0;
     output.textContent = "正在连接真实 GitHub Actions Runner 日志…";
     runnerTerminalStatus("OIDC 认证 · 等待 Runner 事件");
-    var root = document.getElementById("wb-term");
-    if (root) root.setAttribute("data-panel", "terminal");
-    var tabs = document.getElementById("wb-term-tabs");
-    if (tabs) Array.prototype.forEach.call(tabs.querySelectorAll("button[data-panel]"), function (item) {
-      item.setAttribute("aria-selected", item.getAttribute("data-panel") === "terminal" ? "true" : "false");
-    });
     var controller = new AbortController();
     runnerEventController = controller;
     var query = "?repo=" + encodeURIComponent(repo) + "&task_id=" + encodeURIComponent(taskId) + "&request_id=" + encodeURIComponent(requestId);
@@ -842,6 +839,29 @@
     var links = document.getElementById("wb-task-run-links");
     if (!content || !links || !data) return;
     if (label) label.textContent = String(data.status || "queued") + (data.conclusion ? " · conclusion=" + data.conclusion : "");
+    var headerTask = document.getElementById("runner-terminal-task-id");
+    var headerRun = document.getElementById("runner-terminal-run-id");
+    var headerBranch = document.getElementById("runner-terminal-branch");
+    var stopButton = document.getElementById("runner-terminal-stop");
+    var terminalStatus = String(data.status || "queued").toLowerCase();
+    if (headerTask) headerTask.textContent = String(data.task_id || "—");
+    if (headerBranch) headerBranch.textContent = String(data.ref || "—");
+    if (headerRun) {
+      var targetRunId = String(data.target_run_id || "");
+      var relayRunId = String(data.relay_run_id || "");
+      var runId = targetRunId || relayRunId;
+      var runUrl = String(data.target_run_url || data.relay_run_url || "");
+      headerRun.textContent = runId ? "#" + runId : "等待 Target Run";
+      if (/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+$/.test(runUrl)) {
+        headerRun.href = runUrl; headerRun.hidden = false;
+      } else { headerRun.removeAttribute("href"); }
+    }
+    window.__omActiveTaskStatus = terminalStatus;
+    if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(terminalStatus);
+    if (stopButton) {
+      stopButton.disabled = !/^\d{1,20}$/.test(String(data.target_run_id || "")) ||
+        ["completed", "failed", "cancelled"].includes(terminalStatus) || terminalStatus === "cancelling";
+    }
     content.replaceChildren(); links.replaceChildren();
     function item(name, value) {
       var card = document.createElement("div"); card.className = "wb-task-status-item";
@@ -891,7 +911,8 @@
         mcpMissingAttempts = 0;
         if (j.repo) state.project = String(j.repo);
         renderMcpTaskStatus(j);
-        if (j.request_id && j.repo) connectRunnerTerminal(j.request_id, taskId, j.repo);
+        var terminalPage = document.getElementById("runner-terminal-page");
+        if (j.request_id && j.repo && terminalPage && !terminalPage.hidden) connectRunnerTerminal(j.request_id, taskId, j.repo);
         if (["queued", "running", "in_progress"].includes(String(j.status || "").toLowerCase())) {
           if (!mcpPollTimer) mcpPollTimer = setTimeout(function () { mcpPollTimer = 0; refreshMcpStatus(); }, 2500);
           return j;
@@ -918,7 +939,102 @@
     refreshMcpStatus();
   }
 
+  function mountRunnerTerminalPage() {
+    var page = document.getElementById("runner-terminal-page");
+    var mount = document.getElementById("runner-terminal-mount");
+    var terminal = document.getElementById("wb-terminal");
+    if (page && mount && terminal && terminal.parentNode !== mount) mount.appendChild(terminal);
+    var oldTab = document.getElementById("wb-terminal-tab");
+    if (oldTab) oldTab.remove();
+    var tabs = document.getElementById("wb-term-tabs");
+    if (tabs) tabs.setAttribute("aria-label", "任务状态与历史运行日志");
+    var root = document.getElementById("wb-term");
+    if (root) root.setAttribute("data-panel", "task");
+  }
+
+  function openRunnerTerminalPage(taskId) {
+    var id = String(taskId || window.__omActiveTaskId || requestedTaskId || "").trim();
+    if (!/^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(id)) {
+      if (typeof toast === "function") toast("当前对话没有可打开的 Agent 任务终端");
+      return false;
+    }
+    requestedTaskId = id;
+    window.__omActiveTaskId = id;
+    var workbenchButton = document.getElementById("wb-open");
+    if (workbenchButton && !document.body.classList.contains("wb-open")) workbenchButton.click();
+    var codeTab = document.querySelector('#wb-studio-tabs button[data-wbpanel="code"]');
+    if (codeTab) codeTab.click();
+    var page = document.getElementById("runner-terminal-page");
+    if (!page) return false;
+    page.hidden = false;
+    page.setAttribute("aria-hidden", "false");
+    document.body.classList.add("runner-terminal-open");
+    var taskNode = document.getElementById("runner-terminal-task-id");
+    if (taskNode) taskNode.textContent = id;
+    var output = document.getElementById("wb-terminal-output");
+    if (output && !runnerEventController) output.textContent = "正在读取任务状态并连接真实 GitHub Actions Runner 日志…";
+    refreshMcpStatus();
+    return true;
+  }
+
+  function closeRunnerTerminalPage() {
+    var page = document.getElementById("runner-terminal-page");
+    if (page) { page.hidden = true; page.setAttribute("aria-hidden", "true"); }
+    document.body.classList.remove("runner-terminal-open");
+    closeRunnerTerminal();
+    var workbenchButton = document.getElementById("wb-open");
+    if (workbenchButton && !document.body.classList.contains("wb-open")) workbenchButton.click();
+    var codeTab = document.querySelector('#wb-studio-tabs button[data-wbpanel="code"]');
+    if (codeTab) codeTab.click();
+  }
+
+  async function stopCurrentMcpTask() {
+    var taskId = String(requestedTaskId || window.__omActiveTaskId || "");
+    var button = document.getElementById("runner-terminal-stop");
+    if (!taskId || !loggedIn()) { if (typeof toast === "function") toast("当前任务不可停止"); return; }
+    if (button) button.disabled = true;
+    try {
+      var response = await api("/api/code/mcp/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ task_id: taskId })
+      });
+      var result = await response.json().catch(function () { return {}; });
+      if (!response.ok || !result.ok) throw new Error(result.msg || ("HTTP " + response.status));
+      runnerTerminalStatus("已请求 GitHub 停止 · 等待 Actions 确认最终状态");
+      if (typeof toast === "function") toast("已提交停止请求，最终状态以 GitHub Actions 确认结果为准");
+      refreshMcpStatus();
+    } catch (error) {
+      if (button) button.disabled = false;
+      if (typeof toast === "function") toast("停止失败：" + (error && error.message || error));
+    }
+  }
+
+  function bindRunnerTerminalControls() {
+    ["wb-terminal-open", "composer-terminal-open"].forEach(function (id) {
+      var button = document.getElementById(id);
+      if (button && !button.__runnerTerminalBound) {
+        button.__runnerTerminalBound = true;
+        button.addEventListener("click", function () {
+          openRunnerTerminalPage(window.__omActiveTaskId || requestedTaskId);
+        });
+      }
+    });
+    var back = document.getElementById("runner-terminal-back");
+    if (back && !back.__runnerTerminalBound) {
+      back.__runnerTerminalBound = true;
+      back.addEventListener("click", closeRunnerTerminalPage);
+    }
+    var stop = document.getElementById("runner-terminal-stop");
+    if (stop && !stop.__runnerTerminalBound) {
+      stop.__runnerTerminalBound = true;
+      stop.addEventListener("click", stopCurrentMcpTask);
+    }
+  }
+
   function init() {
+    mountRunnerTerminalPage();
+    bindRunnerTerminalControls();
     if (typeof initRunnerTerminalTabs === "function") initRunnerTerminalTabs();
     mountToggle();
     var ready = loadProjects();
@@ -936,28 +1052,13 @@
         if (repo) state.project = String(repo);
         return refreshMcpStatus();
       },
+      openTerminal: openRunnerTerminalPage,
       enable: function () { if (!state.on && box) box.click(); },
       disable: function () { if (state.on && box) box.click(); }
     };
     window.__omStudio = true;
     if (requestedTaskId) {
-      var openTaskView = function () {
-        var workbenchButton = document.getElementById("wb-open");
-        if (workbenchButton && !document.body.classList.contains("wb-open")) workbenchButton.click();
-        var logsButton = document.getElementById("wb-open-logs");
-        if (logsButton) logsButton.click();
-        var root = document.getElementById("wb-term");
-        var taskPanel = document.getElementById("wb-task-panel");
-        var tabs = document.getElementById("wb-term-tabs");
-        if (requestedPanel === "task" && root && tabs) {
-          root.setAttribute("data-panel", "task");
-          if (taskPanel) taskPanel.hidden = false;
-          Array.prototype.forEach.call(tabs.querySelectorAll("button[data-panel]"), function (button) {
-            button.setAttribute("aria-selected", button.getAttribute("data-panel") === "task" ? "true" : "false");
-          });
-        }
-        refreshMcpStatus();
-      };
+      var openTaskView = function () { openRunnerTerminalPage(requestedTaskId); };
       if (document.readyState === "complete") setTimeout(openTaskView, 100);
       else window.addEventListener("load", function () { setTimeout(openTaskView, 100); }, { once: true });
     }

@@ -15811,6 +15811,62 @@ async function handle(request, env, ctx) {
         head_sha: runner.head_sha || "", updated_at: runner.updated_at || saved.checked_at || ""
       });
     }
+    if (path === "/api/code/mcp/cancel" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const user = await userFromReq(request, env, url, String(body.token || ""));
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const ownerGuard = codeOwnerGuard(env, user, "取消 Agent dispatch 任务");
+      if (ownerGuard) return json({ ok: false, msg: ownerGuard }, 403);
+      const taskId = codeTaskId(body.task_id);
+      if (!taskId || !env.KV) return json({ ok: false, msg: "缺少有效 task_id 或任务存储不可用" }, 400);
+      let index, task;
+      try {
+        index = await env.KV.get("code:mcp-task:" + encodeURIComponent(String(user)) + ":" + taskId, "json");
+        if (!index || index.owner_user !== String(user) || index.task_id !== taskId ||
+            index.target_workflow !== "test-project.yml" || !index.repo ||
+            !/^mcp-[0-9a-f]{48}$/.test(String(index.request_id || ""))) {
+          return json({ ok: false, msg: "当前用户没有可停止的 test-project 任务" }, 404);
+        }
+        const access = await codeRepoReadAccess(env, user, index.repo);
+        if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
+        task = await codeTaskLoad(env, user, index.repo, taskId, { strictRead: true });
+      } catch {
+        return json({ ok: false, msg: "读取任务记录失败，拒绝取消未知任务。" }, 503);
+      }
+      const saved = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
+      if (!saved || saved.task_id !== taskId || saved.request_id !== index.request_id ||
+          saved.repo !== index.repo || saved.target_workflow !== index.target_workflow ||
+          saved.target_ref !== index.target_ref) return json({ ok: false, msg: "任务关联不匹配，拒绝取消。" }, 403);
+      const snapshot = await codeRunnerCall(env, user, index.request_id, "state", {}).catch(() => null);
+      const runner = snapshot && snapshot.runner;
+      if (!runner || runner.owner_user !== String(user) || runner.repo !== index.repo ||
+          runner.task_id !== taskId || runner.request_id !== index.request_id ||
+          runner.target_workflow !== index.target_workflow || runner.target_ref !== index.target_ref ||
+          (index.target_request_id && runner.target_request_id !== index.target_request_id)) {
+        return json({ ok: false, msg: "Runner 任务关联不可验证，拒绝取消。" }, 403);
+      }
+      if (["completed", "failed", "cancelled"].includes(String(runner.status || "").toLowerCase())) {
+        return json({ ok: false, status: 409, msg: "任务已结束，无需停止。" }, 409);
+      }
+      const targetRunId = String(runner.target_run_id || "");
+      if (!/^\d{1,20}$/.test(targetRunId)) return json({ ok: false, status: 409, msg: "Target Run 尚未关联，暂时无法停止；请刷新后重试。" }, 409);
+      const cancelEnv = { ...env, __codeGithubUser: String(user) };
+      const cancelled = await codeGhApi(cancelEnv,
+        "https://api.github.com/repos/" + index.repo + "/actions/runs/" + encodeURIComponent(targetRunId) + "/cancel",
+        { method: "POST" });
+      if (!cancelled.ok) return json({ ok: false, status: cancelled.status || 502, msg: cancelled.msg || "GitHub 未接受停止请求。" }, cancelled.status || 502);
+      const at = new Date().toISOString();
+      const updated = await codeRunnerCall(env, user, index.request_id, "update", {
+        ...runner, status: "cancelling", state: "cancelling", cancel_requested_at: at
+      }).catch(() => null);
+      if (!updated || updated.ok !== true) return json({ ok: false, status: 503, cancel_requested: true, msg: "GitHub 已接受停止请求，但 Runner 状态回写失败；请刷新状态。" }, 503);
+      await codeTaskRecord(env, user, index.repo, taskId, {
+        status: "cancelling", stage: "mcp_request_cancelling",
+        mcp_request: { ...saved, status: "cancelling", cancel_requested_at: at },
+        event: { type: "mcp_dispatch_cancel_requested", request_id: index.request_id, target_run_id: targetRunId }
+      }).catch(() => null);
+      return json({ ok: true, cancel_requested: true, confirmed_cancelled: false, task_id: taskId, target_run_id: targetRunId, status: "cancelling" });
+    }
     // ---- v105：代码助手的预览面板接口（全部要登录）----
     //   GET  /api/code/pending → 当前待推送的修改（前端预览面板用）    POST /api/code/confirm {yes:true|false} → 推 / 不推（面板按钮用）
     if (path === "/api/code/pending" && request.method === "GET") {

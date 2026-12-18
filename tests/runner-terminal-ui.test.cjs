@@ -20,14 +20,24 @@ test("studio readiness marker is published only after initialization", () => {
   assert.equal(studio.slice(0, init).includes("window.__omStudio = true;"), false);
 });
 
-test("Workbench renders a real Runner terminal beside historical deployment logs", () => {
-  assert.match(index, /id="wb-term-tabs"/);
-  assert.match(index, /id="wb-task-tab"[^>]*data-panel="task"/);
-  assert.match(index, /id="wb-task-panel"/);
-  assert.match(index, /id="wb-terminal"[^>]*aria-label="GitHub Actions Runner 实时日志"/);
-  assert.match(index, /id="wb-terminal-output"/);
-  assert.match(index, /id="wb-runlogs"/);
+test("Runner terminal is a dedicated full-screen page with file/code and composer entry points", () => {
+  assert.match(index, /id="runner-terminal-page"[^>]*role="dialog"/);
+  assert.match(index, /id="runner-terminal-toolbar"/);
+  assert.match(index, /id="runner-terminal-task-id"/);
+  assert.match(index, /id="runner-terminal-run-id"/);
+  assert.match(index, /id="runner-terminal-branch"/);
+  assert.match(index, /id="wb-terminal-status"/);
+  assert.match(index, /id="runner-terminal-stop"/);
+  assert.match(index, /id="runner-terminal-back"/);
+  assert.match(index, /id="runner-terminal-mount"/);
+  assert.match(index, /id="wb-terminal-open"/);
+  assert.match(index, /id="composer-terminal-open"/);
   assert.match(index, /此处只显示经 GitHub OIDC 验证并持久化的真实 Actions 输出/);
+  assert.match(studio, /function mountRunnerTerminalPage\(\)/);
+  assert.match(studio, /mount\.appendChild\(terminal\)/);
+  assert.match(studio, /function openRunnerTerminalPage\(taskId\)/);
+  assert.match(studio, /function closeRunnerTerminalPage\(\)/);
+  assert.doesNotMatch(studio, /document\.getElementById\("wb-open-logs"\);\s*if \(logsButton\) logsButton\.click\(\);/);
 });
 
 test("Workbench terminal consumes authenticated SSE with sequence replay and no simulated EventSource output", () => {
@@ -37,6 +47,7 @@ test("Workbench terminal consumes authenticated SSE with sequence replay and no 
   assert.match(studio, /appendRunnerTerminalEntry/);
   assert.match(studio, /output\.textContent/);
   assert.match(studio, /connectRunnerTerminal\(j\.request_id, taskId, j\.repo\)/);
+  assert.match(studio, /terminalPage && !terminalPage\.hidden/);
   assert.match(studio, /new URLSearchParams\(window\.location\.search/);
   assert.match(studio, /requestedTaskId/);
   assert.match(studio, /api\("\/api\/code\/mcp\/status\?task_id="/);
@@ -76,4 +87,17 @@ test("Runner log uploader uses GitHub OIDC and the target job grants only id-tok
   assert.match(worker, /claims\.run_attempt/);
   assert.match(worker, /body\.source_attempt/);
   assert.match(worker, /claims\.sha/);
+});
+
+test("full-screen Stop control calls the authenticated task-scoped cancellation endpoint", () => {
+  assert.match(studio, /api\("\/api\/code\/mcp\/cancel"/);
+  assert.match(studio, /runner-terminal-stop/);
+  assert.match(worker, /path === "\/api\/code\/mcp\/cancel"/);
+  const start = worker.indexOf('if (path === "/api/code/mcp/cancel" && request.method === "POST")');
+  const end = worker.indexOf("// ---- v105", start);
+  assert.ok(start >= 0 && end > start);
+  const route = worker.slice(start, end);
+  for (const token of ["codeOwnerGuard", "code:mcp-task:", "codeTaskLoad", "codeRepoReadAccess", "runner.target_run_id", "codeGhApi", "/cancel", "status: \"cancelling\""]) {
+    assert.ok(route.includes(token), "cancel route must enforce " + token);
+  }
 });

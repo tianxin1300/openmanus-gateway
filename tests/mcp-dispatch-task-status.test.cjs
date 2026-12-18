@@ -75,7 +75,8 @@ test("DISPATCH-CLOSURE-05: developer workbench resolves task_id from URL, opens 
   assert.match(studio, /requestedTaskId/);
   assert.match(studio, /window\.omStudio = \{/);
   assert.match(studio, /openTask: function \(taskId, repo\)/);
-  assert.match(studio, /document\.getElementById\("wb-open-logs"\)/);
+  assert.match(studio, /openRunnerTerminalPage\(requestedTaskId\)/);
+  assert.match(studio, /runner-terminal-page/);
   assert.match(studio, /connectRunnerTerminal\(j\.request_id, taskId, j\.repo\)/);
   assert.match(studio, /\/api\/code\/runner\/events/);
   assert.match(studio, /Last-Event-ID/);
@@ -120,4 +121,18 @@ test("DISPATCH-CLOSURE-08: Gateway request_id and Relay target request_id remain
   assert.match(relayIdBlock, /relay-/);
   assert.match(relayIdBlock, /target_request_id/);
   assert.match(worker, /record\.target_request_id \|\| record\.request_id/);
+});
+
+test("DISPATCH-CLOSURE-09: stop endpoint cancels only the authenticated task-bound Target Run", () => {
+  const start = worker.indexOf('if (path === "/api/code/mcp/cancel" && request.method === "POST")');
+  const end = worker.indexOf("// ---- v105", start);
+  assert.ok(start >= 0 && end > start);
+  const route = worker.slice(start, end);
+  assert.match(route, /ownerGuard/);
+  assert.match(route, /index\.owner_user !== String\(user\)/);
+  assert.match(route, /index\.target_workflow !== "test-project\.yml"/);
+  assert.match(route, /runner\.task_id !== taskId/);
+  assert.match(route, /runner\.target_run_id/);
+  assert.match(route, /codeGhApi/);
+  assert.match(route, /status: "cancelling"/);
 });

@@ -257,7 +257,6 @@ jobs:
           else
             printf 'L1 test output was unavailable; the test step did not produce a log file.\n' > .ci-evidence/runner-log/l1-unit-tests.log
           fi
-          fi
 
       - name: Upload task-bound Runner log artifact
         if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.task_id != '' }}

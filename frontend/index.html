@@ -823,6 +823,38 @@ a,.om-project-dot,.om-current-model{color:#d4d4d8!important}
 #wb .wb-tab.on,#wb .wb-chain-step,#wb-term-tabs,#wb-logs-dialog .wb-logtitle{background:#202024!important;color:#f4f4f5!important;border-color:#3f3f46!important}
 *{accent-color:#a1a1aa}
 </style>
+<style id="runner-terminal-page-style">
+.runner-terminal-open{display:inline-flex!important;align-items:center;gap:6px}
+.composer-terminal-open{flex:0 0 auto;min-height:40px;padding:0 10px;display:inline-flex;align-items:center;gap:5px}
+.runner-terminal-dot{display:inline-block;width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#8993a3}
+.runner-terminal-dot[data-state="queued"]{background:#d6a53b}
+.runner-terminal-dot[data-state="running"],.runner-terminal-dot[data-state="in_progress"]{background:#22c55e;box-shadow:0 0 0 3px #22c55e20}
+.runner-terminal-dot[data-state="completed"]{background:#3b82f6}
+.runner-terminal-dot[data-state="failed"]{background:#ef4444}
+.runner-terminal-dot[data-state="cancelled"]{background:#8993a3}
+#runner-terminal-page[hidden]{display:none!important}
+#runner-terminal-page{position:fixed;inset:0;z-index:20000;display:flex;flex-direction:column;min-width:0;min-height:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);background:#111720;color:#e5eaf2}
+body.runner-terminal-open{overflow:hidden!important}
+#runner-terminal-toolbar{flex:0 0 auto;display:grid;grid-template-columns:auto minmax(120px,1.4fr) minmax(100px,.8fr) minmax(100px,.8fr) minmax(120px,1fr) auto;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #354052;background:#1a2230}
+#runner-terminal-toolbar button{min-height:38px;padding:7px 12px;border:1px solid #53627a;border-radius:8px;background:#303b4d;color:#f0f3f8;font-size:12px;font-weight:650}
+#runner-terminal-toolbar button:disabled{opacity:.42}
+#runner-terminal-toolbar .runner-terminal-meta{display:flex;flex-direction:column;gap:3px;min-width:0}
+#runner-terminal-toolbar small{color:#9eabc0;font-size:10px}
+#runner-terminal-toolbar code,#runner-terminal-toolbar a,#runner-terminal-toolbar strong,#wb-terminal-status{min-width:0;overflow-wrap:anywhere;color:#e5eaf2;font:600 12px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+#runner-terminal-toolbar a{text-decoration:underline;color:#9fc0f5}
+#runner-terminal-toolbar #wb-terminal-status{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+#runner-terminal-mount{display:flex;flex:1 1 0;min-width:0;min-height:0;overflow:hidden}
+#runner-terminal-page #wb-terminal{display:flex;flex:1 1 0;min-width:0;min-height:0;max-height:none;overflow:hidden;border:0;border-radius:0}
+#runner-terminal-page #wb-terminal-output{flex:1 1 0;min-height:0;max-height:none;overflow:auto;padding:14px 16px;font-size:12px;line-height:1.55}
+@media(max-width:760px){
+#runner-terminal-toolbar{grid-template-columns:auto minmax(0,1fr) auto;gap:8px;padding:8px}
+#runner-terminal-toolbar .runner-terminal-meta:nth-of-type(3),#runner-terminal-toolbar .runner-terminal-meta:nth-of-type(4){display:none}
+#runner-terminal-toolbar .runner-terminal-meta:nth-of-type(2){grid-column:2}
+#runner-terminal-toolbar .runner-terminal-meta:nth-of-type(5){grid-column:1 / span 2}
+#runner-terminal-toolbar #runner-terminal-stop{grid-column:3;grid-row:1 / span 2}
+#runner-terminal-toolbar button{min-height:40px}
+}
+</style>
 </head>
 <body data-product="aggregator">
 <aside id="side">
@@ -913,6 +945,7 @@ a,.om-project-dot,.om-current-model{color:#d4d4d8!important}
     <div id="box" class="composer-box" role="group" aria-label="消息输入区">
       <button id="clip" class="sec composer-attach" type="button" title="添加到对话" aria-label="添加到对话"><span aria-hidden="true">＋</span></button>
       <textarea id="inp" rows="1" placeholder="写回复…" aria-label="消息输入框"></textarea>
+      <button id="composer-terminal-open" class="sec composer-terminal-open" type="button" title="打开当前任务的全屏 Runner 终端" aria-label="打开任务终端">终端 <span class="runner-terminal-dot" data-terminal-status-dot data-state="idle" aria-hidden="true"></span></button>
       <button id="send" type="button" title="发送消息（Enter）" aria-label="发送消息">发送</button>
     </div>
     <div id="tr-tray" hidden></div>
@@ -1859,9 +1892,16 @@ function openLightbox(url) {
   const onKey = e => { if (e.key === "Escape") close(); }, close = () => { ov.remove(); document.removeEventListener("keydown", onKey); };
   ov.onclick = close; document.addEventListener("keydown", onKey); ov.appendChild(im); document.body.appendChild(ov);
 }
+function syncRunnerTerminalDots(status) {
+  const value = String(status || "idle").toLowerCase();
+  document.querySelectorAll("[data-terminal-status-dot]").forEach(node => { node.dataset.state = value; });
+}
 function createDispatchReceiptUI(m) {
   const receipt = m.dispatchReceipt;
   if (!receipt || !receipt.task_id) return null;
+  window.__omActiveTaskId = String(receipt.task_id);
+  window.__omActiveTaskStatus = String(receipt.status || "queued");
+  if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(window.__omActiveTaskStatus);
   const root = document.createElement("section"); root.className = "dispatch-receipt"; root.setAttribute("aria-label", "Agent dispatch 任务回执");
   const taskRow = document.createElement("div"); taskRow.className = "dispatch-receipt-row";
   const taskLabel = document.createElement("span"); taskLabel.className = "dispatch-receipt-label"; taskLabel.textContent = "task_id";
@@ -1904,6 +1944,9 @@ function createDispatchReceiptUI(m) {
         missingAttempts = 0;
         receipt.status = String(data.status || "queued").toLowerCase();
         receipt.conclusion = data.conclusion || data.target_conclusion || null;
+        window.__omActiveTaskId = String(receipt.task_id);
+        window.__omActiveTaskStatus = receipt.status;
+        if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(receipt.status);
         if (terminal.has(receipt.status)) {
           receipt.statusLabel = "conclusion=" + String(receipt.conclusion || receipt.status);
           stopped = true; refresh(); return;
@@ -7049,6 +7092,7 @@ const bestPlace = (list, q) => {
     <button id="wb-both" class="sec" type="button" title="触发 GitHub Actions：前端 build 与 Worker deploy 并行执行，日志收纳在统一运行日志">同时启动</button>
     <button id="wb-local-preview" class="sec" type="button" title="在独立页面打开当前编辑器内容">独立预览</button>
     <button id="wb-open-logs" class="sec" type="button" title="打开 Pages / Worker 运行日志弹窗">运行日志</button>
+    <button id="wb-terminal-open" class="sec wb-terminal-open" type="button" title="打开当前任务的全屏 Runner 终端">终端 <span class="runner-terminal-dot" data-terminal-status-dot data-state="idle" aria-hidden="true"></span></button>
     <button id="wb-ci" class="sec" type="button" title="触发 GitHub Actions：checkout → npm install → npm test → npm run build，并把结果回传到开发台">运行 / 验证</button>
     <button id="wb-deploy" class="sec" type="button" title="验证通过后构建并部署到 Cloudflare Pages">部署</button>
     <button id="wb-complete" class="sec" type="button" title="根据当前文件和光标上下文生成 AI 补全建议；预览后再插入">AI补全</button>
@@ -7108,7 +7152,7 @@ const bestPlace = (list, q) => {
         <div id="wb-task-run-links"></div>
       </section>
       <section id="wb-terminal" role="tabpanel" aria-labelledby="wb-terminal-tab" aria-label="GitHub Actions Runner 实时日志">
-        <div class="wb-terminal-head"><strong>GitHub Actions Runner 实时日志</strong><span id="wb-terminal-status" class="wb-terminal-hint" aria-live="polite">等待真实 Runner 日志</span></div>
+        <div class="wb-terminal-head"><strong>GitHub Actions Runner 实时日志</strong></div>
         <pre id="wb-terminal-output" aria-live="polite">尚无 Runner 日志。此处只显示经 GitHub OIDC 验证并持久化的真实 Actions 输出。</pre>
       </section>
       <div id="wb-runlogs" aria-label="Pages 与 Worker 运行日志">
@@ -7120,7 +7164,15 @@ const bestPlace = (list, q) => {
     </div>
   </dialog>
 </div>
-<script id="wb-devbench">
+<section id="runner-terminal-page" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-label="任务全屏终端">
+<header id="runner-terminal-toolbar">
+<button id="runner-terminal-back" type="button" aria-label="返回文件与代码">← 返回</button>
+<div class="runner-terminal-meta"><small>task_id</small><code id="runner-terminal-task-id">等待任务</code></div>
+<div class="runner-terminal-meta"><small>Run ID</small><a id="runner-terminal-run-id" href="#" target="_blank" rel="noopener noreferrer">等待 Target Run</a></div>
+<div class="runner-terminal-meta"><small>分支</small><code id="runner-terminal-branch">—</code></div>
+<div class="runner-terminal-meta"><small>状态</small><span id="wb-terminal-status" aria-live="polite">等待任务状态</span></div>
+<button id="runner-terminal-stop" type="button" disabled>停止</button>
+</header><div id="runner-terminal-mount"></div></section><script id="wb-devbench">
 /* 开发台：Monaco 编辑器 + 实时预览 + GitHub Actions 运行日志；文件读写直接走 MCP。 */
 (function () {
 "use strict";
