@@ -458,70 +458,62 @@ test("failed renamed-file rejection keeps the row retryable after restoring its 
   await expect(row).toHaveCount(0);
 });
 
-test("mobile workbench opens Pages and Worker logs in a bounded dialog without a fake terminal", async ({ page }) => {
+test("mobile workbench opens the dedicated full-screen Runner terminal from code and composer controls", async ({ page }) => {
   const state = fixtures();
   await installApiFixtures(page, state);
-  let historyRequests = 0;
-  page.on("request", request => {
-    try { if (new URL(request.url()).pathname === "/api/code/runs") historyRequests++; } catch (_) {}
-  });
   await openWorkbench(page);
 
   await expect(page.locator("#wb-terminal-command-form")).toHaveCount(0);
-  await expect(page.locator("#wb-terminal-tab")).toHaveCount(1);
-  await expect(page.locator("#wb-terminal")).toHaveCount(1);
-  await expect(page.locator("#wb-terminal-output")).toContainText("真实 Actions 输出");
+  await expect(page.locator("#wb-terminal-tab")).toHaveCount(0);
   await expect(page.locator("#wb-terminal-shortcuts")).toHaveCount(0);
-  const before = historyRequests;
-  await page.locator("#wb-open-logs").click();
-  const dialog = page.locator("#wb-logs-dialog");
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toHaveJSProperty("open", true);
-  await expect(page.locator("#wb-runlogs")).toBeVisible();
-  await expect(page.locator("#wb-runlogs-title")).toContainText("运行日志");
-  await expect(page.locator("#wb-pages-run-link")).toBeVisible();
-  await expect(page.locator("#wb-worker-run-link")).toBeVisible();
-  await expect.poll(() => historyRequests).toBeGreaterThan(before);
-  await expect(page.locator("#wb-history")).toContainText("暂无历史任务记录");
+  await expect(page.locator("#wb-open-logs")).toHaveCount(0);
+  await expect(page.locator("#wb-logs-dialog")).toHaveCount(0);
+  await expect(page.locator("#runner-terminal-page")).toHaveCount(1);
+  await expect(page.locator("#wb-terminal")).toHaveCount(1);
+  await expect(page.locator("#runner-terminal-toolbar")).toHaveCount(1);
+  await expect(page.locator("#runner-terminal-task-id")).toContainText("等待任务");
+  await expect(page.locator("#runner-terminal-run-id")).toContainText("等待 Target Run");
+  await expect(page.locator("#runner-terminal-branch")).toHaveText("—");
+  await expect(page.locator("#runner-terminal-stop")).toBeDisabled();
+  await expect(page.locator("#wb-terminal-output")).toBeEmpty();
 
   const fitsViewport = async () => page.evaluate(() => {
-    const wb = document.querySelector("#wb");
-    const editor = document.querySelector("#wb-editor");
-    const dialog = document.querySelector("#wb-logs-dialog");
-    const logs = document.querySelector("#wb-runlogs");
-    const wbRect = wb.getBoundingClientRect();
-    const editorRect = editor.getBoundingClientRect();
-    const dialogRect = dialog.getBoundingClientRect();
-    const logsRect = logs.getBoundingClientRect();
+    const terminal = document.querySelector("#runner-terminal-page");
+    const rect = terminal.getBoundingClientRect();
     const viewport = window.visualViewport;
     const height = Math.max(240, viewport ? viewport.height : window.innerHeight);
     const top = Math.max(0, viewport ? viewport.offsetTop : 0);
-    const toolbar = document.querySelector("#wb-bar").getBoundingClientRect();
     return {
-      all: Math.abs(wbRect.top - top) <= 2
-        && Math.abs(wbRect.height - height) <= 2
-        && toolbar.height <= 58
-        && editorRect.height >= 80
-        && dialog.open
-        && dialogRect.top >= top - 1
-        && dialogRect.bottom <= top + height + 1
-        && logsRect.height >= 90
-        && logsRect.top >= dialogRect.top
-        && logsRect.bottom <= dialogRect.bottom + 1,
-      toolbarHeight: toolbar.height,
-      workbenchHeight: wbRect.height,
+      all: !terminal.hidden
+        && Math.abs(rect.top - top) <= 2
+        && Math.abs(rect.height - height) <= 2
+        && rect.width >= window.innerWidth - 2
+        && rect.bottom <= top + height + 2,
+      terminalHeight: rect.height,
       visualHeight: height,
-      editorHeight: editorRect.height,
-      dialogHeight: dialogRect.height,
-      logsHeight: logsRect.height
+      terminalWidth: rect.width,
+      viewportWidth: window.innerWidth
     };
   });
+
+  await page.locator("#composer-terminal-open").click();
+  await expect(page.locator("#runner-terminal-page")).toBeVisible();
   await expect.poll(fitsViewport).toMatchObject({ all: true });
   await page.setViewportSize({ width: 390, height: 360 });
   await expect.poll(fitsViewport).toMatchObject({ all: true });
   await page.setViewportSize({ width: 390, height: 640 });
   await expect.poll(fitsViewport).toMatchObject({ all: true });
+  await page.locator("#runner-terminal-back").click();
+  await expect(page.locator("#runner-terminal-page")).toBeHidden();
+
+  await page.locator('#wb-studio-tabs [data-wbpanel="code"]').click();
+  await page.locator("#wb-terminal-open").click();
+  await expect(page.locator("#runner-terminal-page")).toBeVisible();
+  await expect.poll(fitsViewport).toMatchObject({ all: true });
+  await page.locator("#runner-terminal-back").click();
+  await expect(page.locator("#runner-terminal-page")).toBeHidden();
 });
+
 test("merged history recovery remains retryable after reload without a second GitHub merge", async ({ page }) => {
   const state = fixtures();
   state.mergePartialFailure = "merged_history_failed";
