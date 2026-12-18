@@ -16,7 +16,7 @@ function loadIntent() {
   assert.ok(start >= 0 && end > start, 'command and writing intent helpers exist');
   const source = frontend.slice(start, end);
   const sandbox = { JSON, String, RegExp, Object, Array };
-  vm.runInNewContext(source + '\nglobalThis.intent = {isStructuredCommand,isToolCommandIntent,isCommandModeExit,isExplicitWritingRequest,hardClassify};', sandbox);
+  vm.runInNewContext(source + '\nglobalThis.intent = {isStructuredCommand,isToolCommandIntent,isCommandModeExit,isCodeModificationRequest,isExplicitWritingRequest,hardClassify};', sandbox);
   return sandbox.intent;
 }
 
@@ -35,6 +35,15 @@ test('CHAT-CMD-002: explicit command mode is sticky until explicit exit or writi
   assert.equal(intent.isExplicitWritingRequest('请帮我写一篇长文报告'), true);
   assert.equal(intent.hardClassify('请帮我写一篇长文报告'), true);
   assert.equal(intent.hardClassify('这个任务很复杂，请直接执行命令'), false);
+  assert.equal(intent.isExplicitWritingRequest('不要写长文，简要回答核心原因'), false);
+  assert.equal(intent.isExplicitWritingRequest('不要写个长文，简要回答核心原因'), false);
+  assert.equal(intent.isExplicitWritingRequest('别给我写一篇报告'), false);
+  assert.equal(intent.hardClassify('不要写长文，简要回答核心原因'), false);
+  assert.equal(intent.hardClassify('这个任务很复杂，帮我解释一下'), false);
+  assert.equal(intent.hardClassify('做个方案'), false);
+  assert.equal(intent.isToolCommandIntent('请执行这个分析'), false);
+  assert.equal(intent.isStructuredCommand('{"request_id":"only-a-correlation-id"}'), false);
+  assert.equal(intent.isCommandModeExit('切回普通聊天'), true);
   assert.match(frontend, /else if \(isToolCommandIntent\(text\)\) c\.commandMode = true/);
   assert.match(frontend, /const commandMode = c\.commandMode === true/);
   assert.match(frontend, /if \(commandMode\) um\.command_mode = true/);
@@ -222,3 +231,76 @@ test('CHAT-MODEL-005: timeout retries the same model exactly once', async () => 
   assert.equal(calls.length,2);
 });
 
+
+
+test('CHAT-ROUTE-001: the full input matrix selects chat, Agent, code, or writing explicitly', () => {
+  const intent = loadIntent();
+  const classify = (text, initialCommandMode = false) => {
+    let commandMode = initialCommandMode;
+    if (intent.isCommandModeExit(text)) commandMode = false;
+    else if (intent.isToolCommandIntent(text)) commandMode = true;
+    else if (intent.isExplicitWritingRequest(text)) commandMode = false;
+    const codeMode = intent.isCodeModificationRequest(text);
+    return {
+      task_mode: codeMode ? 'code' : commandMode ? 'agent' : intent.hardClassify(text) ? 'writing' : 'chat',
+      commandMode
+    };
+  };
+  const dispatch = JSON.stringify({target_workflow:'verify-project.yml',target_ref:'main',target_inputs:{request_id:'cmd-12345678'}});
+  const cases = [
+    ['ordinary chat','你好，今天过得怎么样？','chat'],
+    ['question','什么是 Durable Objects？','chat'],
+    ['command','请直接执行这个命令','agent'],
+    ['JSON dispatch',dispatch,'agent'],
+    ['code modification','请修改 worker.js 中的路由判断并补测试','code'],
+    ['explicit writing','请写一篇长文，介绍 AgentOS 架构','writing'],
+    ['explicitly no long writing','不要写长文，简要回答核心原因','chat'],
+    ['ordinary complex request','这个任务很复杂，帮我解释一下','chat']
+  ];
+  for (const [name,text,expected] of cases) assert.equal(classify(text).task_mode, expected, name);
+  const afterCommand = classify('请直接执行这个命令');
+  const nextOrdinary = classify('顺便解释一下刚才的结果', afterCommand.commandMode);
+  assert.equal(afterCommand.task_mode, 'agent');
+  assert.equal(nextOrdinary.task_mode, 'agent', 'ordinary follow-up preserves Agent mode');
+  const negativeInAgent = classify('不要写长文，简要解释结果', true);
+  assert.equal(negativeInAgent.task_mode, 'agent', 'negative writing request must not clear Agent mode');
+  const explicitWriteInAgent = classify('请写一篇长文总结这个结果', true);
+  assert.equal(explicitWriteInAgent.task_mode, 'writing', 'explicit writing request exits Agent mode');
+});
+
+test('CHAT-ROUTE-002: visible Agent toggle persists per chat and Direct/Plan exits Agent mode', () => {
+  assert.match(frontend, /id="agent-mode-toggle"/);
+  assert.match(frontend, /chat\.commandMode = chat\.commandMode !== true/);
+  assert.match(frontend, /chat\.commandMode = false; save\(\)/);
+  assert.match(frontend, /JSON\.stringify\(chats\)/);
+  assert.match(frontend, /const commandMode = taskMessage\.command_mode === true && taskMessage\.code_mode !== true/);
+});
+
+test('CHAT-ROUTE-003: explicit code edits enter the existing code assistant path', () => {
+  const intent = loadIntent();
+  assert.equal(intent.isCodeModificationRequest('请修改 worker.js 中的路由判断并补测试'), true);
+  assert.equal(intent.isCodeModificationRequest('请解释一下 worker.js 的路由逻辑'), false);
+  assert.match(frontend, /if \(codeMode\) um\.code_mode = true/);
+  assert.match(frontend, /code_mode: taskMessage\.code_mode === true/);
+  assert.match(worker, /const codeForced = b\.code_mode === true/);
+});
+
+test('CHAT-ROUTE-004: task labels distinguish chat, Agent, code and explicit writing', () => {
+  assert.match(frontend, /taskMode === "writing"/);
+  assert.match(frontend, /taskMode === "code"/);
+  assert.match(frontend, /taskMode === "agent"/);
+  assert.match(frontend, /正在生成回复/);
+  assert.doesNotMatch(frontend, /正在用 " \+ provider \+ " " \+ model \+ " 写长文/);
+  assert.doesNotMatch(frontend, /正在写长文，/);
+});
+
+test('CHAT-ROUTE-005: route and actual model attempts are logged with task_id but without prompt content', () => {
+  assert.match(worker, /console\.info\("\[chat_route\]"/);
+  assert.match(worker, /console\.info\("\[chat_model_event\]"/);
+  assert.match(worker, /console\.info\("\[chat_model_start\]"/);
+  assert.match(worker, /task_id: apiTaskId/);
+  assert.match(worker, /provider: String\(detail\.provider \|\| ""\)/);
+  assert.match(worker, /model: String\(detail\.model \|\| ""\)/);
+  assert.match(worker, /task_id: String\(info\.task_id \|\| ""\)/);
+  assert.doesNotMatch(worker, /console\.info\("\[chat_route\]", JSON\.stringify\(\{[^}]*text:/);
+});
