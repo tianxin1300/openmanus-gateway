@@ -14,13 +14,12 @@ test('test-project validates on PR/manual entry and does not rerun on main merge
   assert.doesNotMatch(source, /^  push:\s*$/m, 'main merge must not repeat validation already completed on the PR merge tree');
 });
 
-test('Cloudflare Git integration owns automatic main deployments; Actions production deploys have no push trigger', () => {
-  for (const file of ["deploy-worker.yml", "deploy-project.yml"]) {
-    const source = fs.readFileSync(path.join(__dirname, "../.github/workflows", file), "utf8");
-    assert.match(source, /^  workflow_dispatch:\s*$/m, file + " retains the owner-authorized emergency dispatch entrypoint");
-    assert.doesNotMatch(source, /^  push:\s*$/m, file + " must not race Cloudflare Git integration on main pushes");
-    assert.doesNotMatch(source, /github\.event_name == 'push'/, file + " must not retain a push-only deploy job path");
-  }
+test('Cloudflare Git integration exclusively owns Worker production deployments', () => {
+  const workerWorkflow = path.join(__dirname, "../.github/workflows/deploy-worker.yml");
+  assert.equal(fs.existsSync(workerWorkflow), false, "manual Worker production deployment workflow must be retired");
+  const pages = fs.readFileSync(path.join(__dirname, "../.github/workflows/deploy-project.yml"), "utf8");
+  assert.match(pages, /^  workflow_dispatch:\s*$/m, "Pages keeps its separately authorized deployment path");
+  assert.doesNotMatch(pages, /^  push:\s*$/m, "Pages must not race Cloudflare Git integration on main pushes");
 });
 
 test('inline run scalars do not contain YAML mapping indicators', () => {
@@ -37,15 +36,15 @@ test('inline run scalars do not contain YAML mapping indicators', () => {
 });
 
 
-test('production deployment dispatch is restricted to the two existing main-only workflows', () => {
+test('production deployment dispatch is restricted to the remaining Pages-only workflow', () => {
   const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
-  assert.match(relay, /production_deploys = \{"deploy-project\.yml", "deploy-worker\.yml"\}/);
+  assert.match(relay, /production_deploys = \{"deploy-project\.yml"\}/);
   assert.match(relay, /if ref != "main" or set\(inputs\) != \{"ref", "request_id", "authorize_deploy"\} or inputs\.get\("ref"\) != "main":/);
   assert.match(relay, /inputs\.get\("authorize_deploy"\) != "yes"/);
   assert.match(relay, /agentos-main-\[a-z0-9-\]\{8,120\}/);
   assert.match(relay, /blocked = \{"apply-v105\.yml"\}/);
   assert.match(relay, /not explicit_cleanup and not explicit_installation and not explicit_workbench_write and lower not in production_deploys and not any\(re\.fullmatch\(p, lower\) for p in category_patterns\)/);
-  for (const file of ["deploy-worker.yml", "deploy-project.yml"]) {
+  for (const file of ["deploy-project.yml"]) {
     const workflow = fs.readFileSync(path.join(__dirname, "../.github/workflows", file), "utf8");
     assert.match(workflow, /authorize_deploy:/);
     assert.match(workflow, /inputs\.authorize_deploy == 'yes'/);

@@ -26,11 +26,12 @@
 | Workflow | Cloudflare 操作 | Secret 注入 / 边界 |
 |---|---|---|
 | `.github/workflows/deploy-project.yml` | Wrangler Pages deploy，Pages project `zhineng`，目标固定为 `main` | Token + Account ID；生产 Pages 操作，必须遵守独立生产授权边界 |
-| `.github/workflows/deploy-worker.yml` | Wrangler deploy，配置 `wrangler.toml`，Worker `openmanus-gateway` | Token + Account ID；生产 Worker 操作，必须遵守独立生产授权边界 |
 | `.github/workflows/deploy-branch-preview.yml` | 临时分支 Pages Preview，curl HTTP 200 + Playwright readiness | Token + Account ID；隔离 Preview，不等于生产部署 |
 | `.github/workflows/workbench-cloudflare-e2e.yml` | 隔离 Worker / KV / Durable Object E2E 与清理 | Token + Account ID；仅隔离测试资源，清理步骤必须执行 |
 | `.github/workflows/code-auto-debug-cloudflare-e2e.yml` | 自动调试流程的隔离 Cloudflare E2E | Token + Account ID；与模型 Secret 分开管理 |
 | `.github/workflows/verify-cloudflare-build-incident.yml` | Cloudflare Build 元数据与日志只读查询（GET only） | Token + Account ID；只读诊断，不代表部署权限 |
+
+Worker `openmanus-gateway` 的生产部署不再由 GitHub Actions workflow 执行。唯一自动部署入口是 Cloudflare Workers Builds Git integration：仓库 `tianxin1300/openmanus-gateway`、生产分支 `main`、`auto_build_enabled=true`、branch include `main`、path include `*`、无 path excludes。GitHub Actions 中旧的 `deploy-worker.yml` 手动部署 workflow 已退役，受控 Relay 不再允许 dispatch 它。该边界避免 Workers Builds 与 Wrangler Actions 双重部署竞争。
 
 以上是本次仓库代码核对到的引用点，不代表每个 workflow 在当前开关状态下都可执行；仍须逐项检查 workflow 条件、全局变量和实际 Run。
 
@@ -47,7 +48,7 @@
 
 1. 开始 Cloudflare 相关任务前，GPT 必须先读取本文件和 `GPT-START-HERE.md`。
 2. 先核对目标 workflow 的当前版本、触发条件、全局安装冻结变量和所需 Secret 引用。
-3. 运行前明确区分 Pages Preview、隔离 Worker E2E、只读 Cloudflare Build 诊断、生产 Pages / Worker 部署；生产部署必须单独获得用户明确授权。
+3. 运行前明确区分 Pages Preview、隔离 Worker E2E、只读 Cloudflare Build 诊断和生产 Pages 部署。Worker 生产部署只由 Cloudflare Workers Builds 对 main push 自动执行；不得通过手动 workflow_dispatch 或第二条 Wrangler Actions 路径部署。
 4. 失败时读取完整 Job / Step 日志，按 Secret 缺失、Token 权限不足、账户 / 资源错误、workflow 条件跳过、代码错误分别归因；不得仅凭旧记忆要求用户重新提供凭据。
 5. 任何权限或 Secret 名称变更，都必须同步更新本文件并通过 PR 记录；绝不提交 Secret 值。
 
