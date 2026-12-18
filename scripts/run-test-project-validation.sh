@@ -101,10 +101,21 @@ if [[ "$SCAN_STATUS" -ne 0 ]]; then
   echo "TEST_OUTPUT_SECURITY_FAILURE: output failed secret-canary inspection; artifact publication blocked." >> "$GITHUB_STEP_SUMMARY"
 fi
 
-if [[ "$L1_STATUS" -ne 0 || "$L2_STATUS" -ne 0 || "$SCAN_STATUS" -ne 0 || "$STREAM_STATUS" -ne 0 ]]; then
-  exit 1
+TEST_RESULT=passed
+if [[ "$L1_STATUS" -ne 0 || "$L2_STATUS" -ne 0 || "$SCAN_STATUS" -ne 0 ]]; then
+  TEST_RESULT=failed
+fi
+DELIVERY_RESULT=not_requested
+if [[ "$STREAM_LOGS" == "true" ]]; then
+  DELIVERY_RESULT=delivered
+  if [[ "$STREAM_STATUS" -ne 0 ]]; then DELIVERY_RESULT=failed; fi
+fi
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+  echo "test_result=$TEST_RESULT" >> "$GITHUB_OUTPUT"
+  echo "delivery_result=$DELIVERY_RESULT" >> "$GITHUB_OUTPUT"
+  if [[ "$SCAN_STATUS" -eq 0 ]]; then echo "output_safe=true" >> "$GITHUB_OUTPUT"; fi
 fi
 
-if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-  echo "output_safe=true" >> "$GITHUB_OUTPUT"
+if [[ "$TEST_RESULT" != "passed" ]]; then
+  exit 1
 fi
