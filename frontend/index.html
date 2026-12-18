@@ -773,30 +773,7 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 @media(prefers-color-scheme:dark){.assistant .bub .task-live[data-state="warning"]{background:#422006;color:#fde68a;border-color:#a16207}.assistant .bub .task-live[data-state="warning"] .task-live-text{color:#fde68a!important}.assistant .bub .task-live[data-state="warning"] .task-live-detail small{color:#fcd34d}}
 @media(max-width:600px){.assistant .bub .task-live{margin-top:10px}.assistant .bub .task-live-trigger{min-height:44px;padding:9px 10px}.assistant .bub .task-live-panel{max-height:38vh}}
 </style>
-<style id="wb-runlogs-modal">
-/* Run history is an on-demand dialog, never a permanent fourth workbench pane. */
-#wb-term{display:none!important}
-#wb{grid-template-rows:46px auto auto minmax(0,1fr)!important}
-#wb-logs-dialog{position:fixed;inset:0;margin:auto;width:min(920px,calc(100vw - 28px));max-width:calc(100vw - 28px);height:min(78dvh,760px);max-height:calc(100dvh - 28px);padding:0;border:1px solid #3b4352;border-radius:14px;background:#171b24;color:#e2e6ee;box-shadow:0 24px 80px rgba(0,0,0,.55);overflow:hidden}
-#wb-logs-dialog::backdrop{background:rgba(0,0,0,.68);backdrop-filter:blur(3px)}
-#wb-logs-dialog .wb-logs-dialog-head{height:48px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 14px;border-bottom:1px solid #3b4352;background:#202733}
-#wb-logs-dialog .wb-logs-dialog-head strong{font-size:13px;font-weight:650}
-#wb-logs-dialog .wb-logs-dialog-head button{height:30px;min-height:30px;padding:0 12px;border:1px solid #465267;border-radius:8px;background:#252c39;color:#e2e6ee;font-size:12px}
-#wb-logs-dialog #wb-term{display:flex!important;flex:1 1 auto!important;width:100%;height:calc(100% - 48px);min-height:0!important;max-height:none!important;overflow:hidden!important;border:0!important;background:#171b24}
-#wb-logs-dialog #wb-runlogs{display:flex!important;flex:1 1 auto!important;flex-direction:column!important;gap:8px!important;width:100%;height:100%;min-height:0!important;max-height:none!important;overflow:auto!important;padding:12px!important;background:#171b24!important;color:#e2e6ee!important}
-#wb-logs-dialog #wb-runlogs-title{position:static!important}
-#wb-logs-dialog #wb-history{display:flex;flex-direction:column;gap:6px;max-height:190px;overflow:auto;padding:0 0 4px}
-#wb-logs-dialog #wb-history button{width:100%;max-width:none;margin:0!important;padding:8px 10px;text-align:left;overflow-wrap:anywhere;white-space:normal;border:1px solid #3b4352;border-radius:8px;background:#202733;color:#e2e6ee}
-#wb-logs-dialog #wb-runlogs .wb-logbox{flex:0 0 auto;margin:0;min-height:0;border:1px solid #3b4352;border-radius:9px;background:#1d2330}
-#wb-logs-dialog #wb-runlogs .wb-logtitle{padding:8px 10px;background:#252c39}
-#wb-logs-dialog #wb-runlogs pre{max-height:180px;min-height:52px;padding:8px 10px}
-#wb-logs-dialog #wb-run-detail-links{padding:8px 10px}
-@media(max-width:600px){
-  #wb-logs-dialog{width:calc(100vw - 20px);max-width:calc(100vw - 20px);height:calc(100dvh - 24px);max-height:calc(100dvh - 24px);border-radius:12px}
-  #wb-logs-dialog #wb-runlogs{padding:9px!important}
-  #wb-logs-dialog #wb-runlogs pre{max-height:140px}
-}
-</style>
+
 <style id="aggregator-dark-minimal-theme">
 :root{color-scheme:dark!important;--om-bg:#09090b!important;--om-surface:#18181b!important;--om-surface-alpha:rgba(24,24,27,.94)!important;--om-surface-2:#202024!important;--om-surface-3:#27272a!important;--om-surface-hover:#343438!important;--om-border:#303036!important;--om-border-strong:#3f3f46!important;--om-ink:#f4f4f5!important;--om-text:#e4e4e7!important;--om-muted:#a1a1aa!important;--om-subtle:#71717a!important;--om-btn-primary-bg:#27272a!important;--om-btn-primary-ink:#fff!important;--om-btn-primary-border:#3f3f46!important;--om-link:#d4d4d8!important;--om-ok-bg:#202024!important;--om-ok-border:#3f3f46!important;--om-ok-ink:#e4e4e7!important;--om-warn-bg:#202024!important;--om-warn-border:#3f3f46!important;--om-warn-ink:#e4e4e7!important;--om-err-bg:#202024!important;--om-err-border:#3f3f46!important;--om-err-ink:#e4e4e7!important;--om-info-bg:#202024!important;--om-info-border:#3f3f46!important;--om-info-ink:#e4e4e7!important;--om-code-bg:#111113!important;--om-code-border:#303036!important;--om-code-ink:#e4e4e7!important;--om-backdrop:rgba(0,0,0,.72)!important;--om-shadow:none!important;--om-shadow-lg:0 20px 60px #0009!important;--canvas:#09090b!important;--panel:#18181b!important;--ink:#f4f4f5!important;--muted:#a1a1aa!important;--line:#2b2b30!important;--accent:#a1a1aa!important;--accent-strong:#d4d4d8!important;--nav:#111113!important;--box-bg:#18181b!important;--box-border:#3f3f46!important;--agg-ink:#f4f4f5!important;--agg-muted:#a1a1aa!important;--agg-subtle:#71717a!important;--agg-line:#27272a!important;--agg-panel:#18181b!important;--agg-panel-alpha:rgba(24,24,27,.94)!important;--agg-canvas:#09090b!important;--agg-box:#202024!important;--agg-accent:#a1a1aa!important;--agg-accent-strong:#d4d4d8!important;--agg-accent-soft:#27272a!important;--agg-user-bub:#27272a!important;--agg-radius:14px!important;--agg-shadow:0 8px 28px rgba(0,0,0,.4)!important}
 html,body,#main,#msgs{background:#09090b!important;color:#f4f4f5!important;color-scheme:dark!important}
@@ -7092,7 +7069,6 @@ const bestPlace = (list, q) => {
     <button id="wb-branch-preview" class="sec" type="button" title="检查 main 正式来源并打开生产站点；不代表活动分支部署">生产预览</button>
     <button id="wb-both" class="sec" type="button" title="触发 GitHub Actions：前端 build 与 Worker deploy 并行执行，日志收纳在统一运行日志">同时启动</button>
     <button id="wb-local-preview" class="sec" type="button" title="在独立页面打开当前编辑器内容">独立预览</button>
-    <button id="wb-open-logs" class="sec" type="button" title="打开 Pages / Worker 运行日志弹窗">运行日志</button>
     <button id="wb-terminal-open" class="sec wb-terminal-open" type="button" title="打开当前任务的全屏 Runner 终端">终端 <span class="runner-terminal-dot" data-terminal-status-dot data-state="idle" aria-hidden="true"></span></button>
     <button id="wb-ci" class="sec" type="button" title="触发 GitHub Actions：checkout → npm install → npm test → npm run build，并把结果回传到开发台">运行 / 验证</button>
     <button id="wb-deploy" class="sec" type="button" title="验证通过后构建并部署到 Cloudflare Pages">部署</button>
@@ -7136,34 +7112,7 @@ const bestPlace = (list, q) => {
       <div id="wb-artifacts" class="wb-pane" aria-label="本次会话产物库"></div>
     </div>
   </div>
-  <dialog id="wb-logs-dialog" aria-labelledby="wb-runlogs-title">
-    <div class="wb-logs-dialog-head">
-      <strong id="wb-runlogs-title">运行日志（历史记录 · Pages · Worker）</strong>
-      <button id="wb-logs-close" class="sec" type="button" aria-label="关闭运行日志">关闭</button>
-    </div>
-    <div id="wb-term" data-panel="terminal" aria-label="GitHub Actions Runner 与历史运行日志">
-      <div id="wb-term-tabs" role="tablist" aria-label="任务、终端与历史日志">
-        <button id="wb-task-tab" type="button" role="tab" data-panel="task" aria-selected="false">任务状态</button>
-        <button id="wb-terminal-tab" type="button" role="tab" data-panel="terminal" aria-selected="true">Runner 终端</button>
-        <button id="wb-logs-tab" type="button" role="tab" data-panel="logs" aria-selected="false">历史日志</button>
-      </div>
-      <section id="wb-task-panel" role="tabpanel" aria-labelledby="wb-task-tab" hidden>
-        <div class="wb-terminal-head"><strong>Agent 任务状态</strong><span id="wb-task-status-label" class="wb-terminal-hint" aria-live="polite">等待 task_id</span></div>
-        <div id="wb-task-status-content"><div class="wb-task-status-item"><small>任务</small><strong>尚未选择任务</strong></div></div>
-        <div id="wb-task-run-links"></div>
-      </section>
-      <section id="wb-terminal" role="tabpanel" aria-labelledby="wb-terminal-tab" aria-label="GitHub Actions Runner 实时日志">
-        <div class="wb-terminal-head"><strong>GitHub Actions Runner 实时日志</strong></div>
-        <pre id="wb-terminal-output" aria-live="polite">尚无 Runner 日志。此处只显示经 GitHub OIDC 验证并持久化的真实 Actions 输出。</pre>
-      </section>
-      <div id="wb-runlogs" aria-label="Pages 与 Worker 运行日志">
-        <div id="wb-history" aria-label="历史运行日志"></div>
-        <section id="wb-run-detail" class="wb-logbox" aria-live="polite" aria-label="任务最终状态"><div class="wb-logtitle">选择一条历史任务查看 Runner 最终状态</div><pre id="wb-run-detail-content">选择一条历史任务查看 Runner 对 Pages 和 Worker 的分别确认结果。</pre><div id="wb-run-detail-links"></div></section>
-        <div class="wb-logbox"><div class="wb-logtitle">Pages 前端日志 · <a id="wb-pages-run-link" href="https://github.com/tianxin1300/openmanus-gateway/actions/runs/45809262138" target="_blank" rel="noopener">打开 Pages Actions Run</a></div><pre id="wb-front-log"></pre></div>
-        <div class="wb-logbox"><div class="wb-logtitle">Worker 后端日志 · <a id="wb-worker-run-link" href="https://github.com/tianxin1300/openmanus-gateway/actions/runs/45809265485" target="_blank" rel="noopener">打开 Worker Actions Run</a></div><pre id="wb-back-log"></pre></div>
-      </div>
-    </div>
-  </dialog>
+  
 </div>
 <section id="runner-terminal-page" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-label="任务全屏终端">
 <header id="runner-terminal-toolbar">
@@ -7173,7 +7122,19 @@ const bestPlace = (list, q) => {
 <div class="runner-terminal-meta"><small>分支</small><code id="runner-terminal-branch">—</code></div>
 <div class="runner-terminal-meta"><small>状态</small><span id="wb-terminal-status" aria-live="polite">等待任务状态</span></div>
 <button id="runner-terminal-stop" type="button" disabled>停止</button>
-</header><div id="runner-terminal-mount"></div></section><script id="wb-devbench">
+</header><div id="runner-terminal-mount"><section id="wb-terminal" role="region" aria-label="GitHub Actions Runner 实时日志">
+        <div class="wb-terminal-head"><strong>GitHub Actions Runner 实时日志</strong></div>
+        <pre id="wb-terminal-output" aria-live="polite">尚无 Runner 日志。此处只显示经 GitHub OIDC 验证并持久化的真实 Actions 输出。</pre>
+      </section></div></section><div id="wb-legacy-runlog-storage" hidden><strong id="wb-runlogs-title">运行日志（历史记录 · Pages · Worker）</strong><section id="wb-task-panel" role="region" aria-label="Agent 任务状态数据" hidden>
+        <div class="wb-terminal-head"><strong>Agent 任务状态</strong><span id="wb-task-status-label" class="wb-terminal-hint" aria-live="polite">等待 task_id</span></div>
+        <div id="wb-task-status-content"><div class="wb-task-status-item"><small>任务</small><strong>尚未选择任务</strong></div></div>
+        <div id="wb-task-run-links"></div>
+      </section><div id="wb-runlogs" aria-label="Pages 与 Worker 运行日志">
+        <div id="wb-history" aria-label="历史运行日志"></div>
+        <section id="wb-run-detail" class="wb-logbox" aria-live="polite" aria-label="任务最终状态"><div class="wb-logtitle">选择一条历史任务查看 Runner 最终状态</div><pre id="wb-run-detail-content">选择一条历史任务查看 Runner 对 Pages 和 Worker 的分别确认结果。</pre><div id="wb-run-detail-links"></div></section>
+        <div class="wb-logbox"><div class="wb-logtitle">Pages 前端日志 · <a id="wb-pages-run-link" href="https://github.com/tianxin1300/openmanus-gateway/actions/runs/45809262138" target="_blank" rel="noopener">打开 Pages Actions Run</a></div><pre id="wb-front-log"></pre></div>
+        <div class="wb-logbox"><div class="wb-logtitle">Worker 后端日志 · <a id="wb-worker-run-link" href="https://github.com/tianxin1300/openmanus-gateway/actions/runs/45809265485" target="_blank" rel="noopener">打开 Worker Actions Run</a></div><pre id="wb-back-log"></pre></div>
+      </div></div><script id="wb-devbench">
 /* 开发台：Monaco 编辑器 + 实时预览 + GitHub Actions 运行日志；文件读写直接走 MCP。 */
 (function () {
 "use strict";
@@ -8918,7 +8879,6 @@ async function openWb() {
   }
 }
 function closeWb() {
-  const logsDialog = g("wb-logs-dialog"); if (logsDialog && logsDialog.open) logsDialog.close();
   document.body.classList.remove("wb-open"); g("wb").setAttribute("aria-hidden", "true"); restoreWorkbenchChat(); amdOff();
   if (window.WorkspaceStores) window.WorkspaceStores.WorkbenchModeStore.setMode("launchpad");
 }
@@ -8964,18 +8924,7 @@ window.openLocalTaskPreview = openLocalTaskPreview;
 window.addEventListener("open-local-task-preview", () => { try { openLocalTaskPreview(); } catch (error) { say(error.message, true); } });
 g("wb-close").addEventListener("click", closeWb);
 g("wb-save").addEventListener("click", save);
-const logsDialog = g("wb-logs-dialog");
-g("wb-open-logs").addEventListener("click", () => {
-  if (logsDialog && !logsDialog.open) logsDialog.showModal();
-  g("wb-open-logs").setAttribute("aria-expanded", "true");
-  loadRunHistory();
-});
-g("wb-logs-close").addEventListener("click", () => { if (logsDialog && logsDialog.open) logsDialog.close(); });
-if (logsDialog) {
-  logsDialog.addEventListener("click", event => { if (event.target === logsDialog) logsDialog.close(); });
-  logsDialog.addEventListener("close", () => g("wb-open-logs").setAttribute("aria-expanded", "false"));
-}
-g("wb-open-logs").setAttribute("aria-haspopup", "dialog");
+
 g("wb-complete").addEventListener("click", requestAiCompletion);
 g("wb-both").addEventListener("click", runBoth);
 g("wb-local-preview").addEventListener("click", () => {
