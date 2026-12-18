@@ -193,3 +193,45 @@ test("Runner 403 classification compares all identity layers and keeps storage o
   assert.match(worker, /const refusalCode = Object\.keys\(claimMismatches\)\.length/);
   assert.match(worker, /target_run_id: targetRunId \|\| priorTargetRunId \|\| ""/);
 });
+
+
+test("Runner dispatch identity survives a later Workbench operation replacing the task's mutable mcp_request pointer", () => {
+  const helperStart = worker.indexOf("function codeRunnerIdentityMismatches(");
+  const helperEnd = worker.indexOf("\nlet codeRunnerOidcJwksCache", helperStart);
+  const sandbox = {};
+  vm.runInNewContext(worker.slice(helperStart, helperEnd) + "\nglobalThis.diff = codeRunnerIdentityMismatches;", sandbox);
+  const immutableRunnerIndex = {
+    owner_user: "user-1",
+    repo: "tianxin1300/openmanus-gateway",
+    task_id: "task-cd5e63fd-fd4b-4b79-951f-7940650e83f5",
+    request_id: "mcp-9e9a590e0be1b8723a1e2f9756676d1ed1a3e8f4345014b2",
+    target_workflow: "test-project.yml",
+    target_ref: "ci/terminal-acceptance-20261218",
+    target_request_id: "mcp-9e9a590e0be1b8723a1e2f9756676d1ed1a3e8f4345014b2"
+  };
+  const taskRecord = {
+    owner_user: "user-1",
+    repo: "tianxin1300/openmanus-gateway",
+    task_id: immutableRunnerIndex.task_id,
+    mcp_request: {
+      tool: "dispatch_workflow",
+      target_workflow: "workbench-github-write.yml",
+      target_ref: "main"
+    }
+  };
+  assert.deepEqual(JSON.parse(JSON.stringify(sandbox.diff(
+    { owner_user: immutableRunnerIndex.owner_user, repo: immutableRunnerIndex.repo, task_id: immutableRunnerIndex.task_id },
+    taskRecord, ["owner_user", "repo", "task_id"]
+  ))), {}, "stable task identity remains valid");
+  assert.deepEqual(JSON.parse(JSON.stringify(sandbox.diff(
+    { target_workflow: immutableRunnerIndex.target_workflow, target_ref: immutableRunnerIndex.target_ref,
+      target_request_id: immutableRunnerIndex.target_request_id },
+    taskRecord.mcp_request, ["target_workflow", "target_ref", "target_request_id"]
+  ))), {
+    target_workflow: { expected: "test-project.yml", actual: "workbench-github-write.yml" },
+    target_ref: { expected: "ci/terminal-acceptance-20261218", actual: "main" },
+    target_request_id: { expected: immutableRunnerIndex.target_request_id, actual: "" }
+  }, "mutable pointer drift is observable but must not invalidate the per-request Runner index");
+  assert.match(worker, /env\\.KV\\.get\\("code:mcp-runner:" \\+ requestId, "json"\\)/);
+  assert.match(worker, /currentMcpPointerMismatches/);
+});

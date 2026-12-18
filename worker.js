@@ -13850,7 +13850,9 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     const runnerIndex = {
       owner_user: principal, repo: scope, task_id: taskId, request_id: requestId,
       target_workflow: runnerWorkflow, target_ref: String(args.target_ref || ""),
-      target_request_id: "",
+      // This request ID is already the Relay/Target correlation key; persist it
+      // before dispatch so the Target can load its immutable per-request index.
+      target_request_id: requestId,
       created_at: new Date().toISOString()
     };
     const taskKey = "code:mcp-task:" + encodeURIComponent(principal) + ":" + taskId;
@@ -15711,10 +15713,10 @@ async function handle(request, env, ctx) {
       if (!/^[A-Za-z0-9._:-]{8,160}$/.test(targetRequestId) || !taskId || body.task_id !== taskId || !repo || !env.KV) return json({ ok: false, msg: "runner_request_invalid" }, 400);
       const claims = await codeRunnerOidcClaims(request);
       if (!claims) return json({ ok: false, msg: "runner_oidc_invalid" }, 401);
+      const requestId = targetRequestId;
       let index;
-      try { index = await env.KV.get("code:mcp-task-repo:" + encodeURIComponent(repo) + ":" + taskId, "json"); }
-      catch { return json({ ok: false, msg: "runner_request_index_unavailable" }, 503); }
-      const requestId = String(index && index.request_id || "");
+      try { index = await env.KV.get("code:mcp-runner:" + requestId, "json"); }
+      catch { return json({ ok: false, code: "runner_request_index_unavailable", msg: "runner_request_index_unavailable" }, 503); }
       if (!index || !index.owner_user || !/^mcp-[0-9a-f]{48}$/.test(requestId) ||
           index.request_id !== requestId || index.task_id !== taskId || index.repo !== repo ||
           index.target_workflow !== workflow || !index.target_ref || index.target_request_id !== targetRequestId) {
@@ -15752,24 +15754,31 @@ async function handle(request, env, ctx) {
       } catch {
         return json({ ok: false, code: "runner_task_record_unavailable", msg: "runner_task_record_unavailable" }, 503);
       }
-      const saved = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
-      if (!saved) {
+      const taskRecordMismatches = codeRunnerIdentityMismatches({
+        owner_user: index.owner_user, repo, task_id: taskId
+      }, task || {}, ["owner_user", "repo", "task_id"]);
+      if (!task || Object.keys(taskRecordMismatches).length) {
         return json({
-          ok: false, code: "runner_task_record_missing", msg: "runner_task_record_missing",
+          ok: false, code: "runner_task_record_mismatch", msg: "runner_task_record_mismatch",
           diagnostic: {
             claims: { mismatches: claimMismatches },
-            task_record: { mismatches: { record_present: { expected: "true", actual: "false" } } }
+            task_record: { mismatches: taskRecordMismatches }
           }
         }, 403);
       }
-      const taskRecordMismatches = codeRunnerIdentityMismatches({
-        request_id: requestId, task_id: taskId, repo, target_workflow: workflow,
-        target_ref: index.target_ref, target_request_id: targetRequestId
-      }, saved, ["request_id", "task_id", "repo", "target_workflow", "target_ref", "target_request_id"]);
-      if (saved.target_run_id && String(saved.target_run_id) !== runId) {
-        taskRecordMismatches.target_run_id = {
-          expected: runId, actual: String(saved.target_run_id).slice(0, 256)
-        };
+      // mcp_request is a mutable "latest operation" pointer on the task. A later
+      // Workbench tool call may replace it while this Runner dispatch is still
+      // streaming. It is intentionally not used as the dispatch identity;
+      // the immutable per-request KV index above is authoritative.
+      const currentMcpRequest = task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : {};
+      const currentMcpPointerMismatches = codeRunnerIdentityMismatches({
+        target_workflow: workflow, target_ref: index.target_ref, target_request_id: targetRequestId
+      }, currentMcpRequest, ["target_workflow", "target_ref", "target_request_id"]);
+      if (Object.keys(currentMcpPointerMismatches).length) {
+        console.info("runner_task_mcp_request_pointer_drift", {
+          task_id: taskId, request_id: requestId,
+          mismatches: currentMcpPointerMismatches
+        });
       }
       let state;
       try {
@@ -15814,7 +15823,7 @@ async function handle(request, env, ctx) {
           ok: false, code: refusalCode, msg: refusalCode,
           diagnostic: {
             claims: { mismatches: claimMismatches },
-            task_record: { mismatches: taskRecordMismatches },
+            task_record: { mismatches: taskRecordMismatches, current_mcp_request_mismatches: currentMcpPointerMismatches },
             do_binding: { mismatches: runnerBindingMismatches },
             run_ids: {
               expected_target_run_id: runId,
