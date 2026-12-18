@@ -15,14 +15,84 @@ AUDIENCE = "openmanus-runner-log-v1"
 SAFE_CODE = re.compile(r"^[a-zA-Z0-9_.:-]{1,96}$")
 
 
+SAFE_DIAGNOSTIC_FIELDS = {
+    "repository", "workflow", "workflow_ref", "ref", "run_id", "run_attempt",
+    "sha", "request_id", "task_id", "repo", "target_workflow", "target_ref",
+    "target_request_id", "target_run_id", "relay_run_id", "head_sha",
+    "expected_target_run_id", "task_target_run_id", "task_relay_run_id",
+    "do_target_run_id", "do_relay_run_id", "do_run_id_alias", "record_present", "owner_matches"
+}
+
+
+def safe_refusal_details(value):
+    if not isinstance(value, dict):
+        return {}
+    safe = {}
+    mismatches = value.get("mismatches")
+    if isinstance(mismatches, dict):
+        clean = {}
+        for field, pair in mismatches.items():
+            if field not in SAFE_DIAGNOSTIC_FIELDS or not isinstance(pair, dict):
+                continue
+            clean[field] = {
+                key: str(pair.get(key, ""))[:256]
+                for key in ("expected", "actual")
+            }
+        if clean:
+            safe["mismatches"] = clean
+    for group in ("claims", "task_record", "do_binding"):
+        group_value = value.get(group)
+        if isinstance(group_value, dict):
+            group_mismatches = group_value.get("mismatches")
+            clean_mismatches = {}
+            if isinstance(group_mismatches, dict):
+                for field, pair in group_mismatches.items():
+                    if field not in SAFE_DIAGNOSTIC_FIELDS or not isinstance(pair, dict):
+                        continue
+                    clean_mismatches[field] = {
+                        key: str(pair.get(key, ""))[:256]
+                        for key in ("expected", "actual")
+                    }
+            pointer_mismatches = group_value.get("current_mcp_request_mismatches")
+            clean_pointer_mismatches = {}
+            if isinstance(pointer_mismatches, dict):
+                for field, pair in pointer_mismatches.items():
+                    if field not in SAFE_DIAGNOSTIC_FIELDS or not isinstance(pair, dict):
+                        continue
+                    clean_pointer_mismatches[field] = {
+                        key: str(pair.get(key, ""))[:256]
+                        for key in ("expected", "actual")
+                    }
+            safe[group] = {
+                "mismatches": clean_mismatches,
+                "current_mcp_request_mismatches": clean_pointer_mismatches
+            }
+    values = value.get("run_ids")
+    if isinstance(values, dict):
+        clean = {
+            key: str(item)[:256]
+            for key, item in values.items()
+            if key in SAFE_DIAGNOSTIC_FIELDS
+        }
+        if clean:
+            safe["run_ids"] = clean
+    if "expected_target_run_id" in value:
+        safe["expected_target_run_id"] = str(value["expected_target_run_id"])[:256]
+    return safe
+
+
 class RunnerLogError(Exception):
-    def __init__(self, category, http_status=None, refusal_code="", last_success_sequence=0, source_sequence=0):
+    def __init__(self, category, http_status=None, refusal_code="", last_success_sequence=0, source_sequence=0,
+                 refusal_details=None, refusal_code_source="", response_body_kind=""):
         super().__init__(category)
         self.category = category
         self.http_status = int(http_status or 0)
         self.refusal_code = refusal_code if SAFE_CODE.fullmatch(str(refusal_code or "")) else ""
         self.last_success_sequence = int(last_success_sequence or 0)
         self.source_sequence = int(source_sequence or 0)
+        self.refusal_details = safe_refusal_details(refusal_details)
+        self.refusal_code_source = str(refusal_code_source or "")[:48]
+        self.response_body_kind = str(response_body_kind or "")[:48]
 
 
 def secret_values():
@@ -102,12 +172,33 @@ def post_line(endpoint, token, payload, last_success_sequence=0, source_sequence
             return sequence
     except urllib.error.HTTPError as error:
         refusal_code = ""
+        refusal_details = {}
+        response_body_kind = "empty"
         try:
-            payload = json.loads(error.read(4096).decode("utf-8"))
-            refusal_code = payload.get("msg", "") if isinstance(payload, dict) else ""
+            raw_error_body = error.read(8192)
+            if raw_error_body:
+                try:
+                    error_payload = json.loads(raw_error_body.decode("utf-8", errors="replace"))
+                    if isinstance(error_payload, dict):
+                        response_body_kind = "json"
+                        refusal_code = error_payload.get("code") or error_payload.get("msg") or ""
+                        refusal_details = error_payload.get("diagnostic") or {}
+                    else:
+                        response_body_kind = "json_non_object"
+                except Exception:
+                    response_body_kind = "non_json"
         except Exception:
-            pass
-        raise RunnerLogError("gateway_http_rejected", error.code, refusal_code, last_success_sequence, source_sequence)
+            response_body_kind = "unreadable"
+        if SAFE_CODE.fullmatch(str(refusal_code or "")):
+            code_source = "gateway_response"
+        else:
+            code_source = "safe_fallback"
+            refusal_code = "gateway_http_rejected_without_safe_code"
+        raise RunnerLogError(
+            "gateway_http_rejected", error.code, refusal_code, last_success_sequence, source_sequence,
+            refusal_details=refusal_details, refusal_code_source=code_source,
+            response_body_kind=response_body_kind
+        )
     except RunnerLogError:
         raise
     except Exception:
@@ -119,7 +210,10 @@ def safe_diagnostic_payload(error):
         "event": "runner_log_delivery_error",
         "category": error.category,
         "http_status": error.http_status or None,
-        "refusal_code": error.refusal_code or None,
+        "refusal_code": error.refusal_code or ("gateway_http_rejected_without_safe_code" if error.category == "gateway_http_rejected" else None),
+        "refusal_code_source": error.refusal_code_source or None,
+        "response_body_kind": error.response_body_kind or None,
+        "refusal_details": error.refusal_details or None,
         "last_success_sequence": error.last_success_sequence,
         "source_sequence": error.source_sequence
     }

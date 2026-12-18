@@ -2681,6 +2681,19 @@ async function readSSE(r, onDelta, extra = {}, onTaskEvent = () => {}) {
   if (buf.trim()) dispatch(buf);
   return full;
 }
+function dispatchReceiptHumanReply(reply, dispatchStep) {
+  if (!dispatchStep) return String(reply || "");
+  return dispatchStep.ok
+    ? "已受理，正在等待 Runner 执行。"
+    : "调度未受理，具体原因请展开下方原始详情。";
+}
+function dispatchReceiptRawDetails(reply, dispatchStep) {
+  const values = [dispatchStep && dispatchStep.text, reply]
+    .map(value => String(value || "").trim())
+    .filter(Boolean);
+  return [...new Set(values)].join("\n\n");
+}
+
 async function requestReply(c, am) {
   const taskMessage = c.msgs[c.msgs.indexOf(am) - 1] || {};
   const storedTaskMode = ["agent", "code", "writing", "chat"].includes(taskMessage.task_mode) ? taskMessage.task_mode : "";
@@ -2813,7 +2826,8 @@ async function requestReply(c, am) {
       if (dispatchStep) {
         am.dispatchReceipt = am.dispatchReceipt || { task_id: chatTaskId };
         am.dispatchReceipt.accepted = !!dispatchStep.ok;
-        am.dispatchReceipt.rawDetails = String(dispatchStep.text || "");
+        am.dispatchReceipt.rawDetails = dispatchReceiptRawDetails(reply, dispatchStep);
+        reply = dispatchReceiptHumanReply(reply, dispatchStep);
         am.dispatchReceipt.status = dispatchStep.ok ? "queued" : "failed";
         am.dispatchReceipt.statusLabel = dispatchStep.ok ? "queued · 等待 Runner" : "调度未受理";
         if (live.taskStatusUI && typeof live.taskStatusUI.stop === "function" && !dispatchStep.ok) live.taskStatusUI.stop();

@@ -5312,7 +5312,7 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type,Authorization",
+  "Access-Control-Allow-Headers": "Content-Type,Authorization,Last-Event-ID",
   "Access-Control-Max-Age": "86400"
 };
 const JH = { "Content-Type": "application/json; charset=utf-8", ...CORS };
@@ -13850,7 +13850,9 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     const runnerIndex = {
       owner_user: principal, repo: scope, task_id: taskId, request_id: requestId,
       target_workflow: runnerWorkflow, target_ref: String(args.target_ref || ""),
-      target_request_id: "",
+      // This request ID is already the Relay/Target correlation key; persist it
+      // before dispatch so the Target can load its immutable per-request index.
+      target_request_id: requestId,
       created_at: new Date().toISOString()
     };
     const taskKey = "code:mcp-task:" + encodeURIComponent(principal) + ":" + taskId;
@@ -14045,6 +14047,14 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     const monitorTarget = name === "dispatch_workflow" && !!args.target_workflow &&
       (!runInfo.target_run_id || runInfo.target_run_pending === true || runInfo.status !== "completed" || workbenchFinalEvidencePending);
     const relayRunId = String(runInfo.relay_run_id || "");
+    // Relay and Target are separate GitHub Actions runs. Only a distinct
+    // target_run_id may populate the Runner OIDC binding.
+    const codeRunnerTargetRunIdentity = function (identity) {
+      const target = String(identity && identity.target_run_id || "");
+      const relay = String(identity && identity.relay_run_id || "");
+      return /^\d{1,20}$/.test(target) && target !== relay ? target : "";
+    };
+    const targetRunId = codeRunnerTargetRunIdentity(runInfo);
     const targetRequestId = runnerTracked
       ? String(runInfo.target_request_id || runInfo.request_id || requestId || "")
       : "";
@@ -14056,11 +14066,13 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       ref: branch, dispatch_ref: runInfo.dispatch_ref || String(args.target_ref || "main"),
       status: terminalSuccess ? "completed" : terminalFailure ? "failed" : monitorTarget && runInfo.status === "queued" ? "queued" : "running",
       conclusion: terminalSuccess ? "success" : terminalFailure ? "failure" : undefined,
-      run_id: runInfo.target_run_id || runInfo.run_id || undefined, run_url: runInfo.target_run_url || runInfo.run_url || undefined,
-      relay_run_id: runInfo.relay_run_id || undefined, relay_run_url: runInfo.relay_run_url || undefined,
+      run_id: targetRunId || undefined, run_url: targetRunId ? (runInfo.target_run_url || undefined) : undefined,
+      relay_run_id: relayRunId || undefined, relay_run_url: runInfo.relay_run_url || undefined,
       relay_status: runInfo.relay_status || undefined, relay_conclusion: runInfo.relay_conclusion || undefined,
-      target_run_id: runInfo.target_run_id || undefined, target_run_url: runInfo.target_run_url || undefined,
-      target_run_pending: typeof runInfo.target_run_pending === "boolean" ? runInfo.target_run_pending : undefined,
+      target_run_id: targetRunId || undefined, target_run_url: targetRunId ? (runInfo.target_run_url || undefined) : undefined,
+      target_run_pending: targetRunId
+        ? (typeof runInfo.target_run_pending === "boolean" ? runInfo.target_run_pending : undefined)
+        : true,
       head_sha: runInfo.head_sha || runInfo.commit_sha || undefined,
       jobs: Array.isArray(runInfo.jobs) && runInfo.jobs.length ? runInfo.jobs : undefined,
       jobs_available: typeof runInfo.jobs_available === "boolean" ? runInfo.jobs_available : undefined,
@@ -14091,6 +14103,9 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running",
         stage: terminalSuccess ? "mcp_request_completed" : terminalFailure ? "mcp_request_failed" : "mcp_request_pending"
       } : {};
+      const priorTargetRunId = codeRunnerTargetRunIdentity({
+        target_run_id: prior.target_run_id, relay_run_id: prior.relay_run_id
+      });
       await codeTaskRecord(env, principal, scope, taskId, {
         ...taskStatusPatch,
         mcp_request: {
@@ -14101,7 +14116,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
           status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running",
           conclusion: runInfo.conclusion || (terminalSuccess ? "success" : terminalFailure ? "failure" : null),
           relay_run_id: runInfo.relay_run_id || prior.relay_run_id || "",
-          target_run_id: runInfo.target_run_id || prior.target_run_id || "",
+          target_run_id: targetRunId || priorTargetRunId || "",
           checked_at: new Date().toISOString()
         },
         event: { type: "mcp_dispatch_status_updated", request_id: requestId, status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running", workflow: runnerWorkflow }
@@ -14111,6 +14126,28 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     if (!monitorTarget && !needsFinalDiff) await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
   }
   return { ok: true, status: 200, request_id: requestId, text, result: rpc.result, expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha };
+}
+
+function codeRunnerIdentityMismatches(expected, actual, fields) {
+  const mismatches = {};
+  for (const field of fields) {
+    const expectedValue = String(expected && expected[field] != null ? expected[field] : "");
+    const actualValue = String(actual && actual[field] != null ? actual[field] : "");
+    if (expectedValue !== actualValue) {
+      mismatches[field] = { expected: expectedValue.slice(0, 256), actual: actualValue.slice(0, 256) };
+    }
+  }
+  return mismatches;
+}
+
+function codeRunnerLogRefusal(code, taskId, requestId, diagnostic) {
+  // Only bounded identity metadata is logged; OIDC tokens and credentials are never included.
+  console.warn("runner_log_ingress_refused", {
+    refusal_code: String(code || "").slice(0, 96),
+    task_id: String(taskId || "").slice(0, 160),
+    request_id: String(requestId || "").slice(0, 160),
+    diagnostic: diagnostic && typeof diagnostic === "object" ? diagnostic : {}
+  });
 }
 
 let codeRunnerOidcJwksCache = null;
@@ -15686,10 +15723,10 @@ async function handle(request, env, ctx) {
       if (!/^[A-Za-z0-9._:-]{8,160}$/.test(targetRequestId) || !taskId || body.task_id !== taskId || !repo || !env.KV) return json({ ok: false, msg: "runner_request_invalid" }, 400);
       const claims = await codeRunnerOidcClaims(request);
       if (!claims) return json({ ok: false, msg: "runner_oidc_invalid" }, 401);
+      const requestId = targetRequestId;
       let index;
-      try { index = await env.KV.get("code:mcp-task-repo:" + encodeURIComponent(repo) + ":" + taskId, "json"); }
-      catch { return json({ ok: false, msg: "runner_request_index_unavailable" }, 503); }
-      const requestId = String(index && index.request_id || "");
+      try { index = await env.KV.get("code:mcp-runner:" + requestId, "json"); }
+      catch { return json({ ok: false, code: "runner_request_index_unavailable", msg: "runner_request_index_unavailable" }, 503); }
       if (!index || !index.owner_user || !/^mcp-[0-9a-f]{48}$/.test(requestId) ||
           index.request_id !== requestId || index.task_id !== taskId || index.repo !== repo ||
           index.target_workflow !== workflow || !index.target_ref || index.target_request_id !== targetRequestId) {
@@ -15699,29 +15736,116 @@ async function handle(request, env, ctx) {
         ? "refs/heads/main"
         : workflow === "test-project.yml" && /^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+)$/.test(String(index.target_ref || "")) && index.target_ref !== "main"
           ? "refs/heads/" + index.target_ref : "";
-      if (!expectedRef || !index.target_request_id || String(body.request_id || "") !== String(index.target_request_id) ||
-          !repo || !runId || !/^[0-9a-f]{40}$/.test(sha) ||
-          claims.repository !== repo || claims.ref !== expectedRef ||
-          claims.workflow_ref !== repo + "/.github/workflows/" + workflow + "@" + expectedRef ||
-          String(claims.run_id || "") !== runId ||
-          String(claims.run_attempt || "") !== String(body.source_attempt || "1") ||
-          String(claims.sha || "") !== sha) {
-        return json({ ok: false, msg: "runner_oidc_scope_mismatch" }, 403);
+      const expectedClaims = {
+        repository: repo,
+        workflow_ref: repo + "/.github/workflows/" + workflow + "@" + expectedRef,
+        ref: expectedRef,
+        run_id: runId,
+        run_attempt: String(body.source_attempt || "1"),
+        sha,
+        request_id: String(index && index.target_request_id || "")
+      };
+      const actualClaims = { ...claims, request_id: String(body.request_id || "") };
+      const claimMismatches = codeRunnerIdentityMismatches(expectedClaims, actualClaims,
+        ["repository", "workflow_ref", "ref", "run_id", "run_attempt", "sha", "request_id"]);
+      const claimScopeInvalid = !expectedRef || !index.target_request_id || !repo || !runId ||
+        !/^[0-9a-f]{40}$/.test(sha) ||
+        claims.repository !== repo || claims.ref !== expectedRef ||
+        claims.workflow_ref !== expectedClaims.workflow_ref;
+      if (claimScopeInvalid) {
+        const diagnostic = { claims: { mismatches: claimMismatches }, expected_target_run_id: runId };
+        codeRunnerLogRefusal("runner_oidc_scope_mismatch", taskId, requestId, diagnostic);
+        return json({
+          ok: false, code: "runner_oidc_scope_mismatch", msg: "runner_oidc_scope_mismatch", diagnostic
+        }, 403);
       }
-      const task = await codeTaskLoad(env, index.owner_user, repo, taskId, { strictRead: true }).catch(() => null);
-      const saved = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
-      if (!saved || saved.request_id !== requestId || saved.task_id !== taskId ||
-          saved.target_workflow !== workflow || saved.target_ref !== index.target_ref ||
-          saved.target_request_id !== targetRequestId) {
-        return json({ ok: false, msg: "runner_task_record_mismatch" }, 403);
+      let task;
+      try {
+        task = await codeTaskLoad(env, index.owner_user, repo, taskId, { strictRead: true });
+      } catch {
+        return json({ ok: false, code: "runner_task_record_unavailable", msg: "runner_task_record_unavailable" }, 503);
       }
-      const state = await codeRunnerCall(env, index.owner_user, requestId, "state", {}).catch(() => null);
+      const taskRecordMismatches = codeRunnerIdentityMismatches({
+        owner_user: index.owner_user, repo, task_id: taskId
+      }, task || {}, ["owner_user", "repo", "task_id"]);
+      if (!task || Object.keys(taskRecordMismatches).length) {
+        const diagnostic = {
+          claims: { mismatches: claimMismatches },
+          task_record: { mismatches: taskRecordMismatches }
+        };
+        codeRunnerLogRefusal("runner_task_record_mismatch", taskId, requestId, diagnostic);
+        return json({
+          ok: false, code: "runner_task_record_mismatch", msg: "runner_task_record_mismatch", diagnostic
+        }, 403);
+      }
+      // mcp_request is a mutable "latest operation" pointer on the task. A later
+      // Workbench tool call may replace it while this Runner dispatch is still
+      // streaming. It is intentionally not used as the dispatch identity;
+      // the immutable per-request KV index above is authoritative.
+      const currentMcpRequest = task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : {};
+      const currentMcpPointerMismatches = codeRunnerIdentityMismatches({
+        target_workflow: workflow, target_ref: index.target_ref, target_request_id: targetRequestId
+      }, currentMcpRequest, ["target_workflow", "target_ref", "target_request_id"]);
+      if (Object.keys(currentMcpPointerMismatches).length) {
+        console.info("runner_task_mcp_request_pointer_drift", {
+          task_id: taskId, request_id: requestId,
+          mismatches: currentMcpPointerMismatches
+        });
+      }
+      let state;
+      try {
+        state = await codeRunnerCall(env, index.owner_user, requestId, "state", {});
+      } catch {
+        return json({ ok: false, code: "runner_task_state_unavailable", msg: "runner_task_state_unavailable" }, 503);
+      }
       const runner = state && state.runner;
-      if (!runner || runner.owner_user !== index.owner_user || runner.repo !== repo ||
-          runner.task_id !== taskId || runner.request_id !== requestId || runner.target_workflow !== workflow ||
-          runner.target_ref !== index.target_ref || (runner.target_run_id && String(runner.target_run_id) !== runId) ||
-          (runner.head_sha && String(runner.head_sha) !== sha)) {
-        return json({ ok: false, msg: "runner_task_binding_mismatch" }, 403);
+      if (!state || state.ok !== true || !runner) {
+        return json({ ok: false, code: "runner_task_state_unavailable", msg: "runner_task_state_unavailable" }, 503);
+      }
+      const runnerExpected = {
+        record_present: "true", owner_matches: "true", repo, task_id: taskId,
+        request_id: requestId, target_workflow: workflow, target_ref: index.target_ref
+      };
+      const runnerActual = {
+        record_present: "true",
+        owner_matches: runner.owner_user === index.owner_user ? "true" : "false",
+        repo: runner.repo, task_id: runner.task_id,
+        request_id: runner.request_id, target_workflow: runner.target_workflow,
+        target_ref: runner.target_ref
+      };
+      const runnerBindingMismatches = codeRunnerIdentityMismatches(
+        runnerExpected, runnerActual,
+        ["record_present", "owner_matches", "repo", "task_id", "request_id", "target_workflow", "target_ref"]
+      );
+      if (runner.target_run_id && String(runner.target_run_id) !== runId) {
+        runnerBindingMismatches.target_run_id = {
+          expected: runId, actual: String(runner.target_run_id).slice(0, 256)
+        };
+      }
+      if (runner.head_sha && String(runner.head_sha) !== sha) {
+        runnerBindingMismatches.head_sha = {
+          expected: sha, actual: String(runner.head_sha).slice(0, 256)
+        };
+      }
+      if (Object.keys(claimMismatches).length || Object.keys(taskRecordMismatches).length || Object.keys(runnerBindingMismatches).length) {
+        const refusalCode = Object.keys(claimMismatches).length
+          ? "runner_oidc_scope_mismatch"
+          : Object.keys(taskRecordMismatches).length ? "runner_task_record_mismatch" : "runner_task_binding_mismatch";
+        const diagnostic = {
+          claims: { mismatches: claimMismatches },
+          task_record: { mismatches: taskRecordMismatches, current_mcp_request_mismatches: currentMcpPointerMismatches },
+          do_binding: { mismatches: runnerBindingMismatches },
+          run_ids: {
+            expected_target_run_id: runId,
+            task_target_run_id: String(currentMcpRequest.target_run_id || ""),
+            task_relay_run_id: String(currentMcpRequest.relay_run_id || ""),
+            do_target_run_id: String(runner.target_run_id || ""),
+            do_relay_run_id: String(runner.relay_run_id || ""),
+            do_run_id_alias: String(runner.run_id || "")
+          }
+        };
+        codeRunnerLogRefusal(refusalCode, taskId, requestId, diagnostic);
+        return json({ ok: false, code: refusalCode, msg: refusalCode, diagnostic }, 403);
       }
       if (!runner.target_run_id) {
         const bound = await codeRunnerCall(env, index.owner_user, requestId, "bind-target", {
@@ -15845,15 +15969,24 @@ async function handle(request, env, ctx) {
         let task;
         try { task = await codeTaskLoad(env, user, index.repo, taskId, { strictRead: true }); }
         catch { return json({ ok: false, msg: "读取持久化任务状态失败，拒绝按不存在处理。" }, 503); }
-        const saved = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
-        const inputs = saved && saved.target_inputs && typeof saved.target_inputs === "object" ? saved.target_inputs : {};
-        if (!saved || saved.tool !== "dispatch_workflow" || saved.task_id !== taskId ||
-            saved.request_id !== index.request_id || saved.repo !== index.repo ||
-            saved.target_workflow !== index.target_workflow || saved.target_ref !== targetRef ||
-            String(inputs.task_id || "") !== taskId || String(inputs.ref || "") !== targetRef ||
-            String(inputs.authorize_l4 || "") !== "no" ||
-            (index.target_request_id && saved.target_request_id !== index.target_request_id)) {
-          return json({ ok: false, msg: "任务记录与 Runner 关联不一致。" }, 403);
+        const taskIdentityMismatches = codeRunnerIdentityMismatches({
+          owner_user: String(user), repo: index.repo, task_id: taskId
+        }, task || {}, ["owner_user", "repo", "task_id"]);
+        if (!task || Object.keys(taskIdentityMismatches).length) {
+          return json({ ok: false, msg: "任务稳定身份与 Runner 关联不一致。" }, 403);
+        }
+        let requestIndex;
+        try {
+          requestIndex = await env.KV.get("code:mcp-runner:" + index.request_id, "json");
+        } catch {
+          return json({ ok: false, msg: "读取不可变 Runner 请求索引失败。" }, 503);
+        }
+        const targetRequestId = String(index.target_request_id || requestIndex && requestIndex.target_request_id || "");
+        if (!requestIndex || requestIndex.request_id !== index.request_id ||
+            requestIndex.task_id !== taskId || requestIndex.repo !== index.repo ||
+            requestIndex.target_workflow !== index.target_workflow || requestIndex.target_ref !== targetRef ||
+            !targetRequestId || requestIndex.target_request_id !== targetRequestId) {
+          return json({ ok: false, msg: "不可变 Runner 请求索引不匹配。" }, 403);
         }
         const snapshot = await codeRunnerCall(env, user, index.request_id, "state", {}).catch(() => null);
         const logSnapshot = await codeRunnerCall(env, user, index.request_id, "events", { after: 0 }).catch(() => null);
@@ -15861,35 +15994,40 @@ async function handle(request, env, ctx) {
         if (!runner || runner.owner_user !== String(user) || runner.repo !== index.repo ||
             runner.task_id !== taskId || runner.request_id !== index.request_id ||
             runner.target_workflow !== index.target_workflow || runner.target_ref !== targetRef ||
-            (index.target_request_id && String(runner.target_request_id || "") !== String(index.target_request_id))) {
+            (targetRequestId && String(runner.target_request_id || "") !== targetRequestId)) {
           return json({ ok: false, msg: "Runner 任务状态暂不可用或关联不匹配。" }, 503);
         }
         const terminal = ["completed", "failed", "cancelled"].includes(String(runner.status || "").toLowerCase());
         if (terminal) {
+          const runnerDispatches = task.runner_dispatches && typeof task.runner_dispatches === "object"
+            ? { ...task.runner_dispatches } : {};
+          const priorDispatch = runnerDispatches[index.request_id] && typeof runnerDispatches[index.request_id] === "object"
+            ? runnerDispatches[index.request_id] : {};
+          runnerDispatches[index.request_id] = {
+            ...priorDispatch,
+            request_id: index.request_id, repo: index.repo, task_id: taskId,
+            workflow: index.target_workflow, ref: targetRef, target_request_id: targetRequestId,
+            status: runner.status, conclusion: runner.conclusion || null,
+            relay_run_id: runner.relay_run_id || "", target_run_id: runner.target_run_id || "",
+            target_run_url: runner.target_run_url || "", head_sha: runner.head_sha || "",
+            test_conclusion: runner.test_conclusion || null,
+            checked_at: runner.updated_at || new Date().toISOString()
+          };
           const savedTask = await codeTaskRecord(env, user, index.repo, taskId, {
-            status: runner.status,
-            stage: runner.status === "completed" ? "mcp_request_completed" : runner.status === "cancelled" ? "mcp_request_cancelled" : "mcp_request_failed",
-            mcp_request: {
-              ...saved, status: runner.status, conclusion: runner.conclusion || null,
-              relay_run_id: runner.relay_run_id || saved.relay_run_id || "",
-              relay_run_url: runner.relay_run_url || saved.relay_run_url || "",
-              target_run_id: runner.target_run_id || saved.target_run_id || "",
-              target_run_url: runner.target_run_url || saved.target_run_url || "",
-              checked_at: runner.updated_at || new Date().toISOString()
-            },
+            runner_dispatches: runnerDispatches,
             event: { type: "mcp_dispatch_terminal", request_id: index.request_id, status: runner.status, conclusion: runner.conclusion || null }
           }).catch(() => null);
-          if (!savedTask) return json({ ok: false, msg: "任务终态已读取，但持久化回写失败。" }, 503);
+          if (!savedTask) return json({ ok: false, msg: "Runner 终态已读取，但独立状态记录写入失败。" }, 503);
         }
         return json({
           ok: true, found: true, task_id: taskId, repo: index.repo, request_id: index.request_id,
-          workflow: index.target_workflow, ref: targetRef, target_request_id: index.target_request_id || "",
-          status: runner.status || saved.status || "queued", conclusion: runner.conclusion || saved.conclusion || null,
+          workflow: index.target_workflow, ref: targetRef, target_request_id: targetRequestId,
+          status: runner.status || "queued", conclusion: runner.conclusion || null,
           relay_run_id: runner.relay_run_id || "", relay_run_url: runner.relay_run_url || "",
           relay_status: runner.relay_status || "", relay_conclusion: runner.relay_conclusion || null,
           target_run_id: runner.target_run_id || "", target_run_url: runner.target_run_url || "",
           target_status: runner.github_status || runner.status || "", target_conclusion: runner.github_conclusion || runner.conclusion || null,
-          head_sha: runner.head_sha || "", updated_at: runner.updated_at || saved.checked_at || "",
+          head_sha: runner.head_sha || "", updated_at: runner.updated_at || requestIndex.updated_at || "",
           test_conclusion: runner.test_conclusion || null,
           log_sequence: Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0),
           last_received_record: logSnapshot && logSnapshot.last_received_record || null,
@@ -15900,7 +16038,7 @@ async function handle(request, env, ctx) {
             Number(logSnapshot && logSnapshot.last_pushed_sequence || 0) < Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0) ? "persisted_not_pushed" : "delivered"
         });
       }
-      {
+            {
         if (path === "/api/code/mcp/status" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);

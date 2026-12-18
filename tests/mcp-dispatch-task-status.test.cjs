@@ -61,6 +61,16 @@ test("DISPATCH-CLOSURE-03: status lookup is task_id-first and returns Relay, Tar
   assert.match(route, /saved\.tool === "update_file"/);
   assert.match(route, /const manifest = task/);
   assert.doesNotMatch(route, /saved\.target_workflow !== "workbench-github-write\.yml"/);
+  const genericStatusStart = route.indexOf('if (path === "/api/code/mcp/status" && request.method === "GET")', 1);
+  assert.ok(genericStatusStart > 0, "legacy Workbench status route remains available");
+  const runnerStatus = route.slice(0, genericStatusStart);
+  assert.ok(runnerStatus.includes('env.KV.get("code:mcp-runner:" + index.request_id, "json")'));
+  assert.ok(runnerStatus.includes("runner_dispatches"));
+  assert.ok(runnerStatus.includes("log_sequence"));
+  assert.ok(runnerStatus.includes("last_received_record"));
+  assert.ok(!runnerStatus.includes("saved.target_workflow"));
+  assert.ok(!runnerStatus.includes("saved.target_ref"));
+  assert.ok(!runnerStatus.includes("mcp_request: {"), "terminal status persistence must not overwrite the latest task operation pointer");
 });
 
 test("DISPATCH-CLOSURE-04: chat dispatch receipt replaces the generic task timeline and polls the same task id", () => {
@@ -114,7 +124,7 @@ test("DISPATCH-CLOSURE-07: OIDC log ingress binds repo, workflow, ref, task id, 
   const end = worker.indexOf('if (path === "/api/code/runner/events" && request.method === "GET")', start);
   assert.ok(start >= 0 && end > start);
   const route = worker.slice(start, end);
-  for (const token of ["claims.repository !== repo", "claims.ref !== expectedRef", "claims.workflow_ref", "codeTaskId(body.task_id)", "index.task_id !== taskId", "index.target_request_id !== targetRequestId", "index.target_workflow !== workflow", "index.target_ref", "claims.run_attempt", "claims.sha", "saved.request_id !== requestId", "runner.task_id !== taskId"]) {
+  for (const token of ["claims.repository !== repo", "claims.ref !== expectedRef", "claims.workflow_ref", "codeTaskId(body.task_id)", "index.task_id !== taskId", "index.target_request_id !== targetRequestId", "index.target_workflow !== workflow", "index.target_ref", "run_attempt: String(body.source_attempt || \"1\")", "sha,", "request_id: requestId", "task_id: taskId"]) {
     assert.ok(route.includes(token), "OIDC log route must bind " + token);
   }
   assert.match(route, /workbench-github-write\.yml/);

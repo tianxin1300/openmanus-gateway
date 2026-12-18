@@ -3,6 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 const { spawnSync } = require("node:child_process");
 
 const index = fs.readFileSync(path.join(__dirname, "../frontend/index.html"), "utf8");
@@ -96,14 +97,14 @@ test("Runner log OIDC is restricted to the task-bound validation job", () => {
   assert.ok(targetWorkflow.includes("Run planned L1/L2 tests without task-bound streaming"));
   assert.ok(targetWorkflow.includes("l1_files: ${{ steps.plan.outputs.l1_files }}"));
 
-  assert.ok(worker.includes("claims.workflow_ref !== repo"));
+  assert.ok(worker.includes("claims.workflow_ref !== expectedClaims.workflow_ref"));
   assert.ok(worker.includes("index.target_ref"));
   assert.ok(worker.includes("codeTaskId(body.task_id)"));
   assert.ok(worker.includes("index.task_id !== taskId"));
-  assert.ok(worker.includes("claims.run_id"));
-  assert.ok(worker.includes("claims.run_attempt"));
+  assert.ok(worker.includes("run_id: runId"));
+  assert.ok(worker.includes('run_attempt: String(body.source_attempt || "1")'));
   assert.ok(worker.includes("body.source_attempt"));
-  assert.ok(worker.includes("claims.sha"));
+  assert.ok(worker.includes("sha,"));
 });
 test("full-screen Stop control calls the authenticated task-scoped cancellation endpoint", () => {
   assert.match(studio, /api\("\/api\/code\/mcp\/cancel"/);
@@ -178,4 +179,38 @@ test("mobile terminal header uses compact back control and non-overlapping verti
   assert.match(mobile[1], /runner-terminal-meta:nth-of-type\(3\)[^}]*grid-row:3/);
   assert.match(mobile[1], /runner-terminal-meta:nth-of-type\(2\)[^}]*grid-row:4/);
   assert.match(mobile[1], /runner-terminal-meta:nth-of-type\(4\)[^}]*grid-row:5/);
+});
+
+
+test("Runner SSE preflight explicitly permits the authenticated Last-Event-ID header", () => {
+  assert.match(worker, /"Access-Control-Allow-Headers": "Content-Type,Authorization,Last-Event-ID"/);
+  const routeStart = worker.indexOf('if (path === "/api/code/runner/events" && request.method === "GET")');
+  assert.ok(routeStart > 0);
+  assert.match(worker, /"Access-Control-Allow-Origin": "\*"/);
+});
+
+
+test("dispatch receipt replaces raw JSON replies and retains both raw sources only in expandable details", () => {
+  const start = index.indexOf("function dispatchReceiptHumanReply(");
+  const end = index.indexOf("\nasync function requestReply(", start);
+  assert.ok(start >= 0 && end > start, "dispatch receipt helpers exist");
+  const sandbox = {};
+  vm.runInNewContext(
+    index.slice(start, end) +
+      "\nglobalThis.humanReply = dispatchReceiptHumanReply; globalThis.rawDetails = dispatchReceiptRawDetails;",
+    sandbox
+  );
+  const rawJson = '{"ok":true,"request_id":"mcp-' + "a".repeat(48) + '"}';
+  const step = { ok: true, text: rawJson };
+  assert.equal(sandbox.humanReply(rawJson, step), "已受理，正在等待 Runner 执行。");
+  assert.equal(sandbox.rawDetails(rawJson, step), rawJson, "reply equal to raw JSON is retained in details");
+  const replyContainingJson = "调度返回内容：" + rawJson + "；等待后续状态。";
+  assert.equal(sandbox.humanReply(replyContainingJson, step), "已受理，正在等待 Runner 执行。");
+  assert.equal(sandbox.rawDetails(replyContainingJson, step), rawJson + "\n\n" + replyContainingJson,
+    "reply containing JSON and dispatchStep raw text are both retained only in details");
+  assert.equal(sandbox.humanReply(replyContainingJson, { ok: false, text: rawJson }),
+    "调度未受理，具体原因请展开下方原始详情。");
+  assert.ok(!sandbox.humanReply(replyContainingJson, step).includes(rawJson));
+  assert.equal(sandbox.rawDetails(rawJson, { ok: true, text: "" }), rawJson,
+    "raw reply is retained when dispatchStep.text is empty");
 });
