@@ -21,7 +21,6 @@ test('layered validation runs L1/L2 independently and uses the local browser mat
   const diagReport = fs.readFileSync(path.join(root, '.github/workflows/diag-report.yml'), 'utf8');
   const cronAgent = fs.readFileSync(path.join(root, '.github/workflows/cron-issue-agent.yml'), 'utf8');
   const action = fs.readFileSync(path.join(root, '.github/actions/installation-cache/action.yml'), 'utf8');
-  const deployWorker = fs.readFileSync(path.join(root, '.github/workflows/deploy-worker.yml'), 'utf8');
   const wrangler = fs.readFileSync(path.join(root, 'wrangler.toml'), 'utf8');
 
   for (const [label, source] of [['test-project', testProject], ['branch-preview', branchPreview], ['code-auto-debug', codeAutoDebug]]) {
@@ -94,12 +93,10 @@ test('layered validation runs L1/L2 independently and uses the local browser mat
   assert.ok(prepare.includes('wrangler@4.169.1'), 'prepare must install the current Wrangler pin');
   assert.ok(prepare.includes('uses: actions/upload-artifact@v4'), 'prepare must publish the prepared tooling Artifact');
   assert.ok(prepare.includes('pr978-node-tooling-'), 'prepare Artifact must use the shared tooling name prefix');
-  assert.ok(deployWorker.includes('uses: ./.github/actions/installation-cache'), 'Worker deployment must restore the shared prepared tooling cache');
-  assert.ok(deployWorker.includes('wrangler: "true"'), 'Worker deployment must require the prepared Wrangler CLI');
-  assert.ok(deployWorker.includes('playwright: "false"'), 'Worker deployment must not require browser tooling');
-  assert.ok(deployWorker.includes('chmod 755 node_modules/@esbuild/linux-x64/bin/esbuild'), 'Worker deployment must restore executable esbuild');
-  assert.doesNotMatch(deployWorker, /actions\/download-artifact|pr978-node-tooling-|workflow_id: 'installation-environment-prepare\.yml'/, 'Worker deployment must not depend on short-lived artifacts');
-  assert.doesNotMatch(deployWorker, /npm install|npx --yes|playwright install/, 'Worker deployment must not install dependencies');
-  assert.ok(deployWorker.includes('test "$package_version" = "4.169.1"'), 'Worker deployment must verify the pinned Wrangler package version');
+  assert.equal(
+    fs.existsSync(path.join(root, '.github/workflows/deploy-worker.yml')),
+    false,
+    'Worker production deployment is owned by Cloudflare Workers Builds, not a GitHub Actions Wrangler workflow'
+  );
   assert.match(wrangler, /^name = "openmanus-gateway"$/m, 'main Worker deployment must target the formal Worker, not a temporary PR preview');
 });
