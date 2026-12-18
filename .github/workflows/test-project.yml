@@ -14,6 +14,10 @@ on:
         description: "OpenManus workflow correlation id"
         required: false
         type: string
+      task_id:
+        description: "OpenManus task id bound to the Gateway Runner log stream"
+        required: false
+        type: string
       ref:
         description: "Authorized same-repository branch to validate"
         required: true
@@ -44,6 +48,11 @@ jobs:
     name: L1/L2 impact-based tests (exact SHA evidence)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+      id-token: write
     outputs:
       l3_required: ${{ steps.plan.outputs.l3_required }}
       l4_required: ${{ steps.force_l4.outputs.l4_required }}
@@ -128,10 +137,25 @@ jobs:
         if: steps.evidence.outputs.reuse != 'true'
         env:
           L1_FILES: ${{ steps.plan.outputs.l1_files }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          TASK_ID: ${{ inputs.task_id }}
+          GATEWAY_RUNNER_LOG_URL: https://openmanus-gateway.tianxinyuan881.workers.dev/api/code/runner/logs
+          RUNNER_LOG_WORKFLOW: test-project.yml
+          RUNNER_LOG_STEP: Execute L1 unit tests
         shell: bash
         run: |
           set -euo pipefail
           TEST_OUTPUT=/tmp/l1-unit-tests.log
+          RUNNER_LOG_FILE=/tmp/test-project-runner.log
+          if [[ -n "$REQUEST_ID" && -n "$TASK_ID" ]]; then
+            rm -f "$RUNNER_LOG_FILE" "$RUNNER_LOG_FILE.done" runner-log-push.stderr
+            touch "$RUNNER_LOG_FILE"
+            exec > >(tee -a "$RUNNER_LOG_FILE") 2>&1
+            python3 scripts/runner-log-stream.py --file "$RUNNER_LOG_FILE" --done-file "$RUNNER_LOG_FILE.done" >runner-log-push.stderr 2>&1 &
+            LOG_PUSH_PID=$!
+            trap 'main_status=$?; touch "$RUNNER_LOG_FILE.done"; if wait "$LOG_PUSH_PID"; then push_status=0; else push_status=$?; fi; if [ "$push_status" -ne 0 ]; then echo "Runner log stream failed; see runner-log-push.stderr"; exit "$push_status"; fi; exit "$main_status"' EXIT
+            echo "RUNNER_STEP_STARTED: test-project L1 unit tests · task=$TASK_ID"
+          fi
           set +e
           node - <<'NODE' > "$TEST_OUTPUT" 2>&1
           const { spawnSync } = require('node:child_process');
