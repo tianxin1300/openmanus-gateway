@@ -855,7 +855,7 @@ Status: implementation and PR validation complete; production acceptance remains
 ### Branch / PR results ledger
 | Item | Result |
 |---|---|
-| PR #2070 | Open; 9 commits ahead of main, no commits behind; 12 changed files including three documentation updates; no merge or deployment |
+| PR #2070 | Open; no commits behind main; 12 changed files including three documentation updates; no merge or deployment |
 | PR #2008 | Separate read-only branch-protection feature; zero overlapping files with #2070; remains open and untouched; 2 unique commits, 1 commit behind main |
 | PR #2011 | Squash-merged as `b2395abec269d0782d51b7e3a73683538c89a9cb` |
 | `ci/dispatch-task-terminal-closure-20261218` | Was PR #2011's head branch and was deleted after merge; restore it from merge SHA `b2395abec269d0782d51b7e3a73683538c89a9cb` before the real task dispatch |
