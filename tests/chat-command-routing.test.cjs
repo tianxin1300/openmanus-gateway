@@ -11,15 +11,27 @@ const frontend = fs.readFileSync(path.join(root, 'frontend/index.html'), 'utf8')
 const worker = fs.readFileSync(path.join(root, 'worker.js'), 'utf8');
 const relay = fs.readFileSync(path.join(root, '.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
 
+function extractIntentSource(source) {
+  const startMatch = /const\s+CHAT_DISPATCH_PROTOCOL_VERSION\s*=/.exec(source);
+  if (!startMatch) return '';
+  const start = startMatch.index;
+  const endMatch = /const\s+WRITING_ROUTE_PROMPT\s*=/.exec(source.slice(start));
+  if (!endMatch) return '';
+  return source.slice(start, start + endMatch.index);
+}
+
 function loadIntent() {
-  const start = frontend.indexOf('function isStructuredCommand(t) {');
-  const end = frontend.indexOf('const routeChoice =', start);
-  assert.ok(start >= 0 && end > start, 'command and writing intent helpers exist');
-  const source = frontend.slice(start, end);
+  const source = extractIntentSource(frontend);
+  assert.ok(source, 'routing helpers are extracted from stable declaration anchors');
   const sandbox = { JSON, String, RegExp, Object, Array };
   vm.runInNewContext(source + '\nglobalThis.intent = {parseChatDispatch,agentCommandClarification,isStructuredCommand,isToolCommandIntent,isCommandModeExit,isCodeModificationRequest,isExplicitWritingRequest,hardClassify,resolveChatMode};', sandbox);
   return sandbox.intent;
 }
+
+test('CHAT-DISPATCH-LOAD-001: helper extraction ignores whitespace around declarations', () => {
+  const fixture = 'const   CHAT_DISPATCH_PROTOCOL_VERSION = 1;\nfunction helper() {}\nconst WRITING_ROUTE_PROMPT = "end";';
+  assert.match(extractIntentSource(fixture), /function helper/);
+});
 
 test('CHAT-CMD-001: dispatch JSON routes to Agent tools and never to long-writing mode', () => {
   const intent = loadIntent();
@@ -67,9 +79,9 @@ test('CHAT-CMD-002: explicit command mode is sticky until explicit exit or writi
   const fencedDispatch = ['请执行以下 JSON：', '```json', JSON.stringify({protocol_version:1,target_workflow:'verify-project.yml',target_ref:'main',target_inputs:{}}), '```'].join(String.fromCharCode(10));
   assert.equal(intent.isStructuredCommand(fencedDispatch), true);
   assert.equal(intent.isStructuredCommand('{"request_id":"only-a-correlation-id"}'), false);
-  assert.equal(intent.isStructuredCommand('{"target_workflow":"verify-project.yml","target_ref":"main","target_inputs":{}}'), false);
+  assert.equal(intent.isStructuredCommand('{"target_workflow":"verify-project.yml","target_ref":"main","target_inputs":{}}'), true, 'legacy dispatch without protocol_version remains valid');
   assert.equal(intent.isCommandModeExit('切回普通聊天'), true);
-  assert.match(frontend, /const resolveChatMode = \(text, currentCommandMode = false, explicitCodeMode = false\)/);
+  assert.match(frontend, /const\s+resolveChatMode\s*=\s*\(text,\s*currentCommandMode\s*=\s*false,\s*explicitCodeMode\s*=\s*false\)/);
   assert.match(frontend, /const resolvedMode = resolveChatMode\(text, c\.commandMode === true, codeModeOn\(\)\)/);
   assert.match(frontend, /const commandMode = resolvedMode\.commandMode/);
   assert.match(frontend, /const editedMode = resolveChatMode\(t,/);
@@ -100,6 +112,10 @@ test('CHAT-DISPATCH-001: dispatch JSON is a versioned hard protocol with explici
   const valid = {protocol_version:1,target_workflow:'verify-project.yml',target_ref:'main',target_inputs:{}};
   assert.equal(intent.parseChatDispatch(JSON.stringify(valid)).kind, 'valid');
   assert.equal(intent.resolveChatMode(JSON.stringify(valid), false, true).taskMode, 'agent');
+  const legacy = {target_workflow:'verify-project.yml',target_ref:'main',target_inputs:{}};
+  assert.equal(intent.parseChatDispatch(JSON.stringify(legacy)).kind, 'valid');
+  assert.equal(intent.isStructuredCommand(JSON.stringify(legacy)), true);
+  assert.equal(intent.resolveChatMode(JSON.stringify(legacy)).taskMode, 'agent');
   const malformed = '{"protocol_version":1,"target_workflow":"verify-project.yml","target_ref":,"target_inputs":{}}';
   assert.equal(intent.parseChatDispatch(malformed).errorCode, 'json_syntax_error');
   assert.equal(intent.resolveChatMode(malformed).taskMode, 'dispatch_error');
@@ -108,6 +124,7 @@ test('CHAT-DISPATCH-001: dispatch JSON is a versioned hard protocol with explici
   const unsupported = {...valid, protocol_version:2};
   assert.equal(intent.parseChatDispatch(JSON.stringify(unsupported)).errorCode, 'unsupported_dispatch_version');
   assert.equal(intent.parseChatDispatch('{"ordinary":"JSON"}').kind, 'none');
+  assert.equal(intent.parseChatDispatch('{"target_workflow":"verify-project.yml","target_ref":"main","target_inputs":{},"protocol_version":null}').errorCode, 'unsupported_dispatch_version');
   assert.equal(intent.resolveChatMode('{"ordinary":"JSON"}').taskMode, 'chat');
   assert.equal(intent.parseChatDispatch('{"target_workflow" "verify-project.yml"}').errorCode, 'json_syntax_error');
 });

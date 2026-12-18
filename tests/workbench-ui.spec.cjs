@@ -340,22 +340,9 @@ async function installApiFixtures(page, state) {
 }
 
 async function openWorkbench(page, expectedBranchText = "code/") {
-  // beforeEach seeds the fixture token with addInitScript before the first
-  // navigation. Keep the normal path to one navigation; if Cloudflare briefly
-  // serves its Pages placeholder after a reload, reuse the bounded readiness
-  // probe rather than treating that transient 404 as an application failure.
+  // The L4 job serves the repository's own Gateway + frontend locally.
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  if (await page.locator("#wb-open").count() === 0) {
-    const { waitForPagesPreview } = await import("../scripts/pages-preview-readiness.mjs");
-    const ready = await waitForPagesPreview(page, page.url(), {
-      attempts: 12,
-      intervalMs: 5000,
-      requiredConsecutiveSuccesses: 2
-    });
-    if (!ready.ready) {
-      throw new Error(`Pages Preview did not recover after navigation (${ready.attempts} attempts).`);
-    }
-  }
+  await expect(page.locator("#wb-open")).toBeAttached();
   // Auth is intentionally stubbed in this isolated UI harness; keep the real workbench UI unobstructed.
   await page.addStyleTag({ content: "#auth-mask { display: none !important; }" });
   await page.evaluate(() => {

@@ -1018,7 +1018,7 @@ async function authSubmit(register = false) {
     const d = await r.json().catch(() => ({}));
     if (!r.ok || !d.ok || !d.token) throw new Error(d.msg || d.message || ("服务返回 " + r.status));
     try { const prev = localStorage.getItem(OWNER_KEY); if (prev && prev !== user) { chats = []; cur = null; cloudReady = false; } localStorage.setItem(OWNER_KEY, user); } catch (e) {}
-    setAuthToken(d.token); hideAuth(); toast(register ? "注册成功，已登录" : "登录成功"); await loadCloudHistory(); checkStatus();
+    setAuthToken(d.token); hideAuth(); toast(register ? "注册成功，已登录" : "登录成功"); await loadCloudHistory(); loadModelCatalog(true); checkStatus(true);
   } catch (e) { $("auth-error").textContent = e.message || "登录失败"; }
   finally { authBusy = false; $("auth-submit").disabled = $("auth-register").disabled = false; }
 }
@@ -3077,16 +3077,31 @@ if (sidebarMedia.addEventListener) sidebarMedia.addEventListener("change", syncS
 else if (sidebarMedia.addListener) sidebarMedia.addListener(syncSidebarMode);
 $("wipe").onclick = () => { if (confirm("清空全部对话?不可恢复")) { markDeleted(chats.map(c => c.id)); chats = []; cur = null; save(); render(); } };
 
-async function checkStatus() {
+let statusRequest = null, statusLastAttemptAt = 0, statusRetryAt = 0, statusBackoffMs = 30000;
+const STATUS_MIN_INTERVAL_MS = 60000;
+async function checkStatus(force = false) {
+  if (document.hidden) return null;
+  if (statusRequest) return statusRequest;
+  const now = Date.now();
+  if (!force && (now - statusLastAttemptAt < STATUS_MIN_INTERVAL_MS || now < statusRetryAt)) return null;
+  statusLastAttemptAt = now;
   const el = $("status"); el.classList.add("checking"); el.childNodes[0].textContent = "正在检查服务…";
-  try {
-    const d = await (await fetch(GATEWAY + "/agg", {cache: "no-store"})).json();
-    el.childNodes[0].textContent = d.agg ? "服务已连接" : "⚠️ 服务暂未配置"; el.classList.toggle("ok", !!d.agg);
-  } catch (e) { el.childNodes[0].textContent = "⚠️ 暂时无法连接服务"; el.classList.remove("ok"); }
-  finally { el.classList.remove("checking"); }
+  statusRequest = (async () => {
+    try {
+      const response = await fetch(GATEWAY + "/agg", {cache: "no-store"});
+      if (response.status === 401) { statusRetryAt = Date.now() + 300000; statusBackoffMs = 300000; throw new Error("服务状态检查需要登录，自动重试已暂停 5 分钟"); }
+      if (!response.ok) { statusRetryAt = Date.now() + statusBackoffMs; statusBackoffMs = Math.min(300000, statusBackoffMs * 2); throw new Error("服务返回 HTTP " + response.status); }
+      const d = await response.json();
+      el.childNodes[0].textContent = d.agg ? "服务已连接" : "⚠️ 服务暂未配置"; el.classList.toggle("ok", !!d.agg);
+      statusRetryAt = 0; statusBackoffMs = 30000; return d;
+    } catch (e) { el.childNodes[0].textContent = "⚠️ 暂时无法连接服务"; el.classList.remove("ok"); return null; }
+    finally { el.classList.remove("checking"); statusRequest = null; }
+  })();
+  return statusRequest;
 }
-$("status-refresh").onclick = checkStatus;
+$("status-refresh").onclick = () => checkStatus(true);
 checkStatus();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkStatus(); });
 $("copyall")?.addEventListener("click", () => { const c = getChat(); if (c && c.msgs.length) copy(chatAsText(c)); else toast("没有内容可复制"); });
 $("share").onclick = shareChat;
 $("work-gen-image")?.addEventListener("click", workGenImage);
@@ -4138,7 +4153,28 @@ document.querySelectorAll("#model-list button[data-model]").forEach(b => b.oncli
   modelMenuOpen = same ? !modelMenuOpen : true; renderModelMenu();
 });
 renderModelMenu();
-fetch(GATEWAY + "/api/models").then(r => r.json()).then(j => { if (j && j.ok && Array.isArray(j.providers)) { MODEL_MAP = {}; j.providers.forEach(p => MODEL_MAP[p.id] = p.models || []); renderModelMenu(); } }).catch(() => {});
+let modelCatalogPromise = null, modelCatalogLastAt = 0, modelCatalogRetryAt = 0, modelCatalogBackoffMs = 30000;
+const MODEL_CATALOG_MIN_INTERVAL_MS = 300000;
+function loadModelCatalog(force = false) {
+  if (!authToken || document.hidden) return Promise.resolve(null);
+  if (modelCatalogPromise) return modelCatalogPromise;
+  const now = Date.now();
+  if (!force && (now - modelCatalogLastAt < MODEL_CATALOG_MIN_INTERVAL_MS || now < modelCatalogRetryAt)) return Promise.resolve(null);
+  modelCatalogLastAt = now;
+  modelCatalogPromise = fetch(GATEWAY + "/api/models", {cache: "no-store"}).then(async response => {
+    if (response.status === 401) { modelCatalogRetryAt = Date.now() + 300000; modelCatalogBackoffMs = 300000; return null; }
+    if (!response.ok) { modelCatalogRetryAt = Date.now() + modelCatalogBackoffMs; modelCatalogBackoffMs = Math.min(300000, modelCatalogBackoffMs * 2); return null; }
+    const j = await response.json().catch(() => null);
+    if (j && j.ok && Array.isArray(j.providers)) {
+      MODEL_MAP = {}; j.providers.forEach(p => MODEL_MAP[p.id] = p.models || []); renderModelMenu();
+      modelCatalogRetryAt = 0; modelCatalogBackoffMs = 30000; return j;
+    }
+    modelCatalogRetryAt = Date.now() + modelCatalogBackoffMs; modelCatalogBackoffMs = Math.min(300000, modelCatalogBackoffMs * 2); return null;
+  }).catch(() => { modelCatalogRetryAt = Date.now() + modelCatalogBackoffMs; modelCatalogBackoffMs = Math.min(300000, modelCatalogBackoffMs * 2); return null; }).finally(() => { modelCatalogPromise = null; });
+  return modelCatalogPromise;
+}
+if (authToken) loadModelCatalog();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) loadModelCatalog(); });
 
 /* ---------- 2. 文件 / 资料库：删除、清空全部 ---------- */
 function dropFileLocal(c, f) { (c.msgs || []).forEach(m => { if (m.files) m.files = m.files.filter(x => !(x.name === f.name && x.serverId === f.serverId)); }); }
@@ -4558,7 +4594,8 @@ function syncMemory(c, now) {
 
 /* ---------- 7. 难任务交付：先出 3 条路线 → 选路线 → 一部分一部分建议（同意 / 改一下 / 跳过）→ 追加写进同一个文件 ---------- */
 const CHAT_DISPATCH_PROTOCOL_VERSION=1;
-const CHAT_DISPATCH_REQUIRED_FIELDS=["protocol_version","target_workflow","target_ref","target_inputs"];
+const CHAT_DISPATCH_REQUIRED_FIELDS=["target_workflow","target_ref","target_inputs"];
+const CHAT_DISPATCH_OPTIONAL_FIELDS=["protocol_version"];
 function parseChatDispatch(t){
  const source=String(t||"").trim(),fenced=source.match(/\x60{3}(?:json|javascript|js)?\s*([\s\S]*?)\x60{3}/i);
  const hasJsonBoundary=!!fenced||/[{[]/.test(source),dispatchMarker=/["']?(?:protocol_version|target_workflow|target_ref|target_inputs)["']?/i.test(source);
@@ -4570,8 +4607,8 @@ function parseChatDispatch(t){
  if(!CHAT_DISPATCH_REQUIRED_FIELDS.some(key=>Object.prototype.hasOwnProperty.call(value,key)))return{kind:"none"};
  const missing=CHAT_DISPATCH_REQUIRED_FIELDS.filter(key=>!Object.prototype.hasOwnProperty.call(value,key));
  if(missing.length)return{kind:"invalid",errorCode:"missing_dispatch_fields",message:"JSON dispatch 字段缺失："+missing.join("、")+"。"};
- if(value.protocol_version!==CHAT_DISPATCH_PROTOCOL_VERSION)return{kind:"invalid",errorCode:"unsupported_dispatch_version",message:"不支持的 JSON dispatch 协议版本："+String(value.protocol_version)+"；当前仅支持 protocol_version=1。"};
- const extra=Object.keys(value).filter(key=>!CHAT_DISPATCH_REQUIRED_FIELDS.includes(key));
+ if(Object.prototype.hasOwnProperty.call(value,"protocol_version")&&value.protocol_version!==CHAT_DISPATCH_PROTOCOL_VERSION)return{kind:"invalid",errorCode:"unsupported_dispatch_version",message:"不支持的 JSON dispatch 协议版本："+String(value.protocol_version)+"；当前仅支持 protocol_version=1。"};
+ const extra=Object.keys(value).filter(key=>!CHAT_DISPATCH_REQUIRED_FIELDS.includes(key)&&!CHAT_DISPATCH_OPTIONAL_FIELDS.includes(key));
  if(extra.length)return{kind:"invalid",errorCode:"invalid_dispatch_schema",message:"JSON dispatch 包含不支持的顶层字段："+extra.join("、")+"。"};
  const workflow=String(value.target_workflow||""),ref=String(value.target_ref||"");
  if(!/^[A-Za-z0-9._-]{1,120}\.ya?ml$/i.test(workflow)||!/^[A-Za-z0-9._/-]{1,120}$/.test(ref)||ref.startsWith("/")||ref.endsWith("/")||ref.includes("//")||ref.split("/").some(part=>!part||part==="."||part==="..")||!value.target_inputs||typeof value.target_inputs!=="object"||Array.isArray(value.target_inputs))

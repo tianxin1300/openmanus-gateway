@@ -1,7 +1,7 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
 
-// L2 only: the browser opens the real Pages branch preview. No Worker API is mocked.
+// L4 browser matrix uses the real local Gateway + frontend server. No Pages Preview is deployed.
 // Viewport profiles are emulation, not proof of physical-device keyboard/touch behavior.
 async function mobileCase(id, input, operation, expected, failureRule, run) {
   console.log("CASE " + id + " | input=" + JSON.stringify(input) + " | operation=" + operation + " | expected=" + expected + " | fail-if=" + failureRule);
@@ -12,15 +12,12 @@ async function mobileCase(id, input, operation, expected, failureRule, run) {
 // This does not mock Worker APIs or claim to test authentication.
 async function gotoReadyPreview(page) {
   const baseUrl = process.env.PLAYWRIGHT_BASE_URL;
-  if (!baseUrl) throw new Error('PLAYWRIGHT_BASE_URL is required for mobile preview checks.');
-  const { waitForPagesPreview } = await import('../scripts/pages-preview-readiness.mjs');
-  const ready = await waitForPagesPreview(page, baseUrl, {
-    attempts: 60,
-    intervalMs: 2000,
-    requiredConsecutiveSuccesses: 2,
-    navigationTimeoutMs: 10000
-  });
-  expect(ready.ready, 'Pages Preview must serve the real app before mobile assertions (' + ready.attempts + ' attempts).').toBe(true);
+  if (!baseUrl) throw new Error('PLAYWRIGHT_BASE_URL is required for local browser checks.');
+  const host = new URL(baseUrl).hostname;
+  if (host !== '127.0.0.1' && host !== 'localhost') throw new Error('L4 browser checks must target the CI-local server, not a remote Preview.');
+  const response = await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+  expect(response && response.status(), 'local Gateway server must return HTTP 200').toBe(200);
+  await expect(page.locator('#wb-open')).toBeAttached();
 }
 
 async function openMobileWorkbench(page) {
