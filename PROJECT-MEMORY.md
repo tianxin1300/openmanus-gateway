@@ -870,3 +870,10 @@ Documentation-only follow-up: `PROJECT-MEMORY.md`, the P0 execution-context matr
 3. From the already-authenticated production chat page, send the same flat JSON dispatch for `test-project.yml`; do not manually trigger Actions.
 4. Verify the new task ID, Relay Run, Target Run, OIDC claims, Runner log upload, terminal SSE arrival, final conclusion, and actual execution-level `merge_branch` / `rollback` rejection. Any skipped item remains unverified.
 5. Keep credential-binding rotation deferred until after this acceptance, as requested; do not read binding values.
+
+
+## 2026-12-19 — Worker production deployment ownership
+
+- Cloudflare Workers Builds configuration was read back for Worker `openmanus-gateway`: repository `tianxin1300/openmanus-gateway`, production branch `main`, `auto_build_enabled=true`, branch include `main`, path include `*`, no path excludes. `worker.js` is therefore not excluded by watch paths.
+- Merge SHA `54104f3afd7e335daa28c08178d512337b8a4bb7` automatically triggered Workers Build `ea99db71-cea1-4298-933c-c7bd351010b1` from `push_event`; build and `npx wrangler deploy` succeeded. Worker Version `7fdde263-cd03-4300-a874-8af8518537a6` (version 1115) received 100% traffic. No manual deployment was invoked.
+- PR #2111 retires `.github/workflows/deploy-worker.yml`, removes it from the controlled dispatch Relay production allowlist, updates `CLOUDFLARE-ACTIONS-AUTHORIZATION.md`, and adds a regression test that Worker production deployment remains owned by Workers Builds. Merge and post-merge automatic deployment evidence are pending.
