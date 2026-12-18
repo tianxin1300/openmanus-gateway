@@ -124,7 +124,41 @@ test('CHAT-MODEL-002: token-related 400 uses one compact changed request; generi
   assert.equal(genericCalls.length,1,'generic 400 is not retried on the same model');
 });
 
-test('CHAT-MODEL-003: timeout retries the same model exactly once', async () => {
+test('CHAT-MODEL-003: Agent tool failure reports the actual provider HTTP/timeout code', () => {
+  assert.match(worker, /failures\.push\(String\(event\.provider \|\| name\).*event\.error_code/);
+  assert.match(worker, /modelFail \|\| "模型这轮没接上"/);
+});
+
+test('CHAT-MODEL-004: Gemini 413 shrinks request and timeout retries once', async () => {
+  const helperStart = worker.indexOf('function compactModelMessages(messages) {');
+  const helperEnd = worker.indexOf('async function tryGemini(', helperStart);
+  const fnEnd = worker.indexOf('// v32：Claude 模型', helperEnd);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart && fnEnd > helperEnd);
+  const source = worker.slice(helperStart, fnEnd);
+  const calls = [];
+  const sandbox = {
+    WORK_MODELS: {gemini:['gemini-test']},
+    TOKEN_ERR: /max_tokens|max_completion_tokens|tokens|limit/i,
+    Date, Number, String, JSON, Object, Array, Math, Set,
+    getGeminiModel: async () => ({ver:'v1beta',model:'gemini-test'}),
+    toGemini: rows => rows.filter(x=>x.role!=='system').map(x=>({role:x.role,parts:[{text:x.content}]})),
+    T: ms => ({timeoutMs:ms}),
+    modelProviderFetch: async (_url,options) => {
+      const body=JSON.parse(options.body); calls.push(body);
+      if(calls.length===1) return {ok:false,status:413,text:async()=>'payload too large'};
+      return {ok:true,json:async()=>({candidates:[{content:{parts:[{text:'Gemini recovered'}]},finishReason:'STOP'}]})};
+    }
+  };
+  vm.runInNewContext(source+'\\nglobalThis.testTryGemini = tryGemini;',sandbox);
+  const messages=[{role:'system',content:'tool contract'},{role:'user',content:'old'.repeat(100)},{role:'user',content:'current command'}];
+  const result=await sandbox.testTryGemini(messages,'test-key','gemini-test',{details:true,modelOnly:true,maxTokens:8192,timeoutMs:5000});
+  assert.equal(result.text,'Gemini recovered');
+  assert.equal(calls.length,2);
+  assert.notDeepEqual(calls[0],calls[1]);
+  assert.equal(calls[1].generationConfig.maxOutputTokens,2048);
+});
+
+test('CHAT-MODEL-005: timeout retries the same model exactly once', async () => {
   const start = worker.indexOf('function compactModelMessages(messages) {');
   const end = worker.indexOf('// ================= 信息查询', start);
   const source = worker.slice(start, end);
