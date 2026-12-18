@@ -4574,7 +4574,7 @@ const isToolCommandIntent = t => {
     /^(?:请|麻烦|帮我|直接|立即|现在)?\s*(?:执行|运行|派发|触发)\b[\s\S]{0,100}\b(?:target_workflow|target_inputs)\b/i.test(value) ||
     /(?:进入|保持|切换到)\s*(?:命令|Agent)\s*模式/i.test(value);
 };
-const isCommandModeExit = t => /^(?:(?:退出|结束|关闭|切回)(?:当前)?(?:命令|Agent|执行)\\s*模式|切回普通(?:聊天|模式))[。.!！]?$/i.test(String(t || "").trim());
+const isCommandModeExit = t => /^(?:(?:退出|结束|关闭|切回)(?:当前)?(?:命令|Agent|执行)\s*模式|切回普通(?:聊天|模式))[。.!！]?$/i.test(String(t || "").trim());
 const isCodeModificationRequest = t => {
   const value = String(t || "").trim();
   if (!value || isToolCommandIntent(value)) return false;
