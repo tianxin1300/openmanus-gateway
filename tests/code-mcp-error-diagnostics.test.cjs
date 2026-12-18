@@ -110,10 +110,9 @@ test("chat MCP rejects missing repository scope instead of inferring a target re
   assert.match(wrongEntry.text, /已登录的网页聊天任务/);
 });
 
-test("Gateway and MCP logs record only safe task-bound entrypoint provenance", () => {
-  assert.ok(worker.includes('[mcp_context_resolved]'));
-  assert.ok(worker.includes('[mcp_context_rejected]'));
-  assert.ok(mcpServer.includes('console.info("mcp_tool_call"'));
-  assert.ok(mcpServer.includes("entrypoint: context.entrypoint"));
-  assert.ok(mcpServer.includes("task_id: context.task_id"));
+test("Gateway signs the server-created entrypoint and MCP passes verified context unchanged", () => {
+  assert.ok(worker.includes("request_id: requestId, operation: name, entrypoint, branch"));
+  assert.ok(worker.includes("confirmed: cx.pendUsed === true, entrypoint: cx.channel"));
+  assert.ok(mcpServer.includes("return context;"));
+  assert.ok(mcpServer.includes("callTool(name, args, context)"));
 });

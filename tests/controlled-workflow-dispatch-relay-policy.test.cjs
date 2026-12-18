@@ -29,6 +29,29 @@ function extractRelayValidator() {
 
 const validator = extractRelayValidator();
 
+function validateWorkbench(inputs, requestId, suppliedRequestId = requestId) {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "relay-workbench-policy-"));
+  try {
+    return spawnSync("python3", ["-c", validator], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        EVENT_NAME: "workflow_dispatch",
+        CURRENT_REPOSITORY: "tianxin1300/openmanus-gateway",
+        MANUAL_WORKFLOW: "workbench-github-write.yml",
+        MANUAL_REF: "main",
+        MANUAL_INPUTS: JSON.stringify({ ...inputs, request_id: suppliedRequestId }),
+        MANUAL_REQUEST_ID: requestId,
+        TRIGGER_ACTOR: "openmanus-gateway-app[bot]",
+        GITHUB_RUN_ID: "50250000002",
+        GITHUB_OUTPUT: path.join(tempDir, "output.txt")
+      }
+    });
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
 function validate(targetRef, inputs) {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "relay-policy-"));
   try {
@@ -116,6 +139,25 @@ const workbenchWriteWorkflow = fs.readFileSync(
   path.resolve(__dirname, "../.github/workflows/workbench-github-write.yml"),
   "utf8"
 );
+
+test("Relay accepts Workbench request_id only when it matches the Gateway-generated ID", () => {
+  const requestId = "mcp-" + "a".repeat(48);
+  const inputs = {
+    operation: "create_branch",
+    repo: "tianxin1300/openmanus-gateway",
+    branch: "code/relay-request-id-test",
+    base_ref: "main",
+    expected_head_sha: "a".repeat(40),
+    allowed_paths_json: JSON.stringify(["README.md"]),
+    message: "Relay request_id contract test"
+  };
+  const accepted = validateWorkbench(inputs, requestId);
+  assert.equal(accepted.status, 0, accepted.stderr || accepted.stdout);
+
+  const mismatch = validateWorkbench(inputs, requestId, requestId + "f");
+  assert.notEqual(mismatch.status, 0);
+  assert.match(mismatch.stderr, /request_id must match the server-generated relay request/);
+});
 
 test("Relay allowlist change preserves merge_branch and rollback runtime denials", () => {
   assert.match(targetWorkflow, /target-job-negative-merge-branch:/);

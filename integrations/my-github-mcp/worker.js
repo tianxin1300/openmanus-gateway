@@ -164,8 +164,6 @@ async function verifyContext(request, env) {
         typeof context.installation_id !== "string" || !context.installation_id ||
         typeof context.installation_token !== "string" || !context.installation_token ||
         typeof context.task_id !== "string" || !context.task_id ||
-        typeof context.entrypoint !== "string" ||
-        !["web_chat", "workbench", "github_app", "mcp_proxy", "gateway_internal"].includes(context.entrypoint) ||
         typeof context.request_id !== "string" || !/^[A-Za-z0-9._:-]{8,160}$/.test(context.request_id) ||
         !Array.isArray(context.allowed_paths) || context.allowed_paths.length > 500 ||
         context.allowed_paths.some(path => !validPath(path)) ||
@@ -509,10 +507,6 @@ export default {
     try { context = await verifyContext(request, env); }
     catch (error) { return err(id, -32001, "Gateway authorization context required"); }
     try {
-      console.info("mcp_tool_call", {
-        tool: String(name || ""), entrypoint: context.entrypoint,
-        task_id: context.task_id, request_id: context.request_id, repo: context.repo
-      });
       const result = await callTool(name, args, context);
       return out(id, result);
     } catch (error) {

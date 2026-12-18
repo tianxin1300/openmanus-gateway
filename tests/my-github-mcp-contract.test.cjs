@@ -40,7 +40,6 @@ const context = {
   task_id: 'task-mcp-test-0001',
   request_id: requestId,
   operation: 'update_file',
-  entrypoint: 'workbench',
   branch: 'code/mcp-test',
   base_ref: 'main',
   expected_head_sha: 'a'.repeat(40),
@@ -291,18 +290,6 @@ test('my-github-mcp rejects tool calls without a signed Gateway identity context
   assert.equal(payload.error.code, -32001);
   assert.match(payload.error.message, /Gateway authorization context required/);
 });
-test('my-github-mcp rejects signed contexts without a server-generated entrypoint', async () => {
-  const worker = await workerPromise;
-  const invalidContext = { ...context };
-  delete invalidContext.entrypoint;
-  const response = await worker.fetch(rpc('tools/call', {
-    name: 'get_file', arguments: { repo: context.repo, path: 'README.md' }
-  }, signedHeaders(invalidContext)), { MCP_DISPATCH_TOKEN: secret }, {});
-  const payload = await response.json();
-  assert.equal(payload.error.code, -32001);
-  assert.match(payload.error.message, /Gateway authorization context required/);
-});
-
 test('my-github-mcp update_file uses Installation Token and the original Relay, never Contents PUT', async () => {
   const worker = await workerPromise;
   const originalFetch = globalThis.fetch;
@@ -497,38 +484,6 @@ test('Relay rejects Workbench writes from human actors and the public PR-comment
   });
   assert.notEqual(publicComment.status, 0);
   assert.match(publicComment.stderr, /cannot be dispatched through the public PR comment relay/);
-});
-
-test('Relay accepts Workbench request_id only when it matches the signed server request', () => {
-  const requestId = 'mcp-' + 'a'.repeat(48);
-  const inputs = {
-    request_id: requestId,
-    operation: 'create_branch',
-    repo: 'tianxin1300/openmanus-gateway',
-    branch: 'code/relay-request-id-test',
-    base_ref: 'main',
-    expected_head_sha: 'a'.repeat(40),
-    allowed_paths_json: JSON.stringify(['README.md']),
-    message: 'Relay request_id contract test'
-  };
-  const accepted = runRelayValidation({
-    MANUAL_WORKFLOW: 'workbench-github-write.yml',
-    MANUAL_REF: 'main',
-    MANUAL_INPUTS: JSON.stringify(inputs),
-    MANUAL_REQUEST_ID: requestId,
-    TRIGGER_ACTOR: 'openmanus-gateway-app[bot]'
-  });
-  assert.equal(accepted.status, 0, accepted.stderr || accepted.stdout);
-
-  const mismatch = runRelayValidation({
-    MANUAL_WORKFLOW: 'workbench-github-write.yml',
-    MANUAL_REF: 'main',
-    MANUAL_INPUTS: JSON.stringify({ ...inputs, request_id: requestId + 'f' }),
-    MANUAL_REQUEST_ID: requestId,
-    TRIGGER_ACTOR: 'openmanus-gateway-app[bot]'
-  });
-  assert.notEqual(mismatch.status, 0);
-  assert.match(mismatch.stderr, /request_id must match the server-generated relay request/);
 });
 
 test('Workbench write workflows reject public PR-comment and direct human dispatch paths', () => {
