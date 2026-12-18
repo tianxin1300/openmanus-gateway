@@ -13698,7 +13698,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   const payload = codeMcpB64url(new TextEncoder().encode(JSON.stringify(context)));
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.MCP_DISPATCH_TOKEN), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const signature = codeMcpB64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload))));
-  const endpoint = "https://my-github-mcp.tianxinyuan881.workers.dev/mcp?access_token=" + encodeURIComponent(env.MCP_DISPATCH_TOKEN);
+  const endpoint = "https://my-github-mcp.tianxinyuan881.workers.dev/mcp";
   const mcpService = env.MY_GITHUB_MCP;
   if (!mcpService || typeof mcpService.fetch !== "function") {
     const failure = codeMcpFailureResult(name, 503, "MCP_SERVICE_BINDING_MISSING", requestId, taskId,
