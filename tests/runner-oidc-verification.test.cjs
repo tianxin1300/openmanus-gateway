@@ -200,14 +200,15 @@ test("Runner dispatch identity survives a later Workbench operation replacing th
   const helperEnd = worker.indexOf("\nlet codeRunnerOidcJwksCache", helperStart);
   const sandbox = {};
   vm.runInNewContext(worker.slice(helperStart, helperEnd) + "\nglobalThis.diff = codeRunnerIdentityMismatches;", sandbox);
+  const syntheticRequestId = "mcp-" + "a".repeat(48);
   const immutableRunnerIndex = {
     owner_user: "user-1",
     repo: "tianxin1300/openmanus-gateway",
-    task_id: "task-cd5e63fd-fd4b-4b79-951f-7940650e83f5",
-    request_id: "mcp-9e9a590e0be1b8723a1e2f9756676d1ed1a3e8f4345014b2",
+    task_id: "task-runner-pointer-drift-1",
+    request_id: syntheticRequestId,
     target_workflow: "test-project.yml",
     target_ref: "ci/terminal-acceptance-20261218",
-    target_request_id: "mcp-9e9a590e0be1b8723a1e2f9756676d1ed1a3e8f4345014b2"
+    target_request_id: syntheticRequestId
   };
   const taskRecord = {
     owner_user: "user-1",
