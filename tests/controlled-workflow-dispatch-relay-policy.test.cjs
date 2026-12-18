@@ -141,14 +141,15 @@ test("task-bound dispatch produces fresh, secret-scanned live Runner output", ()
   const logJob = targetWorkflow.slice(logJobStart);
   const validationScript = fs.readFileSync(path.join(root, "scripts/run-test-project-validation.sh"), "utf8");
 
-  assert.match(validate, /TASK_ID: \\$\\{\\{ inputs\\.task_id \\}\\}/);
-  assert.match(validate, /if \\[\\[ -n "\\$TASK_ID" \\]\\]; then[\\s\\S]*reuse=false/);
+  assert.ok(validate.includes("TASK_ID: ${{ inputs.task_id }}"));
+  assert.ok(validate.includes('if [[ -n "$TASK_ID" ]]; then'));
+  assert.ok(validate.includes("reuse=false"));
   assert.ok(fastValidation.includes("Run planned L1/L2 tests without task-bound streaming"));
   assert.ok(fastValidation.includes("inputs.task_id != ''"));
   assert.ok(logJobStart > 0, "task-bound OIDC Runner job must exist");
   assert.ok(logJob.includes("STREAM_LOGS: \"true\""));
-  assert.ok(logJob.includes("TASK_ID: \\$\\{\\{ inputs.task_id \\}\\}"));
-  assert.ok(logJob.includes("REQUEST_ID: \\$\\{\\{ inputs.request_id \\}\\}"));
+  assert.ok(logJob.includes("TASK_ID: ${{ inputs.task_id }}"));
+  assert.ok(logJob.includes("REQUEST_ID: ${{ inputs.request_id }}"));
   assert.ok(logJob.includes("RUNNER_LOG_SOURCE_JOB: runner-log-stream"));
   assert.ok(logJob.includes("bash scripts/run-test-project-validation.sh"));
   assert.ok(logJob.includes("Upload sanitized task-bound Runner output artifact"));
