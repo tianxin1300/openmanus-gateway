@@ -1688,6 +1688,10 @@ test('ACCEPTANCE AUTO-04: legacy run-log button/modal are removed and terminal e
   assert.ok(frontendSource.includes('id="composer-terminal-open"'));
   assert.ok(frontendStudioSource.includes("function bindRunnerTerminalControls()"));
   assert.ok(frontendStudioSource.includes("openRunnerTerminalPage(window.__omActiveTaskId || requestedTaskId)"));
+  const scriptStart = frontendSource.indexOf('<script id="wb-devbench">');
+  const scriptEnd = frontendSource.indexOf("</script>", scriptStart);
+  assert.ok(scriptStart >= 0 && scriptEnd > scriptStart, "Workbench script exists");
+  const script = frontendSource.slice(scriptStart, scriptEnd);
 
   const viewportStart = script.indexOf("function syncWorkbenchViewport()");
   const viewportEnd = script.indexOf("/*wb-pure-start*/", viewportStart);
