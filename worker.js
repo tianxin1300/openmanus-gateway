@@ -15643,7 +15643,8 @@ async function handle(request, env, ctx) {
       const task = await codeTaskLoad(env, index.owner_user, repo, taskId, { strictRead: true }).catch(() => null);
       const saved = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
       if (!saved || saved.request_id !== requestId || saved.task_id !== taskId ||
-          saved.target_workflow !== workflow || saved.target_ref !== index.target_ref) {
+          saved.target_workflow !== workflow || saved.target_ref !== index.target_ref ||
+          saved.target_request_id !== targetRequestId) {
         return json({ ok: false, msg: "runner_task_record_mismatch" }, 403);
       }
       const state = await codeRunnerCall(env, index.owner_user, requestId, "state", {}).catch(() => null);
@@ -15772,12 +15773,13 @@ async function handle(request, env, ctx) {
       const runner = snapshot && snapshot.runner;
       if (!runner || runner.owner_user !== String(user) || runner.repo !== index.repo ||
           runner.task_id !== taskId || runner.request_id !== index.request_id ||
-          runner.target_workflow !== index.target_workflow || runner.target_ref !== index.target_ref) {
+          runner.target_workflow !== index.target_workflow || runner.target_ref !== index.target_ref ||
+          (index.target_request_id && runner.target_request_id !== index.target_request_id)) {
         return json({ ok: false, msg: "Runner 任务状态暂不可用或关联不匹配。" }, 503);
       }
       return json({
         ok: true, found: true, task_id: taskId, repo: index.repo, request_id: index.request_id,
-        workflow: index.target_workflow, ref: index.target_ref,
+        workflow: index.target_workflow, ref: index.target_ref, target_request_id: index.target_request_id || "",
         status: runner.status || saved.status || "queued", conclusion: runner.conclusion || saved.conclusion || null,
         relay_run_id: runner.relay_run_id || "", relay_run_url: runner.relay_run_url || "",
         relay_status: runner.relay_status || "", relay_conclusion: runner.relay_conclusion || null,
