@@ -241,9 +241,9 @@ test("Runner ingress uses the immutable per-request KV index rather than the mut
   const routeStart = worker.indexOf('if (path === "/api/code/runner/logs" && request.method === "POST")');
   const routeEnd = worker.indexOf('if (path === "/api/code/runner/events" && request.method === "GET")', routeStart);
   const route = worker.slice(routeStart, routeEnd);
-  assert.match(route, /env\\.KV\\.get\\("code:mcp-runner:" \\+ requestId, "json"\\)/);
-  assert.doesNotMatch(route, /code:mcp-task-repo:/);
-  assert.match(worker, /target_request_id: requestId,/);
-  assert.match(route, /owner_user: index\\.owner_user, repo, task_id: taskId/);
-  assert.doesNotMatch(route, /saved\\.target_workflow|saved\\.target_ref|saved\\.target_request_id/);
+  assert.ok(route.includes('env.KV.get("code:mcp-runner:" + requestId, "json")'));
+  assert.ok(!route.includes("code:mcp-task-repo:"));
+  assert.ok(worker.includes("target_request_id: requestId,"));
+  assert.ok(route.includes("owner_user: index.owner_user, repo, task_id: taskId"));
+  assert.ok(!route.includes("saved.target_workflow") && !route.includes("saved.target_ref") && !route.includes("saved.target_request_id"));
 });
