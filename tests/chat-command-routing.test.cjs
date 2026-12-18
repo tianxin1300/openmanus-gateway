@@ -9,7 +9,6 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const frontend = fs.readFileSync(path.join(root, 'frontend/index.html'), 'utf8');
 const worker = fs.readFileSync(path.join(root, 'worker.js'), 'utf8');
-const workflow = fs.readFileSync(path.join(root, '.github/workflows/test-project.yml'), 'utf8');
 
 function loadIntent() {
   const start = frontend.indexOf('function isStructuredCommand(t) {');
@@ -44,7 +43,8 @@ test('CHAT-CMD-002: explicit command mode is sticky until explicit exit or writi
 test('CHAT-CMD-003: command mode invokes the existing Agent tool API with an empty history', () => {
   assert.match(frontend, /taskMessage\.command_mode === true/);
   assert.match(frontend, /authFetch\(GATEWAY \+ \"\/api\/chat\"/);
-  assert.match(frontend, /history: \[\]/);
+  assert.match(frontend, /message: taskMessage\.text \|\| "", history: \[\]/);
+  assert.doesNotMatch(frontend, /message: taskMessage\.ctx \|\| taskMessage\.text/);
   assert.match(frontend, /command_mode: true/);
   assert.match(frontend, /budget_ms: 60000/);
   assert.match(worker, /const commandMode = b\.command_mode === true/);
@@ -126,7 +126,9 @@ test('CHAT-MODEL-002: token-related 400 uses one compact changed request; generi
 
 test('CHAT-MODEL-003: Agent tool failure reports the actual provider HTTP/timeout code', () => {
   assert.match(worker, /failures\.push\(String\(event\.provider \|\| name\).*event\.error_code/);
-  assert.match(worker, /modelFail \|\| "模型这轮没接上"/);
+  assert.match(worker, /failures\\.push\\(String\\(event\\.provider \\|\\| name\\).*event\\.error_code/);
+  assert.match(worker, /why = failures\\.length \\? failures\\.slice\\(-2\\)\\.join\\("；"\\)/);
+  assert.match(worker, /modelFail = "模型没接上（" \\+ \\(info\\.tried \\|\\| \\[\\]\\)\\.join/);
 });
 
 test('CHAT-MODEL-004: Gemini 413 shrinks request and timeout retries once', async () => {
