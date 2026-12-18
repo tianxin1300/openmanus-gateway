@@ -89,10 +89,14 @@ jobs:
           SCOPE_HASH: ${{ steps.plan.outputs.scope_hash }}
           L1_FILES: ${{ steps.plan.outputs.l1_files }}
           L2_FILES: ${{ steps.plan.outputs.l2_files }}
+          TASK_ID: ${{ inputs.task_id }}
         shell: bash
         run: |
           set -euo pipefail
-          if node - <<'NODE'
+          if [[ -n "$TASK_ID" ]]; then
+            echo "reuse=false" >> "$GITHUB_OUTPUT"
+            echo "Task-bound dispatch requires fresh L1 execution; cached evidence is not a Runner log."
+          elif node - <<'NODE'
           const fs = require('node:fs');
           const file = '.ci-evidence/layered-validation/manifest.json';
           if (!fs.existsSync(file)) process.exit(1);
@@ -129,6 +133,7 @@ jobs:
           printf 'SECRET_CANARY=%s\n' "$SECRET_CANARY" >> "$GITHUB_ENV"
 
       - name: Execute L1 unit tests
+        id: l1
         if: steps.evidence.outputs.reuse != 'true'
         env:
           L1_FILES: ${{ steps.plan.outputs.l1_files }}
@@ -155,7 +160,7 @@ jobs:
             echo "TEST_OUTPUT_SECURITY_FAILURE: L1 output failed secret-canary inspection; output withheld." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          if [[ -n "$TASK_ID" ]]; then echo "RUNNER_OUTPUT_SAFE=true" >> "$GITHUB_ENV"; fi
+          if [[ -n "$TASK_ID" ]]; then echo "output_safe=true" >> "$GITHUB_OUTPUT"; fi
           cat "$TEST_OUTPUT"
           if grep -q '^ENVIRONMENT_BLOCKED:' "$TEST_OUTPUT"; then
             echo "ENVIRONMENT_BLOCKED: L1 test runner could not start." >> "$GITHUB_STEP_SUMMARY"
@@ -242,21 +247,16 @@ jobs:
         if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.task_id != '' }}
         env:
           TASK_ID: ${{ inputs.task_id }}
-          OUTPUT_SAFE: ${{ env.RUNNER_OUTPUT_SAFE }}
-          REUSE_EVIDENCE: ${{ steps.evidence.outputs.reuse }}
+          OUTPUT_SAFE: ${{ steps.l1.outputs.output_safe }}
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p .ci-evidence/runner-log
-          if [[ "$OUTPUT_SAFE" == "true" && -f /tmp/l1-unit-tests.log ]]; then
-            cp /tmp/l1-unit-tests.log .ci-evidence/runner-log/l1-unit-tests.log
-          elif [[ "$REUSE_EVIDENCE" == "true" ]]; then
-            printf 'REUSED_PASS_EVIDENCE: SHA=%s; exact-SHA L1 evidence was reused by fast-validation.\n' "$GITHUB_SHA" > .ci-evidence/runner-log/l1-unit-tests.log
-          elif [[ -f /tmp/l1-unit-tests.log ]]; then
-            printf 'L1 output was withheld because it did not pass the secret-canary gate.\n' > .ci-evidence/runner-log/l1-unit-tests.log
-          else
-            printf 'L1 test output was unavailable; the test step did not produce a log file.\n' > .ci-evidence/runner-log/l1-unit-tests.log
+          if [[ -z "$TASK_ID" || "$OUTPUT_SAFE" != "true" || ! -s /tmp/l1-unit-tests.log ]]; then
+            echo "RUNNER_LOG_UNAVAILABLE: refusing to publish synthetic, cached, or unverified output." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
+          mkdir -p .ci-evidence/runner-log
+          cp /tmp/l1-unit-tests.log .ci-evidence/runner-log/l1-unit-tests.log
 
       - name: Upload task-bound Runner log artifact
         if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.task_id != '' }}
