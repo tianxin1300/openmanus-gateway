@@ -15895,7 +15895,7 @@ async function handle(request, env, ctx) {
           last_received_record: logSnapshot && logSnapshot.last_received_record || null,
           last_pushed_sequence: Number(logSnapshot && logSnapshot.last_pushed_sequence || 0),
           log_delivery_complete: !!(logSnapshot && logSnapshot.log_delivery_complete),
-          log_delivery_state: !Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0) ? "not_received" :
+          log_delivery_state: !logSnapshot ? "unavailable" : !Number(logSnapshot.sequence || runner.log_sequence || 0) ? "not_received" :
             !(logSnapshot && logSnapshot.log_delivery_complete) ? "partial" :
             Number(logSnapshot && logSnapshot.last_pushed_sequence || 0) < Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0) ? "persisted_not_pushed" : "delivered"
         });
@@ -16857,7 +16857,7 @@ export class CodeRunnerDO {
           }))
         }));
         record.jobs_available = true;
-        const fastValidation = record.jobs.find(job => /fast-validation/i.test(job.name));
+        const fastValidation = record.jobs.find(job => /L1\/L2 impact-based tests/i.test(job.name));
         const runnerStream = record.jobs.find(job => /runner-log-stream/i.test(job.name));
         if (live.status === "completed" && live.conclusion === "failure" &&
             fastValidation && fastValidation.conclusion === "success" &&
@@ -17245,7 +17245,7 @@ export class CodeRunnerDO {
         });
         await txn.put("runner", {
           ...current, log_sequence: sequence,
-          log_delivery_complete: eventType === "stream_complete" ? true : !!current.log_delivery_complete,
+          log_delivery_complete: eventType === "stream_complete",
           updated_at: entry.at
         });
         return { ok: true, duplicate: false, sequence, entry };
