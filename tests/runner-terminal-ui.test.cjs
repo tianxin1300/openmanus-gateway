@@ -118,6 +118,10 @@ test("full-screen Stop control calls the authenticated task-scoped cancellation 
   }
 });
 
+test("chat dispatch receipt labels cancelling distinctly from running", () => {
+  assert.match(index, /receipt\.status === "cancelling" \? "cancelling · 正在请求停止"/);
+});
+
 test("dispatch status polling continues while the Target Run is cancelling", () => {
   const start = studio.indexOf("function refreshMcpStatus()");
   const end = studio.indexOf("function openRunnerTerminalPage", start);
