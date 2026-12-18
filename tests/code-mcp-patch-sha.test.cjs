@@ -50,8 +50,10 @@ function makeSubject(overrides = {}) {
     }),
     codeMcpRequestId: async () => "mcp-" + "c".repeat(48),
     codeMcpFailureResult: (name, status, code, requestId, taskId, summary) => ({
-      ok: false, status, code, request_id: requestId, task_id: taskId, msg: String(summary || "")
+      ok: false, status, code, request_id: requestId, task_id: taskId,
+      msg: String(code || "MCP_CALL_FAILED") + " " + String(summary || "")
     }),
+    codeMcpSafeErrorSummary: value => String(value || "").slice(0, 300),
     codeGhApi: async (_env, url) => {
       calls.github.push(url);
       if (url.includes("/git/ref/heads/")) return overrides.refResult || { ok: true, data: { object: { sha: headSha } } };
