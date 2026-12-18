@@ -190,7 +190,7 @@ test("RUNNER-DELIVERY-007: test result and log-delivery failure are reported as 
 
 
 test("RUNNER-DELIVERY-002B: Gateway HTTP rejection without a JSON code still records a non-null safe refusal code", () => {
-  const harness = String.raw\`
+  const harness = String.raw`
 import importlib.util, io, json, pathlib, sys, urllib.error
 spec = importlib.util.spec_from_file_location("uploader", sys.argv[1])
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
@@ -209,8 +209,8 @@ except m.RunnerLogError as error:
     assert result["last_success_sequence"] == 0
     assert result["source_sequence"] == 1
     assert "secret-token" not in json.dumps(result)
-print("ok")
-\`;
+print("ok") 
+`;
   const result = spawnSync("python3", ["-c", harness, path.join(root, "scripts/runner-log-stream.py")], { encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr || result.stdout);
 });
