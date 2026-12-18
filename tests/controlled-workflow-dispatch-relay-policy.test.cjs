@@ -65,6 +65,19 @@ test("Relay continues to allow matching legacy fix/p0-* branches", () => {
   assert.equal(result.status, 0, result.stderr || result.stdout);
 });
 
+test("Relay forwards a well-formed task_id for task-correlated test-project dispatch", () => {
+  const branch = "ci/dispatch-task-terminal-closure-20261218";
+  const result = validate(branch, { ref: branch, authorize_l4: "no", task_id: "task-12345678-1234-4234-9234-123456789abc" });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+});
+
+test("Relay rejects malformed task_id values for test-project", () => {
+  const branch = "ci/dispatch-task-terminal-closure-20261218";
+  const result = validate(branch, { ref: branch, authorize_l4: "no", task_id: "mcp-not-a-task-id" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /task_id is invalid/i);
+});
+
 test("Relay rejects main for test-project even when ref matches", () => {
   const result = validate("main", { ref: "main", authorize_l4: "yes" });
   assert.notEqual(result.status, 0);
