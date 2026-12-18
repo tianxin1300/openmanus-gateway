@@ -13733,7 +13733,8 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       get_file: { required: ["repo", "path"], properties: ["repo", "path", "branch"] },
       update_file: { required: ["repo", "path", "content"], properties: ["repo", "path", "branch", "content", "message"] }
     };
-    const schemaMatches = listedTools.length === 3 && Object.entries(expectedSchemas).every(([toolName, expected]) => {
+    // Preserve the three legacy contracts while allowing separately approved future tools.
+    const schemaMatches = listedTools.length >= Object.keys(expectedSchemas).length && Object.entries(expectedSchemas).every(([toolName, expected]) => {
       const tool = listedTools.find(item => item && item.name === toolName);
       const schema = tool && tool.inputSchema;
       const required = schema && Array.isArray(schema.required) ? [...schema.required].sort() : [];
