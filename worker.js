@@ -13652,6 +13652,10 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     ? (args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : null)
     : null;
   const workbenchOperation = workbenchInputs ? String(workbenchInputs.operation || "") : "";
+  const entrypoint = String(options.entrypoint || (options.internalWorkbench === true ? "workbench" : "gateway_internal")).trim();
+  if (!["web_chat", "workbench", "github_app", "mcp_proxy", "gateway_internal"].includes(entrypoint)) {
+    return { ok: false, status: 403, msg: "MCP entrypoint marker is invalid; dispatch refused." };
+  }
   const argumentSummary = name === "dispatch_workflow"
     ? { target_workflow: String(args.target_workflow || ""), target_ref: String(args.target_ref || ""), target_input_keys: Object.keys(targetInputs).sort() }
     : name === "get_file" || name === "update_file"
@@ -13816,10 +13820,6 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       else if (fileResult.status !== 404) return { ok: false, status: fileResult.status || 503, msg: "无法读取当前文件 Blob SHA，已拒绝写入。" };
       if (options.expectedBlobSha != null && String(options.expectedBlobSha) !== expectedBlobSha) return { ok: false, status: 409, msg: "文件 Blob SHA 已变化；拒绝覆盖，请重新读取后再保存。" };
     }
-  }
-  const entrypoint = String(options.entrypoint || (options.internalWorkbench === true ? "workbench" : "gateway_internal")).trim();
-  if (!["web_chat", "workbench", "github_app", "mcp_proxy", "gateway_internal"].includes(entrypoint)) {
-    return { ok: false, status: 403, msg: "MCP entrypoint marker is invalid; dispatch refused." };
   }
   const now = Math.floor(Date.now() / 1000);
   const context = {
