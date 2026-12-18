@@ -47,7 +47,7 @@
 - 任务拆解入口 `todoAsk()` 现在从当前活动对话提取最近 12 条 user/assistant 消息并显式传入；Worker 仍执行服务端预算裁剪。
 - 历史仅由请求方显式传入，本轮没有新增服务端持久化，也没有改变用户身份、聊天 ID 或 KV key 规则。
 
-**范围边界：**聚合体主聊天页面目前走 `/v1/chat/completions`，并已把前端对话消息列表传给模型；`runWorkChat()` 主要服务于 `/api/chat` 与飞书入口。此次修复只补齐 `/api/chat` 的显式历史注入，不代表主聊天页面、飞书入口、项目记忆和代码工作台已经统一为同一套长期记忆。
+**范围边界（2026-12-18 路由核对）：**主聊天页默认 Direct/Plan 走 `/v1/chat/completions`；会话 Agent 开关与显式命令/JSON 走 `/api/chat` → `runWorkChat()`；Studio Code Mode 通过持久化开关在 `/v1/chat/completions` 请求中强制 `code_mode=true`；Control Tower 与飞书也各自调用 `/api/chat`/`runWorkChat()`，但不是主聊天页同一个会话模式。此处历史诊断仍只讨论 `/api/chat` 历史注入，不代表所有入口、项目记忆和代码工作台已统一为同一套长期记忆。
 
 ### 2. 单轮工具循环已存在，但上限固定
 
