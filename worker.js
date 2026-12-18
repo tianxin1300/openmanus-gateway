@@ -16977,7 +16977,7 @@ export class CodeRunnerDO {
       record.target_run_pending = false;
       const workbenchEvidenceRequired = record.target_workflow === "workbench-github-write.yml" && record.conclusion === "success";
       const workbenchEvidenceComplete = !workbenchEvidenceRequired || (/^[0-9a-f]{40}$/.test(String(record.commit_sha || "")) && !!record.diff && record.diff.sha === record.commit_sha);
-      let terminal = record.status === "completed" && !!record.conclusion && workbenchEvidenceComplete;
+      let terminal = live.status === "completed" && !!record.conclusion && workbenchEvidenceComplete;
       record.watch_attempts = Number(record.watch_attempts || 0) + 1;
       if (!terminal && record.target_workflow === "test-project.yml" && record.watch_attempts >= 120) {
         record.status = "failed";
