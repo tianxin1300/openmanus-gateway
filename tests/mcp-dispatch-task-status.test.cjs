@@ -104,3 +104,20 @@ test("DISPATCH-CLOSURE-07: OIDC log ingress binds repo, workflow, ref, task id, 
   assert.match(route, /workbench-github-write\.yml/);
   assert.match(route, /test-project\.yml/);
 });
+
+test("DISPATCH-CLOSURE-08: Gateway request_id and Relay target request_id remain distinct and correlated", () => {
+  const requestIdStart = worker.indexOf("if (targetInputsBeforeRequestId) {");
+  const requestIdEnd = worker.indexOf("const targetInputs =", requestIdStart);
+  assert.ok(requestIdStart >= 0 && requestIdEnd > requestIdStart);
+  const requestIdBlock = worker.slice(requestIdStart, requestIdEnd);
+  assert.match(requestIdBlock, /args\.target_workflow === "test-project\.yml"/);
+  assert.match(requestIdBlock, /targetInputsBeforeRequestId/);
+  assert.doesNotMatch(requestIdBlock, /request_id: requestId/);
+  const relayIdStart = worker.indexOf("const relayRunId = String(runInfo.relay_run_id");
+  const relayIdEnd = worker.indexOf('await codeRunnerCall(env, principal, requestId, "update"', relayIdStart);
+  assert.ok(relayIdStart >= 0 && relayIdEnd > relayIdStart);
+  const relayIdBlock = worker.slice(relayIdStart, relayIdEnd);
+  assert.match(relayIdBlock, /relay-/);
+  assert.match(relayIdBlock, /target_request_id/);
+  assert.match(worker, /record\.target_request_id \|\| record\.request_id/);
+});
