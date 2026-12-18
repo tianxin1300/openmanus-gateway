@@ -131,6 +131,7 @@ test('CHAT-DISPATCH-001: dispatch JSON is a versioned hard protocol with explici
   assert.deepEqual(Array.from(fragmentResult.missingFields), ['target_workflow']);
   assert.match(fragmentResult.message, /缺少|缺失.*target_workflow/);
   assert.equal(intent.resolveChatMode(fragment).taskMode, 'dispatch_error');
+  assert.match(frontend, /if \(dispatchError \|\| routeClarification\) \{[\s\S]*?save\(\); render\(\); return;\s*\}\s*const live = bubble\(am\)/, 'invalid dispatch fragments stop before the model request path');
   assert.equal(intent.isStructuredCommand(fragment), false);
   assert.equal(intent.parseChatDispatch('{"request_id":"only-a-correlation-id"}').kind, 'none');
   assert.equal(intent.parseChatDispatch('{"ref":"main"}').kind, 'none');
