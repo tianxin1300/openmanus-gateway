@@ -1001,7 +1001,7 @@
   }
 
   function bindRunnerTerminalControls() {
-    ["wb-terminal-open", "composer-terminal-open"].forEach(function (id) {
+    ["wb-terminal-open"].forEach(function (id) {
       var button = document.getElementById(id);
       if (button && !button.__runnerTerminalBound) {
         button.__runnerTerminalBound = true;
