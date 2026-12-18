@@ -73,8 +73,15 @@ if [[ "$STREAM_LOGS" == "true" ]]; then
   if [[ -n "$STREAM_PID" ]]; then
     wait "$STREAM_PID" || STREAM_STATUS=$?
   fi
+  mkdir -p .ci-evidence/runner-log
+  if [[ -f /tmp/runner-log-stream.stderr ]]; then
+    cp /tmp/runner-log-stream.stderr .ci-evidence/runner-log/runner-log-stream.stderr
+  fi
   if [[ "$STREAM_STATUS" -ne 0 ]]; then
-    echo "RUNNER_LOG_DELIVERY_FAILED: Gateway rejected or could not persist the sanitized live Runner output." >> "$GITHUB_STEP_SUMMARY"
+    echo "CODE_TEST_RESULT: L1=$L1_STATUS; L2=$L2_STATUS; test_output_security=$SCAN_STATUS." >> "$GITHUB_STEP_SUMMARY"
+    echo "RUNNER_LOG_DELIVERY_RESULT: failed; see sanitized runner-log-stream.stderr artifact. This is a delivery failure, not a test assertion failure." >> "$GITHUB_STEP_SUMMARY"
+  else
+    echo "RUNNER_LOG_DELIVERY_RESULT: delivered; last Gateway sequence is recorded by the uploader." >> "$GITHUB_STEP_SUMMARY"
   fi
 fi
 
