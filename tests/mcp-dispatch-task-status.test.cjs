@@ -104,7 +104,7 @@ test("DISPATCH-CLOSURE-06: task-bound test-project Runner job uses OIDC and pass
   assert.ok(job.includes("id-token: write"));
   const validation = fs.readFileSync(path.join(root, "scripts/run-test-project-validation.sh"), "utf8");
   assert.ok(validation.includes("python3 scripts/runner-log-stream.py"));
-  assert.ok(validation.includes('GATEWAY_RUNNER_LOG_URL'));
+  assert.ok(job.includes("GATEWAY_RUNNER_LOG_URL:"));
   const script = fs.readFileSync(path.join(root, "scripts/runner-log-stream.py"), "utf8");
   assert.ok(script.includes('task_id = os.environ.get("TASK_ID"'));
   assert.ok(script.includes('"task_id": task_id'));
