@@ -15783,6 +15783,9 @@ async function handle(request, env, ctx) {
                 send("log", entry, cursor);
                 await codeRunnerCall(env, user, requestId, "mark-pushed", { sequence: cursor }).catch(() => null);
               }
+              if ((snapshot.logs || []).length < 250 && Number(snapshot.sequence || 0) > cursor) {
+                await codeRunnerCall(env, user, requestId, "mark-pushed", { sequence: Number(snapshot.sequence) }).catch(() => null);
+              }
               const current = snapshot.runner || {};
               const status = JSON.stringify({
                 status: current.status || "queued", conclusion: current.conclusion || null,
