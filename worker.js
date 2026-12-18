@@ -11624,7 +11624,7 @@ function fsSourceBlock(cx) {      // 读文件 / 读邮箱的来源信息：来�
 }
 
 async function fsTMcpCall(cx, name, args) {
-  if (!cx || cx.channel !== "web_chat" || !cx.memoryUser || !cx.task_id) {
+  if (!cx || cx.channel !== "web_chat" || !cx.memoryUser || !cx.repo || !cx.task_id) {
     console.warn("[mcp_context_rejected]", {
       task_id: String(cx && cx.task_id || "").slice(0, 160),
       entrypoint: String(cx && cx.channel || ""),
@@ -11633,23 +11633,12 @@ async function fsTMcpCall(cx, name, args) {
       has_repo: !!(cx && cx.repo),
       tool: String(name || "")
     });
-    return { ok: false, text: "MCP 工具仅在已登录的网页聊天任务中开放；当前登录身份或 task_id 不可用。" };
+    return { ok: false, text: "MCP 工具仅在已登录的网页聊天任务中开放；当前登录身份、仓库或 task_id 不可用。" };
   }
-  // The chat composer may have a display-only project label rather than a GitHub owner/repo.
-  // test-project is repository-specific; bind its known repository server-side, then let
-  // codeMcpCall re-check the user's GitHub App Installation before any dispatch.
-  const repo = String(cx.repo || (name === "dispatch_workflow" && args &&
-    args.target_workflow === "test-project.yml" ? "tianxin1300/openmanus-gateway" : "")).trim().toLowerCase();
-  if (!repo) {
-    console.warn("[mcp_context_rejected]", {
-      task_id: String(cx.task_id || "").slice(0, 160), entrypoint: cx.channel,
-      has_authenticated_user: true, has_task_id: true, has_repo: false, tool: String(name || "")
-    });
-    return { ok: false, text: "MCP 工具缺少明确的仓库作用域；请先选择项目或明确仓库。" };
-  }
+  const repo = String(cx.repo).trim().toLowerCase();
   console.info("[mcp_context_resolved]", {
     task_id: String(cx.task_id || "").slice(0, 160), entrypoint: cx.channel,
-    repo, repo_source: cx.repo ? "chat_request" : "test_project_default", tool: String(name || "")
+    repo, repo_source: "chat_request", tool: String(name || "")
   });
   const result = await codeMcpCall(cx.env, cx.memoryUser, repo, cx.task_id, name, args, {
     confirmed: cx.pendUsed === true, entrypoint: cx.channel
@@ -13633,7 +13622,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     : name === "get_file" || name === "update_file"
       ? { path: String(args.path || ""), branch: String(args.branch || branch) }
       : {};
-  console.info("mcp_gateway_request", { tool: name, repo: scope, request_id: requestId, task_id: taskId, argument_summary: argumentSummary });
+  console.info("mcp_gateway_request", { tool: name, repo: scope, request_id: requestId, task_id: taskId, entrypoint, argument_summary: argumentSummary });
   console.info("mcp_installation_token_ready", { request_id: requestId, task_id: taskId, installation_id: String(access.installation_id || ""), token_ready: !!access.token });
   const savedMcpRequest = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
   const withoutCallerRequestId = value => {

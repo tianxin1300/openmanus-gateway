@@ -499,6 +499,38 @@ test('Relay rejects Workbench writes from human actors and the public PR-comment
   assert.match(publicComment.stderr, /cannot be dispatched through the public PR comment relay/);
 });
 
+test('Relay accepts Workbench request_id only when it matches the signed server request', () => {
+  const requestId = 'mcp-' + 'a'.repeat(48);
+  const inputs = {
+    request_id: requestId,
+    operation: 'create_branch',
+    repo: 'tianxin1300/openmanus-gateway',
+    branch: 'code/relay-request-id-test',
+    base_ref: 'main',
+    expected_head_sha: 'a'.repeat(40),
+    allowed_paths_json: JSON.stringify(['README.md']),
+    message: 'Relay request_id contract test'
+  };
+  const accepted = runRelayValidation({
+    MANUAL_WORKFLOW: 'workbench-github-write.yml',
+    MANUAL_REF: 'main',
+    MANUAL_INPUTS: JSON.stringify(inputs),
+    MANUAL_REQUEST_ID: requestId,
+    TRIGGER_ACTOR: 'openmanus-gateway-app[bot]'
+  });
+  assert.equal(accepted.status, 0, accepted.stderr || accepted.stdout);
+
+  const mismatch = runRelayValidation({
+    MANUAL_WORKFLOW: 'workbench-github-write.yml',
+    MANUAL_REF: 'main',
+    MANUAL_INPUTS: JSON.stringify({ ...inputs, request_id: requestId + 'f' }),
+    MANUAL_REQUEST_ID: requestId,
+    TRIGGER_ACTOR: 'openmanus-gateway-app[bot]'
+  });
+  assert.notEqual(mismatch.status, 0);
+  assert.match(mismatch.stderr, /request_id must match the server-generated relay request/);
+});
+
 test('Workbench write workflows reject public PR-comment and direct human dispatch paths', () => {
   const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
   const write = fs.readFileSync(path.join(__dirname, '../.github/workflows/workbench-github-write.yml'), 'utf8');
