@@ -16871,7 +16871,14 @@ export class CodeRunnerDO {
           record.state = "failure";
           record.evidence_error = "tests_passed_runner_log_delivery_failed";
         } else if (runnerStream && runnerStream.conclusion === "failure") {
-          record.test_conclusion = "failure";
+          const validationStep = (runnerStream.steps || []).find(step => /Run task-bound L1\/L2 tests and stream real Runner output/i.test(step.name));
+          if (validationStep && validationStep.conclusion === "success") {
+            record.test_conclusion = "success";
+            record.conclusion = "runner_artifact_or_job_failure";
+            record.state = "failure";
+          } else {
+            record.test_conclusion = "failure";
+          }
         } else if (fastValidation && fastValidation.conclusion) {
           record.test_conclusion = fastValidation.conclusion;
         }
