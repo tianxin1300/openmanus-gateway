@@ -1170,7 +1170,7 @@ for (const relativeFile of ['frontend/studio.js']) {
     let mounts = 0;
     const context = vm.createContext({
       state, window, box: null, check() {}, hide() {}, requestedTaskId: '',
-      mountRunnerTerminalPage() {}, bindRunnerTerminalControls() {},
+      mountRunnerTerminalPage() {}, bindRunnerTerminalControls() {}, openRunnerTerminalPage() {},
       document: { readyState: 'complete' },
       PROJECTS: [],
       loadProjects() { return Promise.resolve(); },
@@ -1193,7 +1193,7 @@ for (const relativeFile of ['frontend/studio.js']) {
     const window = {};
     const context = vm.createContext({
       state: { on: false, project: '聚合体' }, window, box: null, check() {}, hide() {}, requestedTaskId: '',
-      mountRunnerTerminalPage() {}, bindRunnerTerminalControls() {},
+      mountRunnerTerminalPage() {}, bindRunnerTerminalControls() {}, openRunnerTerminalPage() {},
       document: { readyState: 'complete' },
       loadProjects() { return Promise.resolve(); },
       setTimeout() {},
@@ -1273,24 +1273,25 @@ test('editor wraps long lines and iPad visual viewport resizes the workbench abo
   assert.match(frontendSource, /--wb-visual-top/);
 });
 
-test('workbench exposes one Pages/Worker log panel and no fake terminal command UI', () => {
-  const launchButtons = [...frontendSource.matchAll(/<button\b(?=[^>]*\bid="wb-both")[^>]*>/g)];
+test('workbench keeps legacy Pages/Worker log data hidden and exposes only the task-scoped full-screen Runner terminal', () => {
+  const launchButtons = [...frontendSource.matchAll(/<button\\b(?=[^>]*\\bid="wb-both")[^>]*>/g)];
   assert.equal(launchButtons.length, 1);
-  const runLogs = [...frontendSource.matchAll(/<div\b(?=[^>]*\bid="wb-runlogs")[^>]*>/g)];
-  assert.equal(runLogs.length, 1);
+  assert.match(frontendSource, /id="wb-legacy-runlog-storage" hidden/);
   assert.match(frontendSource, /id="wb-runlogs" aria-label="Pages 与 Worker 运行日志"/);
   assert.match(frontendSource, /id="wb-front-log"/);
   assert.match(frontendSource, /id="wb-back-log"/);
   assert.match(frontendSource, /id="wb-pages-run-link"/);
   assert.match(frontendSource, /id="wb-worker-run-link"/);
-  assert.match(frontendSource, /id="wb-open-logs"/);
+  assert.doesNotMatch(frontendSource, /id="wb-open-logs"|id="wb-logs-dialog"/);
   assert.doesNotMatch(frontendSource, /id="wb-terminal-command-form"|id="wb-terminal-command"|id="wb-terminal-shortcuts"/);
+  assert.match(frontendSource, /id="runner-terminal-page"/);
   assert.match(frontendSource, /id="wb-terminal"/);
   assert.match(frontendSource, /id="wb-terminal-output"/);
+  assert.match(frontendSource, /id="wb-terminal-open"/);
+  assert.match(frontendSource, /id="composer-terminal-open"/);
   assert.doesNotMatch(frontendSource, /function appendTerminalCommand|function setTerminalPanel|terminalCommandInput/);
-  assert.doesNotMatch(frontendSource, /xterm\.js|xterm\.css|WebContainer|WC_MODULES|localWc/);
+  assert.doesNotMatch(frontendSource, /xterm\\.js|xterm\\.css|WebContainer|WC_MODULES|localWc/);
 });
-
 test('delivery chain: generated, verified, submitted, deploying, deployed and live-health states stay distinct', () => {
   const block = extract(frontendSource, 'let pagesHealthProbe', 'function renderVerifyResult');
   const context = vm.createContext({
@@ -1684,17 +1685,15 @@ test('ACCEPTANCE AUTO-03: Monaco and textarea fallback both wrap long lines with
   assert.match(frontendSource, /scrollbar:\s*\{horizontal:\s*"hidden"\}/);
 });
 
-test('ACCEPTANCE AUTO-04: run-log quick action loads history and visual viewport changes update workbench bounds', () => {
-  const script = /<script\b(?=[^>]*\bid=["']wb-devbench["'])[^>]*>([\s\S]*?)<\/script\s*>/i.exec(frontendSource)[1];
-  const openLogsHandler = /g\("wb-open-logs"\)\.addEventListener\("click", \(\) => \{([\s\S]*?)\}\);/.exec(script);
-  assert.ok(openLogsHandler, 'dedicated run-log click handler exists');
-  assert.match(openLogsHandler[1], /logsDialog\.showModal\(\)/);
-  assert.match(openLogsHandler[1], /loadRunHistory\(\)/);
-  assert.doesNotMatch(openLogsHandler[1], /showTab\("run"\)/,
-    'opening run logs must not switch the selected workbench page');
-  assert.match(frontendSource, /#wb-logs-dialog #wb-runlogs\{display:flex!important;[^}]*overflow:auto!important/);
-  assert.match(frontendSource, /#wb-term\{display:none!important\}/);
-  assert.doesNotMatch(script, /setTerminalPanel|appendTerminalCommand|terminalCommandInput/);
+test('ACCEPTANCE AUTO-04: legacy run-log button/modal are removed and terminal entry is task-scoped', () => {
+  const script = /<script\\b(?=[^>]*\\bid=["']wb-devbench["'])[^>]*>([\\s\\S]*?)<\\/script\\s*>/i.exec(frontendSource)[1];
+  assert.doesNotMatch(frontendSource, /id="wb-open-logs"|id="wb-logs-dialog"|id="wb-logs-close"/);
+  assert.doesNotMatch(script, /g\\("wb-open-logs"\\)\\.addEventListener/);
+  assert.match(frontendSource, /id="runner-terminal-page"/);
+  assert.match(frontendSource, /id="wb-terminal-open"/);
+  assert.match(frontendSource, /id="composer-terminal-open"/);
+  assert.match(frontendStudioSource, /function bindRunnerTerminalControls\\(\\)/);
+  assert.match(frontendStudioSource, /openRunnerTerminalPage\\(window\\.__omActiveTaskId \\|\\| requestedTaskId\\)/);
 
   const viewportStart = script.indexOf("function syncWorkbenchViewport()");
   const viewportEnd = script.indexOf("/*wb-pure-start*/", viewportStart);
