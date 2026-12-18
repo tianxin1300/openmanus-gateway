@@ -30,8 +30,11 @@ test("DISPATCH-CLOSURE-02: each tracked dispatch writes one owner/task/request/w
   const end = worker.indexOf("\n  if (name !== " + '"get_file"' + ")", start);
   assert.ok(start >= 0 && end > start, "runner task correlation block exists");
   const block = worker.slice(start, end);
-  assert.match(block, /workbench-github-write\.yml/);
+  assert.match(block, /runnerWorkflow === "test-project\.yml"/);
   assert.match(block, /test-project\.yml/);
+  assert.doesNotMatch(block, /workbench-github-write\.yml/);
+  assert.match(worker, /saved\.tool === "update_file"/);
+  assert.match(worker, /saved\.target_workflow === "workbench-github-write\.yml"/);
   assert.match(block, /code:mcp-runner:/);
   assert.match(block, /code:mcp-task:/);
   assert.match(block, /code:mcp-task-repo:/);
@@ -54,6 +57,8 @@ test("DISPATCH-CLOSURE-03: status lookup is task_id-first and returns Relay, Tar
   assert.match(route, /relay_run_id: runner\.relay_run_id/);
   assert.match(route, /target_run_id: runner\.target_run_id/);
   assert.match(route, /conclusion: runner\.conclusion/);
+  assert.match(route, /saved\.tool === "update_file"/);
+  assert.match(route, /task_manifest/);
   assert.doesNotMatch(route, /saved\.target_workflow !== "workbench-github-write\.yml"/);
 });
 
@@ -77,7 +82,7 @@ test("DISPATCH-CLOSURE-05: developer workbench resolves task_id from URL, opens 
   assert.match(studio, /openTask: function \(taskId, repo\)/);
   assert.match(studio, /openRunnerTerminalPage\(requestedTaskId\)/);
   assert.match(studio, /runner-terminal-page/);
-  assert.match(studio, /connectRunnerTerminal\(j\.request_id, taskId, j\.repo\)/);
+  assert.match(studio, /connectRunnerTerminal\(j\.request_id, taskId, j\.repo \|\| state\.project\)/);
   assert.match(studio, /\/api\/code\/runner\/events/);
   assert.match(studio, /Last-Event-ID/);
 });
