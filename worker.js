@@ -13495,10 +13495,6 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     }
   }
   let expectedHeadSha = "", expectedBlobSha = "", expectedBaseSha = "";
-  const workbenchInputs = name === "dispatch_workflow" && args.target_workflow === "workbench-github-write.yml"
-    ? (args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : null)
-    : null;
-  const workbenchOperation = workbenchInputs ? String(workbenchInputs.operation || "") : "";
   const targetInputsBeforeRequestId = name === "dispatch_workflow" &&
     args && args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs)
       ? { ...args.target_inputs } : null;
@@ -13511,6 +13507,10 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     args = { ...args, target_inputs: { ...targetInputsBeforeRequestId, request_id: requestId } };
   }
   const targetInputs = args && args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : {};
+  const workbenchInputs = name === "dispatch_workflow" && args.target_workflow === "workbench-github-write.yml"
+    ? (args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : null)
+    : null;
+  const workbenchOperation = workbenchInputs ? String(workbenchInputs.operation || "") : "";
   const argumentSummary = name === "dispatch_workflow"
     ? { target_workflow: String(args.target_workflow || ""), target_ref: String(args.target_ref || ""), target_input_keys: Object.keys(targetInputs).sort() }
     : name === "get_file" || name === "update_file"
