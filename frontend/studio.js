@@ -804,7 +804,6 @@
             if (part.done) {
               // The Worker intentionally rotates bounded SSE streams. EOF is normal;
               // reconnect silently with the last acknowledged sequence.
-              runnerTerminalStatus("日志连接轮换 · 按 sequence 续传");
               break;
             }
             buffer += decoder.decode(part.value, { stream: true });
