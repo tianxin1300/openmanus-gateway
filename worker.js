@@ -13523,6 +13523,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     return { ok: false, status: 400, msg: "MCP 调用缺少有效的登录身份、任务或工具。" };
   }
   if (!env.MCP_DISPATCH_TOKEN) return { ok: false, status: 503, msg: "Gateway 未配置 MCP_DISPATCH_TOKEN，已拒绝转发。" };
+  if (name === "dispatch_workflow" && !env.KV) return { ok: false, status: 503, msg: "MCP task correlation storage is unavailable; dispatch refused." };
   const access = await githubAppAccess(env, principal, scope);
   if (!access.ok || !access.token) return { ok: false, status: access.status || 403, msg: access.msg || "当前用户 Installation Token 不可用或未授权此仓库。" };
   const requestEnv = { ...env, __codeGithubUser: principal, __codeGithubRepos: access.repositories.map(item => String(item.full_name || "").toLowerCase()) };
