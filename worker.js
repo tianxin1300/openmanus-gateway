@@ -14029,9 +14029,12 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         if (taskIndex) await env.KV.put(taskIndexKey, JSON.stringify({ ...taskIndex, target_request_id: targetRequestId }), { expirationTtl: 2592000 });
         if (repoTaskIndex) await env.KV.put(repoTaskKey, JSON.stringify({ ...repoTaskIndex, target_request_id: targetRequestId }), { expirationTtl: 2592000 });
       }
-      await codeTaskRecord(env, principal, scope, taskId, {
+      const taskStatusPatch = runnerWorkflow === "test-project.yml" ? {
         status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running",
-        stage: terminalSuccess ? "mcp_request_completed" : terminalFailure ? "mcp_request_failed" : "mcp_request_pending",
+        stage: terminalSuccess ? "mcp_request_completed" : terminalFailure ? "mcp_request_failed" : "mcp_request_pending"
+      } : {};
+      await codeTaskRecord(env, principal, scope, taskId, {
+        ...taskStatusPatch,
         mcp_request: {
           ...prior, request_id: requestId, task_id: taskId, repo: scope, tool: "dispatch_workflow",
           target_workflow: runnerWorkflow, target_ref: String(args.target_ref || ""),
