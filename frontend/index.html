@@ -2226,12 +2226,11 @@ async function send() {
   if (!text && !pending.length) return;
   if (!getChat()) newChat();
   const c = getChat();
-  const codeMode = isCodeModificationRequest(text);
   if (!pending.length && window.omTryRemind && window.omTryRemind(text)) return;   // v83：“明天9点提醒我…”直接记成定时任务
-  if (isCommandModeExit(text)) c.commandMode = false;
-  else if (isToolCommandIntent(text)) c.commandMode = true;
-  else if (isExplicitWritingRequest(text)) c.commandMode = false;
-  const commandMode = c.commandMode === true;
+  const resolvedMode = resolveChatMode(text, c.commandMode === true);
+  c.commandMode = resolvedMode.commandMode;
+  const commandMode = resolvedMode.commandMode;
+  const codeMode = resolvedMode.codeMode;
   if (commandMode && c.hard && c.hard.state === "await_route") c.hard = null;
   if (!commandMode && c.hard && c.hard.state === "await_route") {   // 难任务：等用户选路线。输入 A/B/C 就进入下一步，输入别的就当新问题
     const k = routeChoice(text); if (k) { $("inp").value = ""; updateInputUI(); chooseRoute(c, k); return; }
@@ -2268,7 +2267,7 @@ async function send() {
   }
   if (commandMode) um.command_mode = true;
   if (codeMode) um.code_mode = true;
-  if (!commandMode && !codeMode && hardClassify(text) && !pending.length) um.mode = "route";   // 只有明确长文写作才进入写作路线
+  if (resolvedMode.writingMode && !pending.length) um.mode = "route";   // 只有明确长文写作才进入写作路线
   if (window.__omCtxExtra) { um.ctx = (um.ctx || um.text) + window.__omCtxExtra; window.__omCtxExtra = ""; }   // v71：提取全部链接模式
   c.msgs.push(um);
   if (c.title === "新对话") c.title = (text || pending[0]?.name || "新对话").slice(0, 20);
@@ -2320,15 +2319,12 @@ async function resendEdited(um, t) {
   um.ctx = (t || "请分析我上传的内容。") + rest;
   um.edited = true;
   const priorUser = c.msgs.slice(0, idx).reverse().find(m => m && m.role === "user");
-  let editedCommandMode = !!(priorUser && priorUser.command_mode === true);
-  if (isCommandModeExit(t)) editedCommandMode = false;
-  else if (isToolCommandIntent(t)) editedCommandMode = true;
-  else if (isExplicitWritingRequest(t)) editedCommandMode = false;
-  c.commandMode = editedCommandMode;
+  const editedMode = resolveChatMode(t, !!(priorUser && priorUser.command_mode === true));
+  c.commandMode = editedMode.commandMode;
   delete um.command_mode; delete um.code_mode; delete um.mode;
-  if (editedCommandMode) um.command_mode = true;
-  if (isCodeModificationRequest(t)) um.code_mode = true;
-  if (!editedCommandMode && !um.code_mode && hardClassify(t)) um.mode = "route";
+  if (editedMode.commandMode) um.command_mode = true;
+  if (editedMode.codeMode) um.code_mode = true;
+  if (editedMode.writingMode) um.mode = "route";
   c.msgs.splice(idx + 1);
   const am = {at: Date.now(), role: "assistant", text: ""}; c.msgs.push(am);
   if (idx === 0) c.title = (t || c.title).slice(0, 20);
@@ -4591,6 +4587,16 @@ const isExplicitWritingRequest = t => {
   return /(?:写|撰写|创作|起草|编写|续写|扩写|整理成文|输出成文)[^。！？\n]{0,80}(?:长文|文章|论文|报告|文档|说明书|计划书|章节|正文|方案|博客|白皮书|专栏)/i.test(value);
 };
 const hardClassify = t => isExplicitWritingRequest(t);
+const resolveChatMode = (text, currentCommandMode = false) => {
+  const value = String(text || "");
+  let commandMode = currentCommandMode === true;
+  if (isCommandModeExit(value)) commandMode = false;
+  else if (isToolCommandIntent(value)) commandMode = true;
+  else if (isExplicitWritingRequest(value)) commandMode = false;
+  const codeMode = isCodeModificationRequest(value);
+  const writingMode = !commandMode && !codeMode && isExplicitWritingRequest(value);
+  return { commandMode, codeMode, writingMode, taskMode: codeMode ? "code" : commandMode ? "agent" : writingMode ? "writing" : "chat" };
+};
 const WRITING_ROUTE_PROMPT = "【明确写作请求·先出路线】用户明确要求撰写长篇成果。现在先不要写正文或文件，只回 3 条写作路线，每条 1 句话，格式严格如下：\\nA. ……\\nB. ……\\nC. ……\\n最后一行问：你选哪条路线？（回复 A / B / C）\\n用户没选之前，不要往下写。";
 const routeChoice = t => { const m = /^\s*(?:我?选(?:择)?|路线|走)?\s*([ABCabc])\s*(?:路线|方案|条|吧)?\s*[。.!！]?\s*$/.exec(String(t || "")); return m ? m[1].toUpperCase() : ""; };
 function hardAfterReply(c, am) {
