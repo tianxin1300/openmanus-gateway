@@ -49,6 +49,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
+      l1_files: ${{ steps.plan.outputs.l1_files }}
+      l2_files: ${{ steps.plan.outputs.l2_files }}
+      scope_hash: ${{ steps.plan.outputs.scope_hash }}
       l3_required: ${{ steps.plan.outputs.l3_required }}
       l4_required: ${{ steps.force_l4.outputs.l4_required }}
     steps:
@@ -132,75 +135,15 @@ jobs:
           echo "::add-mask::$SECRET_CANARY"
           printf 'SECRET_CANARY=%s\n' "$SECRET_CANARY" >> "$GITHUB_ENV"
 
-      - name: Execute L1 unit tests
-        id: l1
-        if: steps.evidence.outputs.reuse != 'true'
+      - name: Run planned L1/L2 tests without task-bound streaming
+        id: validation
+        if: ${{ steps.evidence.outputs.reuse != 'true' && !(github.event_name == 'workflow_dispatch' && inputs.task_id != '') }}
         env:
           L1_FILES: ${{ steps.plan.outputs.l1_files }}
-          TASK_ID: ${{ inputs.task_id }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          TEST_OUTPUT=/tmp/l1-unit-tests.log
-          set +e
-          node - <<'NODE' > "$TEST_OUTPUT" 2>&1
-          const { spawnSync } = require('node:child_process');
-          const fs = require('node:fs');
-          const files = JSON.parse(process.env.L1_FILES || '[]');
-          if (!files.length) throw new Error('L1 planner returned no tests; refusing an empty green run.');
-          const result = spawnSync(process.execPath, ['--test', ...files], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-          process.stdout.write(result.stdout || '');
-          process.stderr.write(result.stderr || '');
-          if (result.error) { console.error('ENVIRONMENT_BLOCKED: unable to start Node test runner: ' + result.error.message); process.exit(78); }
-          process.exit(result.status ?? 1);
-          NODE
-          TEST_STATUS=$?
-          set -e
-          if ! node scripts/secret-canary-scan.mjs --paths "$TEST_OUTPUT"; then
-            echo "TEST_OUTPUT_SECURITY_FAILURE: L1 output failed secret-canary inspection; output withheld." >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          if [[ -n "$TASK_ID" ]]; then echo "output_safe=true" >> "$GITHUB_OUTPUT"; fi
-          cat "$TEST_OUTPUT"
-          if grep -q '^ENVIRONMENT_BLOCKED:' "$TEST_OUTPUT"; then
-            echo "ENVIRONMENT_BLOCKED: L1 test runner could not start." >> "$GITHUB_STEP_SUMMARY"
-          elif [ "$TEST_STATUS" -ne 0 ]; then
-            echo "CODE_TEST_FAILURE: L1 unit tests exited with status $TEST_STATUS." >> "$GITHUB_STEP_SUMMARY"
-          fi
-          exit "$TEST_STATUS"
-
-      - name: Execute L2 affected module integration tests
-        if: ${{ always() && steps.evidence.outputs.reuse != 'true' && steps.plan.outputs.l2_files != '[]' }}
-        env:
           L2_FILES: ${{ steps.plan.outputs.l2_files }}
+          STREAM_LOGS: "false"
         shell: bash
-        run: |
-          set -euo pipefail
-          TEST_OUTPUT=/tmp/l2-module-integration-tests.log
-          set +e
-          node - <<'NODE' > "$TEST_OUTPUT" 2>&1
-          const { spawnSync } = require('node:child_process');
-          const files = JSON.parse(process.env.L2_FILES || '[]');
-          if (!files.length) throw new Error('L2 was selected but its test list is empty.');
-          const result = spawnSync(process.execPath, ['--test', ...files], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-          process.stdout.write(result.stdout || '');
-          process.stderr.write(result.stderr || '');
-          if (result.error) { console.error('ENVIRONMENT_BLOCKED: unable to start Node test runner: ' + result.error.message); process.exit(78); }
-          process.exit(result.status ?? 1);
-          NODE
-          TEST_STATUS=$?
-          set -e
-          if ! node scripts/secret-canary-scan.mjs --paths "$TEST_OUTPUT"; then
-            echo "TEST_OUTPUT_SECURITY_FAILURE: L2 output failed secret-canary inspection; output withheld." >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          cat "$TEST_OUTPUT"
-          if grep -q '^ENVIRONMENT_BLOCKED:' "$TEST_OUTPUT"; then
-            echo "ENVIRONMENT_BLOCKED: L2 test runner could not start." >> "$GITHUB_STEP_SUMMARY"
-          elif [ "$TEST_STATUS" -ne 0 ]; then
-            echo "CODE_TEST_FAILURE: L2 integration tests exited with status $TEST_STATUS." >> "$GITHUB_STEP_SUMMARY"
-          fi
-          exit "$TEST_STATUS"
+        run: bash scripts/run-test-project-validation.sh
 
       - name: Record L2 not required for this change
         if: ${{ always() && steps.evidence.outputs.reuse != 'true' && steps.plan.outputs.l2_files == '[]' }}
@@ -208,7 +151,7 @@ jobs:
           echo "L2_NOT_REQUIRED: no affected module integration scope was identified." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Write PASS evidence manifest
-        if: ${{ success() && steps.evidence.outputs.reuse != 'true' }}
+        if: ${{ success() && steps.evidence.outputs.reuse != 'true' && !(github.event_name == 'workflow_dispatch' && inputs.task_id != '') }}
         env:
           SCOPE_HASH: ${{ steps.plan.outputs.scope_hash }}
           L1_FILES: ${{ steps.plan.outputs.l1_files }}
@@ -236,41 +179,17 @@ jobs:
           NODE
 
       - name: Save exact-SHA PASS evidence
-        if: ${{ success() && steps.evidence.outputs.reuse != 'true' }}
+        if: ${{ success() && steps.evidence.outputs.reuse != 'true' && !(github.event_name == 'workflow_dispatch' && inputs.task_id != '') }}
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
           path: .ci-evidence/layered-validation
           key: layered-validation-v1-${{ runner.os }}-${{ runner.arch }}-node22-${{ github.sha }}-${{ steps.plan.outputs.scope_hash }}
 
-      - name: Prepare task-bound Runner log artifact
-        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.task_id != '' }}
-        env:
-          TASK_ID: ${{ inputs.task_id }}
-          OUTPUT_SAFE: ${{ steps.l1.outputs.output_safe }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -z "$TASK_ID" || "$OUTPUT_SAFE" != "true" || ! -s /tmp/l1-unit-tests.log ]]; then
-            echo "RUNNER_LOG_UNAVAILABLE: refusing to publish synthetic, cached, or unverified output." >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          mkdir -p .ci-evidence/runner-log
-          cp /tmp/l1-unit-tests.log .ci-evidence/runner-log/l1-unit-tests.log
-
-      - name: Upload task-bound Runner log artifact
-        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.task_id != '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-project-runner-log
-          path: .ci-evidence/runner-log/l1-unit-tests.log
-          if-no-files-found: error
-          retention-days: 1
-
   target-job-negative-merge-branch:
     name: Target workflow runtime rejection · merge_branch
-    needs: fast-validation
-    if: ${{ needs.fast-validation.result == 'success' }}
+    needs: [fast-validation, runner-log-stream]
+    if: ${{ always() && needs.fast-validation.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.task_id == '' || needs.runner-log-stream.result == 'success') }}
     permissions:
       actions: read
       contents: write
@@ -284,8 +203,8 @@ jobs:
 
   target-job-negative-rollback:
     name: Target workflow runtime rejection · rollback
-    needs: fast-validation
-    if: ${{ needs.fast-validation.result == 'success' }}
+    needs: [fast-validation, runner-log-stream]
+    if: ${{ always() && needs.fast-validation.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.task_id == '' || needs.runner-log-stream.result == 'success') }}
     permissions:
       actions: read
       contents: write
@@ -299,8 +218,8 @@ jobs:
 
   l3-e2e:
     name: L3 integration E2E (GitHub PR lifecycle and approval authorization)
-    needs: fast-validation
-    if: ${{ always() && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'code/e2e-workbench-')) && needs.fast-validation.outputs.l3_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes')) }}
+    needs: [fast-validation, runner-log-stream]
+    if: ${{ always() && needs.fast-validation.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.task_id == '' || needs.runner-log-stream.result == 'success') && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'code/e2e-workbench-')) && needs.fast-validation.outputs.l3_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -855,8 +774,8 @@ jobs:
 
   l4-device-matrix:
     name: L4 browser, device and local server matrix
-    needs: fast-validation
-    if: ${{ always() && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'code/e2e-workbench-')) && needs.fast-validation.outputs.l4_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes')) }}
+    needs: [fast-validation, runner-log-stream]
+    if: ${{ always() && needs.fast-validation.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.task_id == '' || needs.runner-log-stream.result == 'success') && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'code/e2e-workbench-')) && needs.fast-validation.outputs.l4_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes')) }}
     runs-on: ubuntu-24.04
     container:
       image: mcr.microsoft.com/playwright:v1.56.1-noble@sha256:f1e7e01021efd65dd1a2c56064be399f3e4de00fd021ac561325f2bfbb2b837a
@@ -1033,13 +952,13 @@ jobs:
             kill "$(cat /tmp/local-gateway-server.pid)" 2>/dev/null || true
           fi
   runner-log-stream:
-    name: OIDC Runner log delivery
+    name: OIDC task-bound L1/L2 Runner log stream
     needs: fast-validation
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.task_id != '' && needs.fast-validation.result != 'cancelled' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.task_id != '' && needs.fast-validation.result == 'success' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 20
     permissions:
-      actions: read
+      actions: write
       contents: read
       id-token: write
     steps:
@@ -1047,30 +966,46 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 1
+          fetch-depth: 0
 
-      - name: Download sanitized fast-validation Runner output
-        uses: actions/download-artifact@v4
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
         with:
-          name: test-project-runner-log
-          path: .ci-evidence/runner-log
+          node-version: 22
 
-      - name: Deliver actual test-project Runner lines through GitHub OIDC
-        env:
-          REQUEST_ID: ${{ inputs.request_id }}
-          TASK_ID: ${{ inputs.task_id }}
-          GATEWAY_RUNNER_LOG_URL: https://openmanus-gateway.tianxinyuan881.workers.dev/api/code/runner/logs
-          RUNNER_LOG_WORKFLOW: test-project.yml
-          RUNNER_LOG_STEP: test-project L1 unit tests
-          RUNNER_LOG_SOURCE_JOB: fast-validation
+      - name: Verify Node 22
+        shell: bash
+        run: node -e "if (process.versions.node.split('.')[0] !== '22') process.exit(78);"
+
+      - name: Create masked output-scan canary
         shell: bash
         run: |
           set -euo pipefail
-          SOURCE_LOG=.ci-evidence/runner-log/l1-unit-tests.log
-          DONE_FILE=/tmp/test-project-runner-log.done
-          rm -f "$DONE_FILE" runner-log-push.stderr
-          touch "$DONE_FILE"
-          if ! python3 scripts/runner-log-stream.py --file "$SOURCE_LOG" --done-file "$DONE_FILE" >runner-log-push.stderr 2>&1; then
-            echo "RUNNER_LOG_DELIVERY_FAILED: Gateway rejected or could not persist the verified Runner output." >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
+          SECRET_CANARY="$(openssl rand -hex 32)"
+          echo "::add-mask::$SECRET_CANARY"
+          printf 'SECRET_CANARY=%s\\n' "$SECRET_CANARY" >> "$GITHUB_ENV"
+
+      - name: Run task-bound L1/L2 tests and stream real Runner output through OIDC
+        env:
+          L1_FILES: ${{ needs.fast-validation.outputs.l1_files }}
+          L2_FILES: ${{ needs.fast-validation.outputs.l2_files }}
+          STREAM_LOGS: "true"
+          TASK_ID: ${{ inputs.task_id }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          GATEWAY_RUNNER_LOG_URL: https://openmanus-gateway.tianxinyuan881.workers.dev/api/code/runner/logs
+          RUNNER_LOG_WORKFLOW: test-project.yml
+          RUNNER_LOG_STEP: test-project L1/L2 validation
+          RUNNER_LOG_SOURCE_JOB: runner-log-stream
+          TEST_OUTPUT: /tmp/test-project-runner.log
+          RUNNER_LOG_DONE_FILE: /tmp/test-project-runner.done
+        shell: bash
+        run: bash scripts/run-test-project-validation.sh
+
+      - name: Upload sanitized task-bound Runner output artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-project-runner-log
+          path: .ci-evidence/runner-log/validation.log
+          if-no-files-found: ignore
+          retention-days: 1
