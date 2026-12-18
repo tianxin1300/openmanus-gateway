@@ -22,6 +22,15 @@
 
   var KEY_ON = "om_code_mode", KEY_PROJ = "om_code_project", PROJECTS = [];
   var state = { on: false, project: window.OM_CODE_PROJECT || "聚合体" };
+  var requestedTaskId = "";
+  var requestedPanel = "terminal";
+  try {
+    var initialQuery = new URLSearchParams(window.location.search || "");
+    requestedTaskId = String(initialQuery.get("task_id") || "").trim();
+    requestedPanel = initialQuery.get("panel") === "task" ? "task" : "terminal";
+    if (requestedTaskId) window.__omActiveTaskId = requestedTaskId;
+  } catch (e) {}
+  var mcpMissingAttempts = 0;
   var panelState = "";   // "" | "pending"（等你点推/不推）| "result"（已出结果，等你关掉）
   var autoDebugTimer = null, mcpPollTimer = 0, mcpLastNotice = "";
   var runnerEventController = null, runnerEventKey = "", runnerLastSeq = 0;
@@ -763,15 +772,17 @@
       var button = event.target && event.target.closest ? event.target.closest("button[data-panel]") : null;
       if (!button) return;
       var panel = button.getAttribute("data-panel");
-      if (panel !== "terminal" && panel !== "logs") return;
+      if (panel !== "terminal" && panel !== "logs" && panel !== "task") return;
       root.setAttribute("data-panel", panel);
+      var taskPanel = document.getElementById("wb-task-panel");
+      if (taskPanel) taskPanel.hidden = panel !== "task";
       Array.prototype.forEach.call(tabs.querySelectorAll("button[data-panel]"), function (item) {
         item.setAttribute("aria-selected", item === button ? "true" : "false");
       });
     });
   }
   function connectRunnerTerminal(requestId, taskId, repo) {
-    if (!requestId || !taskId || !repo || !loggedIn() || !state.on) return;
+    if (!requestId || !taskId || !repo || !loggedIn() || (!state.on && !requestedTaskId)) return;
     var panel = document.getElementById("wb-terminal");
     var output = document.getElementById("wb-terminal-output");
     if (!panel || !output || typeof AbortController !== "function" || typeof ReadableStream === "undefined") return;
@@ -825,30 +836,77 @@
     })();
   }
 
-  /* ---------- 读取待推送的修改 ---------- */
+  function renderMcpTaskStatus(data) {
+    var label = document.getElementById("wb-task-status-label");
+    var content = document.getElementById("wb-task-status-content");
+    var links = document.getElementById("wb-task-run-links");
+    if (!content || !links || !data) return;
+    if (label) label.textContent = String(data.status || "queued") + (data.conclusion ? " · conclusion=" + data.conclusion : "");
+    content.replaceChildren(); links.replaceChildren();
+    function item(name, value) {
+      var card = document.createElement("div"); card.className = "wb-task-status-item";
+      var small = document.createElement("small"); small.textContent = name;
+      var strong = document.createElement("strong"); strong.textContent = String(value || "—");
+      card.append(small, strong); content.appendChild(card);
+    }
+    function runLink(labelText, id, url) {
+      var runId = String(id || "");
+      if (!runId) return;
+      var href = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+/.test(String(url || ""))
+        ? String(url) : (/^\d+$/.test(runId) ? "https://github.com/" + encodeURIComponent(data.repo) + "/actions/runs/" + runId : "");
+      if (!href) return;
+      var link = el("a", "", labelText + " #" + runId); link.href = href; link.target = "_blank"; link.rel = "noopener noreferrer"; links.appendChild(link);
+    }
+    item("task_id", data.task_id);
+    item("工作流", data.workflow);
+    item("ref", data.ref);
+    item("执行状态", data.status);
+    item("conclusion", data.conclusion || data.target_conclusion || "等待终态");
+    item("head SHA", data.head_sha);
+    runLink("Relay Run", data.relay_run_id, data.relay_run_url);
+    runLink("Target Run", data.target_run_id, data.target_run_url);
+  }
+
+  /* ---------- 读取 task_id 对应的 dispatch 任务 ---------- */
   function refreshMcpStatus() {
-    if (!state.on || !loggedIn()) { if (mcpPollTimer) clearTimeout(mcpPollTimer); mcpPollTimer = 0; closeRunnerTerminal(); return Promise.resolve(null); }
-    var taskId = String(window.__omActiveTaskId || "");
-    if (!taskId || !state.project) return Promise.resolve(null);
-    return api("/api/code/mcp/status?repo=" + encodeURIComponent(state.project) + "&task_id=" + encodeURIComponent(taskId), { cache: "no-store" })
+    if ((!state.on && !requestedTaskId) || !loggedIn()) {
+      if (mcpPollTimer) clearTimeout(mcpPollTimer); mcpPollTimer = 0;
+      if (!requestedTaskId) closeRunnerTerminal();
+      return Promise.resolve(null);
+    }
+    var taskId = String(requestedTaskId || window.__omActiveTaskId || "");
+    if (!taskId) return Promise.resolve(null);
+    return api("/api/code/mcp/status?task_id=" + encodeURIComponent(taskId), { cache: "no-store" })
       .then(function (r) { return r.json().catch(function () { return { ok: false }; }); })
       .then(function (j) {
-        if (!j || j.ok !== true || j.found !== true) return null;
-        if (j.request_id) connectRunnerTerminal(j.request_id, taskId, state.project);
-        if (j.status === "running") {
+        if (!j || j.ok !== true || j.found !== true) {
+          mcpMissingAttempts++;
+          var label = document.getElementById("wb-task-status-label");
+          if (label && requestedTaskId) label.textContent = mcpMissingAttempts >= 20 ? "未找到任务记录" : "等待 Gateway 创建任务记录…";
+          if (requestedTaskId && mcpMissingAttempts < 20 && !mcpPollTimer) mcpPollTimer = setTimeout(function () { mcpPollTimer = 0; refreshMcpStatus(); }, 2500);
+          return null;
+        }
+        mcpMissingAttempts = 0;
+        if (j.repo) state.project = String(j.repo);
+        renderMcpTaskStatus(j);
+        if (j.request_id && j.repo) connectRunnerTerminal(j.request_id, taskId, j.repo);
+        if (["queued", "running", "in_progress"].includes(String(j.status || "").toLowerCase())) {
           if (!mcpPollTimer) mcpPollTimer = setTimeout(function () { mcpPollTimer = 0; refreshMcpStatus(); }, 2500);
           return j;
         }
         if (mcpPollTimer) clearTimeout(mcpPollTimer); mcpPollTimer = 0;
-        var noticeKey = String(j.request_id || "") + ":" + String(j.status || "") + ":" + String(j.commit_sha || "");
+        var noticeKey = String(j.request_id || "") + ":" + String(j.status || "") + ":" + String(j.conclusion || "");
         if (noticeKey !== mcpLastNotice) {
           mcpLastNotice = noticeKey;
-          if (j.status === "completed") toast(String(j.message || "MCP Relay 写入已完成") + " · commit " + String(j.commit_sha || "").slice(0, 12) + (j.needs_resume ? "；原多文件请求的后续阶段尚未自动恢复。" : ""));
-          else toast(String(j.message || "MCP Relay 写入失败"));
+          if (requestedTaskId && j.conclusion) toast("任务已结束 · conclusion=" + String(j.conclusion));
         }
         return j;
       })
-      .catch(function () { return null; });
+      .catch(function () {
+        var label = document.getElementById("wb-task-status-label");
+        if (label) label.textContent = "任务状态读取失败";
+        return null;
+      });
   }
   function check() {
     if (!state.on || !loggedIn()) return;
@@ -866,8 +924,39 @@
       if (bothStatusNode) refreshBothStatus(true);
     }
     Promise.resolve(ready).then(function () { if (state.on && PROJECTS.length) setTimeout(check, 800); });
-    window.omStudio = { state: state, check: check, hide: hide, enable: function () { if (!state.on && box) box.click(); }, disable: function () { if (state.on && box) box.click(); } };
+    window.omStudio = {
+      state: state, check: check, hide: hide,
+      openTask: function (taskId, repo) {
+        requestedTaskId = String(taskId || "");
+        if (requestedTaskId) window.__omActiveTaskId = requestedTaskId;
+        if (repo) state.project = String(repo);
+        return refreshMcpStatus();
+      },
+      enable: function () { if (!state.on && box) box.click(); },
+      disable: function () { if (state.on && box) box.click(); }
+    };
     window.__omStudio = true;
+    if (requestedTaskId) {
+      var openTaskView = function () {
+        var workbenchButton = document.getElementById("wb-open");
+        if (workbenchButton && !document.body.classList.contains("wb-open")) workbenchButton.click();
+        var logsButton = document.getElementById("wb-open-logs");
+        if (logsButton) logsButton.click();
+        var root = document.getElementById("wb-term");
+        var taskPanel = document.getElementById("wb-task-panel");
+        var tabs = document.getElementById("wb-term-tabs");
+        if (requestedPanel === "task" && root && tabs) {
+          root.setAttribute("data-panel", "task");
+          if (taskPanel) taskPanel.hidden = false;
+          Array.prototype.forEach.call(tabs.querySelectorAll("button[data-panel]"), function (button) {
+            button.setAttribute("aria-selected", button.getAttribute("data-panel") === "task" ? "true" : "false");
+          });
+        }
+        refreshMcpStatus();
+      };
+      if (document.readyState === "complete") setTimeout(openTaskView, 100);
+      else window.addEventListener("load", function () { setTimeout(openTaskView, 100); }, { once: true });
+    }
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 
