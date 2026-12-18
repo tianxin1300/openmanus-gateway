@@ -254,11 +254,13 @@ test('EGRESS-007: the authenticated read route passes its Worker environment int
   assert.match(route, /readPage\(target, env, authContext\)/);
 });
 
-test('EGRESS-008: no default VPC binding is configured; Worker egress defaults to deny', () => {
+test('EGRESS-008: only the named MCP Service Binding is configured; public global fetch remains disabled', () => {
   const wrangler = fs.readFileSync(path.join(__dirname, '..', 'wrangler.toml'), 'utf8');
   assert.doesNotMatch(wrangler, /^binding = "EGRESS"$/m);
   assert.doesNotMatch(wrangler, /network_id = "cf1:network"/);
-  assert.match(wrangler, /No network binding: Worker egress is fail-closed/);
+  assert.match(wrangler, /\[\[services\]\][\s\S]*?binding = "MY_GITHUB_MCP"[\s\S]*?service = "my-github-mcp"/);
+  assert.match(wrangler, /No public global fetch is enabled; other outbound network access remains fail-closed/);
+  assert.doesNotMatch(wrangler, /global_fetch_strictly_public/);
 });
 
 
