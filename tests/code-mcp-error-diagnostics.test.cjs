@@ -90,7 +90,7 @@ test("chat dispatch forwards authenticated task identity, repository and server-
 });
 
 test("chat MCP rejects missing repository scope instead of inferring a target repository", async () => {
-  const start = worker.indexOf("async function fsTMcpCall(");
+  const start = worker.indexOf("function fsTMcpContextFailure(");
   const end = worker.indexOf("\nasync function fsTDispatchWorkflow(", start);
   const sandbox = { codeMcpCall: async () => { throw new Error("must not dispatch"); } };
   vm.runInNewContext(worker.slice(start, end) + "\nglobalThis.subject = fsTMcpCall;", sandbox);
