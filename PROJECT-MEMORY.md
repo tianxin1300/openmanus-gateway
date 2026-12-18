@@ -858,7 +858,7 @@ Status: implementation and PR validation complete; production acceptance remains
 | PR #2070 | Squash-merged as `6e015b9fbe2c8fbc1714a4547de54306d255c602`; Gateway and Pages production deployments verified against the same SHA |
 | PR #2008 | Separate read-only branch-protection feature; zero overlapping files with #2070; remains open and untouched; 2 unique commits, 1 commit behind main |
 | PR #2011 | Squash-merged as `b2395abec269d0782d51b7e3a73683538c89a9cb` |
-| `ci/terminal-acceptance-20261218` | Created from PR #2070 merge SHA `6e015b9fbe2c8fbc1714a4547de54306d255c602`; old PR #2011 branch name not restored |
+| `ci/terminal-acceptance-20261218` | Created from PR #2070 merge SHA `6e015b9fbe2c8fbc1714a4547de54306d255c602`; legacy PR #2011 branch name currently exists as an unused alias at the same SHA; it is not the acceptance target and is left untouched pending explicit cleanup authorization |
 | `fix/dispatch-task-terminal-closure-20261218` | 0 commits ahead / 1 behind main, no unique diff; not deleted pending explicit cleanup authorization |
 
 
@@ -879,7 +879,7 @@ Documentation-only follow-up: `PROJECT-MEMORY.md`, the P0 execution-context matr
 - OIDC task-bound Runner log job and actual execution-level `merge_branch` / `rollback` jobs were skipped. They remain NOT VERIFIED and must run through the next real production chat task.
 - Pages production deployment `f16faff6-c4af-435d-a26c-55b63a04104c`: stage success, trigger commit exactly `6e015b9fbe2c8fbc1714a4547de54306d255c602`.
 - Gateway Cloudflare Build `c3159bd1-38ae-43c4-9398-070763fd64a4`: `build_outcome=success`, `main`, trigger commit exactly `6e015b9fbe2c8fbc1714a4547de54306d255c602`. Active Worker Deployment `5205e528-8275-4e80-94c5-e84175e22dd6` routes 100% to Version `ed00bf4b-7378-484c-b404-b88edbd535c9` (Version 1113).
-- Created `ci/terminal-acceptance-20261218` from the PR #2070 merge SHA; its HEAD equals `6e015b9fbe2c8fbc1714a4547de54306d255c602` (0 ahead / 0 behind main at creation). The deleted PR #2011 branch name was not recreated.
+- Created `ci/terminal-acceptance-20261218` from the PR #2070 merge SHA; its HEAD equals `6e015b9fbe2c8fbc1714a4547de54306d255c602` (0 ahead / 0 behind main at creation). The old PR #2011 branch name currently exists as an unused alias at the same SHA; it is not used for acceptance and is left untouched pending explicit cleanup authorization.
 - Full repository scan after merge: main tree 275 entries; 136 remote branches (two pages 100 + 36); 19 open PRs. PR #2008 remains separate and unchanged; it has no file overlap with PR #2070. No unrelated branches or PRs were deleted or closed.
 
 ## 2026-12-18 — follow-up: precise dispatch error classification
