@@ -1958,6 +1958,7 @@ test('chat-to-work: homepage code toggle adds selected project to the actual cha
   const sent = JSON.parse(calls[0].init.body);
   assert.equal(sent.code_mode, true);
   assert.equal(sent.code_project, 'tianxin1300/openmanus-gateway');
+  assert.equal(sent.task_mode, 'code');
   assert.equal(sent.messages[0].content, '修复这个项目的测试');
 
   sandbox.state.on = false;
