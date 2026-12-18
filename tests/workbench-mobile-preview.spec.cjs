@@ -274,8 +274,16 @@ test('WB3-P0-810x1080: production login shell and current static assets render i
   expect(rootHeaders['cache-control'] || '').toContain('no-cache');
   expect(rootHeaders['cache-control'] || '').toContain('must-revalidate');
 
-  const assetResponses = [...responses.values()].filter(response => /\.(?:css|js)$/i.test(new URL(response.url()).pathname));
-  expect(assetResponses.length).toBeGreaterThanOrEqual(9);
+  const deployConfigResponse = [...responses.values()].filter(response => new URL(response.url()).pathname === '/deploy-config.js').at(-1);
+  expect(deployConfigResponse, 'local dynamic deploy config response must be observable').toBeTruthy();
+  expect(deployConfigResponse.status()).toBe(200);
+  expect((await deployConfigResponse.allHeaders())['cache-control'] || '').toContain('no-store');
+
+  const assetResponses = [...responses.values()].filter(response => {
+    const pathname = new URL(response.url()).pathname;
+    return pathname !== '/deploy-config.js' && /\.(?:css|js)$/i.test(pathname);
+  });
+  expect(assetResponses.length).toBeGreaterThanOrEqual(8);
   for (const response of assetResponses) {
     expect(response.status(), response.url()).toBe(200);
     const url = new URL(response.url());
