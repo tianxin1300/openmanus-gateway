@@ -3,6 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 const { spawnSync } = require("node:child_process");
 
 const index = fs.readFileSync(path.join(__dirname, "../frontend/index.html"), "utf8");
@@ -186,4 +187,30 @@ test("Runner SSE preflight explicitly permits the authenticated Last-Event-ID he
   const routeStart = worker.indexOf('if (path === "/api/code/runner/events" && request.method === "GET")');
   assert.ok(routeStart > 0);
   assert.match(worker, /"Access-Control-Allow-Origin": "\*"/);
+});
+
+
+test("dispatch receipt replaces raw JSON replies and retains both raw sources only in expandable details", () => {
+  const start = index.indexOf("function dispatchReceiptHumanReply(");
+  const end = index.indexOf("\nasync function requestReply(", start);
+  assert.ok(start >= 0 && end > start, "dispatch receipt helpers exist");
+  const sandbox = {};
+  vm.runInNewContext(
+    index.slice(start, end) +
+      "\nglobalThis.humanReply = dispatchReceiptHumanReply; globalThis.rawDetails = dispatchReceiptRawDetails;",
+    sandbox
+  );
+  const rawJson = '{"ok":true,"request_id":"mcp-' + "a".repeat(48) + '"}';
+  const step = { ok: true, text: rawJson };
+  assert.equal(sandbox.humanReply(rawJson, step), "已受理，正在等待 Runner 执行。");
+  assert.equal(sandbox.rawDetails(rawJson, step), rawJson, "reply equal to raw JSON is retained in details");
+  const replyContainingJson = "调度返回内容：" + rawJson + "；等待后续状态。";
+  assert.equal(sandbox.humanReply(replyContainingJson, step), "已受理，正在等待 Runner 执行。");
+  assert.equal(sandbox.rawDetails(replyContainingJson, step), rawJson + "\n\n" + replyContainingJson,
+    "reply containing JSON and dispatchStep raw text are both retained only in details");
+  assert.equal(sandbox.humanReply(replyContainingJson, { ok: false, text: rawJson }),
+    "调度未受理，具体原因请展开下方原始详情。");
+  assert.ok(!sandbox.humanReply(replyContainingJson, step).includes(rawJson));
+  assert.equal(sandbox.rawDetails(rawJson, { ok: true, text: "" }), rawJson,
+    "raw reply is retained when dispatchStep.text is empty");
 });
