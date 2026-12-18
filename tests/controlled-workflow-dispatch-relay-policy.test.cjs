@@ -128,3 +128,25 @@ test("Relay allowlist change preserves merge_branch and rollback runtime denials
   assert.ok(operationStart >= 0 && operationEnd > operationStart, "Relay Workbench operation allowlist exists");
   assert.doesNotMatch(workflow.slice(operationStart, operationEnd), /merge_branch|rollback/);
 });
+
+test("task-bound dispatch produces only fresh, secret-scanned Runner output", () => {
+  const validate = targetWorkflow.slice(
+    targetWorkflow.indexOf("      - name: Validate reusable evidence manifest"),
+    targetWorkflow.indexOf("      - name: Create masked output-scan canary")
+  );
+  const l1 = targetWorkflow.slice(
+    targetWorkflow.indexOf("      - name: Execute L1 unit tests"),
+    targetWorkflow.indexOf("      - name: Execute L2 affected module integration tests")
+  );
+  const artifact = targetWorkflow.slice(
+    targetWorkflow.indexOf("      - name: Prepare task-bound Runner log artifact"),
+    targetWorkflow.indexOf("      - name: Upload task-bound Runner log artifact")
+  );
+  assert.match(validate, /TASK_ID: \$\{\{ inputs\.task_id \}\}/);
+  assert.match(validate, /if \[\[ -n "\$TASK_ID" \]\]; then[\s\S]*reuse=false/);
+  assert.match(l1, /id: l1/);
+  assert.match(l1, /output_safe=true" >> "\$GITHUB_OUTPUT"/);
+  assert.match(artifact, /OUTPUT_SAFE: \$\{\{ steps\.l1\.outputs\.output_safe \}\}/);
+  assert.match(artifact, /refusing to publish synthetic, cached, or unverified output/);
+  assert.doesNotMatch(artifact, /REUSED_PASS_EVIDENCE|output was withheld|output was unavailable/);
+});
