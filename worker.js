@@ -13699,9 +13699,23 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.MCP_DISPATCH_TOKEN), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const signature = codeMcpB64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload))));
   const endpoint = "https://my-github-mcp.tianxinyuan881.workers.dev/mcp?access_token=" + encodeURIComponent(env.MCP_DISPATCH_TOKEN);
+  const mcpService = env.MY_GITHUB_MCP;
+  if (!mcpService || typeof mcpService.fetch !== "function") {
+    const failure = codeMcpFailureResult(name, 503, "MCP_SERVICE_BINDING_MISSING", requestId, taskId,
+      "Gateway 未配置 MY_GITHUB_MCP Service Binding；已拒绝退回公共网络请求。");
+    if (name !== "get_file") {
+      await codeRunnerCall(env, principal, requestId, "update", {
+        kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId,
+        tool: name, status: "failed", error: failure.error_summary, error_code: failure.code,
+        error_summary: failure.error_summary
+      }).catch(() => null);
+      await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
+    }
+    return failure;
+  }
   let response;
   try {
-    response = await fetch(endpoint, {
+    response = await mcpService.fetch(new Request(endpoint, {
       method: "POST",
       redirect: "error",
       headers: {
@@ -13711,7 +13725,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         "X-Openmanus-Signature": signature
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: requestId, method: "tools/call", params: { name, arguments: args } })
-    });
+    }));
   } catch {
     const failure = codeMcpFailureResult(name, 502, "MCP_TRANSPORT_ERROR", requestId, taskId,
       "独立 MCP 请求未能建立；没有收到可解析的 HTTP 响应。");
