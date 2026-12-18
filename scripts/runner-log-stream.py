@@ -118,6 +118,8 @@ def main():
             pending = ""
         for raw_line in lines:
             raw_line = raw_line.rstrip("\r")
+            if not raw_line:
+                continue
             source_sequence += 1
             if not token or time.monotonic() >= token_refresh_at:
                 token = oidc_token()
