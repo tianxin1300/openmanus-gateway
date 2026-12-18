@@ -142,3 +142,13 @@ Status: `IMPLEMENTED_IN_PR / NOT_PRODUCTION_ACCEPTED`.
 Evidence on code SHA `107420c6417bb5c3b54aee2d74ba35781d3fa71e`, Actions Run `50298806772`: L1 1400/1400 PASS; L3 PASS; L4 PASS (three phone configurations 37/37; iPad 36 passed and one phone-only assertion skipped). L2 was NOT_REQUIRED by impact plan.
 
 This does **not** close the production execution chain. The real task `task-8123e0a7-b131-4eba-92cd-b1a4224fdfb6` failed at Relay Run `50294047442` before a `test-project.yml` Target Run existed. The PR-stage OIDC task-bound Runner log job and actual execution-level `merge_branch` / `rollback` jobs were SKIPPED; validator-only success is not a substitute. Production chat task acceptance remains pending merge/deploy and a new user-created task.
+
+
+## 2026-12-18 — PR #2070 integrated and deployed; production task acceptance pending
+
+- PR #2070 exact reviewed head `e4dfc2e7c01ad7c12a57393675c2e4f2932bf4a1` was squash-merged as `6e015b9fbe2c8fbc1714a4547de54306d255c602`.
+- Exact-SHA Run `50300127506`: L1 success (1186 tests, 0 failed), L3 success, L4 success. Four devices: Chromium iPhone 14 37/37; WebKit iPhone 14 37/37; WebKit iPhone 13 Pro 37/37; WebKit iPad 9 36 passed / 1 phone-only assertion skipped.
+- Pages Production Deployment `f16faff6-c4af-435d-a26c-55b63a04104c` and Gateway Build `c3159bd1-38ae-43c4-9398-070763fd64a4` both match merge SHA exactly. Gateway active Deployment `5205e528-8275-4e80-94c5-e84175e22dd6`, Version 1113 `ed00bf4b-7378-484c-b404-b88edbd535c9`, 100% traffic.
+- Restored `ci/dispatch-task-terminal-closure-20261218` from the new main merge SHA; identical to main.
+- OIDC Runner log streaming and execution-level `merge_branch` / `rollback` denial remain unverified (PR jobs skipped); must be exercised during the real task.
+- Follow-up error classification is being implemented separately on `fix/mcp-dispatch-error-diagnostics-20261218`; do not mark production acceptance ready until it is validated, merged and deployed.
