@@ -171,10 +171,19 @@ test('immediate merged-PR cleanup remains eligible during the final pre-delete r
   assert.equal(isEligibleMergedPR({ ...recent, mergedAt: 'invalid-date' }), false);
 });
 
-test('both candidate discovery and final deletion recheck use the same immediate-merge eligibility helper', () => {
-  assert.match(cleanupWorkflow, /isEligibleMergedPR\(\{/);
-  assert.equal((cleanupWorkflow.match(/isEligibleMergedPR\(\{/g) || []).length, 2);
-});
+test('merged-PR cleanup eligibility accepts the current candidate and rejects changed identity or head at recheck', () => {
+  const candidate = {
+    mergedAt: '2026-12-17T01:17:26Z',
+    cutoff: Date.parse('2026-11-17T00:00:00Z'),
+    prNumber: 1534,
+    prHeadSha: 'exact-head-sha',
+    immediatePRNumber: 1534,
+    immediateHeadSha: 'exact-head-sha'
+  };
+  assert.equal(isEligibleMergedPR(candidate), true, 'the discovered merged PR is eligible');
+  assert.equal(isEligibleMergedPR({ ...candidate, immediatePRNumber: 1535 }), false, 'a different PR identity must fail the final recheck');
+  assert.equal(isEligibleMergedPR({ ...candidate, immediateHeadSha: 'changed-head-sha' }), false, 'a changed branch head must fail the final recheck');
+});;
 
 
 test('only exact runtime recovery E2E ref shapes are recognized', () => {

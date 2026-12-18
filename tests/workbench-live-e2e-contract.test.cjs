@@ -120,7 +120,7 @@ test('WB3-CONTRACT-010: branch API retries only the transient Durable Object Wor
 
 test('WB3-CONTRACT-014: GitHub lifecycle E2E marks exact refs and reclaims them after cancellation', () => {
   assert.match(projectWorkflow, /workbench-e2e-owner:\$\{owner\}\/\$\{repo\}:\$\{runKey\}/);
-  assert.match(projectWorkflow, /cleanup-l3-artifacts:[\s\S]*?if:\s*\$\{\{\s*always\(\)\s*\}\}/);
+  assert.match(projectWorkflow, /cleanup-l3-artifacts:[\s\S]*?if:\s*\$\{\{\s*always\(\)\s*&&\s*needs\.l3-e2e\.result\s*!=\s*'skipped'\s*\}\}/);
   assert.match(projectWorkflow, /await github\.rest\.git\.deleteRef\(\{\s*owner,\s*repo,\s*ref: `heads\/\$\{branch\}`\s*\}\)/);
   assert.match(projectWorkflow, /openPRs\.some\(pr =>[\s\S]*?pr\.head\.ref === branch[\s\S]*?pr\.base\.ref === branch/);
   assert.doesNotMatch(projectWorkflow, /45987441179-1-(?:head|base)/);

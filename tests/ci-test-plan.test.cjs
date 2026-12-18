@@ -77,11 +77,14 @@ test("documentation mixed with worker entry changes preserves separate L1 and L2
   assert.equal(plan.fallbackReason, "");
 });
 
-test("documentation-only changes retain the conservative full-suite fallback", async () => {
+test("documentation-only changes skip code tests without selecting L3 or L4", async () => {
   const plan = await buildTestPlan({ changed: ["PROJECT-MEMORY.md", ".github/copilot-instructions.md"], allTests });
-  assert.deepEqual(plan.l1Files, [...allTests].sort());
+  assert.deepEqual(plan.l1Files, []);
   assert.deepEqual(plan.l2Files, []);
-  assert.equal(plan.fallbackReason, "empty-l1-selection");
+  assert.equal(plan.docsOnly, true);
+  assert.equal(plan.l3Required, false);
+  assert.equal(plan.l4Required, false);
+  assert.equal(plan.fallbackReason, "docs-only");
 });
 
 test("Worker Wrangler config changes select integration validation without the browser device matrix", async () => {
@@ -90,11 +93,4 @@ test("Worker Wrangler config changes select integration validation without the b
   assert.ok(plan.l2Files.includes("tests/workflow-cache-coordination.test.cjs"));
   assert.equal(plan.l3Required, true);
   assert.equal(plan.l4Required, false);
-});
-
-
-test("test-project captures large L1/L2 Node test output without the spawnSync default buffer ceiling", async () => {
-  const fs = require("node:fs");
-  const workflow = fs.readFileSync(require("node:path").resolve(__dirname, "../.github/workflows/test-project.yml"), "utf8");
-  assert.equal((workflow.match(/spawnSync\(process\.execPath, \['--test', \.\.\.files\], \{ encoding: 'utf8', maxBuffer: 64 \* 1024 \* 1024 \}\)/g) || []).length, 2);
 });

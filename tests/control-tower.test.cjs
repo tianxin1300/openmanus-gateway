@@ -308,10 +308,13 @@ test("AI Workbench is the calm default Launchpad, supports polymorphic sessions,
 
   // Navigate through the 5 product hierarchy views
   const navBtns = findAll(rootEl, (n) => n.className === "ct-nav-btn");
-  assert.equal(navBtns.length, 5);
+  const navById = new Map(navBtns.map((node) => [node.getAttribute("data-nav"), node]));
+  const expectedNavIds = ["workbench", "assistants", "tasks", "capabilities", "control-tower"];
+  for (const navId of expectedNavIds) assert.ok(navById.has(navId), "required product navigation item must render: " + navId);
+  assert.equal(navById.size, navBtns.length, "navigation item IDs must be unique");
 
   // 2. Agent Management (with focus preservation test on search)
-  navBtns[1].click();
+  navById.get("assistants").click();
   const searchAst = document.getElementById("ct-search-assistants");
   assert.ok(searchAst);
   searchAst.focus();
@@ -323,16 +326,16 @@ test("AI Workbench is the calm default Launchpad, supports polymorphic sessions,
   assert.ok(rootEl.textContent.includes("Support Triage Assistant"));
 
   // 3. Task Center
-  findAll(rootEl, (n) => n.className === "ct-nav-btn")[2].click();
+  navById.get("tasks").click();
   assert.ok(rootEl.textContent.includes("Workflow Steps"));
 
   // 4. Capability Center
-  findAll(rootEl, (n) => n.className === "ct-nav-btn")[3].click();
+  navById.get("capabilities").click();
   assert.ok(rootEl.textContent.includes("OpenRouter"));
   assert.ok(rootEl.textContent.includes("Authentication Required"));
 
   // 5. Operations Control Tower (governance, overview, attention, security & approval)
-  findAll(rootEl, (n) => n.className === "ct-nav-btn")[4].click();
+  navById.get("control-tower").click();
   assert.equal(findAll(rootEl, (n) => n.className === "ct-kpi-grid").length, 1);
   assert.ok(rootEl.textContent.includes("Needs Attention"));
   assert.ok(rootEl.textContent.includes("Approval Needed"));

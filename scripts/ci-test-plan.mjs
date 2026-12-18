@@ -14,6 +14,8 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
   let l3 = false;
   let l4 = false;
   let reason = fallbackReason;
+  const docsOnly = Array.isArray(changed) && changed.length > 0
+    && changed.every((file) => file.toLowerCase().endsWith(".md") || file.toLowerCase().endsWith(".mdx") || file.startsWith("docs/"));
 
   const add = (set, names) => {
     for (const name of names) {
@@ -29,14 +31,16 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
     l3 = true;
   };
 
-  if (!Array.isArray(changed) || changed.length === 0 || changed.includes("__FULL_VALIDATION_REQUIRED__")) {
+  if (docsOnly) {
+    reason = "docs-only";
+  } else if (!Array.isArray(changed) || changed.length === 0 || changed.includes("__FULL_VALIDATION_REQUIRED__")) {
     fullNodeFallback(reason || "missing-or-empty-diff");
   } else {
     for (const file of [...changed].sort()) {
       // Markdown is non-executable context. Ignore it when a runtime change
       // also exists so documentation cannot force an unnecessary full-suite
-      // fallback and erase the L1/L2 split. Docs-only diffs still hit the
-      // empty-selection fallback below and run the full Node suite.
+      // fallback and erase the L1/L2 split. Docs-only diffs are classified
+      // before this loop and deliberately select no code-test layers.
       if (file.toLowerCase().endsWith(".md")) continue;
 
       if (file.startsWith("tests/")) {
@@ -120,12 +124,13 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
     }
   }
 
-  if (l1.size === 0) fullNodeFallback(reason || "empty-l1-selection");
+  if (!docsOnly && l1.size === 0) fullNodeFallback(reason || "empty-l1-selection");
   const l1Files = [...l1].sort();
   const l2Files = [...l2].filter((file) => !l1.has(file)).sort();
-  const levels = ["L1", ...(l2Files.length ? ["L2"] : [])];
+  const levels = docsOnly ? [] : ["L1", ...(l2Files.length ? ["L2"] : [])];
   const scope = {
     changed: [...changed].sort(),
+    docsOnly,
     levels,
     l1Files,
     l2Files,
@@ -164,6 +169,7 @@ function main() {
     appendFileSync(process.env.GITHUB_OUTPUT, "scope_hash=" + plan.scopeHash + "\n");
     appendFileSync(process.env.GITHUB_OUTPUT, "l3_required=" + String(plan.l3Required) + "\n");
     appendFileSync(process.env.GITHUB_OUTPUT, "l4_required=" + String(plan.l4Required) + "\n");
+    appendFileSync(process.env.GITHUB_OUTPUT, "docs_only=" + String(plan.docsOnly) + "\n");
   }
   console.log(JSON.stringify(plan, null, 2));
 }
