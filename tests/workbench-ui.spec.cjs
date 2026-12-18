@@ -466,6 +466,7 @@ test("mobile workbench opens the dedicated full-screen Runner terminal from the 
     body: JSON.stringify({ ok: true, found: false })
   }));
   await openWorkbench(page);
+  await expect(page.locator("#wb-terminal-open")).toBeHidden();
   await page.evaluate(() => { window.__omActiveTaskId = "task-fixture-12345678"; });
 
   await expect(page.locator("#wb-terminal-command-form")).toHaveCount(0);
@@ -500,8 +501,10 @@ test("mobile workbench opens the dedicated full-screen Runner terminal from the 
   });
 
   await page.locator('#wb-studio-tabs [data-wbpanel="chat"]').click();
+  await expect(page.locator("#wb-terminal-open")).toBeHidden();
   await expect(page.locator("#composer-terminal-open")).toHaveCount(0);
   await page.locator('#wb-studio-tabs [data-wbpanel="code"]').click();
+  await expect(page.locator("#wb-terminal-open")).toBeVisible();
   await page.locator("#wb-terminal-open").click();
   await expect(page.locator("#runner-terminal-page")).toBeVisible();
   await expect(page.locator("#runner-terminal-task-id")).toHaveText("task-fixture-12345678");
