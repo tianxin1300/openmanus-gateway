@@ -1274,23 +1274,18 @@ test('editor wraps long lines and iPad visual viewport resizes the workbench abo
 });
 
 test('workbench keeps legacy Pages/Worker log data hidden and exposes only the task-scoped full-screen Runner terminal', () => {
-  const launchButtons = [...frontendSource.matchAll(/<button\\b(?=[^>]*\\bid="wb-both")[^>]*>/g)];
-  assert.equal(launchButtons.length, 1);
-  assert.match(frontendSource, /id="wb-legacy-runlog-storage" hidden/);
-  assert.match(frontendSource, /id="wb-runlogs" aria-label="Pages 与 Worker 运行日志"/);
-  assert.match(frontendSource, /id="wb-front-log"/);
-  assert.match(frontendSource, /id="wb-back-log"/);
-  assert.match(frontendSource, /id="wb-pages-run-link"/);
-  assert.match(frontendSource, /id="wb-worker-run-link"/);
+  assert.equal((frontendSource.match(/id="wb-both"/g) || []).length, 1);
+  assert.ok(frontendSource.includes('id="wb-legacy-runlog-storage" hidden'));
+  assert.ok(frontendSource.includes('id="wb-runlogs" aria-label="Pages 与 Worker 运行日志"'));
+  for (const id of ['wb-front-log', 'wb-back-log', 'wb-pages-run-link', 'wb-worker-run-link']) {
+    assert.ok(frontendSource.includes('id="' + id + '"'));
+  }
   assert.doesNotMatch(frontendSource, /id="wb-open-logs"|id="wb-logs-dialog"/);
   assert.doesNotMatch(frontendSource, /id="wb-terminal-command-form"|id="wb-terminal-command"|id="wb-terminal-shortcuts"/);
-  assert.match(frontendSource, /id="runner-terminal-page"/);
-  assert.match(frontendSource, /id="wb-terminal"/);
-  assert.match(frontendSource, /id="wb-terminal-output"/);
-  assert.match(frontendSource, /id="wb-terminal-open"/);
-  assert.match(frontendSource, /id="composer-terminal-open"/);
-  assert.doesNotMatch(frontendSource, /function appendTerminalCommand|function setTerminalPanel|terminalCommandInput/);
-  assert.doesNotMatch(frontendSource, /xterm\\.js|xterm\\.css|WebContainer|WC_MODULES|localWc/);
+  for (const id of ['runner-terminal-page', 'wb-terminal', 'wb-terminal-output', 'wb-terminal-open', 'composer-terminal-open']) {
+    assert.ok(frontendSource.includes('id="' + id + '"'));
+  }
+  assert.doesNotMatch(frontendSource, /function appendTerminalCommand|function setTerminalPanel|terminalCommandInput|xterm\.js|xterm\.css|WebContainer|WC_MODULES|localWc/);
 });
 test('delivery chain: generated, verified, submitted, deploying, deployed and live-health states stay distinct', () => {
   const block = extract(frontendSource, 'let pagesHealthProbe', 'function renderVerifyResult');
@@ -1686,14 +1681,13 @@ test('ACCEPTANCE AUTO-03: Monaco and textarea fallback both wrap long lines with
 });
 
 test('ACCEPTANCE AUTO-04: legacy run-log button/modal are removed and terminal entry is task-scoped', () => {
-  const script = /<script\\b(?=[^>]*\\bid=["']wb-devbench["'])[^>]*>([\\s\\S]*?)<\\/script\\s*>/i.exec(frontendSource)[1];
   assert.doesNotMatch(frontendSource, /id="wb-open-logs"|id="wb-logs-dialog"|id="wb-logs-close"/);
-  assert.doesNotMatch(script, /g\\("wb-open-logs"\\)\\.addEventListener/);
-  assert.match(frontendSource, /id="runner-terminal-page"/);
-  assert.match(frontendSource, /id="wb-terminal-open"/);
-  assert.match(frontendSource, /id="composer-terminal-open"/);
-  assert.match(frontendStudioSource, /function bindRunnerTerminalControls\\(\\)/);
-  assert.match(frontendStudioSource, /openRunnerTerminalPage\\(window\\.__omActiveTaskId \\|\\| requestedTaskId\\)/);
+  assert.equal(frontendSource.includes('g("wb-open-logs").addEventListener'), false);
+  assert.ok(frontendSource.includes('id="runner-terminal-page"'));
+  assert.ok(frontendSource.includes('id="wb-terminal-open"'));
+  assert.ok(frontendSource.includes('id="composer-terminal-open"'));
+  assert.ok(frontendStudioSource.includes("function bindRunnerTerminalControls()"));
+  assert.ok(frontendStudioSource.includes("openRunnerTerminalPage(window.__omActiveTaskId || requestedTaskId)"));
 
   const viewportStart = script.indexOf("function syncWorkbenchViewport()");
   const viewportEnd = script.indexOf("/*wb-pure-start*/", viewportStart);
