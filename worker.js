@@ -441,6 +441,7 @@ async function codeLLM(env, msgs, budgetMs) {
   for (const t of targets) {
     for (const key of t.keys) {
       const left = budget - (Date.now() - t0); if (left < 8000) return { text: "", tried };
+      console.info("[chat_model_start]", JSON.stringify({ task_id: String(env && env.__codeTaskId || ""), task_mode: "code", provider: t.name, model: t.model }));
       try {
         if (t.name === "Gemini") {
           const result = await tryGemini(msgs, key, t.model, { details: true, modelOnly: true, maxTokens: 16000 });
@@ -10113,6 +10114,7 @@ async function fsZhipu(env, msgs, ms) {      // 智谱直连（关掉“深度�
     for (const model of ["glm-5.4", "glm-4.7-flash"]) {
       for (const off of [true, false]) {
         const left = ms - (Date.now() - t0); if (left < 1500) return { text: "", why: "超过 " + Math.round(ms / 1000) + " 秒没回" };
+        console.info("[chat_model_start]", JSON.stringify({ task_id: String(env && env.__codeTaskId || ""), task_mode: String(env && env.__chatTaskMode || "agent"), provider: "Zhipu", model }));
         let res; try { res = await chatOpenAI(url, key, { model, messages: msgs, temperature: 0.3, max_tokens: 4096, ...(off ? { thinking: { type: "disabled" } } : {}) }, {}, left); } catch (e) { why = e && e.name === "TimeoutError" ? "超过 " + Math.round(ms / 1000) + " 秒没回" : "请求失败：" + String(e && e.message || e).slice(0, 60); break; }
         if (res.ok) { const j = await res.json().catch(() => ({})), t = String(j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || "").trim(); if (t) return { text: t, why: "" }; why = "没有返回内容"; break; }
         const d = String(await res.text().catch(() => "")).slice(0, 100); why = "HTTP " + res.status + " " + d;
@@ -10141,6 +10143,7 @@ async function fsLLMMsgs(env, msgs, info, total, accept) {      // 多轮 messag
         else {
           const failures = [];
           const onModelEvent = async (type, event = {}) => {
+            if (type === "model_start") console.info("[chat_model_start]", JSON.stringify({ task_id: String(info.task_id || ""), task_mode: String(info.task_mode || "agent"), provider: String(event.provider || name), model: String(event.model || "") }));
             if (type !== "model_error" && type !== "model_timeout") return;
             failures.push(String(event.provider || name) + " " + String(event.model || "") + " " + String(event.error_code || "unknown") + (event.error ? " " + String(event.error).slice(0, 100) : ""));
           };
@@ -11846,9 +11849,9 @@ async function runWorkChat(o) {
   let reply = "", direct = false, decided = false, awaiting = false, taskDone = false, taskNote = "", taskIntent = null, modelFail = "", bad = 0;
   for (let step = 0; step < FS_AGENT_MAX_STEPS; step++) {
     const left = cx.deadline - Date.now(); if (left < 3500) { modelFail = modelFail || "时间用完了"; break; }
-    const info = {}; let raw = await fsLLMMsgs(env, msgs, info, Math.min(18000, left - 5000), (x) => !!fsAgentParse(x));
+    const info = { task_id: cx.task_id, task_mode: commandMode ? "agent" : "chat" }; let raw = await fsLLMMsgs(env, msgs, info, Math.min(18000, left - 5000), (x) => !!fsAgentParse(x));
     if (!raw && !commandMode && !cx.steps.length && cx.deadline - Date.now() > 4000) {      // v99z：全体模型都没回出有效 JSON → 用最小 system（时间 + 工具表，不带长静态提示词）再试一次：大提示词压垮小模型、全员空回复时的兑底
-      const info2 = {}, fallbackMsgs = [{ role: "system", content: fsAgentSystem(cx) + cognitive.systemPrompt }, ...cognitive.history, { role: "user", content: text }], raw2 = await fsLLMMsgs(env, fallbackMsgs, info2, Math.min(9000, cx.deadline - Date.now() - 1500), (x) => !!fsAgentParse(x));
+      const info2 = { task_id: cx.task_id, task_mode: commandMode ? "agent" : "chat" }, fallbackMsgs = [{ role: "system", content: fsAgentSystem(cx) + cognitive.systemPrompt }, ...cognitive.history, { role: "user", content: text }], raw2 = await fsLLMMsgs(env, fallbackMsgs, info2, Math.min(9000, cx.deadline - Date.now() - 1500), (x) => !!fsAgentParse(x));
       if (raw2) { raw = raw2; info.tried = info2.tried; info.from = info2.from; }
     }
     if (!raw) { modelFail = "模型没接上（" + (info.tried || []).join("；") + "）"; console.error("[llm] agent 全部模型没接上：" + modelFail); break; }
@@ -15171,7 +15174,8 @@ async function handle(request, env, ctx) {
       const anonScope = "anon:" + ((typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2));
       const who = user ? String(user) : anonScope, chat = user ? String(b.chat || b.chat_id || ("web:" + who)) : anonScope;
       const taskId = codeTaskId(b.task_id) || codeNewTaskId();
-      env = { ...env, __codeTaskId: taskId };
+      console.info("[chat_route]", JSON.stringify({ task_id: taskId, task_mode: commandMode ? "agent" : "chat", execution_mode: String(b.execution_mode || "direct"), endpoint: "/api/chat" }));
+      env = { ...env, __codeTaskId: taskId, __chatTaskMode: commandMode ? "agent" : "chat" };
       const requestId = String(b.request_id || request.headers.get("X-Request-ID") || "web-" + taskId).slice(0, 160);
       const traceId = String(b.trace_id || request.headers.get("X-Trace-ID") || requestId).slice(0, 160);
       const execution = codeChannelExecutionContext("web_chat", who, taskId, requestId, chat);
@@ -15805,6 +15809,7 @@ async function handle(request, env, ctx) {
       if (raw.length > 400000) return json({ error: "请求太大", choices: [{ message: { role: "assistant", content: "❌ 请求太大" } }] }, 413);
       let b = {}; try { b = JSON.parse(raw); } catch {}
       const apiTaskId = codeTaskId(b.task_id) || codeNewTaskId();
+      let apiTaskMode = b.writing_rotation === true || b.task_mode === "writing" ? "writing" : "chat";
       env = { ...env, __codeTaskId: apiTaskId };
       const apiRequestId = String(request.headers.get("x-request-id") || b.request_id || ("openai-" + apiTaskId)).slice(0, 160);
       let apiPrincipal = "anonymous", apiExecution = null, apiAuditReady = false;
@@ -15835,6 +15840,7 @@ async function handle(request, env, ctx) {
       let responseFlushed = false, streamDoneRequested = false;
       let progressChars = 0, nextProgressChars = 200;
       const emitTaskEvent = async (type, detail = {}) => {
+        if (type === "model_start" || type === "model_timeout" || type === "model_error" || type === "model_retry") console.info("[chat_model_event]", JSON.stringify({ task_id: apiTaskId, task_mode: apiTaskMode, event: type, provider: String(detail.provider || ""), model: String(detail.model || ""), error_code: String(detail.error_code || ""), status: Number(detail.status || 0) }));
         if (!wantStream) return;
         const payload = { type, task_id: apiTaskId, server_time: new Date().toISOString(), ...detail };
         await rawWrite("event: " + type + "\ndata: " + JSON.stringify(payload) + "\n\n");
@@ -15932,6 +15938,8 @@ async function handle(request, env, ctx) {
           const rawMsg = String(b.message || "").trim() || lastText;
           const codeForced = b.code_mode === true || b.code_mode === "true" || b.code_mode === 1;
           const codeIn = ["OpenRouter", "Groq"].includes(normProvider(b.provider)) && String(b.model || "").trim() === CODE_MODEL_ID, codeKind = codeShortcutKind(rawMsg) || codeShortcutKind(lastText);
+          apiTaskMode = codeForced || codeIn || codeKind ? "code" : (b.writing_rotation === true || b.task_mode === "writing" ? "writing" : "chat");
+          console.info("[chat_route]", JSON.stringify({ task_id: apiTaskId, task_mode: apiTaskMode, execution_mode: String(b.execution_mode || "direct"), code_mode: !!(codeForced || codeIn || codeKind), writing_rotation: b.writing_rotation === true, provider: String(b.provider || ""), requested_model: String(b.model || "") }));
           if (codeForced || codeIn || codeKind) {
             let handled = false;
             try {
