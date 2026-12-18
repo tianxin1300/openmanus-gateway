@@ -59,7 +59,7 @@ test("DISPATCH-CLOSURE-03: status lookup is task_id-first and returns Relay, Tar
   assert.match(route, /target_run_id: runner\.target_run_id/);
   assert.match(route, /conclusion: runner\.conclusion/);
   assert.match(route, /saved\.tool === "update_file"/);
-  assert.match(route, /task_manifest/);
+  assert.match(route, /const manifest = task/);
   assert.doesNotMatch(route, /saved\.target_workflow !== "workbench-github-write\.yml"/);
 });
 
@@ -124,7 +124,9 @@ test("DISPATCH-CLOSURE-08: Gateway request_id and Relay target request_id remain
   const relayIdEnd = worker.indexOf('await codeRunnerCall(env, principal, requestId, "update"', relayIdStart);
   assert.ok(relayIdStart >= 0 && relayIdEnd > relayIdStart);
   const relayIdBlock = worker.slice(relayIdStart, relayIdEnd);
-  assert.match(relayIdBlock, /relay-/);
+  assert.match(relayIdBlock, /runInfo\.request_id/);
+  assert.match(relayIdBlock, /requestId/);
+  assert.doesNotMatch(relayIdBlock, /relay-/);
   assert.match(relayIdBlock, /target_request_id/);
   assert.match(worker, /record\.target_request_id \|\| record\.request_id/);
 });
