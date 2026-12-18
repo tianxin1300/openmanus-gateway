@@ -11,7 +11,7 @@ test('diagnostic report labels its single-file smoke test accurately', () => {
   assert.doesNotMatch(script, /sec\("npm test（node --test tests\/\*\.cjs）"\)/);
 });
 
-test('layered validation runs L1/L2 independently and permits prepared isolated Preview', () => {
+test('layered validation runs L1/L2 independently and uses the local browser matrix without Wrangler', () => {
   const root = path.join(__dirname, '..');
   const testProject = fs.readFileSync(path.join(root, '.github/workflows/test-project.yml'), 'utf8');
   const branchPreview = fs.readFileSync(path.join(root, '.github/workflows/deploy-branch-preview.yml'), 'utf8');
@@ -45,7 +45,7 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.ok(l4Job.includes("needs.fast-validation.outputs.l4_required == 'true'"));
   assert.doesNotMatch(l4Job, /GLOBAL_INSTALLATION_FREEZE/);
   assert.ok(l4Job.includes('uses: ./.github/actions/installation-cache'));
-  assert.ok(l4Job.includes('wrangler: true'));
+  assert.ok(l4Job.includes('wrangler: false'), 'local browser matrix must not require Wrangler');
   assert.ok(l4Job.includes('playwright: true'));
   assert.ok(l4Job.includes('container_runtime: true'));
   assert.ok(l4Job.includes('steps.output-canary.outcome == \'success\''));
@@ -56,9 +56,10 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.ok(testProject.includes("github.ref == format('refs/heads/{0}', inputs.ref)"));
   assert.ok(fastJob.includes('Force L4 for explicitly authorized P0 dispatch'));
   assert.ok(fastJob.includes('steps.plan.outputs.l4_required'));
-  assert.ok(l4Job.includes('Deploy isolated Cloudflare Pages PR preview'));
-  assert.ok(l4Job.includes('../node_modules/.bin/wrangler pages deploy'));
-  assert.ok(l4Job.includes('Verify Pages Preview in Chromium before device E2E'));
+  assert.ok(l4Job.includes('Start local Gateway and frontend server'));
+  assert.ok(l4Job.includes('PLAYWRIGHT_BASE_URL=http://127.0.0.1:3000'));
+  assert.ok(l4Job.includes('Verify local application in Chromium before device E2E'));
+  assert.doesNotMatch(l4Job, /wrangler pages deploy|Deploy isolated Cloudflare Pages PR preview|pages-preview-deploy\.log/);
   assert.ok(l4Job.includes('Playwright UI E2E · WebKit · iPad 9th generation'));
   assert.doesNotMatch(testProject, /^  push:/m);
   assert.doesNotMatch(testProject, /npm run build/);

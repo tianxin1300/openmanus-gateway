@@ -87,7 +87,22 @@ async function serveStatic(pathname, response, staticRoot) {
   if (target !== root && !target.startsWith(root + path.sep)) return false;
   try {
     const body = await readFile(target);
-    response.writeHead(200, { 'content-type': MIME.get(path.extname(target)) || 'application/octet-stream', 'cache-control': 'no-store, no-cache, must-revalidate', 'pragma': 'no-cache', 'expires': '0', 'x-content-type-options': 'nosniff' });
+    const extension = path.extname(target).toLowerCase();
+    const headers = {
+      'content-type': MIME.get(extension) || 'application/octet-stream',
+      'x-content-type-options': 'nosniff',
+    };
+    // Mirror frontend/_headers so the local L4 server exercises production cache policy.
+    if (extension === '.css' || extension === '.js') {
+      headers['cache-control'] = 'public, max-age=31536000, immutable';
+    } else if (extension === '.html') {
+      headers['cache-control'] = 'no-cache, max-age=0, must-revalidate';
+    } else {
+      headers['cache-control'] = 'no-store, no-cache, must-revalidate';
+      headers.pragma = 'no-cache';
+      headers.expires = '0';
+    }
+    response.writeHead(200, headers);
     response.end(body);
     return true;
   } catch { return false; }

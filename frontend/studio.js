@@ -142,7 +142,7 @@
     var inp = document.getElementById("inp");
     if (inp) { if (hint0 === null) hint0 = inp.getAttribute("placeholder") || ""; inp.setAttribute("placeholder", state.on ? "代码模式：说想改什么…" : hint0); }
   }
-  var ghAppPanel = null, ghAppStatus = null, ghAppRepos = [], ghAppSelected = [], ghAppConnected = false, ghAppConnectButton = null, ghAppSavedNotice = null, ghAppSavedNoticeTimer = 0, ghAppStatusPromise = null;
+  var ghAppPanel = null, ghAppStatus = null, ghAppRepos = [], ghAppSelected = [], ghAppConnected = false, ghAppConnectButton = null, ghAppSavedNotice = null, ghAppSavedNoticeTimer = 0, ghAppStatusPromise = null, ghAppStatusValue = null, ghAppStatusAt = 0, ghAppUnauthorizedUntil = 0, ghAppRetryAt = 0, ghAppBackoffMs = 5000;
   function ghAppUpdateButtonLabel() {
     if (!ghAppConnectButton) return;
     var selectedCount = ghAppSelected.length;
@@ -171,16 +171,28 @@
   }
   function ghAppRefresh(quiet, updatePanel) {
     var updateUi = updatePanel !== false;
+    var now = Date.now();
+    if (ghAppStatusPromise) return ghAppStatusPromise;
+    if (quiet && (document.hidden || now < ghAppUnauthorizedUntil || now < ghAppRetryAt)) return Promise.resolve(ghAppStatusValue);
+    if (quiet && ghAppStatusValue && now - ghAppStatusAt < 60000) return Promise.resolve(ghAppStatusValue);
     if (updateUi && ghAppPanel) ghAppPanel.hidden = false;
     if (updateUi && ghAppConnectButton) ghAppConnectButton.setAttribute("aria-expanded", "true");
     if (updateUi) ghAppMessage("服务端状态：正在查询 GitHub App Installation…");
     var request = api("/api/github/app/status", { cache: "no-store", rawUnauthorized: true }).then(function (r) {
-      return r.json().catch(function () { return { ok: false, msg: "GitHub 状态响应无法解析（HTTP " + r.status + "）" }; });
+      if (r.status === 401) {
+        ghAppStatusValue = null;
+        ghAppUnauthorizedUntil = Date.now() + 300000;
+        throw Object.assign(new Error("GitHub 授权状态返回 HTTP 401；自动重试已暂停 5 分钟。"), { status: 401 });
+      }
+      if (!r.ok) throw Object.assign(new Error("GitHub 授权状态返回 HTTP " + r.status), { status: r.status });
+      return r.json().catch(function () { throw new Error("GitHub 状态响应无法解析（HTTP " + r.status + "）"); });
     }).then(function (j) {
       if (!j || !j.ok) throw new Error(j && j.msg || "GitHub 授权状态读取失败");
       ghAppConnected = !!j.connected;
       ghAppRepos = Array.isArray(j.repositories) ? j.repositories : [];
       ghAppSelected = Array.isArray(j.selected_repository_ids) ? j.selected_repository_ids.map(String) : [];
+      ghAppStatusValue = j; ghAppStatusAt = Date.now();
+      ghAppUnauthorizedUntil = 0; ghAppRetryAt = 0; ghAppBackoffMs = 5000;
       if (updateUi && ghAppConnectButton) {
         ghAppUpdateButtonLabel();
         ghAppConnectButton.setAttribute("aria-expanded", "true");
@@ -199,12 +211,18 @@
       }
       return j;
     }).catch(function (e) {
+      if (!e || e.status !== 401) {
+        ghAppRetryAt = Date.now() + ghAppBackoffMs;
+        ghAppBackoffMs = Math.min(300000, ghAppBackoffMs * 2);
+      }
       if (updateUi) {
         if (ghAppPanel) ghAppPanel.hidden = false;
         ghAppMessage("服务端状态：查询失败 · " + (e && e.message || e));
         if (!quiet) toast("GitHub Installation 状态查询失败");
       }
       return null;
+    }).finally(function () {
+      if (ghAppStatusPromise === request) ghAppStatusPromise = null;
     });
     ghAppStatusPromise = request;
     return request;
@@ -455,7 +473,7 @@
       var url = typeof input === "string" ? input : (input && input.url) || "";
       if (state.on && /\/v1\/chat\/completions(?:[?#]|$)/.test(url) && init && typeof init.body === "string") {
         var b = JSON.parse(init.body);
-        b.code_mode = true; b.code_project = state.project;
+        b.code_mode = true; b.code_project = state.project; b.task_mode = "code";
         if (panelState === "pending") hide();   // v108：新消息一发出，上一个没处理的预览就收掉（后端同时把它从 KV 里丢掉）
         var p = realFetch(input, Object.assign({}, init, { body: JSON.stringify(b) }));
         var after = function () { setTimeout(check, 300); };

@@ -37,7 +37,10 @@
 
 | 入口 | 当前共享上下文 | 当前策略/审计 | 缺口 |
 |---|---|---|---|
-| Web `/api/chat` | 通过 `runWorkChat`、用户会话、历史上下文 | Feishu/工具策略复用较多 | 尚未把全部 chat request 固化为统一 task envelope |
+| Web 主聊天 Direct/Plan | `frontend/index.html` → `/v1/chat/completions`，共享 ContextBuilder | 认证、会话和模型路由；Plan 为提示层模式 | 仍需补齐统一 task envelope、budget/checkpoint/trace |
+| Web 主聊天 Agent | `frontend/index.html` → `/api/chat` → `runWorkChat` → `FS_TOOLS` | 会话级 Agent 开关；命令/JSON 可自动进入；服务端工具策略继续生效 | 仍需补齐统一 task envelope 与跨入口关联 |
+| Web Studio Code Mode | `frontend/studio.js` → `/v1/chat/completions`，强制 `code_mode=true`、`task_mode=code` 和当前 `code_project` | 本地持久化开关；进入现有 `codeChatEntry/codeLLM`，不是长文写作模式 | 需确保 UI、请求元数据和 Worker 路由日志保持一致 |
+| Agent Operations Control Tower | `frontend/control-tower/api.js` → `/api/chat` → `runWorkChat` | 独立 CT 任务入口 | 与主聊天 Agent 开关分开核验，不混作同一入口 |
 | Feishu `runWorkChat` | 与 Web 共用 `runWorkChat`、Feishu principal 和 session | Feishu scope、resource claims、事件已有 | 与 Workbench task_id 的跨入口关联仍不完整 |
 | Workbench Code Mode | task_id、Manifest、checkpoint、DO lock、policy、events、runs | 本轮已补齐 save/verify/preview/merge/discard 关键阶段 | 最终统一查询接口仍待补齐 |
 | OpenAI-compatible API | 通过聊天/Agent 兼容层进入 Worker | 入口级 auth 存在 | task envelope、budget、checkpoint 需继续核对 |

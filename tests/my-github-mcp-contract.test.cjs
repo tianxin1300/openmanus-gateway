@@ -152,6 +152,7 @@ test('my-github-mcp dispatch correlates the target workflow Run separately from 
   const targetRequestId = 'mcp-target-run-0001';
   const targetContext = { ...context, operation: 'dispatch_workflow', request_id: targetRequestId, branch: 'main' };
   let targetDispatchInputs = null;
+  let relayDispatchInputs = null;
   let dispatched = false;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
@@ -160,6 +161,7 @@ test('my-github-mcp dispatch correlates the target workflow Run separately from 
     if (workflowResponse) return workflowResponse;
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') {
       const body = JSON.parse(String(init.body || '{}'));
+      relayDispatchInputs = body.inputs;
       targetDispatchInputs = JSON.parse(body.inputs.target_inputs);
       dispatched = true;
       return new Response(null, { status: 204 });
@@ -191,11 +193,42 @@ test('my-github-mcp dispatch correlates the target workflow Run separately from 
     const payload = await response.json();
     const resultText = payload.result.content[0].text;
     const result = JSON.parse(resultText);
-    assert.equal(targetDispatchInputs.request_id, targetRequestId, 'target workflow receives the server-generated correlation id');
+    assert.equal(relayDispatchInputs.request_id, targetContext.request_id, 'Relay workflow_dispatch uses the signed server request_id');
+    assert.equal(targetDispatchInputs.request_id, relayDispatchInputs.request_id, 'target workflow receives the exact same request_id as Relay');
     assert.equal(result.relay_run_id, 200);
     assert.equal(result.target_run_id, 201);
     assert.equal(result.status, 'in_progress');
     assert.equal(result.evidence_valid, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('my-github-mcp rejects a caller target request_id that differs from the signed server request_id', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const targetContext = { ...context, operation: 'dispatch_workflow', request_id: 'mcp-canonical-request-0001', branch: 'main' };
+  let relayDispatches = 0;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const workflowResponse = await workflowContentResponse(url);
+    if (workflowResponse) return workflowResponse;
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches')) relayDispatches++;
+    return new Response(JSON.stringify({ message: 'unexpected request: ' + url.pathname }), { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'dispatch_workflow',
+      arguments: {
+        target_workflow: 'verify-project.yml',
+        target_ref: 'main',
+        target_inputs: { ref: 'main', request_id: 'mcp-caller-supplied-different-0001' }
+      }
+    }, signedHeaders(targetContext)), { MCP_DISPATCH_TOKEN: secret }, {});
+    const payload = await response.json();
+    assert.equal(payload.error.code, -32000);
+    assert.equal(payload.error.message, 'request_id_mismatch');
+    assert.equal(relayDispatches, 0, 'mismatched IDs must be rejected before Relay dispatch');
   } finally {
     globalThis.fetch = originalFetch;
   }

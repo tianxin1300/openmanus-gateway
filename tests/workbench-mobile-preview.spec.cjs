@@ -1,7 +1,7 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
 
-// L2 only: the browser opens the real Pages branch preview. No Worker API is mocked.
+// L4 browser matrix uses the real local Gateway + frontend server. No Pages Preview is deployed.
 // Viewport profiles are emulation, not proof of physical-device keyboard/touch behavior.
 async function mobileCase(id, input, operation, expected, failureRule, run) {
   console.log("CASE " + id + " | input=" + JSON.stringify(input) + " | operation=" + operation + " | expected=" + expected + " | fail-if=" + failureRule);
@@ -12,15 +12,12 @@ async function mobileCase(id, input, operation, expected, failureRule, run) {
 // This does not mock Worker APIs or claim to test authentication.
 async function gotoReadyPreview(page) {
   const baseUrl = process.env.PLAYWRIGHT_BASE_URL;
-  if (!baseUrl) throw new Error('PLAYWRIGHT_BASE_URL is required for mobile preview checks.');
-  const { waitForPagesPreview } = await import('../scripts/pages-preview-readiness.mjs');
-  const ready = await waitForPagesPreview(page, baseUrl, {
-    attempts: 60,
-    intervalMs: 2000,
-    requiredConsecutiveSuccesses: 2,
-    navigationTimeoutMs: 10000
-  });
-  expect(ready.ready, 'Pages Preview must serve the real app before mobile assertions (' + ready.attempts + ' attempts).').toBe(true);
+  if (!baseUrl) throw new Error('PLAYWRIGHT_BASE_URL is required for local browser checks.');
+  const host = new URL(baseUrl).hostname;
+  if (host !== '127.0.0.1' && host !== 'localhost') throw new Error('L4 browser checks must target the CI-local server, not a remote Preview.');
+  const response = await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+  expect(response && response.status(), 'local Gateway server must return HTTP 200').toBe(200);
+  await expect(page.locator('#wb-open')).toBeAttached();
 }
 
 async function openMobileWorkbench(page) {
@@ -277,8 +274,16 @@ test('WB3-P0-810x1080: production login shell and current static assets render i
   expect(rootHeaders['cache-control'] || '').toContain('no-cache');
   expect(rootHeaders['cache-control'] || '').toContain('must-revalidate');
 
-  const assetResponses = [...responses.values()].filter(response => /\.(?:css|js)$/i.test(new URL(response.url()).pathname));
-  expect(assetResponses.length).toBeGreaterThanOrEqual(9);
+  const deployConfigResponse = [...responses.values()].filter(response => new URL(response.url()).pathname === '/deploy-config.js').at(-1);
+  expect(deployConfigResponse, 'local dynamic deploy config response must be observable').toBeTruthy();
+  expect(deployConfigResponse.status()).toBe(200);
+  expect((await deployConfigResponse.allHeaders())['cache-control'] || '').toContain('no-store');
+
+  const assetResponses = [...responses.values()].filter(response => {
+    const pathname = new URL(response.url()).pathname;
+    return pathname !== '/deploy-config.js' && /\.(?:css|js)$/i.test(pathname);
+  });
+  expect(assetResponses.length).toBeGreaterThanOrEqual(8);
   for (const response of assetResponses) {
     expect(response.status(), response.url()).toBe(200);
     const url = new URL(response.url());

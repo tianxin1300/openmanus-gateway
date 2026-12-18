@@ -819,7 +819,7 @@ jobs:
             }
 
   l4-device-matrix:
-    name: L4 browser, device and isolated preview matrix
+    name: L4 browser, device and local server matrix
     needs: fast-validation
     if: ${{ always() && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'code/e2e-workbench-')) && needs.fast-validation.outputs.l4_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes')) }}
     runs-on: ubuntu-24.04
@@ -831,10 +831,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Restore prepared tooling only for browser/preview PR validation
+      - name: Restore prepared Playwright cache for local browser validation
         uses: ./.github/actions/installation-cache
         with:
-          wrangler: true
+          wrangler: false
           playwright: true
           container_runtime: true
 
@@ -847,82 +847,45 @@ jobs:
           echo "::add-mask::$SECRET_CANARY"
           printf 'SECRET_CANARY=%s\n' "$SECRET_CANARY" >> "$GITHUB_ENV"
 
-      - name: Deploy isolated Cloudflare Pages PR preview
-        if: ${{ (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes'))) && needs.fast-validation.outputs.l4_required == 'true' }}
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        working-directory: frontend
+      - name: Start local Gateway and frontend server
         shell: bash
         run: |
           set -euo pipefail
-          PREVIEW_BRANCH="pr32-e2e-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          test "$PREVIEW_BRANCH" != "main"
-          echo "PREVIEW_BRANCH=$PREVIEW_BRANCH" >> "$GITHUB_ENV"
-          set +e
-          ../node_modules/.bin/wrangler pages deploy . --project-name zhineng --branch "$PREVIEW_BRANCH" --commit-dirty=true > /tmp/pages-preview-deploy.log 2>&1
-          DEPLOY_STATUS=$?
-          set -e
-          if ! node ../scripts/secret-canary-scan.mjs --paths /tmp/pages-preview-deploy.log; then
-            echo "::error::Pages Preview deploy output failed secret-canary inspection; captured output was withheld."
-            exit 1
-          fi
-          cat /tmp/pages-preview-deploy.log
-          if [ "$DEPLOY_STATUS" -ne 0 ]; then exit "$DEPLOY_STATUS"; fi
-          # Wrangler prints both a unique deployment URL ("Take a peek over at")
-          # and a branch alias URL. Use the immutable deployment URL for E2E:
-          # the branch alias can transiently return Cloudflare's Deployment Not Found
-          # page even immediately after the deploy command reports success.
-          DEPLOYMENT_URL="$(sed -nE 's/.*Take a peek over at (https:\/\/[^[:space:]]+\.pages\.dev).*/\1/p' /tmp/pages-preview-deploy.log | tail -n 1)"
-          BRANCH_ALIAS_URL="$(sed -nE 's/.*Deployment alias URL: (https:\/\/[^[:space:]]+\.pages\.dev).*/\1/p' /tmp/pages-preview-deploy.log | tail -n 1)"
-          if [ -z "$DEPLOYMENT_URL" ]; then
-            echo "Wrangler did not report a unique deployment URL." >&2
-            exit 1
-          fi
-          PREVIEW_URL="$DEPLOYMENT_URL"
-          echo "PLAYWRIGHT_BASE_URL=$PREVIEW_URL" >> "$GITHUB_ENV"
-          echo "Preview branch: $PREVIEW_BRANCH"
-          echo "Preview deployment URL: $PREVIEW_URL"
-          echo "Preview branch alias (diagnostic only): ${BRANCH_ALIAS_URL:-not-reported}"
-          for attempt in $(seq 1 60); do
-            if curl --fail --silent --show-error --max-time 10 "$PREVIEW_URL" -o /tmp/pages-preview-index.html \
-              && grep -q 'id="wb-open"' /tmp/pages-preview-index.html \
-              && grep -Eq '<script src="/?studio\.js[?" ]' /tmp/pages-preview-index.html; then
-              echo "Preview application content is ready: HTTP 200, workbench entry and studio.js are present."
-              exit 0
+          PORT=3000 HOST=127.0.0.1 node server.js > /tmp/local-gateway-server.log 2>&1 &
+          SERVER_PID=$!
+          echo "$SERVER_PID" > /tmp/local-gateway-server.pid
+          READY=false
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --show-error --max-time 3 http://127.0.0.1:3000/healthz >/tmp/local-gateway-health.json \
+              && curl --fail --silent --show-error --max-time 5 http://127.0.0.1:3000/ >/tmp/local-gateway-index.html \
+              && grep -q 'id="wb-open"' /tmp/local-gateway-index.html \
+              && grep -q 'studio.js' /tmp/local-gateway-index.html; then
+              READY=true
+              break
             fi
-            echo "Preview is reachable but application content is not ready yet (attempt $attempt/60)."
-            sleep 10
+            sleep 1
           done
-          echo "Preview did not serve the expected application content: $PREVIEW_URL" >&2
-          exit 1
+          if [ "$READY" != "true" ]; then
+            cat /tmp/local-gateway-server.log
+            echo "Local Gateway/frontend server did not become ready." >&2
+            exit 1
+          fi
+          echo "PLAYWRIGHT_BASE_URL=http://127.0.0.1:3000" >> "$GITHUB_ENV"
+          echo "Local app ready at http://127.0.0.1:3000 (no Cloudflare Pages deployment)."
 
-      - name: Verify Pages Preview in Chromium before device E2E
-        if: ${{ (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes'))) && needs.fast-validation.outputs.l4_required == 'true' }}
+      - name: Verify local application in Chromium before device E2E
         run: |
           node --input-type=module <<'NODE'
           import { chromium } from "@playwright/test";
-          import { waitForPagesPreview } from "./scripts/pages-preview-readiness.mjs";
-
           const url = process.env.PLAYWRIGHT_BASE_URL;
-          if (!url) throw new Error("PLAYWRIGHT_BASE_URL is missing.");
-
+          if (url !== "http://127.0.0.1:3000") throw new Error("L4 must use the CI-local server URL.");
           const browser = await chromium.launch({ headless: true });
           try {
             const page = await browser.newPage();
-            const result = await waitForPagesPreview(page, url, {
-              attempts: 12,
-              intervalMs: 5000,
-              requiredConsecutiveSuccesses: 2,
-              navigationTimeoutMs: 10000,
-              onAttempt: ({ attempt, status, placeholderCount, entryCount, studioCount, studioLoaded, ready }) => {
-                console.log(`Browser preview probe ${attempt}/12: HTTP ${status ?? "network-error"}, placeholder=${placeholderCount}, wb-open=${entryCount}, studio.js=${studioCount}, studioLoaded=${studioLoaded}, ready=${ready}`);
-              }
-            });
-            if (!result.ready) {
-              throw new Error(`Pages Preview did not produce two consecutive browser-ready responses: ${url}`);
-            }
-            console.log(`Pages Preview stable in Chromium after ${result.attempts} probes.`);
+            const response = await page.goto(url, { waitUntil: "domcontentloaded" });
+            if (!response || response.status() !== 200) throw new Error("Local app did not return HTTP 200.");
+            await page.locator("#wb-open").waitFor({ state: "attached", timeout: 10000 });
+            console.log("Local Gateway/frontend is ready in Chromium; remote Pages Preview is not used.");
           } finally {
             await browser.close();
           }
@@ -964,14 +927,14 @@ jobs:
           WORKBENCH_GITHUB_TOKEN: ${{ github.token }}
         run: ./node_modules/.bin/playwright test --project=webkit-ipad9 --output=test-results/webkit-ipad9
 
-      - name: Scan summaries, Playwright outputs and preview logs before artifact publication
+      - name: Scan summaries, Playwright outputs and local Gateway logs before artifact publication
         id: scan-artifacts
         # Push runs do not create PR preview or Playwright output paths.
         if: ${{ always() && steps.output-canary.outcome == 'success' && (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes'))) && needs.fast-validation.outputs.l4_required == 'true' }}
         shell: bash
         run: |
           set -euo pipefail
-          CANDIDATE_PATHS=(test-results playwright-report /tmp/pages-preview-deploy.log)
+          CANDIDATE_PATHS=(test-results playwright-report /tmp/local-gateway-server.log)
           SCAN_PATHS=()
           for candidate in "${CANDIDATE_PATHS[@]}"; do
             if [ -e "$candidate" ]; then
@@ -1012,7 +975,7 @@ jobs:
           path: |
             test-results/
             playwright-report/
-            /tmp/pages-preview-deploy.log
+            /tmp/local-gateway-server.log
           if-no-files-found: warn
           retention-days: 7
 
@@ -1020,8 +983,17 @@ jobs:
         if: failure()
         shell: bash
         run: |
-          if [ -f /tmp/pages-preview-deploy.log ] && grep -Eiq 'HTTP[^0-9]*5[0-9][0-9]|(^|[^0-9])429([^0-9]|$)|ECONNRESET|ETIMEDOUT|ENOTFOUND|ECONNREFUSED|EAI_AGAIN' /tmp/pages-preview-deploy.log; then
-            echo "EXTERNAL_SERVICE_UNAVAILABLE: Preview deployment returned a transient service/network failure." >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          if [ -f /tmp/local-gateway-server.log ] && grep -Eiq 'HTTP[^0-9]*5[0-9][0-9]|(^|[^0-9])429([^0-9]|$)|ECONNRESET|ETIMEDOUT|ENOTFOUND|ECONNREFUSED|EAI_AGAIN' /tmp/local-gateway-server.log; then
+            echo "LOCAL_GATEWAY_UNAVAILABLE: local Gateway returned a transient service/network failure." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "L4_FAILURE_REQUIRES_LOG_TRIAGE: browser, UI assertion, Preview or runner failure; do not classify as PASS or assume a code defect without the failed-step log." >> "$GITHUB_STEP_SUMMARY"
+            echo "L4_FAILURE_REQUIRES_LOG_TRIAGE: local browser, UI assertion or runner failure; do not classify as PASS or assume a code defect without the failed-step log." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Stop local Gateway server
+        if: always()
+        shell: bash
+        run: |
+          if [ -f /tmp/local-gateway-server.pid ]; then
+            kill "$(cat /tmp/local-gateway-server.pid)" 2>/dev/null || true
           fi

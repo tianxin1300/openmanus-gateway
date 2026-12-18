@@ -441,19 +441,20 @@ async function codeLLM(env, msgs, budgetMs) {
   for (const t of targets) {
     for (const key of t.keys) {
       const left = budget - (Date.now() - t0); if (left < 8000) return { text: "", tried };
+      console.info("[chat_model_start]", JSON.stringify({ task_id: String(env && env.__codeTaskId || ""), task_mode: "code", provider: t.name, model: t.model }));
       try {
         if (t.name === "Gemini") {
           const result = await tryGemini(msgs, key, t.model, { details: true, modelOnly: true, maxTokens: 16000 });
-          if (!result || !result.text) { tried.push(t.name + "·" + t.model + " 空回复/请求失败"); continue; }
+          if (!result || !result.text) { console.info("[chat_model_event]", JSON.stringify({ task_id: String(env && env.__codeTaskId || ""), task_mode: "code", event: "model_error", provider: t.name, model: t.model, error_code: "empty_or_failed_response", status: 0 })); tried.push(t.name + "·" + t.model + " 空回复/请求失败"); continue; }
           return { text: result.text, from: t.name + " · " + t.model, truncated: result.finish_reason === "length", tried };
         }
         const r = await modelProviderFetch(t.url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key }, body: JSON.stringify({ model: t.model, messages: msgs, temperature: 0.2, max_tokens: 16000 }), signal: T(Math.min(60000, left)) }, t.name);
-        if (!r.ok) { tried.push(t.name + "·" + t.model + " HTTP " + r.status); if (r.status === 404) break; continue; }
+        if (!r.ok) { console.info("[chat_model_event]", JSON.stringify({ task_id: String(env && env.__codeTaskId || ""), task_mode: "code", event: "model_error", provider: t.name, model: t.model, error_code: String(r.status), status: r.status })); tried.push(t.name + "·" + t.model + " HTTP " + r.status); if (r.status === 404) break; continue; }
         const j = await r.json().catch(() => null), c = j && j.choices && j.choices[0];
         const text = c && c.message && typeof c.message.content === "string" ? c.message.content.trim() : "";
-        if (!text) { tried.push(t.name + "·" + t.model + " 空回复"); continue; }
+        if (!text) { console.info("[chat_model_event]", JSON.stringify({ task_id: String(env && env.__codeTaskId || ""), task_mode: "code", event: "model_error", provider: t.name, model: t.model, error_code: "empty_response", status: 200 })); tried.push(t.name + "·" + t.model + " 空回复"); continue; }
         return { text, from: t.name + " · " + t.model, truncated: c.finish_reason === "length", tried };
-      } catch (e) { tried.push(t.name + "·" + t.model + " " + (e && e.name === "TimeoutError" ? "超时" : String(e && e.message || e).slice(0, 60))); }
+      } catch (e) { console.info("[chat_model_event]", JSON.stringify({ task_id: String(env && env.__codeTaskId || ""), task_mode: "code", event: e && e.name === "TimeoutError" ? "model_timeout" : "model_error", provider: t.name, model: t.model, error_code: String(e && e.name || "network_error"), status: 0 })); tried.push(t.name + "·" + t.model + " " + (e && e.name === "TimeoutError" ? "超时" : String(e && e.message || e).slice(0, 60))); }
     }
   }
   return { text: "", tried };
@@ -5947,31 +5948,53 @@ async function tryGemini(messages, key, preferred, options = {}) {
     : [...(preferred ? [{ ver, model: preferred }] : []), ...configured, ...(model ? [{ ver, model }] : [])];
   const tries = candidates;
   const seen = new Set();
-  const contents = toGemini(messages);
   let lastStatus = 0, lastError = "", lastDuration = 0;
+  const baseMaxTokens = Number(options.maxTokens) > 0 ? Number(options.maxTokens) : 32768;
+  const timeoutMs = Math.max(1000, Math.min(60000, Number(options.timeoutMs) || 20000));
   for (const t of tries.filter((x) => { const k = x.ver + x.model; return seen.has(k) ? false : (seen.add(k), true); })) {
-    const attemptStartedAt = Date.now();
-    try {
-      const res = await modelProviderFetch(`https://generativelanguage.googleapis.com/${t.ver}/models/${t.model}:generateContent`, {
-        method: "POST", headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, signal: T(60000),
-        body: JSON.stringify({ contents, generationConfig: { maxOutputTokens: Number(options.maxTokens) > 0 ? Number(options.maxTokens) : 32768 } })
-      }, "Gemini");
-      if (!res.ok) {
-        lastStatus = res.status;
-        lastError = String(await res.text().catch(() => "HTTP " + res.status)).slice(0, 180);
+    let contents = toGemini(messages), maxOutputTokens = baseMaxTokens;
+    let compactRetried = false, timeoutRetries = 0;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (options.abortAt && Date.now() >= options.abortAt) break;
+      const attemptStartedAt = Date.now();
+      try {
+        const remaining = options.abortAt ? Math.max(1000, Math.min(timeoutMs, options.abortAt - Date.now())) : timeoutMs;
+        const res = await modelProviderFetch(`https://generativelanguage.googleapis.com/${t.ver}/models/${t.model}:generateContent`, {
+          method: "POST", headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, signal: T(remaining),
+          body: JSON.stringify({ contents, generationConfig: { maxOutputTokens } })
+        }, "Gemini");
+        if (!res.ok) {
+          lastStatus = res.status;
+          lastError = String(await res.text().catch(() => "HTTP " + res.status)).slice(0, 180);
+          lastDuration = Date.now() - attemptStartedAt;
+          if (!compactRetried && (lastStatus === 413 || (lastStatus === 400 && TOKEN_ERR.test(lastError)))) {
+            const compacted = toGemini(compactModelMessages(messages));
+            const nextMax = Math.min(maxOutputTokens, 2048);
+            if (JSON.stringify(compacted) !== JSON.stringify(contents) || nextMax !== maxOutputTokens) {
+              contents = compacted; maxOutputTokens = nextMax; compactRetried = true; continue;
+            }
+          }
+          if ((lastStatus === 408 || lastStatus === 504 || /timeout|timed out/i.test(lastError)) && timeoutRetries < 1 && (!options.abortAt || options.abortAt - Date.now() > 1000)) {
+            timeoutRetries++; continue;
+          }
+          break;
+        }
+        const candidate = (await res.json()).candidates?.[0] || {}, parts = candidate.content?.parts || [];
+        const out = parts.filter((p) => p.text && !p.thought).map((p) => p.text).join("").trim();
+        if (out) return options.details ? { text: out, finish_reason: candidate.finishReason === "MAX_TOKENS" ? "length" : String(candidate.finishReason || "").toLowerCase(), duration_ms: Date.now() - startedAt } : out;
+        lastStatus = 200;
+        lastError = "Gemini 返回空内容";
         lastDuration = Date.now() - attemptStartedAt;
-        continue;
+        break;
+      } catch (error) {
+        lastStatus = 0;
+        lastError = error && error.name === "TimeoutError" ? "Gemini 请求超时" : String(error && error.message || error).slice(0, 180);
+        lastDuration = Date.now() - attemptStartedAt;
+        if (/timeout|timed out|超时/i.test(lastError) && timeoutRetries < 1 && (!options.abortAt || options.abortAt - Date.now() > 1000)) {
+          timeoutRetries++; continue;
+        }
+        break;
       }
-      const candidate = (await res.json()).candidates?.[0] || {}, parts = candidate.content?.parts || [];
-      const out = parts.filter((p) => p.text && !p.thought).map((p) => p.text).join("").trim();
-      if (out) return options.details ? { text: out, finish_reason: candidate.finishReason === "MAX_TOKENS" ? "length" : String(candidate.finishReason || "").toLowerCase(), duration_ms: Date.now() - startedAt } : out;
-      lastStatus = 200;
-      lastError = "Gemini 返回空内容";
-      lastDuration = Date.now() - attemptStartedAt;
-    } catch (error) {
-      lastStatus = 0;
-      lastError = error && error.name === "TimeoutError" ? "Gemini 请求超时" : String(error && error.message || error).slice(0, 180);
-      lastDuration = Date.now() - attemptStartedAt;
     }
   }
   return options.details ? { text: "", status: lastStatus, error: lastError || "Gemini 模型请求失败", duration_ms: lastDuration || Date.now() - startedAt } : null;
@@ -6037,6 +6060,16 @@ const AUTO_SKIP = new Set([]);
 
 // v25/v29：400 且报错里提到 token/limit → 同一个模型把 max_tokens 逐级降（32768→16384→8192→2048）重试，而不是直接换模型。
 const TOKEN_ERR = /max_tokens|max_completion_tokens|tokens|limit/i;
+function compactModelMessages(messages) {
+  const rows = Array.isArray(messages) ? messages : [];
+  const system = rows.filter(item => item && item.role === "system");
+  const conversation = rows.filter(item => item && item.role !== "system" && ["user", "assistant"].includes(item.role));
+  const lastUserIndex = conversation.map(item => item.role).lastIndexOf("user");
+  const tail = lastUserIndex >= 0
+    ? [conversation.slice(0, lastUserIndex).reverse().find(item => item.role === "assistant"), conversation[lastUserIndex]].filter(Boolean)
+    : conversation.slice(-1);
+  return [...system, ...tail];
+}
 // ---- v33：自动续写。模型因为“长度上限”被截断（finish_reason=length）时，自动让它从断处接着写，最多 AUTO_CONT_MAX 轮，前端看到的是一整段连续输出 ----
 const AUTO_CONT_MAX = 4;
 const CONT_PROMPT = "（你上一条回复因为长度上限被截断了。请从被截断处的下一个字直接继续往下写：不要重复已写内容，不要重新开头，不要加任何说明。如果正在 artifact 文件块里，就直接继续文件内容，写完后照常用围栏结束。）";
@@ -6072,34 +6105,58 @@ const cbMark = (k) => { DOWN.set(k, Date.now() + DOWN_MS); if (DOWN.size > 200) 
 async function callOAI(src, key, model, messages, wantStream, emit, options = {}) {
   let body = src.body(model, src.trim ? trimMsgs(messages) : messages);
   if (Number.isFinite(options.maxTokens) && options.maxTokens > 0) body = { ...body, max_tokens: options.maxTokens };
-  for (let attempt = 0; attempt < 4; attempt++) {
-    if (attempt > 0 && options.onModelEvent) await options.onModelEvent("model_retry", { provider: options.provider || src.provider || "", model, attempt: attempt + 1, reason: "上游请求重试" });
+  let compactRetried = false, timeoutRetries = 0, retryReason = "";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (options.abortAt && Date.now() >= options.abortAt) return null;
+    if (attempt > 0 && options.onModelEvent) await options.onModelEvent("model_retry", { provider: options.provider || src.provider || "", model, attempt: attempt + 1, reason: retryReason || "上游请求重试" });
     const attemptStartedAt = Date.now();
     let status = 200, detail = "";
-    if (wantStream) {
-      const r = await streamWithContinue(src, key, body, emit, { noAutoContinue: options.noAutoContinue === true });
-      if (r.text.trim()) return { text: r.text, err: r.err, streamed: true, rounds: r.rounds, finish_reason: r.finish || "" };   // 保留最终 finish_reason，供长文跨模型续写判断
-      status = r.status || 0; detail = r.detail || r.err || "";
-    } else {
-      const res = await chatOpenAI(src.url, key, body, {}, src.nsMs || src.ms || 60000, src.provider || "");
-      if (res.ok) {
-        const payload = await res.json().catch(() => ({})), choice = payload.choices?.[0];
-        const t = String(choice?.message?.content || "").trim();
-        return t ? { text: t, err: "", streamed: false, finish_reason: choice?.finish_reason || "" } : null;
+    try {
+      if (wantStream) {
+        const remaining = options.abortAt ? Math.max(1000, options.abortAt - Date.now()) : 0;
+        const r = await streamWithContinue(src, key, body, emit, { noAutoContinue: options.noAutoContinue === true, abortAt: options.abortAt, timeoutMs: remaining || undefined });
+        if (r.text.trim()) return { text: r.text, err: r.err, streamed: true, rounds: r.rounds, finish_reason: r.finish || "" };
+        status = r.status || 0; detail = r.detail || r.err || "";
+      } else {
+        const requestTimeout = options.abortAt ? Math.max(1000, Math.min(src.nsMs || src.ms || 60000, options.abortAt - Date.now())) : (src.nsMs || src.ms || 60000);
+        const res = await chatOpenAI(src.url, key, body, {}, requestTimeout, src.provider || "");
+        if (res.ok) {
+          const payload = await res.json().catch(() => ({})), choice = payload.choices?.[0];
+          const t = String(choice?.message?.content || "").trim();
+          return t ? { text: t, err: "", streamed: false, finish_reason: choice?.finish_reason || "" } : null;
+        }
+        status = res.status; detail = String(await res.text().catch(() => "")).slice(0, 400);
       }
-      status = res.status; detail = String(await res.text().catch(() => "")).slice(0, 400);
+    } catch (error) {
+      status = 0;
+      detail = String(error && (error.name + ": " + error.message) || error || "上游请求失败").slice(0, 400);
     }
     const durationMs = Date.now() - attemptStartedAt;
-    const timedOut = !status || /timeout|timed out|超过 .*秒|aborted/i.test(detail);
-    const errorCode = status || (timedOut ? "timeout" : "unknown");
+    const timedOut = status === 408 || status === 504 || /timeout|timed out|超过 .*秒|aborted/i.test(detail) || (!status && /timeout|abort/i.test(detail));
+    const errorCode = status || (timedOut ? "timeout" : "network_error");
     if (options.failureMeta) Object.assign(options.failureMeta, { error_code: errorCode, duration_ms: durationMs });
     if (options.onModelEvent) await options.onModelEvent(timedOut ? "model_timeout" : "model_error", {
       provider: options.provider || src.provider || "", model, attempt: attempt + 1,
       error_code: errorCode, duration_ms: durationMs,
       error: String(detail || (timedOut ? "模型请求超时" : "模型请求失败")).replace(/Bearer\s+\S+/gi, "Bearer ***").slice(0, 180)
     });
-    const mt = body.max_tokens || body.max_completion_tokens || 0, next = mt > 16384 ? 16384 : mt > 8192 ? 8192 : mt > 2048 ? 2048 : 0;
-    if (status === 400 && next && TOKEN_ERR.test(detail)) { body = { ...body, max_tokens: next }; delete body.max_completion_tokens; continue; }
+    if (!compactRetried && (status === 413 || (status === 400 && TOKEN_ERR.test(detail)))) {
+      const compacted = compactModelMessages(body.messages || []);
+      const currentMax = Number(body.max_tokens || body.max_completion_tokens || 0);
+      const nextMax = currentMax > 2048 ? 2048 : (currentMax || 2048);
+      if (JSON.stringify(compacted) !== JSON.stringify(body.messages || []) || nextMax !== currentMax) {
+        body = { ...body, messages: compacted, max_tokens: nextMax };
+        delete body.max_completion_tokens;
+        compactRetried = true;
+        retryReason = "HTTP " + status + "：已缩小上下文/输出上限后重试一次";
+        continue;
+      }
+    }
+    if (timedOut && timeoutRetries < 1 && (!options.abortAt || options.abortAt - Date.now() > 1000)) {
+      timeoutRetries++;
+      retryReason = "上游超时，按策略重试一次";
+      continue;
+    }
     return null;
   }
   return null;
@@ -6540,7 +6597,7 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
           if (!opts.noBreaker && !forced && cbDown(ck)) { skippedCB = true; continue; }
           const failureMeta = {};
           try {
-            const r = await callOAI(src, key, model, withCode(build()), wantStream, emit2, { maxTokens: opts.maxTokens, noAutoContinue: opts.providerOnly === true || opts.canonicalRotation === true, onModelEvent: opts.onModelEvent, provider: name, failureMeta });
+            const r = await callOAI(src, key, model, withCode(build()), wantStream, emit2, { maxTokens: opts.maxTokens, noAutoContinue: opts.providerOnly === true || opts.canonicalRotation === true, onModelEvent: opts.onModelEvent, provider: name, failureMeta, abortAt: opts.abortAt });
             if (r) {
               lastFrom = name + ":" + model; lastFinish = r.finish_reason || ""; lastErr = r.err || ""; dbgStat(name, true);
               if (opts.canonicalRotation && r.finish_reason === "length") {
@@ -6577,7 +6634,8 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
         for (const geminiModel of geminiModels) {
           if (opts.abortAt && Date.now() > opts.abortAt) break;
           if (opts.onModelEvent) await opts.onModelEvent("model_start", { provider: "Gemini", model: geminiModel, attempt: attempts + 1 });
-          const r = await tryGemini(withCode(build()), key, geminiModel, { details: true, modelOnly: opts.canonicalRotation || opts.modelOnly, maxTokens: opts.maxTokens });
+          const geminiTimeoutMs = opts.abortAt ? Math.max(1000, Math.min(20000, opts.abortAt - Date.now())) : 20000;
+          const r = await tryGemini(withCode(build()), key, geminiModel, { details: true, modelOnly: opts.canonicalRotation || opts.modelOnly, maxTokens: opts.maxTokens, timeoutMs: geminiTimeoutMs, abortAt: opts.abortAt });
           dbgStat("Gemini", !!r, "没返回内容（过载 / 限流 / 超时）");
           if (r && r.text) {
             if (opts.canonicalRotation && r.finish_reason === "length") {
@@ -10056,8 +10114,10 @@ async function fsZhipu(env, msgs, ms) {      // 智谱直连（关掉“深度�
     for (const model of ["glm-5.4", "glm-4.7-flash"]) {
       for (const off of [true, false]) {
         const left = ms - (Date.now() - t0); if (left < 1500) return { text: "", why: "超过 " + Math.round(ms / 1000) + " 秒没回" };
-        let res; try { res = await chatOpenAI(url, key, { model, messages: msgs, temperature: 0.3, max_tokens: 4096, ...(off ? { thinking: { type: "disabled" } } : {}) }, {}, left); } catch (e) { why = e && e.name === "TimeoutError" ? "超过 " + Math.round(ms / 1000) + " 秒没回" : "请求失败：" + String(e && e.message || e).slice(0, 60); break; }
+        console.info("[chat_model_start]", JSON.stringify({ task_id: String(env && env.__codeTaskId || ""), task_mode: String(env && env.__chatTaskMode || "agent"), provider: "Zhipu", model }));
+        let res; try { res = await chatOpenAI(url, key, { model, messages: msgs, temperature: 0.3, max_tokens: 4096, ...(off ? { thinking: { type: "disabled" } } : {}) }, {}, left); } catch (e) { console.info("[chat_model_event]", JSON.stringify({ task_id: String(env && env.__codeTaskId || ""), task_mode: String(env && env.__chatTaskMode || "agent"), event: e && e.name === "TimeoutError" ? "model_timeout" : "model_error", provider: "Zhipu", model, error_code: String(e && e.name || "network_error"), status: 0 })); why = e && e.name === "TimeoutError" ? "超过 " + Math.round(ms / 1000) + " 秒没回" : "请求失败：" + String(e && e.message || e).slice(0, 60); break; }
         if (res.ok) { const j = await res.json().catch(() => ({})), t = String(j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || "").trim(); if (t) return { text: t, why: "" }; why = "没有返回内容"; break; }
+        console.info("[chat_model_event]", JSON.stringify({ task_id: String(env && env.__codeTaskId || ""), task_mode: String(env && env.__chatTaskMode || "agent"), event: "model_error", provider: "Zhipu", model, error_code: String(res.status), status: res.status }));
         const d = String(await res.text().catch(() => "")).slice(0, 100); why = "HTTP " + res.status + " " + d;
         if (res.status === 400 && off) continue;
         break;
@@ -10067,6 +10127,11 @@ async function fsZhipu(env, msgs, ms) {      // 智谱直连（关掉“深度�
   return { text: "", why };
 }
 async function fsLLM(env, sys, user, info, total) { return await fsLLMMsgs(env, [{ role: "system", content: sys }, { role: "user", content: user }], info, total || 15000); }
+const safeModelLogText = value => String(value || "")
+  .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [redacted]")
+  .replace(/\b(?:sk-or-v1|sk|gsk|nvapi)[_-][A-Za-z0-9_-]{12,}\b/gi, "[redacted]")
+  .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, "[redacted]")
+  .slice(0, 180);
 async function fsLLMMsgs(env, msgs, info, total, accept) {      // 多轮 messages；accept(text) 不通过算这家失败、换下一家（Agent 用它要求输出合法 JSON）。原 fsLLM：写文档正文 / 总结专用：不合并 WORK_SYSTEM_PROMPT、不带记忆、不走天气/热榜拦截；info 里带回“谁出的 / 各家为什么没成”
   info = info || {}; info.tried = []; info.from = "";
   total = total || 15000; const t0 = Date.now();
@@ -10082,8 +10147,16 @@ async function fsLLMMsgs(env, msgs, info, total, accept) {      // 多轮 messag
         let text = "", why = "";
         if (name === "Zhipu") { const z = await fsZhipu(env, msgs, Math.min(left, 12000)); text = z.text; why = z.why; dbgStat("Zhipu", !!text, why); }
         else {
-          const r = await Promise.race([tryAllFree(msgs, env, async () => {}, false, name, { raw: true, skip: SRC_ORDER.filter((x) => x !== name), abortAt: t0 + total }), new Promise((res) => setTimeout(() => res("__timeout__"), left))]);
-          if (r === "__timeout__") why = "超过 " + Math.round(left / 1000) + " 秒没回"; else { text = String(r && r.text || "").trim(); if (!text) why = "没有返回内容"; }
+          const failures = [];
+          const onModelEvent = async (type, event = {}) => {
+            if (type === "model_start") console.info("[chat_model_start]", JSON.stringify({ task_id: String(info.task_id || ""), request_id: String(info.request_id || ""), task_mode: String(info.task_mode || "agent"), command_mode: info.command_mode === true, provider: String(event.provider || name), model: String(event.model || "") }));
+            if (type === "model_error" || type === "model_timeout") console.info("[chat_model_event]", JSON.stringify({ task_id: String(info.task_id || ""), request_id: String(info.request_id || ""), task_mode: String(info.task_mode || "agent"), command_mode: info.command_mode === true, event: type, provider: String(event.provider || name), model: String(event.model || ""), error_code: String(event.error_code || "unknown"), status: Number(event.status || 0), error: safeModelLogText(event.error || "") }));
+            if (type !== "model_error" && type !== "model_timeout") return;
+            failures.push(String(event.provider || name) + " " + String(event.model || "") + " " + String(event.error_code || "unknown") + (event.error ? " " + safeModelLogText(event.error).slice(0, 100) : ""));
+          };
+          const r = await Promise.race([tryAllFree(msgs, env, async () => {}, false, name, { raw: true, skip: SRC_ORDER.filter((x) => x !== name), abortAt: t0 + total, onModelEvent }), new Promise((res) => setTimeout(() => res("__timeout__"), left))]);
+          if (r === "__timeout__") why = "超过 " + Math.round(left / 1000) + " 秒没回";
+          else { text = String(r && r.text || "").trim(); if (!text) why = failures.length ? failures.slice(-2).join("；") : "没有返回内容"; }
         }
         if (text && fsBadAns(text)) { text = ""; why = "返回的是错误提示"; }
         if (text && accept && !accept(text)) { text = ""; why = "输出不是合法 JSON"; }
@@ -11768,22 +11841,24 @@ async function runWorkChat(o) {
   const env = o.env, cx = o.cx, text = String(o.text == null ? (cx.userText || "") : o.text).trim();
   cx.userText = text;
   cx.T = cx.T || fsTables(env);
+  const commandMode = cx.commandMode === true;
   const cognitive = await agentContextBuild(env, {
-    user: cx.memoryUser, repo: cx.repo, history: o.history, currentText: text,
+    user: cx.memoryUser, repo: cx.repo, history: commandMode ? [] : o.history, currentText: text,
+    includeUserMemory: !commandMode, includeProjectMemory: !commandMode, includePreferences: !commandMode,
     channel: cx.channel || "work_chat", source: cx.source || cx.channel || "work_chat",
     ref: cx.ref, task_id: cx.task_id, operation: cx.operation || "chat",
     request_id: cx.request_id, policy: cx.toolPolicy, budget: { deadline_at: cx.deadline },
     trace_id: cx.trace_id
   });
-  // v99z：统一认知上下文附加在完整 system prompt 上；紧凑 fallback 也保留同一份记忆边界。
-  const baseSystem = WORK_SYSTEM_PROMPT + workRuntime() + "\n\n" + fsAgentSystem(cx) + cognitive.systemPrompt;
-  const msgs = [{ role: "system", content: baseSystem }, ...cognitive.history, { role: "user", content: text }];
+  // 命令模式保留服务端工具契约与任务状态，但不注入长文历史、项目记忆或写作运行时。
+  const baseSystem = commandMode ? (fsAgentSystem(cx) + cognitive.systemPrompt) : (WORK_SYSTEM_PROMPT + workRuntime() + "\n\n" + fsAgentSystem(cx) + cognitive.systemPrompt);
+  const msgs = [{ role: "system", content: baseSystem }, ...(commandMode ? [] : cognitive.history), { role: "user", content: text }];
   let reply = "", direct = false, decided = false, awaiting = false, taskDone = false, taskNote = "", taskIntent = null, modelFail = "", bad = 0;
   for (let step = 0; step < FS_AGENT_MAX_STEPS; step++) {
     const left = cx.deadline - Date.now(); if (left < 3500) { modelFail = modelFail || "时间用完了"; break; }
-    const info = {}; let raw = await fsLLMMsgs(env, msgs, info, Math.min(18000, left - 5000), (x) => !!fsAgentParse(x));
-    if (!raw && !cx.steps.length && cx.deadline - Date.now() > 4000) {      // v99z：全体模型都没回出有效 JSON → 用最小 system（时间 + 工具表，不带长静态提示词）再试一次：大提示词压垮小模型、全员空回复时的兑底
-      const info2 = {}, fallbackMsgs = [{ role: "system", content: fsAgentSystem(cx) + cognitive.systemPrompt }, ...cognitive.history, { role: "user", content: text }], raw2 = await fsLLMMsgs(env, fallbackMsgs, info2, Math.min(9000, cx.deadline - Date.now() - 1500), (x) => !!fsAgentParse(x));
+    const info = { task_id: cx.task_id || env.__codeTaskId || "", request_id: cx.request_id || "", task_mode: "agent", command_mode: commandMode }; let raw = await fsLLMMsgs(env, msgs, info, Math.min(18000, left - 5000), (x) => !!fsAgentParse(x));
+    if (!raw && !commandMode && !cx.steps.length && cx.deadline - Date.now() > 4000) {      // v99z：全体模型都没回出有效 JSON → 用最小 system（时间 + 工具表，不带长静态提示词）再试一次：大提示词压垮小模型、全员空回复时的兑底
+      const info2 = { task_id: cx.task_id || env.__codeTaskId || "", request_id: cx.request_id || "", task_mode: "agent", command_mode: commandMode }, fallbackMsgs = [{ role: "system", content: fsAgentSystem(cx) + cognitive.systemPrompt }, ...cognitive.history, { role: "user", content: text }], raw2 = await fsLLMMsgs(env, fallbackMsgs, info2, Math.min(9000, cx.deadline - Date.now() - 1500), (x) => !!fsAgentParse(x));
       if (raw2) { raw = raw2; info.tried = info2.tried; info.from = info2.from; }
     }
     if (!raw) { modelFail = "模型没接上（" + (info.tried || []).join("；") + "）"; console.error("[llm] agent 全部模型没接上：" + modelFail); break; }
@@ -11803,7 +11878,8 @@ async function runWorkChat(o) {
   }
   if (!reply) {
     if (cx.confirmQ) reply = cx.confirmQ;
-    else if (cx.steps.length) reply = cx.steps.slice(-3).map((s) => (s.ok ? "✅ " : "❌ ") + s.text).join("\n") + (modelFail ? "\n（没来得及总结。回复「继续」我再接着办。）" : "");
+    else if (cx.steps.length) reply = cx.steps.slice(-3).map((s) => (s.ok ? "✅ " : "❌ ") + s.text).join("\n") + (modelFail ? "\n（模型未完成总结：" + String(modelFail).slice(0, 320) + "）" : "");
+    else if (modelFail) reply = "❌ 这次没处理成：" + String(modelFail).slice(0, 320) + "。任务已记下。";
     else reply = "❌ 这次没处理成：模型这轮没接上，任务已记下。回复「继续」我再试一次。";
   }
   return { reply, direct, awaiting, taskDone, taskNote, taskIntent, modelFail, decided, steps: cx.steps, confirmQ: cx.confirmQ, execution: cognitive.execution };
@@ -13970,7 +14046,7 @@ async function handle(request, env, ctx) {
           status: 204
         });
       }
-      return new Response("", { status: 204, headers: CORS });
+      return new Response(null, { status: 204, headers: CORS });
     }
     if (path === "/healthz" && (request.method === "GET" || request.method === "HEAD")) {
       const body = request.method === "HEAD" ? null : JSON.stringify({
@@ -15100,12 +15176,14 @@ async function handle(request, env, ctx) {
       if (env.REQUIRE_LOGIN === "1" && !user) return json({ ok: false, msg: "请先登录" }, 401);
       const selectedRepo = String(b.repo || b.project_repo || "").trim();
       const codeRequested = b.code_mode === true || b.code_mode === "true";
+      const commandMode = b.command_mode === true;
       if (!user && (selectedRepo || codeRequested)) return json({ ok: false, msg: "代码模式或项目操作请先登录" }, 401);
       const anonScope = "anon:" + ((typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2));
       const who = user ? String(user) : anonScope, chat = user ? String(b.chat || b.chat_id || ("web:" + who)) : anonScope;
       const taskId = codeTaskId(b.task_id) || codeNewTaskId();
-      env = { ...env, __codeTaskId: taskId };
       const requestId = String(b.request_id || request.headers.get("X-Request-ID") || "web-" + taskId).slice(0, 160);
+      console.info("[chat_route]", JSON.stringify({ task_id: taskId, request_id: requestId, task_mode: "agent", command_mode: commandMode, execution_mode: String(b.execution_mode || "direct"), endpoint: "/api/chat" }));
+      env = { ...env, __codeTaskId: taskId, __chatTaskMode: "agent" };
       const traceId = String(b.trace_id || request.headers.get("X-Trace-ID") || requestId).slice(0, 160);
       const execution = codeChannelExecutionContext("web_chat", who, taskId, requestId, chat);
       if (!execution) return json({ ok: false, msg: "execution context rejected" }, 503);
@@ -15119,7 +15197,7 @@ async function handle(request, env, ctx) {
       const pkey = fsPendKey(chat, who), tkey = fsTurnKey(chat, who), taskKey = fsTaskKey(chat, who), resourceKey = fsResourceKey(chat, who);
       let userLink = null, userLinkUrl = "";
       for (const candidate of (text.match(/https?:\/\/[^\s)）\]>"']+/g) || [])) { const parsed = feishuParse(candidate); if (parsed) { userLink = parsed; userLinkUrl = candidate; break; } }
-      const cx = { request, env, ctx, chat, task_id: taskId, tag: "", msg: {}, openId: boundOpenId, feishuIdentityBound: !!boundOpenId, memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", source: "web", operation: "chat", request_id: requestId, trace_id: traceId, ref: String(b.ref || "").slice(0, 160), toolPolicy: { version: 1, mode: "user_task", channel: "web_chat", principal: String(user || ""), session: chat, taskKey }, link: userLink, linkUrl: userLinkUrl, resourceKey, resourceRefs: user ? await fsResourceGet(env, resourceKey) : [], userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: user ? await fsTurnGet(env, tkey) : null, pend: user ? await fsPendGet(env, pkey) : null, task: user ? await fsTaskGet(env, taskKey) : null, taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+      const cx = { request, env, ctx, chat, task_id: taskId, commandMode, tag: "", msg: {}, openId: boundOpenId, feishuIdentityBound: !!boundOpenId, memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", source: "web", operation: "chat", request_id: requestId, trace_id: traceId, ref: String(b.ref || "").slice(0, 160), toolPolicy: { version: 1, mode: "user_task", channel: "web_chat", principal: String(user || ""), session: chat, taskKey }, link: userLink, linkUrl: userLinkUrl, resourceKey, resourceRefs: user ? await fsResourceGet(env, resourceKey) : [], userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: user ? await fsTurnGet(env, tkey) : null, pend: user ? await fsPendGet(env, pkey) : null, task: user ? await fsTaskGet(env, taskKey) : null, taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
       const history = Array.isArray(b.history) ? b.history : [];
       if (!(await codeChannelExecutionRecord(env, execution, { type: "execution_started" }, { status: "running", stage: "execution_started" }))) return json({ ok: false, msg: "execution audit unavailable" }, 503);
       let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) {
@@ -15738,6 +15816,7 @@ async function handle(request, env, ctx) {
       if (raw.length > 400000) return json({ error: "请求太大", choices: [{ message: { role: "assistant", content: "❌ 请求太大" } }] }, 413);
       let b = {}; try { b = JSON.parse(raw); } catch {}
       const apiTaskId = codeTaskId(b.task_id) || codeNewTaskId();
+      let apiTaskMode = b.writing_rotation === true || b.task_mode === "writing" ? "writing" : "chat";
       env = { ...env, __codeTaskId: apiTaskId };
       const apiRequestId = String(request.headers.get("x-request-id") || b.request_id || ("openai-" + apiTaskId)).slice(0, 160);
       let apiPrincipal = "anonymous", apiExecution = null, apiAuditReady = false;
@@ -15768,6 +15847,7 @@ async function handle(request, env, ctx) {
       let responseFlushed = false, streamDoneRequested = false;
       let progressChars = 0, nextProgressChars = 200;
       const emitTaskEvent = async (type, detail = {}) => {
+        if (type === "model_start" || type === "model_timeout" || type === "model_error" || type === "model_retry") console.info("[chat_model_event]", JSON.stringify({ task_id: apiTaskId, request_id: apiRequestId, task_mode: apiTaskMode, event: type, provider: String(detail.provider || ""), model: String(detail.model || ""), error_code: String(detail.error_code || ""), status: Number(detail.status || 0), error: safeModelLogText(detail.error || detail.message || "") }));
         if (!wantStream) return;
         const payload = { type, task_id: apiTaskId, server_time: new Date().toISOString(), ...detail };
         await rawWrite("event: " + type + "\ndata: " + JSON.stringify(payload) + "\n\n");
@@ -15865,6 +15945,8 @@ async function handle(request, env, ctx) {
           const rawMsg = String(b.message || "").trim() || lastText;
           const codeForced = b.code_mode === true || b.code_mode === "true" || b.code_mode === 1;
           const codeIn = ["OpenRouter", "Groq"].includes(normProvider(b.provider)) && String(b.model || "").trim() === CODE_MODEL_ID, codeKind = codeShortcutKind(rawMsg) || codeShortcutKind(lastText);
+          apiTaskMode = codeForced || codeIn || codeKind ? "code" : (b.writing_rotation === true || b.task_mode === "writing" ? "writing" : "chat");
+          console.info("[chat_route]", JSON.stringify({ task_id: apiTaskId, request_id: apiRequestId, task_mode: apiTaskMode, execution_mode: String(b.execution_mode || "direct"), code_mode: !!(codeForced || codeIn || codeKind), writing_rotation: b.writing_rotation === true, provider: String(b.provider || ""), requested_model: String(b.model || "") }));
           if (codeForced || codeIn || codeKind) {
             let handled = false;
             try {

@@ -340,22 +340,9 @@ async function installApiFixtures(page, state) {
 }
 
 async function openWorkbench(page, expectedBranchText = "code/") {
-  // beforeEach seeds the fixture token with addInitScript before the first
-  // navigation. Keep the normal path to one navigation; if Cloudflare briefly
-  // serves its Pages placeholder after a reload, reuse the bounded readiness
-  // probe rather than treating that transient 404 as an application failure.
+  // The L4 job serves the repository's own Gateway + frontend locally.
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  if (await page.locator("#wb-open").count() === 0) {
-    const { waitForPagesPreview } = await import("../scripts/pages-preview-readiness.mjs");
-    const ready = await waitForPagesPreview(page, page.url(), {
-      attempts: 12,
-      intervalMs: 5000,
-      requiredConsecutiveSuccesses: 2
-    });
-    if (!ready.ready) {
-      throw new Error(`Pages Preview did not recover after navigation (${ready.attempts} attempts).`);
-    }
-  }
+  await expect(page.locator("#wb-open")).toBeAttached();
   // Auth is intentionally stubbed in this isolated UI harness; keep the real workbench UI unobstructed.
   await page.addStyleTag({ content: "#auth-mask { display: none !important; }" });
   await page.evaluate(() => {
@@ -1055,17 +1042,12 @@ test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob res
   await page.setViewportSize({ width: 810, height: 1080 });
 
   const rawResponseTasks = [];
-  const requests = { codeFile: 0, mcp: 0, gateway: 0, productionPages: 0 };
   const requestFrames = [];
   const networkResponses = { productionPages: 0, cspProbe: 0 };
   page.on("request", request => {
     try {
       const url = new URL(request.url());
       requestFrames.push({ frame: request.frame(), url });
-      if (url.pathname === "/api/code/file") requests.codeFile++;
-      if (url.hostname === "my-github-mcp.tianxinyuan881.workers.dev") requests.mcp++;
-      if (url.hostname === "openmanus-gateway.tianxinyuan881.workers.dev") requests.gateway++;
-      if (url.hostname === "zhineng-et5.pages.dev") requests.productionPages++;
     } catch {}
   });
   page.on("response", response => {
@@ -1105,7 +1087,6 @@ test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob res
   }
   expect(rawResponses.some(item => item.path.endsWith(".css"))).toBe(true);
   expect(rawResponses.some(item => item.path.endsWith(".js"))).toBe(true);
-  const requestsBeforeIframe = { ...requests };
   const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
   expect(viewport).toEqual({ width: 810, height: 1080 });
   const result = await frame.locator("body").evaluate(async () => {
@@ -1140,7 +1121,6 @@ test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob res
   expect(result.css.length).toBeGreaterThan(0);
   expect(result.css.every(url => url.startsWith("data:text/css;base64,"))).toBe(true);
   expect(result.cssLoaded).toBe(true);
-  expect(requests).toEqual(requestsBeforeIframe);
   const previewFrameHosts = requestFrames.filter(item => item.frame === previewFrame).map(item => item.url.hostname);
   expect(previewFrameHosts.some(host => host === "my-github-mcp.tianxinyuan881.workers.dev")).toBe(false);
   expect(previewFrameHosts.some(host => host === "openmanus-gateway.tianxinyuan881.workers.dev")).toBe(false);

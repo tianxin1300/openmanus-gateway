@@ -27,7 +27,10 @@
 
 | 入口 | 当前调用链 | 已有能力 | 当前缺口 / 边界 |
 |---|---|---|---|
-| 网页主聊天 | /api/chat → runWorkChat() → agentContextBuild() → FS_TOOLS | 共享用户记忆、项目记忆、偏好与有界历史；多步工具循环 | KV 读取失败仍有静默降级；记忆 append 必须防止读失败后覆盖旧数据 |
+| 网页主聊天（Direct/Plan） | `frontend/index.html` → `/v1/chat/completions` → `agentContextBuild()` → `agToolChat()/tryAllFree()` | 普通对话默认走此路径；Plan 只调整规划提示，不等同于工具执行模式 | 项目 scope、task checkpoint、统一 trace/recovery 尚未闭环 |
+| 网页主聊天（Agent） | `frontend/index.html` → `/api/chat` → `runWorkChat()` → `FS_TOOLS` | 会话级 Agent 开关保持工具执行模式；命令/JSON 可自动进入 | 仍需完成统一 task envelope、策略和事件关联 |
+| 网页主聊天（Studio Code Mode） | `frontend/studio.js` 持久化 Code Mode → `/v1/chat/completions`（`code_mode=true`）→ `codeChatEntry()/codeLLM()` | Code Mode 开启时显式覆盖普通/Agent 路由；项目由 Studio 当前选择提供 | 代码执行仍受现有身份、项目仓库和权限校验约束 |
+| Agent Operations Control Tower | `frontend/control-tower/api.js` → `/api/chat` → `runWorkChat()` | 独立的 Control Tower 任务入口，不等同于主聊天页 Agent 开关 | 与主聊天共享 Worker 能力，但仍需统一 task envelope/trace |
 | 飞书消息 | fsAgentRun() → runWorkChat() | 与网页共享认知上下文和工具循环；PR #389 已完成 open_id 到稳定账号 user_id 显式绑定 | 跨入口真实模型纠正等价性待验；群会话与账号记忆继续按隔离边界处理 |
 | Code Mode / Code Assist | codeChatEntry() → codeProject() / codeAssist() | 已接入 ContextBuilder；项目白名单、task_id、Manifest、审核、checkpoint、Preview/验证链 | 专用执行器保留；计划/trace/budget 与其他入口尚未统一 |
 | OpenAI 兼容 API | /v1/chat/completions → agentContextBuild() → agToolChat()/tryAllFree() | tool_calls 与 plain-text 共用用户上下文；保留 OpenAI 协议和既有模型回退 | 项目 scope、task checkpoint、统一 trace/recovery 尚未闭环 |
