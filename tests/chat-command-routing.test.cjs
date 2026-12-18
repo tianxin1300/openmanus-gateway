@@ -164,13 +164,13 @@ test('CHAT-MODEL-004: Gemini 413 retries only with compacted content and a lower
 
 test('CHAT-CMD-005: command mode never enters the outer Agent fallback with duplicated tool context', () => {
   const start = worker.indexOf('async function runWorkChat(o) {');
-  const end = worker.indexOf('\\nfunction fsAgentSystem(cx)', start);
+  const end = worker.indexOf('\nfunction fsAgentSystem(cx)', start);
   assert.ok(start >= 0 && end > start, 'the shared outer Agent loop exists');
   const body = worker.slice(start, end);
-  assert.match(body, /const commandMode = cx\\.commandMode === true/);
-  assert.match(body, /if \\(!raw && !commandMode && !cx\\.steps\\.length/);
-  assert.match(body, /fallbackMsgs = \\[\\{ role: "system", content: fsAgentSystem\\(cx\\) \\+ cognitive\\.systemPrompt \\}, \.\.\.cognitive\\.history, \\{ role: "user", content: text \\}\\]/);
-  assert.match(body, /const msgs = \\[\\{ role: "system", content: baseSystem \\}, \.\.\.\\(commandMode \\? \\[\\] : cognitive\\.history\\), \\{ role: "user", content: text \\}\\]/);
+  assert.match(body, /const commandMode = cx\.commandMode === true/);
+  assert.match(body, /if \(!raw && !commandMode && !cx\.steps\.length/);
+  assert.match(body, /fallbackMsgs = \[\{ role: "system", content: fsAgentSystem\(cx\) \+ cognitive\.systemPrompt \}, \.\.\.cognitive\.history, \{ role: "user", content: text \}\]/);
+  assert.match(body, /const msgs = \[\{ role: "system", content: baseSystem \}, \.\.\.\(commandMode \? \[\] : cognitive\.history\), \{ role: "user", content: text \}\]/);
 });
 
 test('CHAT-MODEL-006: Gemini timeout retries the same request exactly once', async () => {
