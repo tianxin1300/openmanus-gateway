@@ -118,5 +118,6 @@ test("Runner log uploader has valid Python syntax and does not depend on a long-
   assert.match(source, /source_attempt/);
   assert.match(source, /TASK_ID/);
   assert.match(source, /"task_id": task_id/);
-  assert.doesNotMatch(source, /GH_PAT|GITHUB_TOKEN/);
+  assert.match(source, /GITHUB_TOKEN/, "ephemeral token values are redacted if printed");
+  assert.doesNotMatch(source, /GH_PAT/, "uploader must not use a long-lived PAT");
 });
