@@ -96,7 +96,9 @@ test("Runner log ingestion binds the supplied attempt to the signed OIDC run_att
   const route = worker.slice(start, end);
   assert.match(route, /claims\.run_attempt/);
   assert.match(route, /body\.source_attempt/);
-  assert.match(route, /body\.task_id !== taskId/);
+  assert.match(route, /codeTaskId\(body\.task_id\)/);
+  assert.match(route, /index\.task_id !== taskId/);
+  assert.match(route, /index\.target_request_id !== targetRequestId/);
   assert.match(route, /index\.target_workflow !== workflow/);
   assert.match(route, /index\.target_ref/);
   assert.match(route, /claims\.ref !== expectedRef/);
