@@ -33,7 +33,8 @@ test("DISPATCH-CLOSURE-02: each tracked dispatch writes one owner/task/request/w
   assert.match(block, /workbench-github-write\.yml/);
   assert.match(block, /test-project\.yml/);
   assert.match(block, /code:mcp-runner:/);
-  assert.match(block, /code:mcp-task:/);\n  assert.match(block, /code:mcp-task-repo:/);
+  assert.match(block, /code:mcp-task:/);
+  assert.match(block, /code:mcp-task-repo:/);
   assert.match(block, /owner_user: principal/);
   assert.match(block, /task_id: taskId/);
   assert.match(block, /target_workflow: runnerWorkflow/);
