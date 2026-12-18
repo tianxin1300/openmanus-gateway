@@ -251,9 +251,12 @@ jobs:
           if [[ "$OUTPUT_SAFE" == "true" && -f /tmp/l1-unit-tests.log ]]; then
             cp /tmp/l1-unit-tests.log .ci-evidence/runner-log/l1-unit-tests.log
           elif [[ "$REUSE_EVIDENCE" == "true" ]]; then
-            printf 'REUSED_PASS_EVIDENCE: SHA=%s; exact-SHA L1 evidence was reused by fast-validation.\\n' "$GITHUB_SHA" > .ci-evidence/runner-log/l1-unit-tests.log
+            printf 'REUSED_PASS_EVIDENCE: SHA=%s; exact-SHA L1 evidence was reused by fast-validation.\n' "$GITHUB_SHA" > .ci-evidence/runner-log/l1-unit-tests.log
+          elif [[ -f /tmp/l1-unit-tests.log ]]; then
+            printf 'L1 output was withheld because it did not pass the secret-canary gate.\n' > .ci-evidence/runner-log/l1-unit-tests.log
           else
-            printf 'L1 output was withheld because it did not pass the secret-canary gate.\\n' > .ci-evidence/runner-log/l1-unit-tests.log
+            printf 'L1 test output was unavailable; the test step did not produce a log file.\n' > .ci-evidence/runner-log/l1-unit-tests.log
+          fi
           fi
 
       - name: Upload task-bound Runner log artifact
@@ -1072,7 +1075,7 @@ jobs:
           LOG_PUSH_PID=$!
           trap 'main_status=$?; touch "$STREAM_LOG.done"; if wait "$LOG_PUSH_PID"; then push_status=0; else push_status=$?; fi; if [ "$push_status" -ne 0 ]; then echo "Runner log stream failed; see runner-log-push.stderr"; exit "$push_status"; fi; exit "$main_status"' EXIT
           while IFS= read -r line || [[ -n "$line" ]]; do
-            printf '%s\\n' "$line" | tee -a "$STREAM_LOG"
+            printf '%s\n' "$line" | tee -a "$STREAM_LOG"
             sleep 0.05
           done < "$SOURCE_LOG"
           touch "$STREAM_LOG.done"
