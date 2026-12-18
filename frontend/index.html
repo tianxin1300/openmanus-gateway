@@ -7052,6 +7052,7 @@ const bestPlace = (list, q) => {
 #wb-bar button:disabled{opacity:.35!important}
 @media(max-width:1100px){#wb-files{flex:0 0 150px;width:150px;padding:6px}#wb-change-details,#wb-version-details{max-height:145px}#wb-branch{max-width:95px}}
 @media(max-width:520px){#wb-files{flex-basis:128px;width:128px}#wb-project{max-width:78px;font-size:10px}#wb-branch{max-width:72px}#wb-bar{overflow-x:auto!important;overflow-y:hidden!important}#wb-bar button{flex:none!important}}
+#wb-terminal-open[hidden]{display:none!important}
 </style>
 <!-- 开发台：全宽编辑器与统一运行日志；本地预览在独立全屏工作区显示 -->
 <div id="wb" role="dialog" aria-hidden="true" aria-label="开发台">
@@ -7068,7 +7069,7 @@ const bestPlace = (list, q) => {
     <button id="wb-branch-preview" class="sec" type="button" title="检查 main 正式来源并打开生产站点；不代表活动分支部署">生产预览</button>
     <button id="wb-both" class="sec" type="button" title="触发 GitHub Actions：前端 build 与 Worker deploy 并行执行，日志收纳在统一运行日志">同时启动</button>
     <button id="wb-local-preview" class="sec" type="button" title="在独立页面打开当前编辑器内容">独立预览</button>
-    <button id="wb-terminal-open" class="sec wb-terminal-open" type="button" title="打开当前任务的全屏 Runner 终端">终端 <span class="runner-terminal-dot" data-terminal-status-dot data-state="idle" aria-hidden="true"></span></button>
+    <button id="wb-terminal-open" class="sec wb-terminal-open" type="button" title="打开当前任务的全屏 Runner 终端" hidden>终端 <span class="runner-terminal-dot" data-terminal-status-dot data-state="idle" aria-hidden="true"></span></button>
     <button id="wb-ci" class="sec" type="button" title="触发 GitHub Actions：checkout → npm install → npm test → npm run build，并把结果回传到开发台">运行 / 验证</button>
     <button id="wb-deploy" class="sec" type="button" title="验证通过后构建并部署到 Cloudflare Pages">部署</button>
     <button id="wb-complete" class="sec" type="button" title="根据当前文件和光标上下文生成 AI 补全建议；预览后再插入">AI补全</button>
@@ -8823,6 +8824,8 @@ function setWorkbenchPanel(panelName) {
   const allowed = ["chat", "code", "preview"];
   const next = allowed.includes(panelName) ? panelName : "chat";
   main.dataset.panel = next;
+  const terminalButton = g("wb-terminal-open");
+  if (terminalButton) terminalButton.hidden = next !== "code";
   document.querySelectorAll("#wb-studio-tabs [data-wbpanel]").forEach(button => {
     button.setAttribute("aria-pressed", button.dataset.wbpanel === next ? "true" : "false");
   });
