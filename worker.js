@@ -11624,10 +11624,18 @@ function fsSourceBlock(cx) {      // 读文件 / 读邮箱的来源信息：来�
 }
 
 async function fsTMcpCall(cx, name, args) {
-  if (!cx || cx.channel !== "web_chat" || !cx.memoryUser || !cx.repo || !cx.task_id) {
-    return { ok: false, text: "MCP 工具仅在已登录的网页聊天/开发台任务中开放；当前入口或任务身份不可用。" };
+  if (!cx || cx.channel !== "web_chat" || !cx.memoryUser || !cx.task_id) {
+    return { ok: false, text: "MCP 工具仅在已登录的网页聊天任务中开放；当前登录身份或 task_id 不可用。" };
   }
-  const result = await codeMcpCall(cx.env, cx.memoryUser, cx.repo, cx.task_id, name, args, { confirmed: cx.pendUsed === true });
+  // The chat composer may have a display-only project label rather than a GitHub owner/repo.
+  // test-project is repository-specific; bind its known repository server-side, then let
+  // codeMcpCall re-check the user's GitHub App Installation before any dispatch.
+  const repo = String(cx.repo || (name === "dispatch_workflow" && args &&
+    args.target_workflow === "test-project.yml" ? "tianxin1300/openmanus-gateway" : "")).trim().toLowerCase();
+  if (!repo) return { ok: false, text: "MCP 工具缺少明确的仓库作用域；请先选择项目或明确仓库。" };
+  const result = await codeMcpCall(cx.env, cx.memoryUser, repo, cx.task_id, name, args, {
+    confirmed: cx.pendUsed === true, entrypoint: cx.channel
+  });
   if (!result.ok) {
     const requestId = result.request_id || await codeMcpRequestId(cx.memoryUser, cx.task_id, name, args);
     const failure = codeMcpFailureResult(name, result.status || 502,
@@ -13767,12 +13775,16 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       if (options.expectedBlobSha != null && String(options.expectedBlobSha) !== expectedBlobSha) return { ok: false, status: 409, msg: "文件 Blob SHA 已变化；拒绝覆盖，请重新读取后再保存。" };
     }
   }
+  const entrypoint = String(options.entrypoint || (options.internalWorkbench === true ? "workbench" : "gateway_internal")).trim();
+  if (!["web_chat", "workbench", "github_app", "mcp_proxy", "gateway_internal"].includes(entrypoint)) {
+    return { ok: false, status: 403, msg: "MCP entrypoint marker is invalid; dispatch refused." };
+  }
   const now = Math.floor(Date.now() / 1000);
   const context = {
     aud: "my-github-mcp", iat: now, exp: now + 60,
     user: principal, installation_id: String(access.installation_id || ""),
     installation_token: access.token, repo: scope, task_id: taskId,
-    request_id: requestId, operation: name, branch,
+    request_id: requestId, operation: name, entrypoint, branch,
     base_ref: checkpoint && checkpoint.base_ref || "main",
     allowed_paths: allowedPaths,
     expected_head_sha: expectedHeadSha,
@@ -14147,7 +14159,9 @@ async function handle(request, env, ctx) {
         ...env,
         __codeMcpCall: async (principal, repository, taskValue, toolName, toolArgs, options = {}) => {
           const scopedTask = codeTaskId(taskValue) || await codeMcpSyntheticTaskId(principal, repository, toolArgs);
-          const result = await codeMcpCall(env, principal, repository, scopedTask, toolName, toolArgs, options);
+          const result = await codeMcpCall(env, principal, repository, scopedTask, toolName, toolArgs, {
+            ...options, entrypoint: options.entrypoint || "github_app"
+          });
           if (!result || result.ok !== true) {
             const requestId = result && result.request_id ||
               await codeMcpRequestId(principal, scopedTask, toolName, toolArgs);
@@ -14910,7 +14924,7 @@ async function handle(request, env, ctx) {
       const repo = String(body.repo || args.repo || "tianxin1300/openmanus-gateway").trim().toLowerCase();
       const taskId = codeTaskId(body.task_id);
       if (!taskId) return json({ ok: false, msg: "缺少当前登录用户的有效 task_id，MCP 调用已拒绝。" }, 400);
-      const result = await codeMcpCall(env, user, repo, taskId, name, args, { confirmed: false });
+      const result = await codeMcpCall(env, user, repo, taskId, name, args, { confirmed: false, entrypoint: "mcp_proxy" });
       return json(result, result.ok ? 200 : result.status || 400);
     }
 

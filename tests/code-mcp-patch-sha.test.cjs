@@ -177,6 +177,7 @@ test("MCP-PATCH-SHA-01: internal patch_file dispatch signs live branch HEAD and 
   assert.equal(signedContext.expected_head_sha, headSha);
   assert.equal(signedContext.expected_blob_sha, blobSha);
   assert.equal(signedContext.internal_workbench, true);
+  assert.equal(signedContext.entrypoint, "workbench");
   assert.deepEqual(signedContext.allowed_paths, [allowedPath]);
   assert.equal(rpc.params.arguments.target_inputs.expected_head_sha, headSha);
   assert.equal(rpc.params.arguments.target_inputs.expected_blob_sha, blobSha);

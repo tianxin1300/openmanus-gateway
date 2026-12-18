@@ -165,3 +165,17 @@ test("live validation shell syntax and credential redaction are executable", () 
   assert.equal(probe.status, 0, probe.stderr);
   assert.equal(probe.stdout.trim(), "prefix [REDACTED] [REDACTED] suffix");
 });
+
+
+test("mobile terminal header uses compact back control and non-overlapping vertical task metadata", () => {
+  const style = index.match(/<style id="runner-terminal-page-style">([\\s\\S]*?)<\\/style>/);
+  assert.ok(style, "dedicated terminal page styles exist");
+  const mobile = style[1].match(/@media\\(max-width:760px\\)\\{([\\s\\S]*?)\\n\\}/);
+  assert.ok(mobile, "mobile terminal layout rule exists");
+  assert.match(mobile[1], /grid-template-columns:auto minmax\\(0,1fr\\)/);
+  assert.match(mobile[1], /runner-terminal-back[^}]*padding:4px 8px/);
+  assert.match(mobile[1], /runner-terminal-meta:nth-of-type\\(1\\)[^}]*grid-row:2/);
+  assert.match(mobile[1], /runner-terminal-meta:nth-of-type\\(3\\)[^}]*grid-row:3/);
+  assert.match(mobile[1], /runner-terminal-meta:nth-of-type\\(2\\)[^}]*grid-row:4/);
+  assert.match(mobile[1], /runner-terminal-meta:nth-of-type\\(4\\)[^}]*grid-row:5/);
+});
