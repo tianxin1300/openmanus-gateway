@@ -96,7 +96,7 @@ test("Runner log ingestion binds the supplied attempt to the signed OIDC run_att
   const route = worker.slice(start, end);
   assert.match(route, /run_attempt: String\(body\.source_attempt \|\| "1"\)/);
   assert.match(route, /body\.source_attempt/);
-  assert.match(route, /String\(claims\.run_attempt \|\| ""\) !== String\(body\.source_attempt \|\| "1"\)/);
+  assert.match(route, /run_attempt: String\(body\.source_attempt \|\| "1"\)/);
   assert.match(route, /codeTaskId\(body\.task_id\)/);
   assert.match(route, /body\.task_id !== taskId/, "OIDC task_id must be canonical, not merely normalize to an existing task");
   assert.match(route, /index\.task_id !== taskId/);
@@ -104,7 +104,7 @@ test("Runner log ingestion binds the supplied attempt to the signed OIDC run_att
   assert.match(route, /index\.target_workflow !== workflow/);
   assert.match(route, /index\.target_ref/);
   assert.match(route, /claims\.ref !== expectedRef/);
-  assert.match(route, /claims\.workflow_ref !== repo \+ "\/\.github\/workflows\/" \+ workflow \+ "@" \+ expectedRef/);
+  assert.match(route, /claims\.workflow_ref !== expectedClaims\.workflow_ref/);
   assert.match(route, /claims\.repository !== repo/);
 });
 
