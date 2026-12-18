@@ -111,3 +111,11 @@ test("MCP signed Gateway context requires an allowlisted server-generated entryp
   assert.ok(mcpServer.includes('typeof context.entrypoint !== "string"'));
   assert.ok(mcpServer.includes('["web_chat", "workbench", "github_app", "mcp_proxy", "gateway_internal"].includes(context.entrypoint)'));
 });
+
+test("Gateway and MCP logs record only safe task-bound entrypoint provenance", () => {
+  assert.ok(worker.includes('[mcp_context_resolved]'));
+  assert.ok(worker.includes('[mcp_context_rejected]'));
+  assert.ok(mcpServer.includes('console.info("mcp_tool_call"'));
+  assert.ok(mcpServer.includes("entrypoint: context.entrypoint"));
+  assert.ok(mcpServer.includes("task_id: context.task_id"));
+});

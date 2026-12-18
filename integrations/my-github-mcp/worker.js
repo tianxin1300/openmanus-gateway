@@ -509,6 +509,10 @@ export default {
     try { context = await verifyContext(request, env); }
     catch (error) { return err(id, -32001, "Gateway authorization context required"); }
     try {
+      console.info("mcp_tool_call", {
+        tool: String(name || ""), entrypoint: context.entrypoint,
+        task_id: context.task_id, request_id: context.request_id, repo: context.repo
+      });
       const result = await callTool(name, args, context);
       return out(id, result);
     } catch (error) {
