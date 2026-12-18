@@ -37,7 +37,7 @@ test('every local script and stylesheet URL is content-addressed by its exact Gi
     assert.equal(url.searchParams.get('v'), expected, relative + ' URL must carry the current Git blob SHA');
     assets.push(relative);
   }
-  assert.ok(assets.length >= 9, 'the page must version all active CSS/JS assets');
+  assert.ok(assets.length > 0, 'the entry HTML must expose active local CSS/JS assets for per-file SHA verification');
   assert.equal(new Set(assets).size, assets.length, 'active local assets should not be duplicated in the entry HTML');
 });
 

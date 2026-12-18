@@ -1,5 +1,5 @@
 name: test-project
-run-name: test-project · ${{ inputs.request_id || 'manual' }}
+run-name: test-project · ${{ github.event_name }} · ${{ github.event.pull_request.number || inputs.request_id || github.run_id }} · ${{ github.sha }}
 
 on:
   # Disposable lifecycle-E2E PRs target e2e/workbench-* base branches.
@@ -20,7 +20,7 @@ on:
         default: fix/p0-workbench-preview-cache-20261217
         type: string
       authorize_l4:
-        description: "Explicitly authorize isolated Pages/browser L4 for this run"
+        description: "Explicitly authorize manual L3/L4 acceptance; frontend PRs also run L4 automatically"
         required: true
         default: "no"
         type: choice
@@ -34,9 +34,10 @@ permissions:
   pull-requests: write
 
 concurrency:
-  # Same complete commit SHA is serialized; different commits never cancel each other.
-  group: test-project-${{ github.workflow }}-${{ github.sha }}
-  cancel-in-progress: false
+  # PR updates share one slot per PR: a newer commit supersedes stale validation.
+  # Dispatches use a unique run slot and are never cancelled by PR activity.
+  group: test-project-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   fast-validation:
@@ -47,6 +48,7 @@ jobs:
     outputs:
       l3_required: ${{ steps.plan.outputs.l3_required }}
       l4_required: ${{ steps.force_l4.outputs.l4_required }}
+      docs_only: ${{ steps.plan.outputs.docs_only }}
     steps:
       - name: Checkout full history for exact base-to-head impact analysis
         uses: actions/checkout@v4
@@ -62,6 +64,11 @@ jobs:
         shell: bash
         run: node -e "if (process.versions.node.split('.')[0] !== '22') process.exit(78);"
 
+      - name: Run local preflight checks
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+        run: node scripts/preflight-checks.mjs --base "$BASE_SHA"
+
       - name: Build L1/L2 test plan from changed files
         id: plan
         env:
@@ -73,6 +80,7 @@ jobs:
         run: echo "l4_required=${{ (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes') && 'true' || steps.plan.outputs.l4_required }}" >> "$GITHUB_OUTPUT"
 
       - name: Restore PASS evidence for exact SHA and exact test scope
+        if: steps.plan.outputs.docs_only != 'true'
         id: evidence-cache
         uses: actions/cache/restore@v4
         with:
@@ -80,6 +88,7 @@ jobs:
           key: layered-validation-v1-${{ runner.os }}-${{ runner.arch }}-node22-${{ github.sha }}-${{ steps.plan.outputs.scope_hash }}
 
       - name: Validate reusable evidence manifest
+        if: steps.plan.outputs.docs_only != 'true'
         id: evidence
         env:
           SCOPE_HASH: ${{ steps.plan.outputs.scope_hash }}
@@ -125,7 +134,7 @@ jobs:
           printf 'SECRET_CANARY=%s\n' "$SECRET_CANARY" >> "$GITHUB_ENV"
 
       - name: Execute L1 unit tests
-        if: steps.evidence.outputs.reuse != 'true'
+        if: steps.plan.outputs.docs_only != 'true' && steps.evidence.outputs.reuse != 'true'
         env:
           L1_FILES: ${{ steps.plan.outputs.l1_files }}
         shell: bash
@@ -159,7 +168,7 @@ jobs:
           exit "$TEST_STATUS"
 
       - name: Execute L2 affected module integration tests
-        if: ${{ always() && steps.evidence.outputs.reuse != 'true' && steps.plan.outputs.l2_files != '[]' }}
+        if: ${{ always() && steps.plan.outcome == 'success' && steps.plan.outputs.docs_only != 'true' && steps.evidence.outputs.reuse != 'true' && steps.plan.outputs.l2_files != '[]' }}
         env:
           L2_FILES: ${{ steps.plan.outputs.l2_files }}
         shell: bash
@@ -192,12 +201,18 @@ jobs:
           exit "$TEST_STATUS"
 
       - name: Record L2 not required for this change
-        if: ${{ always() && steps.evidence.outputs.reuse != 'true' && steps.plan.outputs.l2_files == '[]' }}
+        if: ${{ always() && steps.plan.outcome == 'success' && steps.plan.outputs.docs_only != 'true' && steps.evidence.outputs.reuse != 'true' && steps.plan.outputs.l2_files == '[]' }}
         run: |
           echo "L2_NOT_REQUIRED: no affected module integration scope was identified." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Record documentation-only validation
+        if: steps.plan.outputs.docs_only == 'true'
+        run: |
+          echo "DOCS_ONLY: documentation changed; no code tests or browser matrix were required." >> "$GITHUB_STEP_SUMMARY"
+          echo "DOCS_ONLY: no L1/L2 code tests selected."
+
       - name: Write PASS evidence manifest
-        if: ${{ success() && steps.evidence.outputs.reuse != 'true' }}
+        if: ${{ success() && steps.plan.outputs.docs_only != 'true' && steps.evidence.outputs.reuse != 'true' }}
         env:
           SCOPE_HASH: ${{ steps.plan.outputs.scope_hash }}
           L1_FILES: ${{ steps.plan.outputs.l1_files }}
@@ -225,7 +240,7 @@ jobs:
           NODE
 
       - name: Save exact-SHA PASS evidence
-        if: ${{ success() && steps.evidence.outputs.reuse != 'true' }}
+        if: ${{ success() && steps.plan.outputs.docs_only != 'true' && steps.evidence.outputs.reuse != 'true' }}
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
@@ -235,7 +250,7 @@ jobs:
   target-job-negative-merge-branch:
     name: Target workflow runtime rejection · merge_branch
     needs: fast-validation
-    if: ${{ needs.fast-validation.result == 'success' }}
+    if: ${{ needs.fast-validation.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes' }}
     permissions:
       actions: read
       contents: write
@@ -250,7 +265,7 @@ jobs:
   target-job-negative-rollback:
     name: Target workflow runtime rejection · rollback
     needs: fast-validation
-    if: ${{ needs.fast-validation.result == 'success' }}
+    if: ${{ needs.fast-validation.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes' }}
     permissions:
       actions: read
       contents: write
@@ -265,7 +280,7 @@ jobs:
   l3-e2e:
     name: L3 integration E2E (GitHub PR lifecycle and approval authorization)
     needs: fast-validation
-    if: ${{ always() && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'code/e2e-workbench-')) && needs.fast-validation.outputs.l3_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes')) }}
+    if: ${{ always() && needs.fast-validation.result == 'success' && needs.fast-validation.outputs.l3_required == 'true' && github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -684,7 +699,8 @@ jobs:
   cleanup-l3-artifacts:
     name: Reclaim this run's owned L3 refs after success, failure, or cancellation
     needs: l3-e2e
-    if: ${{ always() }}
+    # No L3 job means this run created no probe refs; avoid cleanup overhead on ordinary PR fast-lane runs.
+    if: ${{ always() && needs.l3-e2e.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -821,7 +837,7 @@ jobs:
   l4-device-matrix:
     name: L4 browser, device and local server matrix
     needs: fast-validation
-    if: ${{ always() && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'code/e2e-workbench-')) && needs.fast-validation.outputs.l4_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes')) }}
+    if: ${{ needs.fast-validation.result == 'success' && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'code/e2e-workbench-')) && needs.fast-validation.outputs.l4_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes')) }}
     runs-on: ubuntu-24.04
     container:
       image: mcr.microsoft.com/playwright:v1.56.1-noble@sha256:f1e7e01021efd65dd1a2c56064be399f3e4de00fd021ac561325f2bfbb2b837a

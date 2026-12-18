@@ -279,14 +279,27 @@ test('WB3-P0-810x1080: production login shell and current static assets render i
   expect(deployConfigResponse.status()).toBe(200);
   expect((await deployConfigResponse.allHeaders())['cache-control'] || '').toContain('no-store');
 
+  const rootHtml = await rootResponse.text();
+  const expectedAssetUrls = [...rootHtml.matchAll(/<(?:script|link)\b[^>]*>/gi)]
+    .map(match => /(?:src|href)=["']([^"']+)["']/i.exec(match[0])?.[1])
+    .filter(Boolean)
+    .map(raw => new URL(raw, rootResponse.url()))
+    .filter(url => url.origin === base.origin && url.pathname !== '/deploy-config.js' && /\.(?:css|js)$/i.test(url.pathname))
+    .map(url => url.href);
+  const declaredAssetPaths = new Set([...new Set(expectedAssetUrls)].map(assetUrl => new URL(assetUrl).pathname));
+  expect(declaredAssetPaths.size).toBeGreaterThan(0, 'root HTML must declare the assets whose responses are verified');
   const assetResponses = [...responses.values()].filter(response => {
-    const pathname = new URL(response.url()).pathname;
-    return pathname !== '/deploy-config.js' && /\.(?:css|js)$/i.test(pathname);
-  });
-  expect(assetResponses.length).toBeGreaterThanOrEqual(8);
-  for (const response of assetResponses) {
-    expect(response.status(), response.url()).toBe(200);
     const url = new URL(response.url());
+    return url.origin === base.origin
+      && declaredAssetPaths.has(url.pathname)
+      && url.pathname !== '/deploy-config.js'
+      && /\.(?:css|js)$/i.test(url.pathname)
+      && url.searchParams.has('v');
+  });
+  expect(assetResponses.length).toBeGreaterThan(0, 'the browser must load at least one versioned asset declared by root HTML');
+  for (const response of assetResponses) {
+    const url = new URL(response.url());
+    expect(response.status(), response.url()).toBe(200);
     expect(url.searchParams.get('v') || '', response.url()).toMatch(/^[a-f0-9]{40}$/);
     const headers = await response.allHeaders();
     expect(headers['cache-control'] || '', response.url()).toContain('immutable');

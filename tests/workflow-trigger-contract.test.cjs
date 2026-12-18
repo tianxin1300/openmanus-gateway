@@ -5,13 +5,31 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-// Guard the trigger map: duplicate YAML keys can leave an Actions run with zero jobs.
-test('test-project validates on PR/manual entry and does not rerun on main merge push', () => {
-  const source = fs.readFileSync(path.join(__dirname, '../.github/workflows/test-project.yml'), 'utf8');
-  const declarations = source.match(/^  workflow_dispatch:\s*$/gm) || [];
-  assert.equal(declarations.length, 1, 'duplicate workflow_dispatch YAML keys can invalidate workflow loading');
-  assert.match(source, /^  pull_request:\s*$/m);
-  assert.doesNotMatch(source, /^  push:\s*$/m, 'main merge must not repeat validation already completed on the PR merge tree');
+test('test-project exposes parsed PR/manual triggers and gates L3/L4 by authorization and impact', async () => {
+  const { parseYamlFiles } = await import('../scripts/preflight-checks.mjs');
+  const workflowPath = path.resolve(__dirname, '../.github/workflows/test-project.yml');
+  const workflow = parseYamlFiles([workflowPath])[workflowPath];
+  assert.ok(workflow.on.pull_request, 'PR submission must start the fast validation lane');
+  assert.ok(workflow.on.workflow_dispatch, 'expensive acceptance layers must remain manually triggerable');
+  assert.equal(workflow.on.push, undefined, 'main merge must not repeat validation already completed on the PR merge tree');
+  assert.ok(workflow.jobs['fast-validation'].outputs.docs_only, 'the fast lane must expose docs-only classification');
+  const l3Condition = workflow.jobs['l3-e2e'].if || '';
+  assert.match(l3Condition, /workflow_dispatch/);
+  assert.doesNotMatch(l3Condition, /pull_request/, 'L3 must not run automatically on PR submission');
+  const l4Condition = workflow.jobs['l4-device-matrix'].if || '';
+  assert.match(l4Condition, /pull_request/);
+  assert.match(l4Condition, /workflow_dispatch/);
+  assert.match(l4Condition, /l4_required/);
+  for (const name of ['target-job-negative-merge-branch', 'target-job-negative-rollback']) {
+    assert.match(workflow.jobs[name].if || '', /workflow_dispatch/, name + ' belongs to manual L3 validation');
+  }
+  const steps = workflow.jobs['fast-validation'].steps;
+  for (const name of ['Execute L1 unit tests', 'Execute L2 affected module integration tests']) {
+    const step = steps.find(item => item.name === name);
+    assert.ok(step && typeof step.run === 'string', name + ' must remain an executable test step');
+    const buffer = /maxBuffer:\s*(\d+)\s*\*\s*1024\s*\*\s*1024/.exec(step.run);
+    assert.ok(buffer && Number(buffer[1]) >= 16, name + ' must reserve at least 16 MiB for test output capture');
+  }
 });
 
 test('Cloudflare Git integration owns automatic main deployments; Actions production deploys have no push trigger', () => {
@@ -107,4 +125,20 @@ test('Workbench Git writes are admitted only through the existing Relay with a r
   assert.ok(target.includes('expected_blob_sha'));
   assert.ok(target.includes('confirm_main_write'));
   assert.ok(target.includes('actions/upload-artifact@v4'));
+});
+
+
+test('test-project concurrency supersedes stale PR runs but isolates dispatch tasks', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../.github/workflows/test-project.yml'), 'utf8');
+  assert.ok(source.includes("group: test-project-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}"));
+  assert.ok(source.includes("cancel-in-progress: ${{ github.event_name == 'pull_request' }}"));
+  assert.ok(source.includes("run-name: test-project · ${{ github.event_name }} · ${{ github.event.pull_request.number || inputs.request_id || github.run_id }} · ${{ github.sha }}"));
+  assert.match(source, /inputs\.request_id \|\| github\.run_id/);
+  assert.match(source, /branches-ignore:[\s\S]*- 'e2e\/workbench-\*'/);
+  assert.match(source, /startsWith\(github\.head_ref, 'code\/e2e-workbench-'\)/);
+  assert.match(source, /needs\.l3-e2e\.result != 'skipped'/, 'L3 cleanup must not run when no L3 probe refs were created');
+  const l4Start = source.indexOf('  l4-device-matrix:');
+  const l4Header = source.slice(l4Start, source.indexOf('    runs-on:', l4Start));
+  assert.match(l4Header, /needs\.fast-validation\.result == 'success'/, 'L4 must not survive cancellation or failure of its prerequisite');
+  assert.doesNotMatch(l4Header, /always\(\)/, 'L4 job must not use always() to bypass prerequisite cancellation');
 });
