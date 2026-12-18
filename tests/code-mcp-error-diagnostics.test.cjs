@@ -51,7 +51,7 @@ test("chat and GitHub App dispatch surfaces retain structured MCP failure fields
   const fsCallEnd = worker.indexOf("\nasync function fsTDispatchWorkflow(", fsCallStart);
   assert.ok(fsCallStart >= 0 && fsCallEnd > fsCallStart);
   const fsCall = worker.slice(fsCallStart, fsCallEnd);
-  assert.match(fsCall, /text: failure\.msg/);
+  assert.match(fsCall, /text: codeMcpUserFacingFailure\\(failure\\)/);
   assert.match(fsCall, /code: failure\.code/);
   assert.match(fsCall, /request_id: failure\.request_id/);
   assert.match(fsCall, /task_id: failure\.task_id/);
