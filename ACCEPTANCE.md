@@ -2610,3 +2610,20 @@ The Connector → Relay → cleanup workflow path is proven for preview. Actual 
 - **Worker:** Relay [49695362472](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695362472), Deploy [49695370243](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695370243), Version `e2e2a118-18cf-4a8b-aae0-ca590d92cdf6`, Deployment `20ffcc00-935e-43a3-9612-26dbfd8ef749`, 100% traffic.
 - **Pages:** Relay [49695354987](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695354987), Deploy [49695379617](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49695379617), Production Deployment `46c29a13-6455-41d0-be05-54c7ac961f3b`.
 - **Manual acceptance:** iPad visual equality, neutral selected states, truncation, badge rendering, touch activation, and no text-selection handles remain pending user confirmation.
+
+
+## 2026-12-18 — Chat JSON dispatch and mobile terminal acceptance (PR #2070)
+
+**Status: PR implementation validated; production acceptance NOT COMPLETE.**
+
+Production log review for `task-8123e0a7-b131-4eba-92cd-b1a4224fdfb6` established that chat identity, task ID, repository, and request ID reached Gateway/MCP. The failed tool request was a Workbench `create_branch` call, not the requested `test-project.yml` dispatch. Relay Run `50294047442` rejected it because the Gateway-generated `request_id` was missing from Relay's common input allowlist. No target test-project Run was created.
+
+PR #2070 fixes the Relay request-ID contract, sends complete flat dispatch JSON directly to the registered tool without LLM reinterpretation, signs/logs the `entrypoint` marker, preserves strict identity/repository gates, and fixes the mobile terminal header.
+
+Validation on code SHA `107420c6417bb5c3b54aee2d74ba35781d3fa71e`, Run `50298806772`:
+- L1 1400/1400 PASS; L2 NOT_REQUIRED; L3 PASS.
+- L4 PASS: Chromium iPhone 14 37/37; WebKit iPhone 14 37/37; WebKit iPhone 13 Pro 37/37; WebKit iPad 9 36 passed / 1 phone-only assertion skipped.
+- Relay request-ID matching and mismatch rejection validator tests PASS.
+- OIDC task-bound Runner log job SKIPPED. Actual execution-level `merge_branch` and `rollback` jobs SKIPPED. Do not accept these as complete.
+
+PR #2070 is open and not merged. Gateway and Pages production deployment has not been performed. The requested test ref `ci/dispatch-task-terminal-closure-20261218` was PR #2011's source branch and was deleted after squash merge; it must be recreated from merge SHA `b2395abec269d0782d51b7e3a73683538c89a9cb` before the same JSON can be dispatched. Real task acceptance must originate from the authenticated production chat page, not a manually triggered Actions run.

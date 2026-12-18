@@ -128,3 +128,17 @@ Repository-level GitHub Actions secrets/variables names could not be listed beca
 - Production evidence for the Gateway/MCP request correlation defect is recorded in `PROJECT-MEMORY.md` under the 2026-12-18 entry. The Gateway now normalizes caller-supplied `target_inputs.request_id` to one server-generated ID across the signed context and MCP tool arguments; MCP's strict request-ID comparison and HMAC verification remain unchanged.
 - PR #1853 also removes GitHub Actions `push: main` deploy triggers for Worker and Pages. Cloudflare Workers Builds and Pages Git integration remain the automatic main-push deployment owner. This addresses a duplicate deployment path; it does not mark AgentOS/Workbench P0 execution, authorization, recovery, audit, or end-to-end acceptance complete.
 - Status at this matrix update: PR #1853 is open pending exact-HEAD validation and merge. A production Workbench replay and Relay/Target completion evidence are still required after the Cloudflare Git deployments.
+
+
+## 2026-12-18 update — Chat dispatch / Relay / mobile terminal (PR #2070)
+
+Status: `IMPLEMENTED_IN_PR / NOT_PRODUCTION_ACCEPTED`.
+
+- Gateway now routes complete flat dispatch JSON directly to `dispatch_workflow` through the existing server-side tool policy, preventing model reinterpretation.
+- Relay now checks the target Workbench `request_id` against `MANUAL_REQUEST_ID` and includes it in the operation common allowlist.
+- The server-created `entrypoint` is HMAC-signed and recorded in Gateway audit logs. Web-chat identity, task ID, and repository scope remain required.
+- Mobile terminal header layout and phone-width browser assertions are included.
+
+Evidence on code SHA `107420c6417bb5c3b54aee2d74ba35781d3fa71e`, Actions Run `50298806772`: L1 1400/1400 PASS; L3 PASS; L4 PASS (three phone configurations 37/37; iPad 36 passed and one phone-only assertion skipped). L2 was NOT_REQUIRED by impact plan.
+
+This does **not** close the production execution chain. The real task `task-8123e0a7-b131-4eba-92cd-b1a4224fdfb6` failed at Relay Run `50294047442` before a `test-project.yml` Target Run existed. The PR-stage OIDC task-bound Runner log job and actual execution-level `merge_branch` / `rollback` jobs were SKIPPED; validator-only success is not a substitute. Production chat task acceptance remains pending merge/deploy and a new user-created task.

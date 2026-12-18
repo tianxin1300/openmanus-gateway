@@ -1124,3 +1124,43 @@ test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob res
   expect(networkResponses.productionPages).toBe(0);
   expect(networkResponses.cspProbe).toBe(0);
 });
+
+
+test("Runner terminal header fits phone width with compact back button and vertical metadata", async ({ page }, testInfo) => {
+  if (!testInfo.project.name.includes("iphone")) test.skip();
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const layout = await page.evaluate(() => {
+    const terminal = document.querySelector("#runner-terminal-page");
+    const toolbar = document.querySelector("#runner-terminal-toolbar");
+    terminal.hidden = false;
+    terminal.setAttribute("aria-hidden", "false");
+    document.body.classList.add("runner-terminal-open");
+    const rect = selector => {
+      const element = document.querySelector(selector);
+      const box = element.getBoundingClientRect();
+      return { top: box.top, left: box.left, right: box.right, width: box.width, scrollWidth: element.scrollWidth, clientWidth: element.clientWidth };
+    };
+    return {
+      viewportWidth: window.innerWidth,
+      columns: getComputedStyle(toolbar).gridTemplateColumns.split(" ").length,
+      back: rect("#runner-terminal-back"),
+      task: rect("#runner-terminal-task-id"),
+      branch: rect("#runner-terminal-branch"),
+      run: rect("#runner-terminal-run-id"),
+      status: rect("#wb-terminal-status"),
+      stop: rect("#runner-terminal-stop")
+    };
+  });
+  expect(layout.columns).toBe(2);
+  expect(layout.back.width).toBeLessThan(90);
+  expect(layout.back.right).toBeLessThanOrEqual(layout.viewportWidth);
+  expect(layout.stop.right).toBeLessThanOrEqual(layout.viewportWidth);
+  expect(layout.task.top).toBeLessThan(layout.branch.top);
+  expect(layout.branch.top).toBeLessThan(layout.run.top);
+  expect(layout.run.top).toBeLessThan(layout.status.top);
+  for (const item of [layout.task, layout.branch, layout.run, layout.status]) {
+    expect(item.left).toBeGreaterThanOrEqual(0);
+    expect(item.right).toBeLessThanOrEqual(layout.viewportWidth);
+    expect(item.scrollWidth).toBeLessThanOrEqual(item.clientWidth + 2);
+  }
+});

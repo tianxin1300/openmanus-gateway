@@ -11625,9 +11625,24 @@ function fsSourceBlock(cx) {      // 读文件 / 读邮箱的来源信息：来�
 
 async function fsTMcpCall(cx, name, args) {
   if (!cx || cx.channel !== "web_chat" || !cx.memoryUser || !cx.repo || !cx.task_id) {
-    return { ok: false, text: "MCP 工具仅在已登录的网页聊天/开发台任务中开放；当前入口或任务身份不可用。" };
+    console.warn("[mcp_context_rejected]", {
+      task_id: String(cx && cx.task_id || "").slice(0, 160),
+      entrypoint: String(cx && cx.channel || ""),
+      has_authenticated_user: !!(cx && cx.memoryUser),
+      has_task_id: !!(cx && cx.task_id),
+      has_repo: !!(cx && cx.repo),
+      tool: String(name || "")
+    });
+    return { ok: false, text: "MCP 工具仅在已登录的网页聊天任务中开放；当前登录身份、仓库或 task_id 不可用。" };
   }
-  const result = await codeMcpCall(cx.env, cx.memoryUser, cx.repo, cx.task_id, name, args, { confirmed: cx.pendUsed === true });
+  const repo = String(cx.repo).trim().toLowerCase();
+  console.info("[mcp_context_resolved]", {
+    task_id: String(cx.task_id || "").slice(0, 160), entrypoint: cx.channel,
+    repo, repo_source: "chat_request", tool: String(name || "")
+  });
+  const result = await codeMcpCall(cx.env, cx.memoryUser, repo, cx.task_id, name, args, {
+    confirmed: cx.pendUsed === true, entrypoint: cx.channel
+  });
   if (!result.ok) {
     const requestId = result.request_id || await codeMcpRequestId(cx.memoryUser, cx.task_id, name, args);
     const failure = codeMcpFailureResult(name, result.status || 502,
@@ -11709,6 +11724,20 @@ function fsAgentParse(text) {      // 模型输出 → { tool, args, confirmed }
   if (o.reply != null) return { reply: String(o.reply), awaiting: o.awaiting === true || o.awaiting === "true", taskDone: o.task_done === true || o.task_done === "true", task: typeof o.task === "string" ? o.task.slice(0, 300) : "", intent: o.intent && typeof o.intent === "object" ? o.intent : (o.task_state && typeof o.task_state === "object" ? o.task_state : null) };
   return null;
 }
+function fsDirectDispatchParse(text) {
+  let source = String(text || "").trim();
+  const fence = String.fromCharCode(96).repeat(3);
+  source = source.replace(new RegExp("^" + fence + "(?:json)?\\s*", "i"), "").replace(new RegExp("\\s*" + fence + "\\s*$"), "").trim();
+  if (!source.startsWith("{") || !source.endsWith("}")) return null;
+  let value;
+  try { value = JSON.parse(source); } catch { return null; }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!["target_workflow", "target_ref", "target_inputs", "protocol_version"].some(key => Object.prototype.hasOwnProperty.call(value, key))) return null;
+  const args = { ...value };
+  delete args.protocol_version;
+  return { args };
+}
+
 function fsFixJson(js) {      // 字符串里的裸换行 / 制表符 → 转义，救 JSON
   let out = "", inStr = false, esc = false;
   for (const c of js) {
@@ -11842,6 +11871,27 @@ async function runWorkChat(o) {
   cx.userText = text;
   cx.T = cx.T || fsTables(env);
   const commandMode = cx.commandMode === true;
+  // A complete dispatch JSON is an executable request, not prose for the model to reinterpret.
+  // Keep the normal server-side tool policy and identity checks by routing it through fsAgentExec.
+  const directDispatch = commandMode ? fsDirectDispatchParse(text) : null;
+  if (directDispatch) {
+    const dispatchTool = FS_TOOLS.find(item => item.name === "dispatch_workflow");
+    if (!dispatchTool) return { reply: "dispatch_workflow 工具未登记；未执行。", direct: true, steps: [], decided: true };
+    const result = await fsAgentExec(cx, dispatchTool, directDispatch.args, false);
+    cx.steps.push({
+      tool: dispatchTool.name, ok: !!result.ok, text: result.text,
+      wikiSpaces: result.wikiSpaces, held: !!result.held,
+      args: directDispatch.args, w: fsIsWrite(dispatchTool, directDispatch.args)
+    });
+    if (result.aborted) return { reply: "", direct: false, aborted: true, steps: cx.steps, decided: true };
+    return {
+      reply: result.held ? (cx.confirmQ || result.text) : String(result.text || ""),
+      direct: true, awaiting: !!result.held, taskDone: false,
+      taskNote: String(result.pending || result.request_id || "").slice(0, 200),
+      taskIntent: null, modelFail: "", decided: true,
+      steps: cx.steps, confirmQ: cx.confirmQ, execution: null
+    };
+  }
   const cognitive = await agentContextBuild(env, {
     user: cx.memoryUser, repo: cx.repo, history: commandMode ? [] : o.history, currentText: text,
     includeUserMemory: !commandMode, includeProjectMemory: !commandMode, includePreferences: !commandMode,
@@ -13602,12 +13652,16 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     ? (args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : null)
     : null;
   const workbenchOperation = workbenchInputs ? String(workbenchInputs.operation || "") : "";
+  const entrypoint = String(options.entrypoint || (options.internalWorkbench === true ? "workbench" : "gateway_internal")).trim();
+  if (!["web_chat", "workbench", "github_app", "mcp_proxy", "gateway_internal"].includes(entrypoint)) {
+    return { ok: false, status: 403, msg: "MCP entrypoint marker is invalid; dispatch refused." };
+  }
   const argumentSummary = name === "dispatch_workflow"
     ? { target_workflow: String(args.target_workflow || ""), target_ref: String(args.target_ref || ""), target_input_keys: Object.keys(targetInputs).sort() }
     : name === "get_file" || name === "update_file"
       ? { path: String(args.path || ""), branch: String(args.branch || branch) }
       : {};
-  console.info("mcp_gateway_request", { tool: name, repo: scope, request_id: requestId, task_id: taskId, argument_summary: argumentSummary });
+  console.info("mcp_gateway_request", { tool: name, repo: scope, request_id: requestId, task_id: taskId, entrypoint, argument_summary: argumentSummary });
   console.info("mcp_installation_token_ready", { request_id: requestId, task_id: taskId, installation_id: String(access.installation_id || ""), token_ready: !!access.token });
   const savedMcpRequest = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
   const withoutCallerRequestId = value => {
@@ -13772,7 +13826,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     aud: "my-github-mcp", iat: now, exp: now + 60,
     user: principal, installation_id: String(access.installation_id || ""),
     installation_token: access.token, repo: scope, task_id: taskId,
-    request_id: requestId, operation: name, branch,
+    request_id: requestId, operation: name, entrypoint, branch,
     base_ref: checkpoint && checkpoint.base_ref || "main",
     allowed_paths: allowedPaths,
     expected_head_sha: expectedHeadSha,
@@ -14147,7 +14201,9 @@ async function handle(request, env, ctx) {
         ...env,
         __codeMcpCall: async (principal, repository, taskValue, toolName, toolArgs, options = {}) => {
           const scopedTask = codeTaskId(taskValue) || await codeMcpSyntheticTaskId(principal, repository, toolArgs);
-          const result = await codeMcpCall(env, principal, repository, scopedTask, toolName, toolArgs, options);
+          const result = await codeMcpCall(env, principal, repository, scopedTask, toolName, toolArgs, {
+            ...options, entrypoint: options.entrypoint || "github_app"
+          });
           if (!result || result.ok !== true) {
             const requestId = result && result.request_id ||
               await codeMcpRequestId(principal, scopedTask, toolName, toolArgs);
@@ -14910,7 +14966,7 @@ async function handle(request, env, ctx) {
       const repo = String(body.repo || args.repo || "tianxin1300/openmanus-gateway").trim().toLowerCase();
       const taskId = codeTaskId(body.task_id);
       if (!taskId) return json({ ok: false, msg: "缺少当前登录用户的有效 task_id，MCP 调用已拒绝。" }, 400);
-      const result = await codeMcpCall(env, user, repo, taskId, name, args, { confirmed: false });
+      const result = await codeMcpCall(env, user, repo, taskId, name, args, { confirmed: false, entrypoint: "mcp_proxy" });
       return json(result, result.ok ? 200 : result.status || 400);
     }
 

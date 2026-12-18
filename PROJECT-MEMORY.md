@@ -823,3 +823,50 @@ Docs-only commit `243bb1785165fed30e8e61647c940d8a7464ffab` appends the precedin
 - **Duplicate deployment evidence:** Cloudflare Workers Builds configuration is connected to this repository's `main` branch with `auto_build_enabled=true`. Cloudflare Build `78be4bc4-ef4e-4d9c-b6c9-d2167703eedb` succeeded for commit `183fe1fd4c3d22830efebb7db18214d02ed58260`, producing Worker Version `a6c4b241-ea2c-43e1-abbe-240da8ce4e09`. Actions Run [50197298932](https://github.com/tianxin1300/openmanus-gateway/actions/runs/50197298932) independently deployed Version `baab2307-dfe6-4ad6-b26c-3d56cc0e2bd0`. Pages project `zhineng` has GitHub source on `main` and production deployments enabled; Pages Deployment `fb2ba6f0-0eb3-44b3-a2e7-3b826313dd70` records `github:push`, while Actions Run [50197299012](https://github.com/tianxin1300/openmanus-gateway/actions/runs/50197299012) also ran `wrangler pages deploy` and reported the same deployment URL.
 - **Single-chain correction:** PR #1853 removes the `push: main` triggers and push-only job conditions from `.github/workflows/deploy-worker.yml` and `.github/workflows/deploy-project.yml`. Cloudflare Workers Builds + Pages Git integration remain the only automatic main-push deployment chain. Existing owner-authorized `workflow_dispatch` remains an explicit emergency path; this task does not invoke it.
 - **Current disposition:** PR #1853 is the single active reconciliation PR for this repair. Production replay must be repeated from the real authenticated Workbench session only after merge and Cloudflare's Gateway/Pages Git deployments are confirmed. The prior failed request has no Relay/Target IDs.
+
+
+## 2026-12-18 — Chat JSON dispatch, Relay request contract, and mobile terminal (PR #2070)
+
+Status: implementation and PR validation complete; production acceptance remains pending. Do not mark the OIDC Runner stream or execution-level negative tests complete from PR-only jobs.
+
+### Production evidence and corrected root cause
+- Failed task: `task-8123e0a7-b131-4eba-92cd-b1a4224fdfb6`.
+- Cloudflare Workers Observability showed the authenticated chat identity, task ID, repository, and Gateway-generated request ID reached `codeMcpCall`; GitHub App Installation Token readiness was true and MCP `tools/list` preflight returned all three tools.
+- The actual failed tool request targeted `workbench-github-write.yml` with `operation=create_branch`, not `test-project.yml`. Relay Run `50294047442` failed before target dispatch with `Workbench operation contains unsupported input fields`; the target Workbench `request_id` was valid and present but missing from Relay's operation-specific common allowlist. No target test-project Run or OIDC Runner stream was created.
+- The original UI/Agent identity error was misleading: this task did not lose its authenticated session or repository scope.
+- Before the fix, the Gateway signed context omitted the `entrypoint` marker. The Gateway now includes the server-created marker in the signed context and audit log; the existing MCP Worker verifies and forwards the full context unchanged to `callTool`.
+
+### Implementation in PR #2070
+- Complete flat `target_workflow/target_ref/target_inputs` JSON in command mode is dispatched directly through `fsAgentExec`; the LLM no longer reinterprets the requested workflow or substitutes a Workbench branch operation.
+- Relay validates that the target Workbench `request_id` matches `MANUAL_REQUEST_ID`, then allows the field in the common Workbench input set.
+- Web-chat identity, task ID, and repository scope remain mandatory; no default repository inference or identity-gate relaxation.
+- Gateway signs and records the server-created `entrypoint`.
+- Mobile terminal header uses a compact Back control and vertically stacked task ID, branch, Run ID, and status; Playwright asserts the actual phone-width layout.
+
+### Exact code validation
+- PR: #2070, branch `fix/chat-dispatch-identity-terminal-mobile-20261218`.
+- Code SHA: `107420c6417bb5c3b54aee2d74ba35781d3fa71e`.
+- Actions Run: `50298806772`.
+- L1: 1400/1400 pass. L2: NOT_REQUIRED by impact plan. L3: success.
+- L4: success — Chromium iPhone 14 37/37; WebKit iPhone 14 37/37; WebKit iPhone 13 Pro 37/37; WebKit iPad 9 36 passed / 1 phone-only assertion skipped.
+- Relay request-ID positive and mismatch-negative validator tests passed. The separate target-workflow execution jobs for `merge_branch` and `rollback` were SKIPPED; the OIDC task-bound Runner log job was also SKIPPED. These are not accepted as complete.
+- Cloudflare PR Preview Worker Build succeeded. No main merge or production deployment has occurred.
+
+### Branch / PR results ledger
+| Item | Result |
+|---|---|
+| PR #2070 | Open; no commits behind main; 12 changed files including three documentation updates; no merge or deployment |
+| PR #2008 | Separate read-only branch-protection feature; zero overlapping files with #2070; remains open and untouched; 2 unique commits, 1 commit behind main |
+| PR #2011 | Squash-merged as `b2395abec269d0782d51b7e3a73683538c89a9cb` |
+| `ci/dispatch-task-terminal-closure-20261218` | Was PR #2011's head branch and was deleted after merge; restore it from merge SHA `b2395abec269d0782d51b7e3a73683538c89a9cb` before the real task dispatch |
+| `fix/dispatch-task-terminal-closure-20261218` | 0 commits ahead / 1 behind main, no unique diff; not deleted pending explicit cleanup authorization |
+
+
+Documentation-only follow-up: `PROJECT-MEMORY.md`, the P0 execution-context matrix, and `ACCEPTANCE.md` now record the evidence and remaining gates. Runtime code remains at tested code SHA `107420c6417bb5c3b54aee2d74ba35781d3fa71e`; the documentation follow-up contains no runtime code changes.
+
+### Remaining acceptance gates
+1. Explicit authorization to squash-merge PR #2070 at the exact reviewed head, then verify Gateway and Pages production deployment against the merge SHA.
+2. Restore the deleted `ci/dispatch-task-terminal-closure-20261218` test ref from the PR #2011 merge SHA.
+3. From the already-authenticated production chat page, send the same flat JSON dispatch for `test-project.yml`; do not manually trigger Actions.
+4. Verify the new task ID, Relay Run, Target Run, OIDC claims, Runner log upload, terminal SSE arrival, final conclusion, and actual execution-level `merge_branch` / `rollback` rejection. Any skipped item remains unverified.
+5. Keep credential-binding rotation deferred until after this acceptance, as requested; do not read binding values.
