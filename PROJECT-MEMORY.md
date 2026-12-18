@@ -870,3 +870,22 @@ Documentation-only follow-up: `PROJECT-MEMORY.md`, the P0 execution-context matr
 3. From the already-authenticated production chat page, send the same flat JSON dispatch for `test-project.yml`; do not manually trigger Actions.
 4. Verify the new task ID, Relay Run, Target Run, OIDC claims, Runner log upload, terminal SSE arrival, final conclusion, and actual execution-level `merge_branch` / `rollback` rejection. Any skipped item remains unverified.
 5. Keep credential-binding rotation deferred until after this acceptance, as requested; do not read binding values.
+
+
+## 2026-12-18 — PR #2070 merge, production deployment, and restored acceptance ref
+
+- PR #2070 was squash-merged only after final head `e4dfc2e7c01ad7c12a57393675c2e4f2932bf4a1` was rechecked unchanged and exact-SHA Run `50300127506` completed. Actual merge SHA and new main HEAD: `6e015b9fbe2c8fbc1714a4547de54306d255c602`.
+- Run `50300127506`: L1 success (1186 tests, 0 failed), L3 success, L4 success. L4 exact device results: Chromium iPhone 14 37/37; WebKit iPhone 14 37/37; WebKit iPhone 13 Pro 37/37; WebKit iPad 9 36 passed / 1 phone-only assertion skipped.
+- OIDC task-bound Runner log job and actual execution-level `merge_branch` / `rollback` jobs were skipped. They remain NOT VERIFIED and must run through the next real production chat task.
+- Pages production deployment `f16faff6-c4af-435d-a26c-55b63a04104c`: stage success, trigger commit exactly `6e015b9fbe2c8fbc1714a4547de54306d255c602`.
+- Gateway Cloudflare Build `c3159bd1-38ae-43c4-9398-070763fd64a4`: `build_outcome=success`, `main`, trigger commit exactly `6e015b9fbe2c8fbc1714a4547de54306d255c602`. Active Worker Deployment `5205e528-8275-4e80-94c5-e84175e22dd6` routes 100% to Version `ed00bf4b-7378-484c-b404-b88edbd535c9` (Version 1113).
+- Recreated `ci/dispatch-task-terminal-closure-20261218` from the new main merge SHA, not the old PR #2011 SHA. Compare against main is identical (0 ahead / 0 behind).
+- Full repository scan after merge: main tree 275 entries; 136 remote branches (two pages 100 + 36); 19 open PRs. PR #2008 remains separate and unchanged; it has no file overlap with PR #2070. No unrelated branches or PRs were deleted or closed.
+
+## 2026-12-18 — follow-up: precise dispatch error classification
+
+- A separate follow-up branch `fix/mcp-dispatch-error-diagnostics-20261218` contains the next fix, not yet merged or deployed.
+- It separates missing web-chat entrypoint, missing authenticated user identity, missing repository scope, and missing task ID at Gateway context validation.
+- MCP preflights branch/tag refs and returns an explicit `target_ref_not_found` error before Relay dispatch; a failed Relay run with no target run is reported as Relay protocol rejection rather than success or identity failure.
+- Regression tests cover identity wording, distinct Relay-vs-missing-ref messages, and branch/tag lookup behavior.
+- Do not send the production acceptance command until this follow-up's review/CI/merge/deployment is complete. OIDC and execution-level negative tests remain pending real-task acceptance.
