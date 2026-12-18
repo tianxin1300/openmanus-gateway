@@ -15888,7 +15888,7 @@ async function handle(request, env, ctx) {
           relay_run_id: runner.relay_run_id || "", relay_run_url: runner.relay_run_url || "",
           relay_status: runner.relay_status || "", relay_conclusion: runner.relay_conclusion || null,
           target_run_id: runner.target_run_id || "", target_run_url: runner.target_run_url || "",
-          target_status: runner.status || "", target_conclusion: runner.github_conclusion || runner.conclusion || null,
+          target_status: runner.github_status || runner.status || "", target_conclusion: runner.github_conclusion || runner.conclusion || null,
           head_sha: runner.head_sha || "", updated_at: runner.updated_at || saved.checked_at || "",
           test_conclusion: runner.test_conclusion || null,
           log_sequence: Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0),
@@ -16837,6 +16837,7 @@ export class CodeRunnerDO {
       record.target_run_url = live.html_url || record.target_run_url || "";
       record.head_sha = live.head_sha || record.head_sha || "";
       record.status = live.status || record.status || "queued";
+      record.github_status = live.status || record.github_status || "";
       record.github_conclusion = live.conclusion || null;
       record.conclusion = live.conclusion || null;
       record.state = record.conclusion
@@ -16865,6 +16866,7 @@ export class CodeRunnerDO {
             runnerStream && runnerStream.conclusion === "success" &&
             deliveryGate && deliveryGate.conclusion === "failure") {
           record.test_conclusion = "success";
+          record.status = "failed";
           record.conclusion = "runner_log_delivery_failed";
           record.state = "failure";
           record.evidence_error = "tests_passed_runner_log_delivery_failed";
