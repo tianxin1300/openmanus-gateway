@@ -12,6 +12,7 @@ const studio = read("frontend/studio.js");
 const chat = read("frontend/index.html");
 const uploader = read("scripts/runner-log-stream.py");
 const shell = read("scripts/run-test-project-validation.sh");
+const workflow = read(".github/workflows/test-project.yml");
 
 test("RUNNER-DELIVERY-001: OIDC acquisition failure has a safe category and never serializes credentials", () => {
   const harness = String.raw`
@@ -156,4 +157,12 @@ test("RUNNER-DELIVERY-007: test result and log-delivery failure are reported as 
   assert.match(uploader, /refusal_code/);
   assert.match(uploader, /oidc_fetch_failed/);
   assert.doesNotMatch(uploader, /print\([^\n]*(token|credential)/i);
+  assert.match(workflow, /test_result: \$\{\{ steps\.validation\.outputs\.test_result \}\}/);
+  assert.match(workflow, /delivery_result: \$\{\{ steps\.validation\.outputs\.delivery_result \}\}/);
+  assert.match(workflow, /name: Runner log delivery outcome gate/);
+  assert.match(workflow, /needs\.runner-log-stream\.outputs\.test_result == 'passed'/);
+  assert.match(workflow, /needs\.runner-log-stream\.outputs\.delivery_result == 'failed'/);
+  const gate = worker.slice(worker.indexOf("const deliveryGate ="), worker.indexOf("} else if (runnerStream", worker.indexOf("const deliveryGate =")));
+  assert.match(gate, /record\.conclusion = "runner_log_delivery_failed"/);
+  assert.match(gate, /record\.test_conclusion = "success"/);
 });
