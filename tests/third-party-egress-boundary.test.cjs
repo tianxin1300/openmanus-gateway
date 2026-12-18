@@ -256,17 +256,17 @@ test('EGRESS-007: the authenticated read route passes its Worker environment int
 
 test('EGRESS-008: real Wrangler config exposes exactly one dedicated MCP service binding', () => {
   const wrangler = fs.readFileSync(path.join(__dirname, '..', 'wrangler.toml'), 'utf8');
-  const serviceBlocks = [...wrangler.matchAll(/^\\[\\[services\\]\\]\\s*\\n((?:(?!^\\[).*(?:\\n|$))*)/gm)];
+  const serviceBlocks = [...wrangler.matchAll(/^\[\[services\]\]\s*\n((?:(?!^\[).*(?:\n|$))*)/gm)];
   assert.equal(serviceBlocks.length, 1, 'there must be exactly one inter-Worker service binding');
-  assert.match(serviceBlocks[0][1], /^binding\\s*=\\s*"MY_GITHUB_MCP"\\s*$/m);
-  assert.match(serviceBlocks[0][1], /^service\\s*=\\s*"my-github-mcp"\\s*$/m);
+  assert.match(serviceBlocks[0][1], /^binding\s*=\s*"MY_GITHUB_MCP"\s*$/m);
+  assert.match(serviceBlocks[0][1], /^service\s*=\s*"my-github-mcp"\s*$/m);
   assert.deepEqual(
-    [...serviceBlocks[0][1].matchAll(/^\\s*(binding|service)\\s*=/gm)].map(match => match[1]).sort(),
+    [...serviceBlocks[0][1].matchAll(/^\s*(binding|service)\s*=/gm)].map(match => match[1]).sort(),
     ['binding', 'service'],
     'the only service binding must contain only the approved binding and target'
   );
-  assert.doesNotMatch(wrangler, /^\\s*global_fetch_strictly_public\\s*=/m);
-  assert.doesNotMatch(wrangler, /^\\s*network_id\\s*=/m);
+  assert.doesNotMatch(wrangler, /^\s*global_fetch_strictly_public\s*=/m);
+  assert.doesNotMatch(wrangler, /^\s*network_id\s*=/m);
 });
 
 
