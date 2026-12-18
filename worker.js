@@ -10128,9 +10128,9 @@ async function fsZhipu(env, msgs, ms) {      // 智谱直连（关掉“深度�
 }
 async function fsLLM(env, sys, user, info, total) { return await fsLLMMsgs(env, [{ role: "system", content: sys }, { role: "user", content: user }], info, total || 15000); }
 const safeModelLogText = value => String(value || "")
-  .replace(/\\bBearer\\s+[^\\s,;]+/gi, "Bearer [redacted]")
-  .replace(/\\b(?:sk-or-v1|sk|gsk|nvapi)[_-][A-Za-z0-9_-]{12,}\\b/gi, "[redacted]")
-  .replace(/\\bAIza[0-9A-Za-z_-]{20,}\\b/g, "[redacted]")
+  .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [redacted]")
+  .replace(/\b(?:sk-or-v1|sk|gsk|nvapi)[_-][A-Za-z0-9_-]{12,}\b/gi, "[redacted]")
+  .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, "[redacted]")
   .slice(0, 180);
 async function fsLLMMsgs(env, msgs, info, total, accept) {      // 多轮 messages；accept(text) 不通过算这家失败、换下一家（Agent 用它要求输出合法 JSON）。原 fsLLM：写文档正文 / 总结专用：不合并 WORK_SYSTEM_PROMPT、不带记忆、不走天气/热榜拦截；info 里带回“谁出的 / 各家为什么没成”
   info = info || {}; info.tried = []; info.from = "";
@@ -10152,7 +10152,7 @@ async function fsLLMMsgs(env, msgs, info, total, accept) {      // 多轮 messag
             if (type === "model_start") console.info("[chat_model_start]", JSON.stringify({ task_id: String(info.task_id || ""), request_id: String(info.request_id || ""), task_mode: String(info.task_mode || "agent"), command_mode: info.command_mode === true, provider: String(event.provider || name), model: String(event.model || "") }));
             if (type === "model_error" || type === "model_timeout") console.info("[chat_model_event]", JSON.stringify({ task_id: String(info.task_id || ""), request_id: String(info.request_id || ""), task_mode: String(info.task_mode || "agent"), command_mode: info.command_mode === true, event: type, provider: String(event.provider || name), model: String(event.model || ""), error_code: String(event.error_code || "unknown"), status: Number(event.status || 0), error: safeModelLogText(event.error || "") }));
             if (type !== "model_error" && type !== "model_timeout") return;
-            failures.push(String(event.provider || name) + " " + String(event.model || "") + " " + String(event.error_code || "unknown") + (event.error ? " " + String(event.error).slice(0, 100) : ""));
+            failures.push(String(event.provider || name) + " " + String(event.model || "") + " " + String(event.error_code || "unknown") + (event.error ? " " + safeModelLogText(event.error).slice(0, 100) : ""));
           };
           const r = await Promise.race([tryAllFree(msgs, env, async () => {}, false, name, { raw: true, skip: SRC_ORDER.filter((x) => x !== name), abortAt: t0 + total, onModelEvent }), new Promise((res) => setTimeout(() => res("__timeout__"), left))]);
           if (r === "__timeout__") why = "超过 " + Math.round(left / 1000) + " 秒没回";

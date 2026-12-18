@@ -327,4 +327,10 @@ test('CHAT-ROUTE-006: provider diagnostics correlate request IDs, retain safe er
   assert.match(worker, /error: safeModelLogText\(event\.error \|\| ""\)/);
   assert.match(worker, /return new Response\(null, \{ status: 204, headers: CORS \}\)/);
   assert.doesNotMatch(worker, /return new Response\("", \{ status: 204, headers: CORS \}\)/);
+  const start = worker.indexOf('const safeModelLogText =');
+  const end = worker.indexOf('async function fsLLMMsgs', start);
+  assert.ok(start >= 0 && end > start, 'safe model error formatter is defined');
+  const sandbox = { String };
+  vm.runInNewContext(worker.slice(start, end) + '\\nglobalThis.safeModelLogText = safeModelLogText;', sandbox);
+  assert.equal(sandbox.safeModelLogText('Bearer abc123 sk-or-v1-abcdefghijklmnop AIza12345678901234567890'), 'Bearer [redacted] [redacted] [redacted]');
 });
