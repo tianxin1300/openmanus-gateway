@@ -1,0 +1,105 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.resolve(__dirname, "..");
+const worker = fs.readFileSync(path.join(root, "worker.js"), "utf8");
+const chat = fs.readFileSync(path.join(root, "frontend/index.html"), "utf8");
+const studio = fs.readFileSync(path.join(root, "frontend/studio.js"), "utf8");
+const targetWorkflow = fs.readFileSync(path.join(root, ".github/workflows/test-project.yml"), "utf8");
+
+test("DISPATCH-CLOSURE-01: test-project dispatch is limited to authorized ci/fix-p0 refs and explicit L4=no", () => {
+  const start = worker.indexOf('if (name === "dispatch_workflow" && args.target_workflow === "test-project.yml")');
+  const end = worker.indexOf("\n  let expectedHeadSha", start);
+  assert.ok(start >= 0 && end > start, "test-project dispatch policy guard exists");
+  const guard = worker.slice(start, end);
+  assert.match(guard, /targetRef/);
+  assert.match(guard, /ci\\\//);
+  assert.match(guard, /fix\\\/p0-/);
+  assert.match(guard, /inputs\.ref\s*\|\|?\s*""/);
+  assert.match(guard, /inputs\.authorize_l4\s*\|\|?\s*""/);
+  assert.match(guard, /!== "no"/);
+  assert.match(guard, /task_id: taskId/);
+  assert.doesNotMatch(guard, /main.*allow|allow.*main/i);
+});
+
+test("DISPATCH-CLOSURE-02: each tracked dispatch writes one owner/task/request/workflow/ref correlation record", () => {
+  const start = worker.indexOf('const runnerWorkflow = name === "dispatch_workflow"');
+  const end = worker.indexOf("\n  if (name !== " + '"get_file"' + ")", start);
+  assert.ok(start >= 0 && end > start, "runner task correlation block exists");
+  const block = worker.slice(start, end);
+  assert.match(block, /workbench-github-write\.yml/);
+  assert.match(block, /test-project\.yml/);
+  assert.match(block, /code:mcp-runner:/);
+  assert.match(block, /code:mcp-task:/);
+  assert.match(block, /owner_user: principal/);
+  assert.match(block, /task_id: taskId/);
+  assert.match(block, /target_workflow: runnerWorkflow/);
+  assert.match(block, /target_ref: String\(args\.target_ref/);
+  assert.match(block, /codeTaskRecord\(env, principal, scope, taskId/);
+});
+
+test("DISPATCH-CLOSURE-03: status lookup is task_id-first and returns Relay, Target and conclusion fields", () => {
+  const start = worker.indexOf('if (path === "/api/code/mcp/status" && request.method === "GET")');
+  const end = worker.indexOf("// ---- v105", start);
+  assert.ok(start >= 0 && end > start, "general task status route exists");
+  const route = worker.slice(start, end);
+  assert.match(route, /code:mcp-task:/);
+  assert.match(route, /codeTaskLoad\(env, user, index\.repo, taskId/);
+  assert.match(route, /runner\.target_workflow !== index\.target_workflow/);
+  assert.match(route, /workflow: index\.target_workflow/);
+  assert.match(route, /relay_run_id: runner\.relay_run_id/);
+  assert.match(route, /target_run_id: runner\.target_run_id/);
+  assert.match(route, /conclusion: runner\.conclusion/);
+  assert.doesNotMatch(route, /saved\.target_workflow !== "workbench-github-write\.yml"/);
+});
+
+test("DISPATCH-CLOSURE-04: chat dispatch receipt replaces the generic task timeline and polls the same task id", () => {
+  assert.match(chat, /function createDispatchReceiptUI\(m\)/);
+  assert.match(chat, /dispatchIntent = commandMode/);
+  assert.match(chat, /createTaskStatusUI\(am\)/);
+  assert.match(chat, /\/api\/code\/mcp\/status\?task_id=/);
+  assert.match(chat, /window\.location\.origin \+ "\/\?task_id="/);
+  assert.match(chat, /conclusion=/);
+  const receiptStart = chat.indexOf("function createDispatchReceiptUI(m)");
+  const receiptEnd = chat.indexOf("function createTaskStatusUI(m)", receiptStart);
+  const receipt = chat.slice(receiptStart, receiptEnd);
+  assert.doesNotMatch(receipt, /relay_run_id|target_run_id|Relay Run|Target Run/);
+});
+
+test("DISPATCH-CLOSURE-05: developer workbench resolves task_id from URL, opens task/terminal view and subscribes to SSE", () => {
+  assert.match(studio, /new URLSearchParams\(window\.location\.search/);
+  assert.match(studio, /requestedTaskId/);
+  assert.match(studio, /window\.omStudio = \{/);
+  assert.match(studio, /openTask: function \(taskId, repo\)/);
+  assert.match(studio, /document\.getElementById\("wb-open-logs"\)/);
+  assert.match(studio, /connectRunnerTerminal\(j\.request_id, taskId, j\.repo\)/);
+  assert.match(studio, /\/api\/code\/runner\/events/);
+  assert.match(studio, /Last-Event-ID/);
+});
+
+test("DISPATCH-CLOSURE-06: test-project target workflow grants OIDC and passes its task id to the real log uploader", () => {
+  assert.match(targetWorkflow, /task_id:/);
+  assert.match(targetWorkflow, /id-token:\s*write/);
+  assert.match(targetWorkflow, /TASK_ID: \$\{\{ inputs\.task_id \}\}/);
+  assert.match(targetWorkflow, /REQUEST_ID: \$\{\{ inputs\.request_id \}\}/);
+  assert.match(targetWorkflow, /RUNNER_LOG_WORKFLOW: test-project\.yml/);
+  assert.match(targetWorkflow, /python3 scripts\/runner-log-stream\.py/);
+  const script = fs.readFileSync(path.join(root, "scripts/runner-log-stream.py"), "utf8");
+  assert.match(script, /task_id = os\.environ\.get\("TASK_ID"/);
+  assert.match(script, /"task_id": task_id/);
+});
+
+test("DISPATCH-CLOSURE-07: OIDC log ingress binds repo, workflow, ref, task id, run attempt and SHA to the stored request", () => {
+  const start = worker.indexOf('if (path === "/api/code/runner/logs" && request.method === "POST")');
+  const end = worker.indexOf('if (path === "/api/code/runner/events" && request.method === "GET")', start);
+  assert.ok(start >= 0 && end > start);
+  const route = worker.slice(start, end);
+  for (const token of ["claims.repository !== repo", "claims.ref !== expectedRef", "claims.workflow_ref", "body.task_id !== taskId", "index.target_workflow !== workflow", "index.target_ref", "claims.run_attempt", "claims.sha", "saved.request_id !== requestId", "runner.task_id !== taskId"]) {
+    assert.ok(route.includes(token), "OIDC log route must bind " + token);
+  }
+  assert.match(route, /workbench-github-write\.yml/);
+  assert.match(route, /test-project\.yml/);
+});
