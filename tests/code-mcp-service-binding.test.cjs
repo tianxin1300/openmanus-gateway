@@ -26,3 +26,11 @@ test('MCP calls use the Service Binding and never fall back to public global fet
   assert.match(block, /X-Openmanus-Signature/);
   assert.match(block, /method: "tools\/call"/);
 });
+
+test('main merges automatically deploy both Gateway Worker and Pages', () => {
+  for (const file of ['deploy-worker.yml', 'deploy-project.yml']) {
+    const workflow = fs.readFileSync(path.join(root, '.github', 'workflows', file), 'utf8');
+    assert.match(workflow, /^on:\\n  push:\\n    branches:\\n      - main/m);
+    assert.match(workflow, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
+  }
+});
