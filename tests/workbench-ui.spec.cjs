@@ -496,6 +496,7 @@ test("mobile workbench opens the dedicated full-screen Runner terminal from code
     };
   });
 
+  await page.locator('#wb-studio-tabs [data-wbpanel="chat"]').click();
   await page.locator("#composer-terminal-open").click();
   await expect(page.locator("#runner-terminal-page")).toBeVisible();
   await expect.poll(fitsViewport).toMatchObject({ all: true });
