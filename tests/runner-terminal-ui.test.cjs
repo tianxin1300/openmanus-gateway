@@ -21,6 +21,8 @@ test("studio readiness marker is published only after initialization", () => {
 
 test("Workbench renders a real Runner terminal beside historical deployment logs", () => {
   assert.match(index, /id="wb-term-tabs"/);
+  assert.match(index, /id="wb-task-tab"[^>]*data-panel="task"/);
+  assert.match(index, /id="wb-task-panel"/);
   assert.match(index, /id="wb-terminal"[^>]*aria-label="GitHub Actions Runner 实时日志"/);
   assert.match(index, /id="wb-terminal-output"/);
   assert.match(index, /id="wb-runlogs"/);
@@ -33,7 +35,10 @@ test("Workbench terminal consumes authenticated SSE with sequence replay and no 
   assert.match(studio, /runnerLastSeq/);
   assert.match(studio, /appendRunnerTerminalEntry/);
   assert.match(studio, /output\.textContent/);
-  assert.match(studio, /connectRunnerTerminal\(j\.request_id, taskId, state\.project\)/);
+  assert.match(studio, /connectRunnerTerminal\(j\.request_id, taskId, j\.repo\)/);
+  assert.match(studio, /new URLSearchParams\(window\.location\.search/);
+  assert.match(studio, /requestedTaskId/);
+  assert.match(studio, /api\("\/api\/code\/mcp\/status\?task_id="/);
   assert.doesNotMatch(studio, /new EventSource/);
   assert.match(worker, /path === "\/api\/code\/runner\/events"/);
   assert.match(worker, /request\.headers\.get\("Last-Event-ID"\)/);
@@ -54,7 +59,14 @@ test("Runner log uploader uses GitHub OIDC and the target job grants only id-tok
   assert.match(workflow, /GATEWAY_RUNNER_LOG_URL:/);
   assert.match(streamScript, /ACTIONS_ID_TOKEN_REQUEST_URL/);
   assert.match(streamScript, /openmanus-runner-log-v1/);
-  assert.match(worker, /claims\.workflow_ref !== repo \+ "\/\.github\/workflows\/" \+ workflow \+ "@refs\/heads\/main"/);
+  const targetWorkflow = fs.readFileSync(path.join(__dirname, "../.github/workflows/test-project.yml"), "utf8");
+  assert.match(targetWorkflow, /task_id:\s*\n\s+description:/);
+  assert.match(targetWorkflow, /RUNNER_LOG_WORKFLOW: test-project\.yml/);
+  assert.match(targetWorkflow, /TASK_ID: \$\{\{ inputs\.task_id \}\}/);
+  assert.match(targetWorkflow, /python3 scripts\/runner-log-stream\.py/);
+  assert.match(worker, /claims\.workflow_ref !== repo \+ "\/\.github\/workflows\/" \+ workflow \+ "@" \+ expectedRef/);
+  assert.match(worker, /index\.target_ref/);
+  assert.match(worker, /body\.task_id !== taskId/);
   assert.match(worker, /claims\.run_id/);
   assert.match(worker, /claims\.run_attempt/);
   assert.match(worker, /body\.source_attempt/);
