@@ -103,3 +103,17 @@ test("full-screen Stop control calls the authenticated task-scoped cancellation 
     assert.ok(route.includes(token), "cancel route must enforce " + token);
   }
 });
+
+test("test-project delivers only secret-scanned Runner output and never simulates log pacing", () => {
+  const jobStart = targetWorkflow.lastIndexOf("  runner-log-stream:");
+  assert.ok(jobStart > 0, "task-scoped OIDC delivery job must exist");
+  const job = targetWorkflow.slice(jobStart);
+  assert.match(targetWorkflow, /node scripts\/secret-canary-scan\.mjs --paths "\$TEST_OUTPUT"/);
+  assert.match(targetWorkflow, /output_safe=true/);
+  assert.match(targetWorkflow, /Prepare task-bound Runner log artifact[\s\S]*?OUTPUT_SAFE:/);
+  assert.match(job, /Download sanitized fast-validation Runner output/);
+  assert.match(job, /python3 scripts\/runner-log-stream\.py --file "\$SOURCE_LOG" --done-file "\$DONE_FILE"/);
+  assert.match(job, /touch "\$DONE_FILE"/);
+  assert.doesNotMatch(job, /sleep\s+0\.05|tee -a "\$STREAM_LOG"/, "do not add artificial delay or replay through a synthetic stream file");
+  assert.match(job, /id-token:\s*write/);
+});
