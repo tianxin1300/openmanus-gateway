@@ -16858,14 +16858,18 @@ export class CodeRunnerDO {
         }));
         record.jobs_available = true;
         const fastValidation = record.jobs.find(job => /L1\/L2 impact-based tests/i.test(job.name));
-        const runnerStream = record.jobs.find(job => /runner-log-stream/i.test(job.name));
+        const runnerStream = record.jobs.find(job => /runner[ -]log[ -]stream/i.test(job.name));
+        const deliveryGate = record.jobs.find(job => /runner log delivery outcome gate/i.test(job.name));
         if (live.status === "completed" && live.conclusion === "failure" &&
             fastValidation && fastValidation.conclusion === "success" &&
-            runnerStream && runnerStream.conclusion === "failure") {
+            runnerStream && runnerStream.conclusion === "success" &&
+            deliveryGate && deliveryGate.conclusion === "failure") {
           record.test_conclusion = "success";
           record.conclusion = "runner_log_delivery_failed";
           record.state = "failure";
           record.evidence_error = "tests_passed_runner_log_delivery_failed";
+        } else if (runnerStream && runnerStream.conclusion === "failure") {
+          record.test_conclusion = "failure";
         } else if (fastValidation && fastValidation.conclusion) {
           record.test_conclusion = fastValidation.conclusion;
         }
