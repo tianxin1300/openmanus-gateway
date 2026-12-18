@@ -130,12 +130,13 @@ test('CHAT-MODEL-003: Agent tool failure reports the actual provider HTTP/timeou
   assert.match(worker, /modelFail = "模型没接上（" \+ \(info\.tried \|\| \[\]\)\.join/);
   assert.match(worker, /if \(!raw && !commandMode && !cx\.steps\.length/);
 });
-test('CHAT-MODEL-004: Gemini 413 shrinks request and timeout retries once', async () => {
+test('CHAT-MODEL-004: Gemini 413 retries only with compacted content and a lower output budget', async () => {
+  const geminiStart = worker.indexOf('async function tryGemini(messages, key, preferred, options = {}) {');
+  const geminiEnd = worker.indexOf('// v32：Claude 模型', geminiStart);
   const helperStart = worker.indexOf('function compactModelMessages(messages) {');
-  const helperEnd = worker.indexOf('async function tryGemini(', helperStart);
-  const fnEnd = worker.indexOf('// v32：Claude 模型', helperEnd);
-  assert.ok(helperStart >= 0 && helperEnd > helperStart && fnEnd > helperEnd);
-  const source = worker.slice(helperStart, fnEnd);
+  const helperEnd = worker.indexOf('// ---- v33：自动续写', helperStart);
+  assert.ok(geminiStart >= 0 && geminiEnd > geminiStart && helperStart > geminiEnd && helperEnd > helperStart);
+  const source = worker.slice(geminiStart, geminiEnd) + worker.slice(helperStart, helperEnd);
   const calls = [];
   const sandbox = {
     WORK_MODELS: {gemini:['gemini-test']},
