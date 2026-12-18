@@ -48,6 +48,7 @@ def main():
 
     endpoint = os.environ.get("GATEWAY_RUNNER_LOG_URL", "")
     request_id = os.environ.get("REQUEST_ID", "")
+    task_id = os.environ.get("TASK_ID", "")
     repo = os.environ.get("GITHUB_REPOSITORY", "")
     run_id = os.environ.get("GITHUB_RUN_ID", "")
     sha = os.environ.get("GITHUB_SHA", "")
@@ -55,7 +56,7 @@ def main():
     run_attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "1")
     workflow = os.environ.get("RUNNER_LOG_WORKFLOW", "")
     step = os.environ.get("RUNNER_LOG_STEP", "Workbench Runner")
-    if not endpoint.startswith("https://") or not request_id or not repo or not run_id or not sha or not job_id or not workflow:
+    if not endpoint.startswith("https://") or not request_id or not task_id or not repo or not run_id or not sha or not job_id or not workflow:
         raise RuntimeError("Runner log context is incomplete")
     if not run_attempt.isdigit() or not 1 <= int(run_attempt) <= 1000:
         raise RuntimeError("Runner attempt identity is invalid")
@@ -92,6 +93,7 @@ def main():
                 token_refresh_at = time.monotonic() + 180
             payload = {
                 "request_id": request_id,
+                "task_id": task_id,
                 "repo": repo,
                 "workflow": workflow,
                 "run_id": run_id,
