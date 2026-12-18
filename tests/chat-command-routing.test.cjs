@@ -16,7 +16,7 @@ function loadIntent() {
   assert.ok(start >= 0 && end > start, 'command and writing intent helpers exist');
   const source = frontend.slice(start, end);
   const sandbox = { JSON, String, RegExp, Object, Array };
-  vm.runInNewContext(source + '\nglobalThis.intent = {isStructuredCommand,isToolCommandIntent,isCommandModeExit,isCodeModificationRequest,isExplicitWritingRequest,hardClassify};', sandbox);
+  vm.runInNewContext(source + '\nglobalThis.intent = {isStructuredCommand,isToolCommandIntent,isCommandModeExit,isCodeModificationRequest,isExplicitWritingRequest,hardClassify,resolveChatMode};', sandbox);
   return sandbox.intent;
 }
 
@@ -247,15 +247,8 @@ test('CHAT-MODEL-005: timeout retries the same model exactly once', async () => 
 test('CHAT-ROUTE-001: the full input matrix selects chat, Agent, code, or writing explicitly', () => {
   const intent = loadIntent();
   const classify = (text, initialCommandMode = false) => {
-    let commandMode = initialCommandMode;
-    if (intent.isCommandModeExit(text)) commandMode = false;
-    else if (intent.isToolCommandIntent(text)) commandMode = true;
-    else if (intent.isExplicitWritingRequest(text)) commandMode = false;
-    const codeMode = intent.isCodeModificationRequest(text);
-    return {
-      task_mode: codeMode ? 'code' : commandMode ? 'agent' : intent.hardClassify(text) ? 'writing' : 'chat',
-      commandMode
-    };
+    const resolved = intent.resolveChatMode(text, initialCommandMode);
+    return { task_mode: resolved.taskMode, commandMode: resolved.commandMode };
   };
   const dispatch = JSON.stringify({target_workflow:'verify-project.yml',target_ref:'main',target_inputs:{request_id:'cmd-12345678'}});
   const cases = [
