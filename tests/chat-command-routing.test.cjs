@@ -161,6 +161,34 @@ test('CHAT-MODEL-004: Gemini 413 retries only with compacted content and a lower
   assert.equal(calls[1].generationConfig.maxOutputTokens,2048);
 });
 
+test('CHAT-MODEL-006: Gemini timeout retries the same request exactly once', async () => {
+  const geminiStart = worker.indexOf('async function tryGemini(messages, key, preferred, options = {}) {');
+  const geminiEnd = worker.indexOf('// v32：Claude 模型', geminiStart);
+  const helperStart = worker.indexOf('function compactModelMessages(messages) {');
+  const helperEnd = worker.indexOf('// ---- v33：自动续写', helperStart);
+  assert.ok(geminiStart >= 0 && geminiEnd > geminiStart && helperStart > geminiEnd && helperEnd > helperStart);
+  const source = worker.slice(geminiStart, geminiEnd) + worker.slice(helperStart, helperEnd);
+  const calls = [];
+  const sandbox = {
+    WORK_MODELS: {gemini:['gemini-test']},
+    TOKEN_ERR: /max_tokens|max_completion_tokens|tokens|limit/i,
+    getGeminiModel: async () => ({ver:'v1beta',model:'gemini-test'}),
+    toGemini: rows => rows.filter(x=>x.role!=='system').map(x=>({role:x.role,parts:[{text:x.content}]})),
+    T: () => undefined,
+    modelProviderFetch: async (_url,options) => {
+      calls.push(JSON.parse(options.body));
+      throw Object.assign(new Error('request timed out'),{name:'TimeoutError'});
+    }
+  };
+  vm.runInNewContext(source+'\\nglobalThis.testTryGemini = tryGemini;',sandbox);
+  const messages=[{role:'system',content:'tool contract'},{role:'user',content:'current command'}];
+  const result=await sandbox.testTryGemini(messages,'test-key','gemini-test',{details:true,modelOnly:true,maxTokens:8192,timeoutMs:5000});
+  assert.equal(result.text,'');
+  assert.equal(result.error,'Gemini 请求超时');
+  assert.equal(calls.length,2,'Gemini retries a timeout exactly once');
+  assert.deepEqual(calls[0],calls[1],'timeout retry preserves the same request');
+});
+
 test('CHAT-MODEL-005: timeout retries the same model exactly once', async () => {
   const start = worker.indexOf('function compactModelMessages(messages) {');
   const end = worker.indexOf('// ================= 信息查询', start);
