@@ -8,6 +8,7 @@ const index = fs.readFileSync(path.join(__dirname, "../frontend/index.html"), "u
 const studio = fs.readFileSync(path.join(__dirname, "../frontend/studio.js"), "utf8");
 const worker = fs.readFileSync(path.join(__dirname, "../worker.js"), "utf8");
 const workflow = fs.readFileSync(path.join(__dirname, "../.github/workflows/workbench-github-write.yml"), "utf8");
+const targetWorkflow = fs.readFileSync(path.join(__dirname, "../.github/workflows/test-project.yml"), "utf8");
 const streamScript = fs.readFileSync(path.join(__dirname, "../scripts/runner-log-stream.py"), "utf8");
 
 test("studio readiness marker is published only after initialization", () => {
@@ -59,14 +60,18 @@ test("Runner log uploader uses GitHub OIDC and the target job grants only id-tok
   assert.match(workflow, /GATEWAY_RUNNER_LOG_URL:/);
   assert.match(streamScript, /ACTIONS_ID_TOKEN_REQUEST_URL/);
   assert.match(streamScript, /openmanus-runner-log-v1/);
-  const targetWorkflow = fs.readFileSync(path.join(__dirname, "../.github/workflows/test-project.yml"), "utf8");
   assert.match(targetWorkflow, /task_id:\s*\n\s+description:/);
   assert.match(targetWorkflow, /RUNNER_LOG_WORKFLOW: test-project\.yml/);
   assert.match(targetWorkflow, /TASK_ID: \$\{\{ inputs\.task_id \}\}/);
   assert.match(targetWorkflow, /python3 scripts\/runner-log-stream\.py/);
+  const logJobStart = targetWorkflow.indexOf("  runner-log-stream:");
+  assert.ok(logJobStart > 0, "OIDC upload must be isolated to the task-scoped Runner log job");
+  assert.match(targetWorkflow.slice(logJobStart), /id-token:\s*write/);
+  assert.doesNotMatch(targetWorkflow.slice(targetWorkflow.indexOf("  fast-validation:"), logJobStart), /id-token:\s*write/);
   assert.match(worker, /claims\.workflow_ref !== repo \+ "\/\.github\/workflows\/" \+ workflow \+ "@" \+ expectedRef/);
   assert.match(worker, /index\.target_ref/);
-  assert.match(worker, /body\.task_id !== taskId/);
+  assert.match(worker, /codeTaskId\(body\.task_id\)/);
+  assert.match(worker, /index\.task_id !== taskId/);
   assert.match(worker, /claims\.run_id/);
   assert.match(worker, /claims\.run_attempt/);
   assert.match(worker, /body\.source_attempt/);
