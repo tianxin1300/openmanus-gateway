@@ -407,9 +407,8 @@ jobs:
                   lastError = error;
                   if (error.status !== 422) throw error;
                   try {
-                    const existing = await github.rest.git.getRef({
-                      owner, repo, ref: String(ref).replace(/^refs\\//, '')
-                    });
+                    const refName = String(ref).startsWith("refs/") ? String(ref).slice(5) : String(ref);
+                    const existing = await github.rest.git.getRef({ owner, repo, ref: refName });
                     if (existing.data.object.sha === sha) {
                       core.info(`Ref ${ref} already points to the expected SHA; treating creation as idempotent.`);
                       return;
