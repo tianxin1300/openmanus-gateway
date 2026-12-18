@@ -4598,13 +4598,16 @@ const CHAT_DISPATCH_REQUIRED_FIELDS=["target_workflow","target_ref","target_inpu
 const CHAT_DISPATCH_OPTIONAL_FIELDS=["protocol_version"];
 function parseChatDispatch(t){
  const source=String(t||"").trim(),fenced=source.match(/\x60{3}(?:json|javascript|js)?\s*([\s\S]*?)\x60{3}/i);
- const hasJsonBoundary=!!fenced||/[{[]/.test(source),dispatchMarker=/["']?(?:protocol_version|target_workflow|target_ref|target_inputs)["']?/i.test(source);
+ const hasJsonBoundary=!!fenced||/[{[]/.test(source),dispatchMarker=/["']?(?:protocol_version|target_workflow|target_ref|target_inputs)["']?/i.test(source)||(/["']request_id["']\s*:/i.test(source)&&/["']ref["']\s*:/i.test(source));
  if(!hasJsonBoundary||!dispatchMarker)return{kind:"none"};
  let candidate="";
  if(fenced)candidate=fenced[1].trim();else{const a=source.indexOf("{"),b=source.lastIndexOf("}");candidate=a>=0?source.slice(a,b>=a?b+1:source.length).trim():source;}
  let value;try{if(!candidate.startsWith("{"))throw new Error("not object");value=JSON.parse(candidate);}catch(_){return{kind:"invalid",errorCode:"json_syntax_error",message:"JSON dispatch 语法错误：请提供完整、合法的 JSON 对象。"};}
  if(!value||typeof value!=="object"||Array.isArray(value))return{kind:"invalid",errorCode:"invalid_dispatch_schema",message:"JSON dispatch 格式错误：顶层必须是 JSON 对象。"};
- if(!CHAT_DISPATCH_REQUIRED_FIELDS.some(key=>Object.prototype.hasOwnProperty.call(value,key)))return{kind:"none"};
+ if(!CHAT_DISPATCH_REQUIRED_FIELDS.some(key=>Object.prototype.hasOwnProperty.call(value,key))){
+  if(Object.prototype.hasOwnProperty.call(value,"request_id")&&Object.prototype.hasOwnProperty.call(value,"ref"))return{kind:"invalid",errorCode:"missing_dispatch_fields",missingFields:["target_workflow"],message:"JSON dispatch 字段缺失：target_workflow。已识别到 ref/request_id 残片；请提供完整调度对象。未调用模型或工具。"};
+  return{kind:"none"};
+ }
  const missing=CHAT_DISPATCH_REQUIRED_FIELDS.filter(key=>!Object.prototype.hasOwnProperty.call(value,key));
  if(missing.length)return{kind:"invalid",errorCode:"missing_dispatch_fields",message:"JSON dispatch 字段缺失："+missing.join("、")+"。"};
  if(Object.prototype.hasOwnProperty.call(value,"protocol_version")&&value.protocol_version!==CHAT_DISPATCH_PROTOCOL_VERSION)return{kind:"invalid",errorCode:"unsupported_dispatch_version",message:"不支持的 JSON dispatch 协议版本："+String(value.protocol_version)+"；当前仅支持 protocol_version=1。"};

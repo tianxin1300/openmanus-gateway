@@ -124,6 +124,17 @@ test('CHAT-DISPATCH-001: dispatch JSON is a versioned hard protocol with explici
   const unsupported = {...valid, protocol_version:2};
   assert.equal(intent.parseChatDispatch(JSON.stringify(unsupported)).errorCode, 'unsupported_dispatch_version');
   assert.equal(intent.parseChatDispatch('{"ordinary":"JSON"}').kind, 'none');
+  const fragment = JSON.stringify({ref:'main',request_id:'chat-json-fragment-20261218-070001'});
+  const fragmentResult = intent.parseChatDispatch(fragment);
+  assert.equal(fragmentResult.kind, 'invalid');
+  assert.equal(fragmentResult.errorCode, 'missing_dispatch_fields');
+  assert.deepEqual(Array.from(fragmentResult.missingFields), ['target_workflow']);
+  assert.match(fragmentResult.message, /缺少|缺失.*target_workflow/);
+  assert.equal(intent.resolveChatMode(fragment).taskMode, 'dispatch_error');
+  assert.match(frontend, /if \(dispatchError \|\| routeClarification\) \{[\s\S]*?save\(\); render\(\); return;\s*\}\s*const live = bubble\(am\)/, 'invalid dispatch fragments stop before the model request path');
+  assert.equal(intent.isStructuredCommand(fragment), false);
+  assert.equal(intent.parseChatDispatch('{"request_id":"only-a-correlation-id"}').kind, 'none');
+  assert.equal(intent.parseChatDispatch('{"ref":"main"}').kind, 'none');
   assert.equal(intent.parseChatDispatch('{"target_workflow":"verify-project.yml","target_ref":"main","target_inputs":{},"protocol_version":null}').errorCode, 'unsupported_dispatch_version');
   assert.equal(intent.resolveChatMode('{"ordinary":"JSON"}').taskMode, 'chat');
   assert.equal(intent.parseChatDispatch('{"target_workflow" "verify-project.yml"}').errorCode, 'json_syntax_error');
