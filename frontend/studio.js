@@ -753,7 +753,9 @@
       // cannot reconnect to an already completed Runner stream.
       if (runnerEventController) runnerEventController.abort();
     } else if (type === "error") {
-      runnerTerminalStatus("日志读取失败：" + String(data.message || "unknown"));
+      var statusCode = Number(data.http_status || 0);
+      var category = String(data.category || data.message || "stream_error").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 96);
+      runnerTerminalStatus("日志读取异常" + (statusCode ? " · HTTP " + statusCode : "") + " · " + (category || "stream_error"));
     }
   }
   function parseRunnerSseBlock(block) {
@@ -799,7 +801,12 @@
           var buffer = "";
           while (!controller.signal.aborted) {
             var part = await reader.read();
-            if (part.done) break;
+            if (part.done) {
+              // The Worker intentionally rotates bounded SSE streams. EOF is normal;
+              // reconnect silently with the last acknowledged sequence.
+              runnerTerminalStatus("日志连接轮换 · 按 sequence 续传");
+              break;
+            }
             buffer += decoder.decode(part.value, { stream: true });
             var split;
             while ((split = buffer.indexOf("\n\n")) >= 0) {
@@ -810,7 +817,11 @@
           }
         } catch (error) {
           if (controller.signal.aborted) break;
-          runnerTerminalStatus("连接中断，正在按 sequence 续传…");
+          var message = String(error && error.message || "");
+          var httpMatch = message.match(/HTTP\s+(\d{3})/i);
+          var httpStatus = httpMatch ? Number(httpMatch[1]) : 0;
+          var category = httpStatus ? "http_error" : /network|fetch|load failed|failed to fetch/i.test(message) ? "network_error" : "stream_read_error";
+          runnerTerminalStatus("日志连接异常" + (httpStatus ? " · HTTP " + httpStatus : "") + " · " + category + "；按 sequence 重试");
         }
         if (!controller.signal.aborted) await new Promise(function (resolve) { setTimeout(resolve, 800); });
       }
@@ -822,14 +833,18 @@
     var content = document.getElementById("wb-task-status-content");
     var links = document.getElementById("wb-task-run-links");
     if (!data) return;
-    if (label) label.textContent = String(data.status || "queued") + (data.conclusion ? " · conclusion=" + data.conclusion : "");
+    if (label) label.textContent = String(data.status || "queued") + (data.conclusion ? " · conclusion=" + data.conclusion : "") +
+      (data.test_conclusion ? " · tests=" + data.test_conclusion : "") +
+      (data.log_delivery_state ? " · logs=" + data.log_delivery_state : "");
     var headerTask = document.getElementById("runner-terminal-task-id");
     var headerRun = document.getElementById("runner-terminal-run-id");
     var headerBranch = document.getElementById("runner-terminal-branch");
     var stopButton = document.getElementById("runner-terminal-stop");
     var terminalStatus = String(data.status || "queued").toLowerCase();
     var visibleTerminalStatus = document.getElementById("wb-terminal-status");
-    if (visibleTerminalStatus) visibleTerminalStatus.textContent = String(data.status || "queued") + (data.conclusion ? " · conclusion=" + data.conclusion : "");
+    if (visibleTerminalStatus) visibleTerminalStatus.textContent = String(data.status || "queued") +
+      (data.conclusion ? " · conclusion=" + data.conclusion : "") +
+      (data.log_delivery_state ? " · logs=" + data.log_delivery_state : "");
     if (headerTask) headerTask.textContent = String(data.task_id || requestedTaskId || window.__omActiveTaskId || "—");
     if (headerBranch) headerBranch.textContent = String(data.ref || "—");
     if (headerRun) {
@@ -872,6 +887,10 @@
     item("执行状态", data.status);
     item("conclusion", data.conclusion || data.target_conclusion || "等待终态");
     item("head SHA", data.head_sha);
+    item("日志 sequence", data.log_sequence);
+    item("最后接收记录", data.last_received_record ? "seq " + data.last_received_record.sequence + " · source " + data.last_received_record.source_sequence + " · " + data.last_received_record.job_id : "尚未收到");
+    item("日志投递状态", data.log_delivery_state || "unknown");
+    item("测试结论", data.test_conclusion || "尚无独立测试结论");
     runLink("Relay Run", data.relay_run_id, data.relay_run_url);
     runLink("Target Run", data.target_run_id, data.target_run_url);
   }
