@@ -298,14 +298,18 @@ jobs:
               if set(inputs) != {"target_ref"} or inputs.get("target_ref") != ref:
                   raise SystemExit("workbench-e2e requires only target_ref matching the requested ref")
           if lower == "test-project.yml":
-              if not {"ref", "authorize_l4"}.issubset(inputs) or set(inputs) - {"ref", "authorize_l4", "request_id"}:
-                  raise SystemExit("test-project requires ref/authorize_l4 and optional request_id inputs through the relay")
+              if not {"ref", "authorize_l4"}.issubset(inputs) or set(inputs) - {"ref", "authorize_l4", "request_id", "task_id"}:
+                  raise SystemExit("test-project requires ref/authorize_l4 and optional request_id/task_id inputs through the relay")
               if inputs.get("ref") != ref or not (ref.startswith("fix/p0-") or ref.startswith("ci/")):
                   raise SystemExit("test-project dispatch is restricted to the matching P0 branch ref")
               if inputs.get("authorize_l4") not in {"no", "yes"}:
                   raise SystemExit("test-project authorize_l4 must be the explicit no/yes choice")
               if "request_id" in inputs and not re.fullmatch(r"[A-Za-z0-9._:-]{8,160}", str(inputs["request_id"])):
                   raise SystemExit("test-project request_id is invalid")
+              if "task_id" in inputs and not re.fullmatch(r"task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}", str(inputs["task_id"])):
+                  raise SystemExit("test-project task_id is invalid")
+              if request_id.startswith("mcp-") and "task_id" not in inputs:
+                  raise SystemExit("Gateway MCP test-project dispatch requires the authenticated task_id")
           encoded = base64.b64encode(json.dumps({"workflow": filename, "ref": ref, "inputs": inputs, "request_id": request_id}, separators=(",", ":")).encode()).decode()
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write("request_b64=" + encoded + "\n")
