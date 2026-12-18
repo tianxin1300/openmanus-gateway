@@ -13592,7 +13592,9 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   const requestId = /^mcp-[0-9a-f]{48}$/.test(String(options.requestId || ""))
     ? String(options.requestId) : await codeMcpRequestId(principal, taskId, name, requestIdArgs);
   if (targetInputsBeforeRequestId) {
-    args = { ...args, target_inputs: { ...targetInputsBeforeRequestId, request_id: requestId } };
+    args = { ...args, target_inputs: args.target_workflow === "test-project.yml"
+      ? { ...targetInputsBeforeRequestId }
+      : { ...targetInputsBeforeRequestId, request_id: requestId } };
   }
   const targetInputs = args && args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : {};
   const workbenchInputs = name === "dispatch_workflow" && args.target_workflow === "workbench-github-write.yml"
@@ -13793,7 +13795,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       request_id: requestId, task_id: taskId, repo: scope, tool: "dispatch_workflow",
       target_workflow: runnerWorkflow, target_ref: String(args.target_ref || ""),
       target_inputs: args.target_inputs && typeof args.target_inputs === "object" ? args.target_inputs : {},
-      status: "running", created_at: runnerIndex.created_at
+      target_request_id: "", status: "running", created_at: runnerIndex.created_at
     };
     try {
       await env.KV.put("code:mcp-runner:" + requestId, JSON.stringify(runnerIndex), { expirationTtl: 2592000 });
@@ -13980,7 +13982,10 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId, tool: name,
       target_workflow: name === "dispatch_workflow" ? String(args.target_workflow || "") : "",
       target_ref: name === "dispatch_workflow" ? String(args.target_ref || "") : "",
-      ref: branch, dispatch_ref: runInfo.dispatch_ref || "main",
+      target_request_id: runnerTracked && runnerWorkflow === "test-project.yml"
+        ? (String(runInfo.target_request_id || "") || (runInfo.relay_run_id ? "relay-" + String(runInfo.relay_run_id) : ""))
+        : undefined,
+      ref: branch, dispatch_ref: runInfo.dispatch_ref || String(args.target_ref || "main"),
       status: terminalSuccess ? "completed" : terminalFailure ? "failed" : monitorTarget && runInfo.status === "queued" ? "queued" : "running",
       conclusion: terminalSuccess ? "success" : terminalFailure ? "failure" : undefined,
       run_id: runInfo.target_run_id || runInfo.run_id || undefined, run_url: runInfo.target_run_url || runInfo.run_url || undefined,
@@ -14001,6 +14006,19 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     if (runnerTracked) {
       const currentTask = await codeTaskLoad(env, principal, scope, taskId, { strictRead: true }).catch(() => null);
       const prior = currentTask && currentTask.mcp_request && typeof currentTask.mcp_request === "object" ? currentTask.mcp_request : {};
+      const targetRequestId = runnerWorkflow === "test-project.yml"
+        ? (String(runInfo.target_request_id || "") || (runInfo.relay_run_id ? "relay-" + String(runInfo.relay_run_id) : ""))
+        : "";
+      if (targetRequestId && env.KV) {
+        const taskIndexKey = "code:mcp-task:" + encodeURIComponent(principal) + ":" + taskId;
+        const requestIndexKey = "code:mcp-runner:" + requestId;
+        const [requestIndex, taskIndex] = await Promise.all([
+          env.KV.get(requestIndexKey, "json").catch(() => null),
+          env.KV.get(taskIndexKey, "json").catch(() => null)
+        ]);
+        if (requestIndex) await env.KV.put(requestIndexKey, JSON.stringify({ ...requestIndex, target_request_id: targetRequestId }), { expirationTtl: 2592000 });
+        if (taskIndex) await env.KV.put(taskIndexKey, JSON.stringify({ ...taskIndex, target_request_id: targetRequestId }), { expirationTtl: 2592000 });
+      }
       await codeTaskRecord(env, principal, scope, taskId, {
         status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running",
         stage: terminalSuccess ? "mcp_request_completed" : terminalFailure ? "mcp_request_failed" : "mcp_request_pending",
@@ -14008,6 +14026,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
           ...prior, request_id: requestId, task_id: taskId, repo: scope, tool: "dispatch_workflow",
           target_workflow: runnerWorkflow, target_ref: String(args.target_ref || ""),
           target_inputs: args.target_inputs && typeof args.target_inputs === "object" ? args.target_inputs : {},
+          target_request_id: targetRequestId || prior.target_request_id || "",
           status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running",
           conclusion: runInfo.conclusion || (terminalSuccess ? "success" : terminalFailure ? "failure" : null),
           relay_run_id: runInfo.relay_run_id || prior.relay_run_id || "",
@@ -15605,7 +15624,8 @@ async function handle(request, env, ctx) {
         ? "refs/heads/main"
         : workflow === "test-project.yml" && /^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+)$/.test(String(index.target_ref || "")) && index.target_ref !== "main"
           ? "refs/heads/" + index.target_ref : "";
-      if (!expectedRef || !repo || !runId || !/^[0-9a-f]{40}$/.test(sha) ||
+      if (!expectedRef || !index.target_request_id || String(body.request_id || "") !== String(index.target_request_id) ||
+          !repo || !runId || !/^[0-9a-f]{40}$/.test(sha) ||
           claims.repository !== repo || claims.ref !== expectedRef ||
           claims.workflow_ref !== repo + "/.github/workflows/" + workflow + "@" + expectedRef ||
           String(claims.run_id || "") !== runId ||
@@ -16470,10 +16490,11 @@ export class CodeRunnerDO {
         const listed = await fetch(base + "/actions/workflows/" + encodeURIComponent(record.target_workflow) + "/runs?" + query, { headers, redirect: "error" });
         if (listed.ok) {
           const data = await listed.json();
+          const targetRequestId = String(record.target_request_id || record.request_id);
           const found = (data.workflow_runs || []).find(item =>
-            String(item.display_title || "").includes(record.request_id) ||
-            String(item.name || "").includes(record.request_id) ||
-            String(item.run_name || "").includes(record.request_id));
+            String(item.display_title || "").includes(targetRequestId) ||
+            String(item.name || "").includes(targetRequestId) ||
+            String(item.run_name || "").includes(targetRequestId));
           if (found) {
             record.target_run_id = String(found.id);
             record.target_run_url = found.html_url || "";
