@@ -852,8 +852,10 @@
     function runLink(labelText, id, url) {
       var runId = String(id || "");
       if (!runId) return;
+      var repoParts = String(data.repo || "").split("/");
+      var repoPath = repoParts.length === 2 && repoParts.every(function (part) { return /^[A-Za-z0-9_.-]+$/.test(part); }) ? repoParts.join("/") : "";
       var href = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+/.test(String(url || ""))
-        ? String(url) : (/^\d+$/.test(runId) ? "https://github.com/" + encodeURIComponent(data.repo) + "/actions/runs/" + runId : "");
+        ? String(url) : (/^\d+$/.test(runId) && repoPath ? "https://github.com/" + repoPath + "/actions/runs/" + runId : "");
       if (!href) return;
       var link = el("a", "", labelText + " #" + runId); link.href = href; link.target = "_blank"; link.rel = "noopener noreferrer"; links.appendChild(link);
     }
@@ -903,8 +905,10 @@
         return j;
       })
       .catch(function () {
+        mcpMissingAttempts++;
         var label = document.getElementById("wb-task-status-label");
-        if (label) label.textContent = "任务状态读取失败";
+        if (label) label.textContent = mcpMissingAttempts >= 20 ? "任务状态读取失败" : "状态接口暂时不可用，正在重试…";
+        if (requestedTaskId && mcpMissingAttempts < 20 && !mcpPollTimer) mcpPollTimer = setTimeout(function () { mcpPollTimer = 0; refreshMcpStatus(); }, 2500);
         return null;
       });
   }
