@@ -14,6 +14,15 @@ test('test-project validates on PR/manual entry and does not rerun on main merge
   assert.doesNotMatch(source, /^  push:\s*$/m, 'main merge must not repeat validation already completed on the PR merge tree');
 });
 
+test('Cloudflare Git integration owns automatic main deployments; Actions production deploys have no push trigger', () => {
+  for (const file of ["deploy-worker.yml", "deploy-project.yml"]) {
+    const source = fs.readFileSync(path.join(__dirname, "../.github/workflows", file), "utf8");
+    assert.match(source, /^  workflow_dispatch:\s*$/m, file + " retains the owner-authorized emergency dispatch entrypoint");
+    assert.doesNotMatch(source, /^  push:\s*$/m, file + " must not race Cloudflare Git integration on main pushes");
+    assert.doesNotMatch(source, /github\.event_name == 'push'/, file + " must not retain a push-only deploy job path");
+  }
+});
+
 test('inline run scalars do not contain YAML mapping indicators', () => {
   const workflowDir = path.join(__dirname, '../.github/workflows');
   const files = fs.readdirSync(workflowDir).filter(name => name.endsWith('.yml') || name.endsWith('.yaml'));

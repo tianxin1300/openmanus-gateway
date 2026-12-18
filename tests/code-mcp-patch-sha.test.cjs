@@ -29,7 +29,7 @@ const blobSha = "b".repeat(40);
 const allowedPath = "src/app.js";
 
 function makeSubject(overrides = {}) {
-  const calls = { github: [], fetch: [], runner: [] };
+  const calls = { github: [], fetch: [], binding: [], runner: [] };
   const sandbox = {
     URL, Request, Response, TextEncoder, TextDecoder, Date, console, Buffer,
     crypto: webcrypto,
@@ -49,6 +49,11 @@ function makeSubject(overrides = {}) {
       repositories: [{ full_name: repo }]
     }),
     codeMcpRequestId: async () => "mcp-" + "c".repeat(48),
+    codeMcpFailureResult: (name, status, code, requestId, taskId, summary) => ({
+      ok: false, status, code, request_id: requestId, task_id: taskId,
+      msg: String(code || "MCP_CALL_FAILED") + " " + String(summary || "")
+    }),
+    codeMcpSafeErrorSummary: value => String(value || "").slice(0, 300),
     codeGhApi: async (_env, url) => {
       calls.github.push(url);
       if (url.includes("/git/ref/heads/")) return overrides.refResult || { ok: true, data: { object: { sha: headSha } } };
@@ -59,9 +64,7 @@ function makeSubject(overrides = {}) {
     codeMcpB64url: bytes => Buffer.from(bytes).toString("base64url"),
     fetch: async (url, init) => {
       calls.fetch.push({ url, init });
-      return new Response(JSON.stringify({
-        result: { content: [{ type: "text", text: JSON.stringify({ status: "running", run_id: "98765" }) }] }
-      }), { status: 200, headers: { "Content-Type": "application/json" } });
+      throw new Error("PUBLIC_GLOBAL_FETCH_MUST_NOT_BE_USED_FOR_MCP");
     }
   };
   vm.runInNewContext(sourceFor("codeMcpCall") + "\nglobalThis.subject = codeMcpCall;", sandbox, {
@@ -74,15 +77,28 @@ function makeSubject(overrides = {}) {
     { name: "update_file", inputSchema: { type: "object", properties: { repo: {}, path: {}, branch: {}, content: {}, message: {} }, required: ["repo", "path", "content"], additionalProperties: false } },
     { name: "future_approved_tool", inputSchema: { type: "object", properties: { value: {} }, required: ["value"], additionalProperties: false } }
   ];
-  const subject = async (env, ...args) => sandbox.subject({
-    ...env,
-    MY_GITHUB_MCP: {
+  const serviceBinding = {
       fetch: async request => {
         const rpc = await request.json();
         if (rpc.method === "tools/list") {
           return new Response(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { tools } }), { status: 200 });
         }
-        calls.fetch.push({
+        const payload = request.headers.get("X-Openmanus-Context") || "";
+        const signature = request.headers.get("X-Openmanus-Signature") || "";
+        const key = await webcrypto.subtle.importKey(
+          "raw", new TextEncoder().encode("test-dispatch-secret"),
+          { name: "HMAC", hash: "SHA-256" }, false, ["verify"]
+        );
+        const signatureValid = !!payload && !!signature && await webcrypto.subtle.verify(
+          "HMAC", key, Buffer.from(signature, "base64url"), new TextEncoder().encode(payload)
+        );
+        if (!signatureValid) {
+          return new Response(JSON.stringify({
+            jsonrpc: "2.0", id: rpc.id,
+            error: { code: -32001, message: "Gateway authorization context required" }
+          }), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        calls.binding.push({
           url: request.url,
           init: {
             method: request.method,
@@ -98,10 +114,14 @@ function makeSubject(overrides = {}) {
           result: { content: [{ type: "text", text: JSON.stringify({ status: "running", run_id: "98765" }) }] }
         }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
-    },
+    };
+  const subject = async (env, ...args) => sandbox.subject({
+    ...env,
+    MY_GITHUB_MCP: Object.prototype.hasOwnProperty.call(env || {}, "MY_GITHUB_MCP")
+      ? env.MY_GITHUB_MCP : serviceBinding,
     ...(Object.prototype.hasOwnProperty.call(env || {}, "KV") ? {} : { KV: { put: async () => undefined } })
   }, ...args);
-  return { subject, calls };
+  return { subject, calls, serviceBinding };
 }
 
 function patchArgs(extra = {}) {
@@ -148,9 +168,10 @@ test("MCP-PATCH-SHA-01: internal patch_file dispatch signs live branch HEAD and 
   assert.equal(calls.github.length, 2);
   assert.match(calls.github[0], new RegExp("/git/ref/heads/" + branch.replace("/", "\\/")));
   assert.ok(calls.github[1].includes("/contents/src/app.js?ref=" + encodeURIComponent(branch)));
-  assert.equal(calls.fetch.length, 1);
+  assert.equal(calls.binding.length, 1, "MCP JSON-RPC must travel through MY_GITHUB_MCP.fetch");
+  assert.equal(calls.fetch.length, 0, "MCP must never fall back to public global fetch");
 
-  const request = calls.fetch[0].init;
+  const request = calls.binding[0].init;
   const signedContext = JSON.parse(Buffer.from(request.headers["X-Openmanus-Context"], "base64url").toString("utf8"));
   const rpc = JSON.parse(request.body);
   assert.equal(signedContext.expected_head_sha, headSha);
@@ -173,7 +194,7 @@ test("MCP-PATCH-SHA-02: stale caller SHA is rejected before MCP dispatch", async
   assert.equal(result.ok, false);
   assert.equal(result.status, 409);
   assert.match(result.msg, /patch_file 请求 SHA 与服务端检查点不一致/);
-  assert.equal(calls.fetch.length, 0);
+  assert.equal(calls.binding.length, 0);
 });
 
 test("MCP-PATCH-SHA-03: stale caller branch HEAD is rejected before MCP dispatch", async () => {
@@ -186,7 +207,7 @@ test("MCP-PATCH-SHA-03: stale caller branch HEAD is rejected before MCP dispatch
   assert.equal(result.ok, false);
   assert.equal(result.status, 409);
   assert.match(result.msg, /HEAD SHA 已变化/);
-  assert.equal(calls.fetch.length, 0);
+  assert.equal(calls.binding.length, 0);
 });
 
 test("MCP-PATCH-SHA-04: patch_file cannot resolve a missing live Blob SHA", async () => {
@@ -199,7 +220,7 @@ test("MCP-PATCH-SHA-04: patch_file cannot resolve a missing live Blob SHA", asyn
   assert.equal(result.ok, false);
   assert.equal(result.status, 409);
   assert.match(result.msg, /无法读取 patch_file 当前文件 Blob SHA/);
-  assert.equal(calls.fetch.length, 0);
+  assert.equal(calls.binding.length, 0);
 });
 
 test("MCP-PATCH-SHA-05: patch_file rejects paths outside the task Manifest before GitHub lookup", async () => {
@@ -223,8 +244,8 @@ test("MCP-PATCH-SHA-06: internal delete_file dispatch signs live branch HEAD and
     "dispatch_workflow", deleteArgs(), { internalWorkbench: true });
   assert.equal(result.ok, true);
   assert.equal(calls.github.length, 2);
-  assert.equal(calls.fetch.length, 1);
-  const request = calls.fetch[0].init;
+  assert.equal(calls.binding.length, 1);
+  const request = calls.binding[0].init;
   const signedContext = JSON.parse(Buffer.from(request.headers["X-Openmanus-Context"], "base64url").toString("utf8"));
   const rpc = JSON.parse(request.body);
   assert.equal(signedContext.expected_head_sha, headSha);
@@ -247,7 +268,7 @@ test("MCP-PATCH-SHA-07: completed patch_file recheck reuses persisted SHA contex
   assert.equal(result.ok, true);
   assert.equal(result.replayed, true);
   assert.equal(calls.github.length, 0);
-  assert.equal(calls.fetch.length, 0);
+  assert.equal(calls.binding.length, 0);
 });
 
 test("MCP-PATCH-SHA-08: completed delete_file recheck reuses persisted SHA context after the file is gone", async () => {
@@ -264,7 +285,7 @@ test("MCP-PATCH-SHA-08: completed delete_file recheck reuses persisted SHA conte
   assert.equal(result.ok, true);
   assert.equal(result.replayed, true);
   assert.equal(calls.github.length, 0);
-  assert.equal(calls.fetch.length, 0);
+  assert.equal(calls.binding.length, 0);
 });
 
 test("MCP-PATCH-SHA-09: completed update_file recheck reuses persisted SHA context after the file changes", async () => {
@@ -280,7 +301,7 @@ test("MCP-PATCH-SHA-09: completed update_file recheck reuses persisted SHA conte
   assert.equal(result.ok, true);
   assert.equal(result.replayed, true);
   assert.equal(calls.github.length, 0);
-  assert.equal(calls.fetch.length, 0);
+  assert.equal(calls.binding.length, 0);
 });
 
 test("MCP-PATCH-SHA-10: changing live branch and Blob SHA does not create a second idempotency key for the same patch", async () => {
@@ -311,9 +332,9 @@ test("MCP-PATCH-SHA-11: running duplicate patch_file rechecks reuse the original
   const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
     "dispatch_workflow", args, { internalWorkbench: true, requestId, reconcile: true });
   assert.equal(result.ok, true);
-  assert.equal(calls.fetch.length, 1);
+  assert.equal(calls.binding.length, 1);
   assert.equal(calls.github.length, 0);
-  const request = calls.fetch[0].init;
+  const request = calls.binding[0].init;
   const signedContext = JSON.parse(Buffer.from(request.headers["X-Openmanus-Context"], "base64url").toString("utf8"));
   const rpc = JSON.parse(request.body);
   assert.equal(signedContext.expected_head_sha, priorHead);
@@ -333,8 +354,8 @@ test("MCP-PATCH-SHA-12: internal create_branch dispatch is bound to the persiste
     "dispatch_workflow", args, { internalWorkbench: true });
   assert.equal(result.ok, true);
   assert.equal(calls.github.length, 1);
-  assert.equal(calls.fetch.length, 1);
-  const request = calls.fetch[0].init;
+  assert.equal(calls.binding.length, 1);
+  const request = calls.binding[0].init;
   const signedContext = JSON.parse(Buffer.from(request.headers["X-Openmanus-Context"], "base64url").toString("utf8"));
   const rpc = JSON.parse(request.body);
   assert.equal(signedContext.internal_workbench, true);
@@ -354,7 +375,7 @@ test("MCP-PATCH-SHA-13: create_branch rejects a changed base before Relay dispat
     "dispatch_workflow", args, { internalWorkbench: true });
   assert.equal(result.ok, false);
   assert.equal(result.status, 409);
-  assert.equal(calls.fetch.length, 0);
+  assert.equal(calls.binding.length, 0);
 });
 
 test("MCP-PATCH-SHA-14: running update_file retries reuse original SHA context instead of dispatching a new write", async () => {
@@ -374,9 +395,9 @@ test("MCP-PATCH-SHA-14: running update_file retries reuse original SHA context i
   const result = await subject({ MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
     "update_file", priorArgs, { requestId, reconcile: true });
   assert.equal(result.ok, true);
-  assert.equal(calls.fetch.length, 1);
+  assert.equal(calls.binding.length, 1);
   assert.equal(calls.github.length, 0);
-  const request = calls.fetch[0].init;
+  const request = calls.binding[0].init;
   const signedContext = JSON.parse(Buffer.from(request.headers["X-Openmanus-Context"], "base64url").toString("utf8"));
   const rpc = JSON.parse(request.body);
   assert.equal(signedContext.internal_workbench, false);
@@ -394,5 +415,85 @@ test("MCP-PATCH-SHA-14: missing Runner correlation persistence refuses Workbench
   );
   assert.equal(result.ok, false);
   assert.equal(result.status, 503);
+  assert.equal(calls.binding.length, 0);
+});
+
+
+test("MCP-PATCH-SHA-15: missing Service Binding fails closed without public-fetch fallback", async () => {
+  const { subject, calls } = makeSubject();
+  const result = await subject(
+    { MCP_DISPATCH_TOKEN: "test-dispatch-secret", MY_GITHUB_MCP: null },
+    user, repo, taskId, "dispatch_workflow", patchArgs(),
+    { internalWorkbench: true }
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 503);
+  assert.match(result.msg, /MCP_SERVICE_BINDING_MISSING/);
+  assert.equal(calls.binding.length, 0);
+  assert.equal(calls.fetch.length, 0, "missing binding must not fall back to public global fetch");
+});
+
+test("MCP-PATCH-SHA-16: caller request_id is replaced by one server-generated id across context, JSON-RPC, and Relay inputs", async () => {
+  const { subject, calls } = makeSubject();
+  const supplied = "user-controlled-request-id";
+  const args = patchArgs({ request_id: supplied });
+  const result = await subject(
+    { MCP_DISPATCH_TOKEN: "test-dispatch-secret" },
+    user, repo, taskId, "dispatch_workflow", args,
+    { internalWorkbench: true }
+  );
+  assert.equal(result.ok, true);
+  assert.equal(calls.binding.length, 1);
+  assert.equal(calls.fetch.length, 0);
+  const request = calls.binding[0].init;
+  const context = JSON.parse(Buffer.from(request.headers["X-Openmanus-Context"], "base64url").toString("utf8"));
+  const rpc = JSON.parse(request.body);
+  const relayInputs = rpc.params.arguments.target_inputs;
+  assert.match(context.request_id, /^mcp-[0-9a-f]{48}$/);
+  assert.notEqual(context.request_id, supplied);
+  assert.equal(rpc.id, context.request_id);
+  assert.equal(relayInputs.request_id, context.request_id);
+  assert.equal(relayInputs.request_id, result.request_id);
+});
+
+test("MCP-PATCH-SHA-17: caller request_id does not alter the server idempotency key", async () => {
+  const sandbox = { crypto: webcrypto, TextEncoder };
+  vm.runInNewContext(sourceFor("codeMcpCanonicalJson") + "\n" + sourceFor("codeMcpRequestId") +
+    "\nglobalThis.makeId = codeMcpRequestId;", sandbox);
+  const first = patchArgs({ request_id: "attacker-value-one" });
+  const second = patchArgs({ request_id: "attacker-value-two" });
+  assert.equal(
+    await sandbox.makeId(user, taskId, "dispatch_workflow", first),
+    await sandbox.makeId(user, taskId, "dispatch_workflow", second)
+  );
+});
+
+test("MCP-PATCH-SHA-18: tampering with signed context remains rejected by MCP signature verification", async () => {
+  const { subject, calls, serviceBinding } = makeSubject();
+  const tamperingBinding = {
+    fetch: async request => {
+      if (request.method === "POST") {
+        const rpc = await request.clone().json();
+        if (rpc.method === "tools/call") {
+          const context = JSON.parse(Buffer.from(
+            request.headers.get("X-Openmanus-Context"), "base64url"
+          ).toString("utf8"));
+          context.request_id = "mcp-" + "f".repeat(48);
+          const headers = new Headers(request.headers);
+          headers.set("X-Openmanus-Context", Buffer.from(JSON.stringify(context)).toString("base64url"));
+          request = new Request(request, { headers });
+        }
+      }
+      return serviceBinding.fetch(request);
+    }
+  };
+  const result = await subject(
+    { MCP_DISPATCH_TOKEN: "test-dispatch-secret", MY_GITHUB_MCP: tamperingBinding },
+    user, repo, taskId, "dispatch_workflow", patchArgs({ request_id: "caller-value" }),
+    { internalWorkbench: true }
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 502);
+  assert.equal(result.code, "JSONRPC_-32001");
   assert.equal(calls.fetch.length, 0);
 });

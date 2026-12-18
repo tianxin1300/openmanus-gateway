@@ -13365,10 +13365,14 @@ function codeMcpCanonicalJson(value) {
 }
 async function codeMcpRequestId(user, taskId, name, args) {
   let stableArgs = args || {};
-  if (name === "dispatch_workflow" && stableArgs.target_inputs && stableArgs.target_inputs.operation === "patch_file") {
+  if (name === "dispatch_workflow" && stableArgs.target_inputs && typeof stableArgs.target_inputs === "object" && !Array.isArray(stableArgs.target_inputs)) {
     const targetInputs = { ...stableArgs.target_inputs };
-    delete targetInputs.expected_head_sha;
-    delete targetInputs.expected_blob_sha;
+    // Caller/model supplied IDs are untrusted input and must not affect the server-generated idempotency key.
+    delete targetInputs.request_id;
+    if (targetInputs.operation === "patch_file") {
+      delete targetInputs.expected_head_sha;
+      delete targetInputs.expected_blob_sha;
+    }
     stableArgs = { ...stableArgs, target_inputs: targetInputs };
   }
   const material = String(user) + "\0" + String(taskId) + "\0" + String(name) + "\0" + codeMcpCanonicalJson(stableArgs);
@@ -13491,12 +13495,22 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     }
   }
   let expectedHeadSha = "", expectedBlobSha = "", expectedBaseSha = "";
+  const targetInputsBeforeRequestId = name === "dispatch_workflow" &&
+    args && args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs)
+      ? { ...args.target_inputs } : null;
+  if (targetInputsBeforeRequestId) delete targetInputsBeforeRequestId.request_id;
+  const requestIdArgs = targetInputsBeforeRequestId
+    ? { ...args, target_inputs: targetInputsBeforeRequestId } : args;
+  const requestId = /^mcp-[0-9a-f]{48}$/.test(String(options.requestId || ""))
+    ? String(options.requestId) : await codeMcpRequestId(principal, taskId, name, requestIdArgs);
+  if (targetInputsBeforeRequestId) {
+    args = { ...args, target_inputs: { ...targetInputsBeforeRequestId, request_id: requestId } };
+  }
+  const targetInputs = args && args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : {};
   const workbenchInputs = name === "dispatch_workflow" && args.target_workflow === "workbench-github-write.yml"
     ? (args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : null)
     : null;
   const workbenchOperation = workbenchInputs ? String(workbenchInputs.operation || "") : "";
-  const requestId = /^mcp-[0-9a-f]{48}$/.test(String(options.requestId || "")) ? String(options.requestId) : await codeMcpRequestId(principal, taskId, name, args);
-  const targetInputs = args && args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : {};
   const argumentSummary = name === "dispatch_workflow"
     ? { target_workflow: String(args.target_workflow || ""), target_ref: String(args.target_ref || ""), target_input_keys: Object.keys(targetInputs).sort() }
     : name === "get_file" || name === "update_file"
@@ -13505,13 +13519,19 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   console.info("mcp_gateway_request", { tool: name, repo: scope, request_id: requestId, task_id: taskId, argument_summary: argumentSummary });
   console.info("mcp_installation_token_ready", { request_id: requestId, task_id: taskId, installation_id: String(access.installation_id || ""), token_ready: !!access.token });
   const savedMcpRequest = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
+  const withoutCallerRequestId = value => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    const copy = { ...value };
+    delete copy.request_id;
+    return copy;
+  };
   const reconcileSaved = options.reconcile === true && !!savedMcpRequest &&
     savedMcpRequest.request_id === requestId && savedMcpRequest.task_id === taskId && savedMcpRequest.repo === scope &&
     ((name === "update_file" && savedMcpRequest.tool === "update_file" && savedMcpRequest.args &&
       JSON.stringify(savedMcpRequest.args) === JSON.stringify(args)) ||
      (name === "dispatch_workflow" && savedMcpRequest.tool === "dispatch_workflow" &&
       savedMcpRequest.target_workflow === args.target_workflow && savedMcpRequest.target_ref === args.target_ref &&
-      JSON.stringify(savedMcpRequest.target_inputs) === JSON.stringify(args.target_inputs)));
+      JSON.stringify(withoutCallerRequestId(savedMcpRequest.target_inputs)) === JSON.stringify(withoutCallerRequestId(args.target_inputs))));
   if (options.reconcile === true && !reconcileSaved) return { ok: false, status: 403, msg: "MCP 回查 request_id 与任务中持久化的原始请求不匹配；拒绝重新派发。" };
   if (workbenchInputs && ["create_branch", "delete_branch", "create_pr", "merge_pr"].includes(workbenchOperation)) {
     const targetBranch = String(workbenchInputs.branch || "");
