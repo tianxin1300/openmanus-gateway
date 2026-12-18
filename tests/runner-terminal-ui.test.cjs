@@ -96,14 +96,14 @@ test("Runner log OIDC is restricted to the task-bound validation job", () => {
   assert.ok(targetWorkflow.includes("Run planned L1/L2 tests without task-bound streaming"));
   assert.ok(targetWorkflow.includes("l1_files: ${{ steps.plan.outputs.l1_files }}"));
 
-  assert.ok(worker.includes("claims.workflow_ref !== repo"));
+  assert.ok(worker.includes("claims.workflow_ref !== expectedClaims.workflow_ref"));
   assert.ok(worker.includes("index.target_ref"));
   assert.ok(worker.includes("codeTaskId(body.task_id)"));
   assert.ok(worker.includes("index.task_id !== taskId"));
   assert.ok(worker.includes("claims.run_id"));
-  assert.ok(worker.includes("claims.run_attempt"));
+  assert.ok(worker.includes('run_attempt: String(body.source_attempt || "1")'));
   assert.ok(worker.includes("body.source_attempt"));
-  assert.ok(worker.includes("claims.sha"));
+  assert.ok(worker.includes("sha,"));
 });
 test("full-screen Stop control calls the authenticated task-scoped cancellation endpoint", () => {
   assert.match(studio, /api\("\/api\/code\/mcp\/cancel"/);

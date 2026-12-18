@@ -94,7 +94,7 @@ test("Runner log ingestion binds the supplied attempt to the signed OIDC run_att
   const end = worker.indexOf('if (path === "/api/code/runner/events" && request.method === "GET")', start);
   assert.ok(start >= 0 && end > start, "Runner log ingestion route must exist");
   const route = worker.slice(start, end);
-  assert.match(route, /claims\.run_attempt/);
+  assert.match(route, /run_attempt: String\(body\.source_attempt \|\| "1"\)/);
   assert.match(route, /body\.source_attempt/);
   assert.match(route, /String\(claims\.run_attempt \|\| ""\) !== String\(body\.source_attempt \|\| "1"\)/);
   assert.match(route, /codeTaskId\(body\.task_id\)/);
@@ -124,11 +124,17 @@ test("Runner log uploader has valid Python syntax and does not depend on a long-
 
 
 test("Runner OIDC identity binds Target run_id, never the Relay run_id, and rejects a wrong run", () => {
-  const helperStart = worker.indexOf("function codeRunnerIdentityMismatches(");
-  const helperEnd = worker.indexOf("\nlet codeRunnerOidcJwksCache", helperStart);
-  assert.ok(helperStart >= 0 && helperEnd > helperStart, "dual-run identity helpers must exist");
+  const mismatchStart = worker.indexOf("function codeRunnerIdentityMismatches(");
+  const mismatchEnd = worker.indexOf("\nlet codeRunnerOidcJwksCache", mismatchStart);
+  assert.ok(mismatchStart >= 0 && mismatchEnd > mismatchStart, "identity mismatch helper must exist");
+  const codeMcpStart = worker.indexOf("async function codeMcpCall(");
+  const targetHelperStart = worker.indexOf("const codeRunnerTargetRunIdentity = function (identity)", codeMcpStart);
+  const targetHelperEnd = worker.indexOf("\n    const targetRunId", targetHelperStart);
+  assert.ok(codeMcpStart >= 0 && targetHelperStart > codeMcpStart && targetHelperEnd > targetHelperStart,
+    "Target-only run identity helper must be inside the isolated MCP call implementation");
   const sandbox = {};
-  vm.runInNewContext(worker.slice(helperStart, helperEnd) + "\nglobalThis.diff = codeRunnerIdentityMismatches; globalThis.targetId = codeRunnerTargetRunIdentity;", sandbox);
+  vm.runInNewContext(worker.slice(mismatchStart, mismatchEnd) + "\nglobalThis.diff = codeRunnerIdentityMismatches;", sandbox);
+  vm.runInNewContext(worker.slice(targetHelperStart, targetHelperEnd) + "\nglobalThis.targetId = codeRunnerTargetRunIdentity;", sandbox);
 
   const relayRunId = "50313204499";
   const targetRunId = "50313239836";

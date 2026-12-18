@@ -14045,8 +14045,13 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     const monitorTarget = name === "dispatch_workflow" && !!args.target_workflow &&
       (!runInfo.target_run_id || runInfo.target_run_pending === true || runInfo.status !== "completed" || workbenchFinalEvidencePending);
     const relayRunId = String(runInfo.relay_run_id || "");
-    // Relay and Target are separate GitHub Actions runs. Only target_run_id
-    // may populate the Runner OIDC binding; never fall back to generic run_id.
+    // Relay and Target are separate GitHub Actions runs. Only a distinct
+    // target_run_id may populate the Runner OIDC binding.
+    const codeRunnerTargetRunIdentity = function (identity) {
+      const target = String(identity && identity.target_run_id || "");
+      const relay = String(identity && identity.relay_run_id || "");
+      return /^\d{1,20}$/.test(target) && target !== relay ? target : "";
+    };
     const targetRunId = codeRunnerTargetRunIdentity(runInfo);
     const targetRequestId = runnerTracked
       ? String(runInfo.target_request_id || runInfo.request_id || requestId || "")
@@ -14131,11 +14136,6 @@ function codeRunnerIdentityMismatches(expected, actual, fields) {
     }
   }
   return mismatches;
-}
-function codeRunnerTargetRunIdentity(runInfo) {
-  const targetRunId = String(runInfo && runInfo.target_run_id || "");
-  const relayRunId = String(runInfo && runInfo.relay_run_id || "");
-  return /^\d{1,20}$/.test(targetRunId) && targetRunId !== relayRunId ? targetRunId : "";
 }
 
 let codeRunnerOidcJwksCache = null;

@@ -114,7 +114,7 @@ test("DISPATCH-CLOSURE-07: OIDC log ingress binds repo, workflow, ref, task id, 
   const end = worker.indexOf('if (path === "/api/code/runner/events" && request.method === "GET")', start);
   assert.ok(start >= 0 && end > start);
   const route = worker.slice(start, end);
-  for (const token of ["claims.repository !== repo", "claims.ref !== expectedRef", "claims.workflow_ref", "codeTaskId(body.task_id)", "index.task_id !== taskId", "index.target_request_id !== targetRequestId", "index.target_workflow !== workflow", "index.target_ref", "claims.run_attempt", "claims.sha", "saved.request_id !== requestId", "runner.task_id !== taskId"]) {
+  for (const token of ["claims.repository !== repo", "claims.ref !== expectedRef", "claims.workflow_ref", "codeTaskId(body.task_id)", "index.task_id !== taskId", "index.target_request_id !== targetRequestId", "index.target_workflow !== workflow", "index.target_ref", "run_attempt: String(body.source_attempt || \"1\")", "sha,", "request_id: requestId", "task_id: taskId"]) {
     assert.ok(route.includes(token), "OIDC log route must bind " + token);
   }
   assert.match(route, /workbench-github-write\.yml/);
