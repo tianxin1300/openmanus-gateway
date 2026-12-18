@@ -16673,9 +16673,25 @@ export class CodeRunnerDO {
   async scheduleWatch() {
     if (this.state && this.state.storage && this.state.storage.setAlarm) await this.state.storage.setAlarm(Date.now() + 15000);
   }
+  async failTestProjectMonitor(record, reason) {
+    if (record.target_workflow !== "test-project.yml") return false;
+    record.watch_attempts = Number(record.watch_attempts || 0) + 1;
+    if (record.watch_attempts < 120) return false;
+    record.status = "failed";
+    record.conclusion = "target_run_monitor_timeout";
+    record.state = "failure";
+    record.evidence_valid = false;
+    record.evidence_error = String(reason || "target_run_monitor_timeout").slice(0, 300);
+    record.updated_at = new Date().toISOString();
+    await this.storage.put("runner", record);
+    await this.storage.delete("active");
+    if (this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
+    return true;
+  }
   async watchMcp(record) {
     if (!record.target_workflow || !/^[A-Za-z0-9._-]+\.ya?ml$/.test(String(record.target_workflow))) {
       record.watch_error = "target_workflow_missing_or_invalid";
+      if (await this.failTestProjectMonitor(record, record.watch_error)) return;
       await this.storage.put("runner", record);
       await this.scheduleWatch();
       return;
@@ -16683,6 +16699,7 @@ export class CodeRunnerDO {
     const appAccess = await githubAppAccess(this.env, record.owner_user, record.repo);
     if (!appAccess.ok || !appAccess.token) {
       record.watch_error = appAccess.msg || "GitHub App Installation 未授权，Target Run 监控已拒绝请求";
+      if (await this.failTestProjectMonitor(record, record.watch_error)) return;
       await this.storage.put("runner", record);
       await this.scheduleWatch();
       return;
@@ -16863,6 +16880,14 @@ export class CodeRunnerDO {
       const workbenchEvidenceComplete = !workbenchEvidenceRequired || (/^[0-9a-f]{40}$/.test(String(record.commit_sha || "")) && !!record.diff && record.diff.sha === record.commit_sha);
       let terminal = record.status === "completed" && !!record.conclusion && workbenchEvidenceComplete;
       record.watch_attempts = Number(record.watch_attempts || 0) + 1;
+      if (!terminal && record.target_workflow === "test-project.yml" && record.watch_attempts >= 120) {
+        record.status = "failed";
+        record.conclusion = "target_run_monitor_timeout";
+        record.state = "failure";
+        record.evidence_valid = false;
+        record.evidence_error = "target_run_not_terminal_after_120_polls";
+        terminal = true;
+      }
       if (!terminal && workbenchEvidenceRequired && record.watch_attempts >= 40) {
         record.status = "failed";
         record.conclusion = "evidence_incomplete";
@@ -16895,6 +16920,7 @@ export class CodeRunnerDO {
       }
     } catch (error) {
       record.watch_error = String(error && error.message || error).slice(0, 300);
+      if (await this.failTestProjectMonitor(record, record.watch_error)) return;
       record.updated_at = new Date().toISOString();
       await this.storage.put("runner", record);
       await this.scheduleWatch();
