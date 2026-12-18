@@ -180,7 +180,7 @@ test('CHAT-MODEL-006: Gemini timeout retries the same request exactly once', asy
       throw Object.assign(new Error('request timed out'),{name:'TimeoutError'});
     }
   };
-  vm.runInNewContext(source+'\\nglobalThis.testTryGemini = tryGemini;',sandbox);
+  vm.runInNewContext(source+'\nglobalThis.testTryGemini = tryGemini;',sandbox);
   const messages=[{role:'system',content:'tool contract'},{role:'user',content:'current command'}];
   const result=await sandbox.testTryGemini(messages,'test-key','gemini-test',{details:true,modelOnly:true,maxTokens:8192,timeoutMs:5000});
   assert.equal(result.text,'');
