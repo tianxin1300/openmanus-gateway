@@ -331,6 +331,6 @@ test('CHAT-ROUTE-006: provider diagnostics correlate request IDs, retain safe er
   const end = worker.indexOf('async function fsLLMMsgs', start);
   assert.ok(start >= 0 && end > start, 'safe model error formatter is defined');
   const sandbox = { String };
-  vm.runInNewContext(worker.slice(start, end) + '\\nglobalThis.safeModelLogText = safeModelLogText;', sandbox);
+  vm.runInNewContext(worker.slice(start, end) + String.fromCharCode(10) + 'globalThis.safeModelLogText = safeModelLogText;', sandbox);
   assert.equal(sandbox.safeModelLogText('Bearer abc123 sk-or-v1-abcdefghijklmnop AIza12345678901234567890'), 'Bearer [redacted] [redacted] [redacted]');
 });
