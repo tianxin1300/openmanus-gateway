@@ -107,7 +107,7 @@ const workbenchWriteWorkflow = fs.readFileSync(
 test("Relay allowlist change preserves merge_branch and rollback runtime denials", () => {
   assert.match(targetWorkflow, /target-job-negative-merge-branch:/);
   assert.match(targetWorkflow, /target-job-negative-rollback:/);
-  assert.match(workbenchWriteWorkflow, /Direct main mutation via merge_branch\\/rollback is forbidden/);
+  assert.match(workbenchWriteWorkflow, /Direct main mutation via merge_branch\/rollback is forbidden/);
   assert.match(workbenchWriteWorkflow, /Direct merge_branch is forbidden/);
   assert.match(workbenchWriteWorkflow, /Direct rollback is forbidden/);
   const operationStart = workflow.indexOf("              operation_fields = {");
