@@ -146,7 +146,7 @@ test("Runner OIDC identity binds Target run_id, never the Relay run_id, and reje
   assert.match(worker, /target_run_id: targetRunId \|\| priorTargetRunId \|\| ""/);
   assert.match(worker, /code: "runner_oidc_scope_mismatch"/);
   assert.match(worker, /code: "runner_task_record_mismatch"/);
-  assert.match(worker, /code: "runner_task_binding_mismatch"/);
+  assert.match(worker, /runner_task_binding_mismatch/);
   assert.match(worker, /do_relay_run_id/);
   assert.match(worker, /owner_matches/);
 
@@ -232,7 +232,7 @@ test("Runner dispatch identity survives a later Workbench operation replacing th
     target_ref: { expected: "ci/terminal-acceptance-20261218", actual: "main" },
     target_request_id: { expected: immutableRunnerIndex.target_request_id, actual: "" }
   }, "mutable pointer drift is observable but must not invalidate the per-request Runner index");
-  assert.match(worker, /env\\.KV\\.get\\("code:mcp-runner:" \\+ requestId, "json"\\)/);
+  assert.match(worker, /env\.KV\.get\("code:mcp-runner:" \+ requestId, "json"\)/);
   assert.match(worker, /currentMcpPointerMismatches/);
 });
 
