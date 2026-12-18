@@ -29,7 +29,9 @@ test("Runner terminal is a dedicated full-screen page with file/code and compose
   assert.match(index, /id="wb-terminal-status"/);
   assert.match(index, /id="runner-terminal-stop"/);
   assert.match(index, /id="runner-terminal-back"/);
-  assert.match(index, /id="runner-terminal-mount"/);
+  assert.match(index, /id="runner-terminal-mount">\s*<section id="wb-terminal"/);
+  assert.doesNotMatch(index, /id="wb-open-logs"/);
+  assert.doesNotMatch(index, /id="wb-logs-dialog"/);
   assert.match(index, /id="wb-terminal-open"/);
   assert.match(index, /id="composer-terminal-open"/);
   assert.match(index, /此处只显示经 GitHub OIDC 验证并持久化的真实 Actions 输出/);
@@ -46,7 +48,7 @@ test("Workbench terminal consumes authenticated SSE with sequence replay and no 
   assert.match(studio, /runnerLastSeq/);
   assert.match(studio, /appendRunnerTerminalEntry/);
   assert.match(studio, /output\.textContent/);
-  assert.match(studio, /connectRunnerTerminal\(j\.request_id, taskId, j\.repo\)/);
+  assert.match(studio, /connectRunnerTerminal\(j\.request_id, taskId, j\.repo \|\| state\.project\)/);
   assert.match(studio, /terminalPage && !terminalPage\.hidden/);
   assert.match(studio, /new URLSearchParams\(window\.location\.search/);
   assert.match(studio, /requestedTaskId/);
