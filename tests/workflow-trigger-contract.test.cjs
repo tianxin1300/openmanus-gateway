@@ -17,9 +17,9 @@ test('test-project validates on PR/manual entry and does not rerun on main merge
 test('Cloudflare Git integration owns automatic main deployments; Actions production deploys have no push trigger', () => {
   for (const file of ["deploy-worker.yml", "deploy-project.yml"]) {
     const source = fs.readFileSync(path.join(__dirname, "../.github/workflows", file), "utf8");
-    assert.match(source, /^  workflow_dispatch:\\s*$/m, file + " retains the owner-authorized emergency dispatch entrypoint");
-    assert.doesNotMatch(source, /^  push:\\s*$/m, file + " must not race Cloudflare Git integration on main pushes");
-    assert.doesNotMatch(source, /github\\.event_name == 'push'/, file + " must not retain a push-only deploy job path");
+    assert.match(source, /^  workflow_dispatch:\s*$/m, file + " retains the owner-authorized emergency dispatch entrypoint");
+    assert.doesNotMatch(source, /^  push:\s*$/m, file + " must not race Cloudflare Git integration on main pushes");
+    assert.doesNotMatch(source, /github\.event_name == 'push'/, file + " must not retain a push-only deploy job path");
   }
 });
 
