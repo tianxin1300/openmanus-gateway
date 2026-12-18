@@ -78,6 +78,21 @@ function makeSubject(overrides = {}) {
         if (rpc.method === "tools/list") {
           return new Response(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { tools } }), { status: 200 });
         }
+        const payload = request.headers.get("X-Openmanus-Context") || "";
+        const signature = request.headers.get("X-Openmanus-Signature") || "";
+        const key = await webcrypto.subtle.importKey(
+          "raw", new TextEncoder().encode("test-dispatch-secret"),
+          { name: "HMAC", hash: "SHA-256" }, false, ["verify"]
+        );
+        const signatureValid = !!payload && !!signature && await webcrypto.subtle.verify(
+          "HMAC", key, Buffer.from(signature, "base64url"), new TextEncoder().encode(payload)
+        );
+        if (!signatureValid) {
+          return new Response(JSON.stringify({
+            jsonrpc: "2.0", id: rpc.id,
+            error: { code: -32001, message: "Gateway authorization context required" }
+          }), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
         calls.binding.push({
           url: request.url,
           init: {
@@ -101,7 +116,7 @@ function makeSubject(overrides = {}) {
       ? env.MY_GITHUB_MCP : serviceBinding,
     ...(Object.prototype.hasOwnProperty.call(env || {}, "KV") ? {} : { KV: { put: async () => undefined } })
   }, ...args);
-  return { subject, calls };
+  return { subject, calls, serviceBinding };
 }
 
 function patchArgs(extra = {}) {
@@ -446,4 +461,34 @@ test("MCP-PATCH-SHA-17: caller request_id does not alter the server idempotency 
     await sandbox.makeId(user, taskId, "dispatch_workflow", first),
     await sandbox.makeId(user, taskId, "dispatch_workflow", second)
   );
+});
+
+test("MCP-PATCH-SHA-18: tampering with signed context remains rejected by MCP signature verification", async () => {
+  const { subject, calls, serviceBinding } = makeSubject();
+  const tamperingBinding = {
+    fetch: async request => {
+      if (request.method === "POST") {
+        const rpc = await request.clone().json();
+        if (rpc.method === "tools/call") {
+          const context = JSON.parse(Buffer.from(
+            request.headers.get("X-Openmanus-Context"), "base64url"
+          ).toString("utf8"));
+          context.request_id = "mcp-" + "f".repeat(48);
+          const headers = new Headers(request.headers);
+          headers.set("X-Openmanus-Context", Buffer.from(JSON.stringify(context)).toString("base64url"));
+          request = new Request(request, { headers });
+        }
+      }
+      return serviceBinding.fetch(request);
+    }
+  };
+  const result = await subject(
+    { MCP_DISPATCH_TOKEN: "test-dispatch-secret", MY_GITHUB_MCP: tamperingBinding },
+    user, repo, taskId, "dispatch_workflow", patchArgs({ request_id: "caller-value" }),
+    { internalWorkbench: true }
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 502);
+  assert.equal(result.code, "JSONRPC_-32001");
+  assert.equal(calls.fetch.length, 0);
 });
