@@ -129,6 +129,7 @@ test('CHAT-MODEL-003: Agent tool failure reports the actual provider HTTP/timeou
   assert.match(worker, /why = failures\.length \? failures\.slice\(-2\)\.join\("；"\)/);
   assert.match(worker, /modelFail = "模型没接上（" \+ \(info\.tried \|\| \[\]\)\.join/);
   assert.match(worker, /if \(!raw && !commandMode && !cx\.steps\.length/);
+  assert.match(worker, /else if \(modelFail\) reply = "❌ 这次没处理成：" \+ String\(modelFail\)\.slice\(0, 320\)/);
 });
 test('CHAT-MODEL-004: Gemini 413 retries only with compacted content and a lower output budget', async () => {
   const geminiStart = worker.indexOf('async function tryGemini(messages, key, preferred, options = {}) {');
