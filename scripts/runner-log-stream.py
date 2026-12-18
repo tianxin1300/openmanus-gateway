@@ -52,7 +52,7 @@ def main():
     repo = os.environ.get("GITHUB_REPOSITORY", "")
     run_id = os.environ.get("GITHUB_RUN_ID", "")
     sha = os.environ.get("GITHUB_SHA", "")
-    job_id = os.environ.get("GITHUB_JOB", "")
+    job_id = os.environ.get("RUNNER_LOG_SOURCE_JOB") or os.environ.get("GITHUB_JOB", "")
     run_attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "1")
     workflow = os.environ.get("RUNNER_LOG_WORKFLOW", "")
     step = os.environ.get("RUNNER_LOG_STEP", "Workbench Runner")
