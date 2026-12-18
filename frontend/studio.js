@@ -455,7 +455,7 @@
       var url = typeof input === "string" ? input : (input && input.url) || "";
       if (state.on && /\/v1\/chat\/completions(?:[?#]|$)/.test(url) && init && typeof init.body === "string") {
         var b = JSON.parse(init.body);
-        b.code_mode = true; b.code_project = state.project;
+        b.code_mode = true; b.code_project = state.project; b.task_mode = "code";
         if (panelState === "pending") hide();   // v108：新消息一发出，上一个没处理的预览就收掉（后端同时把它从 KV 里丢掉）
         var p = realFetch(input, Object.assign({}, init, { body: JSON.stringify(b) }));
         var after = function () { setTimeout(check, 300); };
