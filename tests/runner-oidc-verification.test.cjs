@@ -190,11 +190,11 @@ test("Runner OIDC identity binds Target run_id, never the Relay run_id, and reje
 
 test("Runner refusal logger emits bounded diagnostics without credentials", () => {
   const start = worker.indexOf("function codeRunnerLogRefusal(");
-  const end = worker.indexOf("\\n}", start) + 2;
+  const end = worker.indexOf("\n}", start) + 2;
   assert.ok(start >= 0 && end > start, "safe refusal logger must exist");
   const calls = [];
   const sandbox = { console: { warn: (...args) => calls.push(args) } };
-  vm.runInNewContext(worker.slice(start, end) + "\\nglobalThis.logRefusal = codeRunnerLogRefusal;", sandbox);
+  vm.runInNewContext(worker.slice(start, end) + "\nglobalThis.logRefusal = codeRunnerLogRefusal;", sandbox);
   const diagnostic = {
     claims: { mismatches: { run_id: { expected: "50313239836", actual: "50313204499" } } },
     do_binding: { mismatches: { target_run_id: { expected: "50313239836", actual: "50313204499" } } }
@@ -204,7 +204,7 @@ test("Runner refusal logger emits bounded diagnostics without credentials", () =
   assert.equal(calls[0][0], "runner_log_ingress_refused");
   assert.equal(calls[0][1].refusal_code, "runner_task_binding_mismatch");
   assert.deepEqual(JSON.parse(JSON.stringify(calls[0][1].diagnostic)), diagnostic);
-  assert.doesNotMatch(JSON.stringify(calls), /secret-token|Bearer\\s+|ACTIONS_ID_TOKEN/);
+  assert.doesNotMatch(JSON.stringify(calls), /secret-token|Bearer\s+|ACTIONS_ID_TOKEN/);
 });
 
 test("Runner 403 classification compares all identity layers and keeps storage outages out of the mismatch path", () => {
