@@ -13365,10 +13365,14 @@ function codeMcpCanonicalJson(value) {
 }
 async function codeMcpRequestId(user, taskId, name, args) {
   let stableArgs = args || {};
-  if (name === "dispatch_workflow" && stableArgs.target_inputs && stableArgs.target_inputs.operation === "patch_file") {
+  if (name === "dispatch_workflow" && stableArgs.target_inputs && typeof stableArgs.target_inputs === "object" && !Array.isArray(stableArgs.target_inputs)) {
     const targetInputs = { ...stableArgs.target_inputs };
-    delete targetInputs.expected_head_sha;
-    delete targetInputs.expected_blob_sha;
+    // Caller/model supplied IDs are untrusted input and must not affect the server-generated idempotency key.
+    delete targetInputs.request_id;
+    if (targetInputs.operation === "patch_file") {
+      delete targetInputs.expected_head_sha;
+      delete targetInputs.expected_blob_sha;
+    }
     stableArgs = { ...stableArgs, target_inputs: targetInputs };
   }
   const material = String(user) + "\0" + String(taskId) + "\0" + String(name) + "\0" + codeMcpCanonicalJson(stableArgs);
@@ -13495,7 +13499,17 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     ? (args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : null)
     : null;
   const workbenchOperation = workbenchInputs ? String(workbenchInputs.operation || "") : "";
-  const requestId = /^mcp-[0-9a-f]{48}$/.test(String(options.requestId || "")) ? String(options.requestId) : await codeMcpRequestId(principal, taskId, name, args);
+  const targetInputsBeforeRequestId = name === "dispatch_workflow" &&
+    args && args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs)
+      ? { ...args.target_inputs } : null;
+  if (targetInputsBeforeRequestId) delete targetInputsBeforeRequestId.request_id;
+  const requestIdArgs = targetInputsBeforeRequestId
+    ? { ...args, target_inputs: targetInputsBeforeRequestId } : args;
+  const requestId = /^mcp-[0-9a-f]{48}$/.test(String(options.requestId || ""))
+    ? String(options.requestId) : await codeMcpRequestId(principal, taskId, name, requestIdArgs);
+  if (targetInputsBeforeRequestId) {
+    args = { ...args, target_inputs: { ...targetInputsBeforeRequestId, request_id: requestId } };
+  }
   const targetInputs = args && args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : {};
   const argumentSummary = name === "dispatch_workflow"
     ? { target_workflow: String(args.target_workflow || ""), target_ref: String(args.target_ref || ""), target_input_keys: Object.keys(targetInputs).sort() }
