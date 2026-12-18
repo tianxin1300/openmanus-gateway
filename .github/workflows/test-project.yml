@@ -1076,5 +1076,4 @@ jobs:
             sleep 0.05
           done < "$SOURCE_LOG"
           touch "$STREAM_LOG.done"
-          wait "$LOG_PUSH_PID"
 \n
