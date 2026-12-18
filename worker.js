@@ -15736,11 +15736,14 @@ async function handle(request, env, ctx) {
       const actualClaims = { ...claims, request_id: String(body.request_id || "") };
       const claimMismatches = codeRunnerIdentityMismatches(expectedClaims, actualClaims,
         ["repository", "workflow_ref", "ref", "run_id", "run_attempt", "sha", "request_id"]);
-      if (!expectedRef || !index.target_request_id || !repo || !runId ||
-          !/^[0-9a-f]{40}$/.test(sha) || Object.keys(claimMismatches).length) {
+      const claimScopeInvalid = !expectedRef || !index.target_request_id || !repo || !runId ||
+        !/^[0-9a-f]{40}$/.test(sha) ||
+        claims.repository !== repo || claims.ref !== expectedRef ||
+        claims.workflow_ref !== expectedClaims.workflow_ref;
+      if (claimScopeInvalid) {
         return json({
           ok: false, code: "runner_oidc_scope_mismatch", msg: "runner_oidc_scope_mismatch",
-          diagnostic: { mismatches: claimMismatches, expected_target_run_id: runId }
+          diagnostic: { claims: { mismatches: claimMismatches }, expected_target_run_id: runId }
         }, 403);
       }
       let task;
@@ -15803,9 +15806,10 @@ async function handle(request, env, ctx) {
           expected: sha, actual: String(runner.head_sha).slice(0, 256)
         };
       }
-      if (Object.keys(taskRecordMismatches).length || Object.keys(runnerBindingMismatches).length) {
-        const refusalCode = Object.keys(taskRecordMismatches).length
-          ? "runner_task_record_mismatch" : "runner_task_binding_mismatch";
+      if (Object.keys(claimMismatches).length || Object.keys(taskRecordMismatches).length || Object.keys(runnerBindingMismatches).length) {
+        const refusalCode = Object.keys(claimMismatches).length
+          ? "runner_oidc_scope_mismatch"
+          : Object.keys(taskRecordMismatches).length ? "runner_task_record_mismatch" : "runner_task_binding_mismatch";
         return json({
           ok: false, code: refusalCode, msg: refusalCode,
           diagnostic: {
