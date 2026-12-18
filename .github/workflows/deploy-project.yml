@@ -2,9 +2,6 @@ name: deploy-project
 run-name: deploy-project · ${{ github.event.inputs.request_id || 'manual' }}
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       request_id:
@@ -34,7 +31,7 @@ env:
 
 jobs:
   installation-freeze-status:
-    if: ${{ github.event_name != 'push' && vars.GLOBAL_INSTALLATION_FREEZE != 'false' && inputs.authorize_deploy != 'yes' }}
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE != 'false' && inputs.authorize_deploy != 'yes' }}
     runs-on: ubuntu-latest
     steps:
       - name: Report frozen installation state
@@ -45,7 +42,7 @@ jobs:
           echo "No package, browser, or system dependency installation was attempted."
           echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE" >> "$GITHUB_STEP_SUMMARY"
   deploy:
-    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || vars.GLOBAL_INSTALLATION_FREEZE == 'false' || inputs.authorize_deploy == 'yes' }}
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' || inputs.authorize_deploy == 'yes' }}
     name: verify, build and deploy Pages
     runs-on: ubuntu-latest
     timeout-minutes: 18
