@@ -19,7 +19,7 @@ test('MCP calls use the Service Binding and never fall back to public global fet
   assert.ok(start >= 0, 'MCP Service Binding must be required');
   assert.ok(end > start, 'MCP response handling must follow the bound request');
   const block = worker.slice(start, end);
-  const endpointLine = worker.split("\\n").find(line => line.includes('const endpoint = "https://my-github-mcp.tianxinyuan881.workers.dev/mcp";'));
+  const endpointLine = worker.split("\n").find(line => line.includes('const endpoint = "https://my-github-mcp.tianxinyuan881.workers.dev/mcp";'));
   assert.ok(endpointLine, 'MCP endpoint must not contain credentials');
   assert.doesNotMatch(endpointLine, /access_token=/);
   assert.match(worker, /mcp_gateway_request/);
