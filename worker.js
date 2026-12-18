@@ -10143,7 +10143,7 @@ async function fsLLMMsgs(env, msgs, info, total, accept) {      // 多轮 messag
         else {
           const failures = [];
           const onModelEvent = async (type, event = {}) => {
-            if (type === "model_start") console.info("[chat_model_start]", JSON.stringify({ task_id: String(info.task_id || ""), task_mode: String(info.task_mode || "agent"), provider: String(event.provider || name), model: String(event.model || "") }));
+            if (type === "model_start") console.info("[chat_model_start]", JSON.stringify({ task_id: String(info.task_id || ""), task_mode: String(info.task_mode || "agent"), command_mode: info.command_mode === true, provider: String(event.provider || name), model: String(event.model || "") }));
             if (type !== "model_error" && type !== "model_timeout") return;
             failures.push(String(event.provider || name) + " " + String(event.model || "") + " " + String(event.error_code || "unknown") + (event.error ? " " + String(event.error).slice(0, 100) : ""));
           };
@@ -11849,7 +11849,7 @@ async function runWorkChat(o) {
   let reply = "", direct = false, decided = false, awaiting = false, taskDone = false, taskNote = "", taskIntent = null, modelFail = "", bad = 0;
   for (let step = 0; step < FS_AGENT_MAX_STEPS; step++) {
     const left = cx.deadline - Date.now(); if (left < 3500) { modelFail = modelFail || "时间用完了"; break; }
-    const info = { task_id: cx.task_id || env.__codeTaskId || "", task_mode: commandMode ? "agent" : "chat" }; let raw = await fsLLMMsgs(env, msgs, info, Math.min(18000, left - 5000), (x) => !!fsAgentParse(x));
+    const info = { task_id: cx.task_id || env.__codeTaskId || "", task_mode: "agent", command_mode: commandMode }; let raw = await fsLLMMsgs(env, msgs, info, Math.min(18000, left - 5000), (x) => !!fsAgentParse(x));
     if (!raw && !commandMode && !cx.steps.length && cx.deadline - Date.now() > 4000) {      // v99z：全体模型都没回出有效 JSON → 用最小 system（时间 + 工具表，不带长静态提示词）再试一次：大提示词压垮小模型、全员空回复时的兑底
       const info2 = { task_id: cx.task_id || env.__codeTaskId || "", task_mode: commandMode ? "agent" : "chat" }, fallbackMsgs = [{ role: "system", content: fsAgentSystem(cx) + cognitive.systemPrompt }, ...cognitive.history, { role: "user", content: text }], raw2 = await fsLLMMsgs(env, fallbackMsgs, info2, Math.min(9000, cx.deadline - Date.now() - 1500), (x) => !!fsAgentParse(x));
       if (raw2) { raw = raw2; info.tried = info2.tried; info.from = info2.from; }
@@ -15174,8 +15174,8 @@ async function handle(request, env, ctx) {
       const anonScope = "anon:" + ((typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2));
       const who = user ? String(user) : anonScope, chat = user ? String(b.chat || b.chat_id || ("web:" + who)) : anonScope;
       const taskId = codeTaskId(b.task_id) || codeNewTaskId();
-      console.info("[chat_route]", JSON.stringify({ task_id: taskId, task_mode: commandMode ? "agent" : "chat", execution_mode: String(b.execution_mode || "direct"), endpoint: "/api/chat" }));
-      env = { ...env, __codeTaskId: taskId, __chatTaskMode: commandMode ? "agent" : "chat" };
+      console.info("[chat_route]", JSON.stringify({ task_id: taskId, task_mode: "agent", command_mode: commandMode, execution_mode: String(b.execution_mode || "direct"), endpoint: "/api/chat" }));
+      env = { ...env, __codeTaskId: taskId, __chatTaskMode: "agent" };
       const requestId = String(b.request_id || request.headers.get("X-Request-ID") || "web-" + taskId).slice(0, 160);
       const traceId = String(b.trace_id || request.headers.get("X-Trace-ID") || requestId).slice(0, 160);
       const execution = codeChannelExecutionContext("web_chat", who, taskId, requestId, chat);
