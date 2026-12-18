@@ -53,7 +53,20 @@ def safe_refusal_details(value):
                         key: str(pair.get(key, ""))[:256]
                         for key in ("expected", "actual")
                     }
-            safe[group] = {"mismatches": clean_mismatches}
+            pointer_mismatches = group_value.get("current_mcp_request_mismatches")
+            clean_pointer_mismatches = {}
+            if isinstance(pointer_mismatches, dict):
+                for field, pair in pointer_mismatches.items():
+                    if field not in SAFE_DIAGNOSTIC_FIELDS or not isinstance(pair, dict):
+                        continue
+                    clean_pointer_mismatches[field] = {
+                        key: str(pair.get(key, ""))[:256]
+                        for key in ("expected", "actual")
+                    }
+            safe[group] = {
+                "mismatches": clean_mismatches,
+                "current_mcp_request_mismatches": clean_pointer_mismatches
+            }
     values = value.get("run_ids")
     if isinstance(values, dict):
         clean = {

@@ -49,7 +49,13 @@ m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 for status, code in [(401, "runner_oidc_invalid"), (403, "runner_oidc_scope_mismatch"), (503, "runner_request_index_unavailable")]:
     body = json.dumps({"code": code, "msg": code, "diagnostic": {
       "claims": {"mismatches": {"run_id": {"expected": "50313239836", "actual": "50313204499"}}},
-      "task_record": {"mismatches": {"target_run_id": {"expected": "50313239836", "actual": "50313204499"}}},
+      "task_record": {
+        "mismatches": {"target_run_id": {"expected": "50313239836", "actual": "50313204499"}},
+        "current_mcp_request_mismatches": {
+          "target_workflow": {"expected": "test-project.yml", "actual": "workbench-github-write.yml"},
+          "target_ref": {"expected": "ci/terminal-acceptance-20261218", "actual": "main"}
+        }
+      },
       "do_binding": {"mismatches": {"target_run_id": {"expected": "50313239836", "actual": "50313204499"}}},
       "run_ids": {"expected_target_run_id": "50313239836", "do_relay_run_id": "50313204499"}
     }}).encode()
@@ -68,6 +74,7 @@ for status, code in [(401, "runner_oidc_invalid"), (403, "runner_oidc_scope_mism
         assert result["response_body_kind"] == "json"
         assert result["refusal_details"]["claims"]["mismatches"]["run_id"]["actual"] == "50313204499"
         assert result["refusal_details"]["task_record"]["mismatches"]["target_run_id"]["actual"] == "50313204499"
+        assert result["refusal_details"]["task_record"]["current_mcp_request_mismatches"]["target_workflow"]["actual"] == "workbench-github-write.yml"
         assert result["refusal_details"]["do_binding"]["mismatches"]["target_run_id"]["actual"] == "50313204499"
         assert result["refusal_details"]["run_ids"]["expected_target_run_id"] == "50313239836"
         assert result["last_success_sequence"] == 4
