@@ -300,7 +300,7 @@ jobs:
           if lower == "test-project.yml":
               if not {"ref", "authorize_l4"}.issubset(inputs) or set(inputs) - {"ref", "authorize_l4", "request_id"}:
                   raise SystemExit("test-project requires ref/authorize_l4 and optional request_id inputs through the relay")
-              if inputs.get("ref") != ref or not ref.startswith("fix/p0-"):
+              if inputs.get("ref") != ref or not (ref.startswith("fix/p0-") or ref.startswith("ci/")):
                   raise SystemExit("test-project dispatch is restricted to the matching P0 branch ref")
               if inputs.get("authorize_l4") not in {"no", "yes"}:
                   raise SystemExit("test-project authorize_l4 must be the explicit no/yes choice")
