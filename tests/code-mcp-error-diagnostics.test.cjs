@@ -47,11 +47,11 @@ test("Gateway preserves upstream HTTP and JSON-RPC errors instead of replacing t
 });
 
 test("chat and GitHub App dispatch surfaces retain structured MCP failure fields", () => {
-  const fsCallStart = worker.indexOf("async function fsTMcpCall(");
+  const fsCallStart = worker.indexOf("function fsTMcpContextFailure(");
   const fsCallEnd = worker.indexOf("\nasync function fsTDispatchWorkflow(", fsCallStart);
   assert.ok(fsCallStart >= 0 && fsCallEnd > fsCallStart);
   const fsCall = worker.slice(fsCallStart, fsCallEnd);
-  assert.match(fsCall, /text: failure\.msg/);
+  assert.match(fsCall, /text: codeMcpUserFacingFailure\(failure\)/);
   assert.match(fsCall, /code: failure\.code/);
   assert.match(fsCall, /request_id: failure\.request_id/);
   assert.match(fsCall, /task_id: failure\.task_id/);
@@ -64,7 +64,7 @@ test("chat and GitHub App dispatch surfaces retain structured MCP failure fields
 
 
 test("chat dispatch forwards authenticated task identity, repository and server-created web-chat entrypoint", async () => {
-  const start = worker.indexOf("async function fsTMcpCall(");
+  const start = worker.indexOf("function fsTMcpContextFailure(");
   const end = worker.indexOf("\nasync function fsTDispatchWorkflow(", start);
   assert.ok(start >= 0 && end > start);
   const calls = [];
@@ -90,7 +90,7 @@ test("chat dispatch forwards authenticated task identity, repository and server-
 });
 
 test("chat MCP rejects missing repository scope instead of inferring a target repository", async () => {
-  const start = worker.indexOf("async function fsTMcpCall(");
+  const start = worker.indexOf("function fsTMcpContextFailure(");
   const end = worker.indexOf("\nasync function fsTDispatchWorkflow(", start);
   const sandbox = { codeMcpCall: async () => { throw new Error("must not dispatch"); } };
   vm.runInNewContext(worker.slice(start, end) + "\nglobalThis.subject = fsTMcpCall;", sandbox);
@@ -101,13 +101,13 @@ test("chat MCP rejects missing repository scope instead of inferring a target re
     target_inputs: { ref: "ci/test", authorize_l4: "no" }
   });
   assert.equal(missingRepo.ok, false);
-  assert.match(missingRepo.text, /仓库或 task_id 不可用/);
+  assert.match(missingRepo.text, /仓库作用域缺失/);
   const wrongEntry = await sandbox.subject({
     channel: "github_app", memoryUser: "authenticated-user", repo: "tianxin1300/openmanus-gateway",
     task_id: "task-chat-context-123456", env: {}
   }, "dispatch_workflow", { target_workflow: "test-project.yml", target_ref: "ci/test", target_inputs: {} });
   assert.equal(wrongEntry.ok, false);
-  assert.match(wrongEntry.text, /已登录的网页聊天任务/);
+  assert.match(wrongEntry.text, /入口不允许/);
 });
 
 test("Gateway signs the server-created entrypoint and MCP passes verified context unchanged", () => {
@@ -115,4 +115,50 @@ test("Gateway signs the server-created entrypoint and MCP passes verified contex
   assert.ok(worker.includes("confirmed: cx.pendUsed === true, entrypoint: cx.channel"));
   assert.ok(mcpServer.includes("return context;"));
   assert.ok(mcpServer.includes("callTool(name, args, context)"));
+});
+
+
+test("chat MCP reports missing authenticated identity as an identity error, not a generic entrypoint failure", async () => {
+  const start = worker.indexOf("function fsTMcpContextFailure(");
+  const end = worker.indexOf("\nasync function fsTMcpCall(", start);
+  assert.ok(start >= 0 && end > start);
+  const sandbox = {};
+  vm.runInNewContext(worker.slice(start, end) + "\nglobalThis.subject = fsTMcpContextFailure;", sandbox);
+  const failure = sandbox.subject({ channel: "web_chat", memoryUser: "", repo: "tianxin1300/openmanus-gateway", task_id: "task-identity-missing" }, "dispatch_workflow");
+  assert.equal(failure.code, "MCP_AUTHENTICATED_IDENTITY_MISSING");
+  assert.match(failure.text, /^身份缺失：/);
+  assert.doesNotMatch(failure.text, /Relay|分支不存在/);
+});
+
+test("Gateway maps Relay protocol rejection and missing target ref to distinct user-facing reasons", () => {
+  const start = worker.indexOf("function codeMcpUserFacingFailure(");
+  const end = worker.indexOf("\nasync function codeMcpCall(", start);
+  assert.ok(start >= 0 && end > start);
+  const sandbox = {};
+  vm.runInNewContext(worker.slice(start, end) + "\nglobalThis.subject = codeMcpUserFacingFailure;", sandbox);
+  const relay = sandbox.subject({ code: "JSONRPC_-32000", error_summary: "relay_protocol_rejected: Relay Run 123 concluded failure" });
+  const missing = sandbox.subject({ code: "JSONRPC_-32000", error_summary: "target_ref_not_found: ci/missing-branch" });
+  assert.match(relay, /^Relay 协议拒绝：/);
+  assert.match(relay, /Relay Run 123/);
+  assert.match(missing, /^目标分支不存在：ci\/missing-branch/);
+  assert.notEqual(relay, missing);
+});
+
+test("MCP target ref preflight checks branch and tag before relay dispatch and identifies missing refs", async () => {
+  const start = mcpServer.indexOf("async function assertTargetRefExists(");
+  const end = mcpServer.indexOf("\nasync function dispatchThroughRelay(", start);
+  assert.ok(start >= 0 && end > start);
+  const calls = [];
+  const sandbox = {
+    gh: async (path) => {
+      calls.push(path);
+      return { response: { ok: false, status: 404 } };
+    }
+  };
+  vm.runInNewContext(mcpServer.slice(start, end) + "\nglobalThis.subject = assertTargetRefExists;", sandbox);
+  await assert.rejects(() => sandbox.subject("token", "tianxin1300/openmanus-gateway", "ci/missing-branch"), /target_ref_not_found:ci\/missing-branch/);
+  assert.deepEqual(calls, [
+    "/repos/tianxin1300/openmanus-gateway/git/ref/heads/ci/missing-branch",
+    "/repos/tianxin1300/openmanus-gateway/git/ref/tags/ci/missing-branch"
+  ]);
 });

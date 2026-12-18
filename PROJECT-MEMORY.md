@@ -855,18 +855,37 @@ Status: implementation and PR validation complete; production acceptance remains
 ### Branch / PR results ledger
 | Item | Result |
 |---|---|
-| PR #2070 | Open; no commits behind main; 12 changed files including three documentation updates; no merge or deployment |
+| PR #2070 | Squash-merged as `6e015b9fbe2c8fbc1714a4547de54306d255c602`; Gateway and Pages production deployments verified against the same SHA |
 | PR #2008 | Separate read-only branch-protection feature; zero overlapping files with #2070; remains open and untouched; 2 unique commits, 1 commit behind main |
 | PR #2011 | Squash-merged as `b2395abec269d0782d51b7e3a73683538c89a9cb` |
-| `ci/dispatch-task-terminal-closure-20261218` | Was PR #2011's head branch and was deleted after merge; restore it from merge SHA `b2395abec269d0782d51b7e3a73683538c89a9cb` before the real task dispatch |
+| `ci/terminal-acceptance-20261218` | Created from PR #2070 merge SHA `6e015b9fbe2c8fbc1714a4547de54306d255c602`; legacy PR #2011 branch name currently exists as an unused alias at the same SHA; it is not the acceptance target and is left untouched pending explicit cleanup authorization |
 | `fix/dispatch-task-terminal-closure-20261218` | 0 commits ahead / 1 behind main, no unique diff; not deleted pending explicit cleanup authorization |
 
 
 Documentation-only follow-up: `PROJECT-MEMORY.md`, the P0 execution-context matrix, and `ACCEPTANCE.md` now record the evidence and remaining gates. Runtime code remains at tested code SHA `107420c6417bb5c3b54aee2d74ba35781d3fa71e`; the documentation follow-up contains no runtime code changes.
 
 ### Remaining acceptance gates
-1. Explicit authorization to squash-merge PR #2070 at the exact reviewed head, then verify Gateway and Pages production deployment against the merge SHA.
-2. Restore the deleted `ci/dispatch-task-terminal-closure-20261218` test ref from the PR #2011 merge SHA.
+1. PR #2070 merge and both production deployments are complete; see exact merge SHA and deployment receipts below.
+2. Use `ci/terminal-acceptance-20261218`, created from the PR #2070 merge SHA; do not recreate the old PR #2011 branch name.
 3. From the already-authenticated production chat page, send the same flat JSON dispatch for `test-project.yml`; do not manually trigger Actions.
 4. Verify the new task ID, Relay Run, Target Run, OIDC claims, Runner log upload, terminal SSE arrival, final conclusion, and actual execution-level `merge_branch` / `rollback` rejection. Any skipped item remains unverified.
 5. Keep credential-binding rotation deferred until after this acceptance, as requested; do not read binding values.
+
+
+## 2026-12-18 — PR #2070 merge, production deployment, and new acceptance ref
+
+- PR #2070 was squash-merged only after final head `e4dfc2e7c01ad7c12a57393675c2e4f2932bf4a1` was rechecked unchanged and exact-SHA Run `50300127506` completed. Actual merge SHA and new main HEAD: `6e015b9fbe2c8fbc1714a4547de54306d255c602`.
+- Run `50300127506`: L1 success (1186 tests, 0 failed), L3 success, L4 success. L4 exact device results: Chromium iPhone 14 37/37; WebKit iPhone 14 37/37; WebKit iPhone 13 Pro 37/37; WebKit iPad 9 36 passed / 1 phone-only assertion skipped.
+- OIDC task-bound Runner log job and actual execution-level `merge_branch` / `rollback` jobs were skipped. They remain NOT VERIFIED and must run through the next real production chat task.
+- Pages production deployment `f16faff6-c4af-435d-a26c-55b63a04104c`: stage success, trigger commit exactly `6e015b9fbe2c8fbc1714a4547de54306d255c602`.
+- Gateway Cloudflare Build `c3159bd1-38ae-43c4-9398-070763fd64a4`: `build_outcome=success`, `main`, trigger commit exactly `6e015b9fbe2c8fbc1714a4547de54306d255c602`. Active Worker Deployment `5205e528-8275-4e80-94c5-e84175e22dd6` routes 100% to Version `ed00bf4b-7378-484c-b404-b88edbd535c9` (Version 1113).
+- Created `ci/terminal-acceptance-20261218` from the PR #2070 merge SHA; its HEAD equals `6e015b9fbe2c8fbc1714a4547de54306d255c602` (0 ahead / 0 behind main at creation). The old PR #2011 branch name currently exists as an unused alias at the same SHA; it is not used for acceptance and is left untouched pending explicit cleanup authorization.
+- Full repository scan after merge: main tree 275 entries; 136 remote branches (two pages 100 + 36); 19 open PRs. PR #2008 remains separate and unchanged; it has no file overlap with PR #2070. No unrelated branches or PRs were deleted or closed.
+
+## 2026-12-18 — follow-up: precise dispatch error classification
+
+- A separate follow-up branch `fix/mcp-dispatch-error-diagnostics-20261218` contains the next fix, not yet merged or deployed.
+- It separates missing web-chat entrypoint, missing authenticated user identity, missing repository scope, and missing task ID at Gateway context validation.
+- MCP preflights branch/tag refs and returns an explicit `target_ref_not_found` error before Relay dispatch; a failed Relay run with no target run is reported as Relay protocol rejection rather than success or identity failure.
+- Regression tests cover identity wording, distinct Relay-vs-missing-ref messages, and branch/tag lookup behavior.
+- Do not send the production acceptance command until this follow-up's review/CI/merge/deployment is complete. OIDC and execution-level negative tests remain pending real-task acceptance.

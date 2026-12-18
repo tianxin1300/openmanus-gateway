@@ -2626,4 +2626,24 @@ Validation on code SHA `107420c6417bb5c3b54aee2d74ba35781d3fa71e`, Run `50298806
 - Relay request-ID matching and mismatch rejection validator tests PASS.
 - OIDC task-bound Runner log job SKIPPED. Actual execution-level `merge_branch` and `rollback` jobs SKIPPED. Do not accept these as complete.
 
-PR #2070 is open and not merged. Gateway and Pages production deployment has not been performed. The requested test ref `ci/dispatch-task-terminal-closure-20261218` was PR #2011's source branch and was deleted after squash merge; it must be recreated from merge SHA `b2395abec269d0782d51b7e3a73683538c89a9cb` before the same JSON can be dispatched. Real task acceptance must originate from the authenticated production chat page, not a manually triggered Actions run.
+PR #2070 was squash-merged as `6e015b9fbe2c8fbc1714a4547de54306d255c602`. Gateway Worker Version 1113 (`ed00bf4b-7378-484c-b404-b88edbd535c9`) is deployed at 100%; Cloudflare Workers Build `c3159bd1-38ae-43c4-9398-070763fd64a4` succeeded for that exact commit. Pages Production Deployment `f16faff6-c4af-435d-a26c-55b63a04104c` succeeded for the same commit. The real task target is the new `ci/terminal-acceptance-20261218` branch, created from that merge SHA; the old PR #2011 branch name currently exists as an unused alias at the same SHA; it is not used for this acceptance and is left untouched pending explicit cleanup authorization. Real task acceptance must originate from the authenticated production chat page, not a manually triggered Actions run.
+
+
+## 2026-12-18 — PR #2070 merge and production deployment evidence
+
+PR #2070 was merged with squash after exact-head guard. Reviewed head: `e4dfc2e7c01ad7c12a57393675c2e4f2932bf4a1`. Actual squash SHA and new main HEAD: `6e015b9fbe2c8fbc1714a4547de54306d255c602`.
+
+Exact-SHA Actions Run `50300127506`: L1 success (1186 tests, 0 failed); L3 success; L4 success:
+- Chromium iPhone 14: 37/37
+- WebKit iPhone 14: 37/37
+- WebKit iPhone 13 Pro: 37/37
+- WebKit iPad 9: 36 passed, 1 phone-only assertion skipped
+
+Production deployment proof:
+- Gateway Cloudflare Build `c3159bd1-38ae-43c4-9398-070763fd64a4`, build outcome success, trigger commit exactly the merge SHA. Worker Deployment `5205e528-8275-4e80-94c5-e84175e22dd6`, Version 1113 `ed00bf4b-7378-484c-b404-b88edbd535c9`, 100% traffic.
+- Pages Production Deployment `f16faff6-c4af-435d-a26c-55b63a04104c`, deploy stage success, trigger commit exactly the merge SHA.
+- Created `ci/terminal-acceptance-20261218` from PR #2070 merge SHA `6e015b9fbe2c8fbc1714a4547de54306d255c602`; the old PR #2011 branch name currently exists as an unused alias at the same SHA; it is not the acceptance target and is left untouched pending explicit cleanup authorization.
+
+**Still not accepted:** OIDC task-bound Runner log stream, execution-level `merge_branch` denial, execution-level `rollback` denial, and the real user-created task's Relay/Target/SSE/final conclusion. The three PR-stage execution jobs were SKIPPED and cannot be counted as passes.
+
+A separate follow-up branch `fix/mcp-dispatch-error-diagnostics-20261218` adds precise error classes for Relay protocol rejection, missing target ref, and missing identity/scope. It is not merged or deployed yet. Keep the production JSON acceptance blocked until that follow-up is validated and deployed; do not ask the user to retry through another entrypoint.
