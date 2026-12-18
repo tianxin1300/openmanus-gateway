@@ -11868,7 +11868,8 @@ async function runWorkChat(o) {
   }
   if (!reply) {
     if (cx.confirmQ) reply = cx.confirmQ;
-    else if (cx.steps.length) reply = cx.steps.slice(-3).map((s) => (s.ok ? "✅ " : "❌ ") + s.text).join("\n") + (modelFail ? "\n（没来得及总结。回复「继续」我再接着办。）" : "");
+    else if (cx.steps.length) reply = cx.steps.slice(-3).map((s) => (s.ok ? "✅ " : "❌ ") + s.text).join("\n") + (modelFail ? "\n（模型未完成总结：" + String(modelFail).slice(0, 320) + "）" : "");
+    else if (modelFail) reply = "❌ 这次没处理成：" + String(modelFail).slice(0, 320) + "。任务已记下。";
     else reply = "❌ 这次没处理成：模型这轮没接上，任务已记下。回复「继续」我再试一次。";
   }
   return { reply, direct, awaiting, taskDone, taskNote, taskIntent, modelFail, decided, steps: cx.steps, confirmQ: cx.confirmQ, execution: cognitive.execution };
