@@ -13787,23 +13787,25 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     if (!env.KV) return { ok: false, status: 503, msg: "Runner request correlation storage is unavailable; dispatch refused." };
     const runnerIndex = {
       owner_user: principal, repo: scope, task_id: taskId, request_id: requestId,
-      target_workflow: runnerWorkflow, target_ref: String(args.target_ref || ""), target_request_id: "",
+      target_workflow: runnerWorkflow, target_ref: String(args.target_ref || ""),
+      target_request_id: runnerWorkflow === "workbench-github-write.yml" ? requestId : "",
       created_at: new Date().toISOString()
     };
     const taskKey = "code:mcp-task:" + encodeURIComponent(principal) + ":" + taskId;
     const repoTaskKey = "code:mcp-task-repo:" + encodeURIComponent(scope) + ":" + taskId;
     const taskRequest = {
+      ...(savedMcpRequest && typeof savedMcpRequest === "object" ? savedMcpRequest : {}),
       request_id: requestId, task_id: taskId, repo: scope, tool: "dispatch_workflow",
       target_workflow: runnerWorkflow, target_ref: String(args.target_ref || ""),
       target_inputs: args.target_inputs && typeof args.target_inputs === "object" ? args.target_inputs : {},
-      target_request_id: "", status: "running", created_at: runnerIndex.created_at
+      target_request_id: runnerIndex.target_request_id, status: "running", created_at: runnerIndex.created_at
     };
     try {
       await env.KV.put("code:mcp-runner:" + requestId, JSON.stringify(runnerIndex), { expirationTtl: 2592000 });
       await env.KV.put(taskKey, JSON.stringify(runnerIndex), { expirationTtl: 2592000 });
       await env.KV.put(repoTaskKey, JSON.stringify(runnerIndex), { expirationTtl: 2592000 });
       const savedTask = await codeTaskRecord(env, principal, scope, taskId, {
-        status: "running", stage: "mcp_request_pending", mcp_request: taskRequest,
+        status: "running", stage: task && task.stage || "mcp_request_pending", mcp_request: taskRequest,
         event: { type: "mcp_dispatch_accepted_for_tracking", request_id: requestId, workflow: runnerWorkflow, ref: String(args.target_ref || "") }
       });
       if (!savedTask || !savedTask.mcp_request || savedTask.mcp_request.request_id !== requestId) throw new Error("task request persistence mismatch");
@@ -13981,11 +13983,13 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     const monitorTarget = name === "dispatch_workflow" && !!args.target_workflow &&
       (!runInfo.target_run_id || runInfo.target_run_pending === true || runInfo.status !== "completed" || workbenchFinalEvidencePending);
     const relayRunId = String(runInfo.relay_run_id || "");
-    const targetRequestId = runnerTracked && runnerWorkflow === "test-project.yml"
-      ? (String(runInfo.target_request_id || "") ||
-        (/^relay-/.test(String(runInfo.request_id || "")) ? String(runInfo.request_id) : "") ||
-        (relayRunId ? (relayRunId.startsWith("relay-") ? relayRunId : "relay-" + relayRunId) : ""))
-      : "";
+    const targetRequestId = runnerTracked && runnerWorkflow === "workbench-github-write.yml"
+      ? requestId
+      : runnerTracked && runnerWorkflow === "test-project.yml"
+        ? (String(runInfo.target_request_id || "") ||
+          (/^relay-/.test(String(runInfo.request_id || "")) ? String(runInfo.request_id) : "") ||
+          (relayRunId ? (relayRunId.startsWith("relay-") ? relayRunId : "relay-" + relayRunId) : ""))
+        : "";
     await codeRunnerCall(env, principal, requestId, "update", {
       kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId, tool: name,
       target_workflow: name === "dispatch_workflow" ? String(args.target_workflow || "") : "",
