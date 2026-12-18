@@ -61,7 +61,7 @@ test('Runner logs are opened only in the full-screen task terminal', () => {
   assert.match(html, /id="runner-terminal-stop"/);
   assert.match(html, /id="wb-terminal-output"/);
   assert.match(html, /id="wb-terminal-open"/);
-  assert.match(html, /id="composer-terminal-open"/);
+  assert.doesNotMatch(html, /id="composer-terminal-open"/);
   for (const id of ['wb-history', 'wb-run-detail-content', 'wb-front-log', 'wb-back-log', 'wb-pages-run-link', 'wb-worker-run-link']) {
     assert.ok(html.includes('id="' + id + '"'), 'legacy Pages/Worker data remains available only as hidden storage: ' + id);
   }
