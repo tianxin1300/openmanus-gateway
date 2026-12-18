@@ -42,6 +42,12 @@ test('CHAT-CMD-002: explicit command mode is sticky until explicit exit or writi
   assert.equal(intent.hardClassify('这个任务很复杂，帮我解释一下'), false);
   assert.equal(intent.hardClassify('做个方案'), false);
   assert.equal(intent.isToolCommandIntent('请执行这个分析'), false);
+  assert.equal(intent.isToolCommandIntent('不要执行这个命令'), false);
+  assert.equal(intent.isToolCommandIntent('target_workflow 是什么意思？'), false);
+  assert.equal(intent.isToolCommandIntent('请运行测试'), true);
+  assert.equal(intent.isToolCommandIntent('不要切换到 Agent 模式'), false);
+  assert.equal(intent.isCodeModificationRequest('不要修改 worker.js'), false);
+  assert.equal(intent.isStructuredCommand('请执行以下 JSON：\\n```json\\n{"target_workflow":"verify-project.yml","target_ref":"main","target_inputs":{}}\\n```'), true);
   assert.equal(intent.isStructuredCommand('{"request_id":"only-a-correlation-id"}'), false);
   assert.equal(intent.isCommandModeExit('切回普通聊天'), true);
   assert.match(frontend, /else if \(isToolCommandIntent\(text\)\) c\.commandMode = true/);
@@ -251,6 +257,7 @@ test('CHAT-ROUTE-001: the full input matrix selects chat, Agent, code, or writin
     ['ordinary chat','你好，今天过得怎么样？','chat'],
     ['question','什么是 Durable Objects？','chat'],
     ['command','请直接执行这个命令','agent'],
+    ['run tests command','请运行测试','agent'],
     ['JSON dispatch',dispatch,'agent'],
     ['code modification','请修改 worker.js 中的路由判断并补测试','code'],
     ['explicit writing','请写一篇长文，介绍 AgentOS 架构','writing'],
