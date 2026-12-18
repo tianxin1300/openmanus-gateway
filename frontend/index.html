@@ -2231,8 +2231,10 @@ async function send() {
   c.commandMode = resolvedMode.commandMode;
   const commandMode = resolvedMode.commandMode;
   const codeMode = resolvedMode.codeMode;
+  const dispatchError = resolvedMode.dispatchError || null;
+  const routeClarification = commandMode ? agentCommandClarification(text, c) : "";
   if (commandMode && c.hard && c.hard.state === "await_route") c.hard = null;
-  if (!commandMode && c.hard && c.hard.state === "await_route") {   // 难任务：等用户选路线。输入 A/B/C 就进入下一步，输入别的就当新问题
+  if (!commandMode && !dispatchError && c.hard && c.hard.state === "await_route") {   // 难任务：等用户选路线。输入 A/B/C 就进入下一步，输入别的就当新问题
     const k = routeChoice(text); if (k) { $("inp").value = ""; updateInputUI(); chooseRoute(c, k); return; }
     c.hard = null;
   }
@@ -2265,6 +2267,7 @@ async function send() {
     window.WorkspaceStores.SessionStore.set({ chatId: c.id, taskId });
     window.WorkspaceStores.SessionStore.pushTrace({ stage: "understand", action: "提交目标", detail: (text || "(仅上传文件)").slice(0, 120), status: window.WorkspaceStores.SessionStore.get().executionMode });
   }
+  um.task_mode = resolvedMode.taskMode;
   if (commandMode) um.command_mode = true;
   if (codeMode) um.code_mode = true;
   if (resolvedMode.writingMode && !pending.length) um.mode = "route";   // 只有明确长文写作才进入写作路线
@@ -2276,6 +2279,11 @@ async function send() {
   pending = []; renderAtt(); $("inp").value = ""; updateInputUI();
   if (PREFS.haptic && navigator.vibrate) navigator.vibrate(8);
   save(); render();
+  if (dispatchError || routeClarification) {
+    am.text = dispatchError ? dispatchError.message : routeClarification;
+    am.taskStatus = {state: "awaiting_input", error_code: dispatchError ? dispatchError.errorCode : "", summary: dispatchError ? "JSON dispatch 校验失败，未执行" : "Agent 等待必要参数，未调用工具", events: [], expanded: false, warning: false, chars: 0};
+    save(); render(); return;
+  }
 
   const live = bubble(am); // 替换最后一个气泡为可更新的
   const box = $("msgs"); box.removeChild(box.lastChild); box.appendChild(live.row);
@@ -2321,7 +2329,10 @@ async function resendEdited(um, t) {
   const priorUser = c.msgs.slice(0, idx).reverse().find(m => m && m.role === "user");
   const editedMode = resolveChatMode(t, !!(priorUser && priorUser.command_mode === true), codeModeOn());
   c.commandMode = editedMode.commandMode;
-  delete um.command_mode; delete um.code_mode; delete um.mode;
+  const editDispatchError = editedMode.dispatchError || null;
+  const editClarification = editedMode.commandMode ? agentCommandClarification(t, c) : "";
+  delete um.command_mode; delete um.code_mode; delete um.mode; delete um.task_mode;
+  um.task_mode = editedMode.taskMode;
   if (editedMode.commandMode) um.command_mode = true;
   if (editedMode.codeMode) um.code_mode = true;
   if (editedMode.writingMode) um.mode = "route";
@@ -2329,6 +2340,11 @@ async function resendEdited(um, t) {
   const am = {at: Date.now(), role: "assistant", text: ""}; c.msgs.push(am);
   if (idx === 0) c.title = (t || c.title).slice(0, 20);
   save(); render();
+  if (editDispatchError || editClarification) {
+    am.text = editDispatchError ? editDispatchError.message : editClarification;
+    am.taskStatus = {state: "awaiting_input", error_code: editDispatchError ? editDispatchError.errorCode : "", summary: editDispatchError ? "JSON dispatch 校验失败，未执行" : "Agent 等待必要参数，未调用工具", events: [], expanded: false, warning: false, chars: 0};
+    save(); render(); return;
+  }
   const live = bubble(am), box = $("msgs");
   box.removeChild(box.lastChild); box.appendChild(live.row); box.scrollTop = box.scrollHeight;
   await requestReply(c, am);
@@ -2569,9 +2585,10 @@ async function readSSE(r, onDelta, extra = {}, onTaskEvent = () => {}) {
 }
 async function requestReply(c, am) {
   const taskMessage = c.msgs[c.msgs.indexOf(am) - 1] || {};
-  const codeMode = taskMessage.code_mode === true || codeModeOn();
-  const commandMode = taskMessage.command_mode === true && !codeMode;
-  const taskMode = commandMode ? "agent" : codeMode ? "code" : taskMessage.mode === "route" ? "writing" : "chat";
+  const storedTaskMode = ["agent", "code", "writing", "chat"].includes(taskMessage.task_mode) ? taskMessage.task_mode : "";
+  const codeMode = storedTaskMode ? storedTaskMode === "code" : taskMessage.code_mode === true || codeModeOn();
+  const commandMode = storedTaskMode ? storedTaskMode === "agent" : taskMessage.command_mode === true && !codeMode;
+  const taskMode = storedTaskMode || (commandMode ? "agent" : codeMode ? "code" : taskMessage.mode === "route" ? "writing" : "chat");
   const targetMatch = taskMode === "writing" ? String(taskMessage.text || "").match(/(?:不少于|至少|目标|约|大约|写到|写一篇|写出|完成)?\s*(\d{3,5})\s*(?:个)?\s*(?:字|汉字|字符)/) : null;
   const targetChars = targetMatch ? Number(targetMatch[1]) : 0;
   am.taskStatus = {state:"running",summary:commandMode ? "正在交给 Agent 工具执行…" : "任务已提交，等待服务器状态…",events:[],expanded:false,warning:false,chars:0,provider:commandMode ? "AgentOS" : "",model:commandMode ? "Tool Hub" : ""};
@@ -2662,7 +2679,7 @@ async function requestReply(c, am) {
     } catch (e) { requestLocation = null; }
   }
   const chatTaskId = taskMessage.task_id || (taskMessage.task_id = newTaskId());
-  if (codeModeOn()) { window.__openmanusActiveTaskId = chatTaskId; window.__omActiveTaskId = chatTaskId; }
+  if (codeMode) { window.__openmanusActiveTaskId = chatTaskId; window.__omActiveTaskId = chatTaskId; }
   const execMode = window.WorkspaceStores ? window.WorkspaceStores.SessionStore.get().executionMode : "direct";
   if (window.WorkspaceStores) {
     window.WorkspaceStores.SessionStore.set({ chatId: c.id, busy: true, taskId: chatTaskId });
@@ -4540,64 +4557,80 @@ function syncMemory(c, now) {
 }
 
 /* ---------- 7. 难任务交付：先出 3 条路线 → 选路线 → 一部分一部分建议（同意 / 改一下 / 跳过）→ 追加写进同一个文件 ---------- */
-function isStructuredCommand(t) {
-  const source = String(t || "").trim();
-  const fenced = source.match(/\x60{3}(?:json|javascript|js)?\s*([\s\S]*?)\x60{3}/i);
-  const candidates = [fenced ? fenced[1].trim() : source];
-  if (!fenced && !/^[{[]/.test(source)) {
-    const tail = source.match(/(?:^|\n)\s*([\[{][\s\S]*[\]}])\s*$/);
-    if (tail) candidates.push(tail[1].trim());
-  }
-  for (const candidate of candidates) {
-    if (!/^[{[]/.test(candidate)) continue;
-    try {
-      const value = JSON.parse(candidate);
-      if (!value || typeof value !== "object" || Array.isArray(value)) continue;
-      const keys = new Set(Object.keys(value).map(key => key.toLowerCase()));
-      const commandShape = ["command", "tool", "operation", "workflow", "target_workflow", "dispatch_workflow", "action"].some(key => keys.has(key));
-      const dispatchShape = keys.has("target_inputs") && (keys.has("target_ref") || keys.has("target_workflow"));
-      if (commandShape || dispatchShape) return true;
-    } catch (_) {}
-  }
-  return false;
+const CHAT_DISPATCH_PROTOCOL_VERSION=1;
+const CHAT_DISPATCH_REQUIRED_FIELDS=["protocol_version","target_workflow","target_ref","target_inputs"];
+function parseChatDispatch(t){
+ const source=String(t||"").trim(),fenced=source.match(/\x60{3}(?:json|javascript|js)?\s*([\s\S]*?)\x60{3}/i);
+ const hasJsonBoundary=!!fenced||/[{[]/.test(source),dispatchMarker=/["']?(?:protocol_version|target_workflow|target_ref|target_inputs)["']?/i.test(source);
+ if(!hasJsonBoundary||!dispatchMarker)return{kind:"none"};
+ let candidate="";
+ if(fenced)candidate=fenced[1].trim();else{const a=source.indexOf("{"),b=source.lastIndexOf("}");candidate=a>=0?source.slice(a,b>=a?b+1:source.length).trim():source;}
+ let value;try{if(!candidate.startsWith("{"))throw new Error("not object");value=JSON.parse(candidate);}catch(_){return{kind:"invalid",errorCode:"json_syntax_error",message:"JSON dispatch 语法错误：请提供完整、合法的 JSON 对象。"};}
+ if(!value||typeof value!=="object"||Array.isArray(value))return{kind:"invalid",errorCode:"invalid_dispatch_schema",message:"JSON dispatch 格式错误：顶层必须是 JSON 对象。"};
+ if(!CHAT_DISPATCH_REQUIRED_FIELDS.some(key=>Object.prototype.hasOwnProperty.call(value,key)))return{kind:"none"};
+ const missing=CHAT_DISPATCH_REQUIRED_FIELDS.filter(key=>!Object.prototype.hasOwnProperty.call(value,key));
+ if(missing.length)return{kind:"invalid",errorCode:"missing_dispatch_fields",message:"JSON dispatch 字段缺失："+missing.join("、")+"。"};
+ if(value.protocol_version!==CHAT_DISPATCH_PROTOCOL_VERSION)return{kind:"invalid",errorCode:"unsupported_dispatch_version",message:"不支持的 JSON dispatch 协议版本："+String(value.protocol_version)+"；当前仅支持 protocol_version=1。"};
+ const extra=Object.keys(value).filter(key=>!CHAT_DISPATCH_REQUIRED_FIELDS.includes(key));
+ if(extra.length)return{kind:"invalid",errorCode:"invalid_dispatch_schema",message:"JSON dispatch 包含不支持的顶层字段："+extra.join("、")+"。"};
+ const workflow=String(value.target_workflow||""),ref=String(value.target_ref||"");
+ if(!/^[A-Za-z0-9._-]{1,120}\.ya?ml$/i.test(workflow)||!/^[A-Za-z0-9._/-]{1,120}$/.test(ref)||ref.startsWith("/")||ref.endsWith("/")||ref.includes("//")||ref.split("/").some(part=>!part||part==="."||part==="..")||!value.target_inputs||typeof value.target_inputs!=="object"||Array.isArray(value.target_inputs))
+  return{kind:"invalid",errorCode:"invalid_dispatch_schema",message:"JSON dispatch 字段格式错误：target_workflow 必须是 workflow 文件名，target_ref 必须是有效 ref，target_inputs 必须是 JSON 对象。"};
+ return{kind:"valid",value};
 }
-const isToolCommandIntent = t => {
-  const value = String(t || "").trim();
-  if (isStructuredCommand(value)) return true;
-  const negated = /(?:不要|别|不必|无需|不需要|不用|不想|不愿意|不希望|禁止|避免)\s*(?:再)?\s*(?:(?:执行|运行|调用|派发|触发)|(?:进入|保持|切换到)\s*(?:命令|Agent)\s*模式)/i;
-  if (negated.test(value)) return false;
-  return /^(?:(?:请|麻烦|帮我|直接|立即|现在|请帮我|麻烦帮我)\s*)*(?:执行|运行|调用|派发|触发)\s*(?:这个|这条|这项|一下|下|以下|上述|刚才的|该)?\s*(?:命令|指令|工具|工作流|dispatch|workflow|脚本|接口|API|测试|代码|任务|终端|命令行)/i.test(value) ||
-    /^(?:dispatch_workflow|workflow_dispatch)\b/i.test(value) ||
-    /^(?:请|麻烦|帮我|直接|立即|现在)?\s*(?:执行|运行|派发|触发)\b[\s\S]{0,100}\b(?:target_workflow|target_inputs)\b/i.test(value) ||
-    /(?:进入|保持|切换到)\s*(?:命令|Agent)\s*模式/i.test(value);
+function isStructuredCommand(t){return parseChatDispatch(t).kind==="valid";}
+const isCommandModeExit=t=>/^(?:(?:退出|结束|关闭|切回)\s*(?:当前\s*)?(?:命令|Agent|执行)\s*模式|切回普通(?:聊天|模式))[。.!！]?$/i.test(String(t||"").trim());
+const isToolCommandIntent=t=>{
+ const value=String(t||"").trim();if(parseChatDispatch(value).kind==="valid")return true;if(!value||isCommandModeExit(value))return false;
+ const negated=/(?:不要|别|不必|无需|不需要|不用|不想|不愿意|不希望|禁止|避免)\s*(?:再)?\s*(?:(?:执行|运行|调用|派发|触发|创建|更新|关闭|合并|部署)|(?:进入|保持|切换到)\s*(?:命令|Agent)\s*模式)/i;
+ if(negated.test(value))return false;
+ const actionLead=/^(?:(?:请|麻烦|帮我|帮忙|能否|可以|请帮我|麻烦帮我|现在|直接|我想|我需要|请你)\s*)?(?:(?:先|再|然后|接着)\s*)?(?:查(?:一下|看)?|查询|查看|看(?:一下)?|检查|核对|读取|拉取|拉出来|列出|获取|跑(?:一下)?|运行|触发|派发|执行|创建|更新|关闭|取消|重试|部署|合并|比较|对比|回读|验证)/i;
+ const wrappedAction=/^(?:把|将).{0,100}(?:PR|pull request|workflow|工作流|Actions|分支|提交记录|仓库|GitHub|issue|release|Worker|Pages|Gateway|MCP|测试).{0,100}(?:查|查看|检查|核对|读取|拉取|拉出来|列出|获取|跑|运行|触发|派发|执行|创建|更新|关闭|取消|重试|部署|合并)/i;
+ const target=/(?:\bPR(?:\s*#?\d+)?\b|pull request|workflow|工作流|Actions|GitHub Actions|分支|branch|提交记录|commit|仓库|repository|GitHub|issue|release|Worker|Pages|Gateway|MCP|测试|生产|production|Preview|预览)/i;
+ return(actionLead.test(value)||wrappedAction.test(value))&&target.test(value);
 };
-const isCommandModeExit = t => /^(?:(?:退出|结束|关闭|切回)\s*(?:当前\s*)?(?:命令|Agent|执行)\s*模式|切回普通(?:聊天|模式))[。.!！]?$/i.test(String(t || "").trim());
-const isCodeModificationRequest = t => {
-  const value = String(t || "").trim();
-  if (!value || isToolCommandIntent(value)) return false;
-  if (/(?:不要|别|不必|无需|不需要|不用|不想|不愿意|不希望|禁止|避免)\s*(?:再)?\s*(?:修改|改(?:一下|动)?|编辑|修复|重构|新增|添加|删除|实现|接入|调整|补测试|加测试)/i.test(value)) return false;
-  const action = /(?:修改|改(?:一下|动)?|编辑|修复|重构|补丁|新增|添加|删除|实现|接入|调整|补充|补上|加上|补测试|加测试|新增测试|补充测试|fix|patch|refactor|implement|update)/i;
-  const target = /(?:\b[\w./-]+\.(?:js|mjs|cjs|ts|tsx|jsx|py|go|rs|json|yaml|yml|html|css|md)\b|代码|源码|仓库|项目文件|文件|函数|模块|Worker|Gateway|前端|后端|测试|页面|组件|界面|样式|CSS|UI|聊天页)/i;
-  return action.test(value) && target.test(value);
+const isCodeModificationRequest=t=>{
+ const value=String(t||"").trim();if(!value||parseChatDispatch(value).kind!=="none"||isToolCommandIntent(value))return false;
+ if(/(?:不要|别|不必|无需|不需要|不用|不想|不愿意|不希望|禁止|避免)\s*(?:再)?\s*(?:修改|改(?:一下|动)?|编辑|修复|重构|新增|添加|删除|实现|接入|调整|补测试|加测试)/i.test(value))return false;
+ const action=/(?:修改|改(?:一下|动)?|编辑|修复|重构|补丁|新增|添加|删除|实现|接入|调整|补充|补上|加上|补测试|加测试|新增测试|补充测试|fix|patch|refactor|implement|update)/i;
+ const target=/(?:\b[\w./-]+\.(?:js|mjs|cjs|ts|tsx|jsx|py|go|rs|json|yaml|yml|html|css|md)\b|代码|源码|仓库|项目文件|文件|函数|模块|Worker|Gateway|前端|后端|测试|页面|组件|界面|样式|CSS|UI|聊天页)/i;
+ return action.test(value)&&target.test(value);
 };
-const isExplicitWritingRequest = t => {
-  const value = String(t || "").trim();
-  if (isToolCommandIntent(value) || isCodeModificationRequest(value)) return false;
-  const negative = /(?:不要|别|不必|无需|不需要|不用|不想|不愿意|不希望|拒绝|禁止|避免)(?:再)?\s*(?:给我|帮我)?\s*(?:(?:写|撰写|创作|起草|编写|续写|扩写|整理成文|输出成文)\s*)?(?:一篇|一份|一个|个|这篇)?\s*(?:长文|文章|论文|报告|文档|说明书|计划书|章节|正文|方案|博客|白皮书|专栏)/i;
-  if (negative.test(value)) return false;
-  return /(?:写|撰写|创作|起草|编写|续写|扩写|整理成文|输出成文)[^。！？\n]{0,80}(?:长文|文章|论文|报告|文档|说明书|计划书|章节|正文|方案|博客|白皮书|专栏)/i.test(value);
+const isExplicitWritingRequest=t=>{
+ const value=String(t||"").trim();if(parseChatDispatch(value).kind!=="none"||isToolCommandIntent(value)||isCodeModificationRequest(value))return false;
+ const negative=/(?:不要|别|不必|无需|不需要|不用|不想|不愿意|不希望|拒绝|禁止|避免|不)(?:再)?\s*(?:给我|帮我)?\s*(?:(?:写|撰写|创作|起草|编写|续写|扩写|整理成文|输出成文)\s*)?(?:一篇|一份|一个|个|这篇)?\s*(?:长文|文章|论文|报告|文档|说明书|计划书|章节|正文|方案|博客|白皮书|专栏)/i;
+ if(negative.test(value))return false;
+ return/(?:写|撰写|创作|起草|编写|续写|扩写|整理成文|输出成文)[^。！？\n]{0,80}(?:长文|文章|论文|报告|文档|说明书|计划书|章节|正文|方案|博客|白皮书|专栏)/i.test(value);
 };
-const hardClassify = t => isExplicitWritingRequest(t);
-const resolveChatMode = (text, currentCommandMode = false, explicitCodeMode = false) => {
-  const value = String(text || "");
-  let commandMode = currentCommandMode === true;
-  if (isCommandModeExit(value)) commandMode = false;
-  else if (isToolCommandIntent(value)) commandMode = true;
-  else if (isExplicitWritingRequest(value)) commandMode = false;
-  const codeMode = explicitCodeMode === true || isCodeModificationRequest(value);
-  const writingMode = !commandMode && !codeMode && isExplicitWritingRequest(value);
-  return { commandMode, codeMode, writingMode, taskMode: codeMode ? "code" : commandMode ? "agent" : writingMode ? "writing" : "chat" };
+const hardClassify=t=>isExplicitWritingRequest(t);
+const resolveChatMode=(text,currentCommandMode=false,explicitCodeMode=false)=>{
+ const value=String(text||""),dispatch=parseChatDispatch(value);
+ if(dispatch.kind==="invalid")return{commandMode:currentCommandMode===true,codeMode:false,writingMode:false,taskMode:"dispatch_error",dispatchError:dispatch};
+ const explicitAgent=dispatch.kind==="valid"||isToolCommandIntent(value),explicitCode=isCodeModificationRequest(value),exitsAgent=isCommandModeExit(value),explicitWriting=isExplicitWritingRequest(value);
+ const commandMode=explicitAgent||(currentCommandMode===true&&!explicitCode&&!explicitWriting&&!exitsAgent);
+ const codeMode=!commandMode&&(explicitCode||explicitCodeMode===true),writingMode=!commandMode&&!codeMode&&explicitWriting;
+ return{commandMode,codeMode,writingMode,taskMode:commandMode?"agent":codeMode?"code":writingMode?"writing":"chat"};
 };
+function agentCommandClarification(t,chat){
+ const value=String(t||""),history=(chat&&Array.isArray(chat.msgs)?chat.msgs.slice(-16):[]).map(item=>String(item&&(item.text||item.ctx)||"")).join("\n");
+ const creatingPr=/^(?:(?:请|帮我|麻烦|请帮我)\s*)?(?:(?:先|现在)\s*)?(?:创建|新建|开一个|开个).{0,12}\bPR\b/i.test(value);
+ const currentPrIds=[...new Set([...value.matchAll(/\bPR\s*#?\s*(\d+)\b/gi),...value.matchAll(/\/pull\/(\d+)\b/gi)].map(match=>match[1]))];
+ const historyPrIds=[...new Set([...history.matchAll(/\bPR\s*#?\s*(\d+)\b/gi),...history.matchAll(/\/pull\/(\d+)\b/gi)].map(match=>match[1]))];
+ if(!creatingPr&&(/\bPR\b|pull request/i.test(value))&&currentPrIds.length!==1&&(currentPrIds.length>1||historyPrIds.length!==1))return"请提供要查询或操作的 PR 编号/链接；如果指当前对话中的 PR，请明确指出是哪一个。";
+ const currentWorkflow=/[A-Za-z0-9._-]+\.ya?ml\b/i.test(value),historyWorkflows=[...new Set([...history.matchAll(/[A-Za-z0-9._-]+\.ya?ml\b/gi)].map(match=>match[0]))];
+ if(/(?:workflow|工作流)/i.test(value)&&!currentWorkflow&&historyWorkflows.length!==1&&!/(?:Actions|GitHub Actions).{0,20}(?:最近|最新|last|latest)/i.test(value))return"请提供目标 workflow 文件名（例如 verify-project.yml）；如果要查最近一次 Actions 运行，请明确说“最近一次 Actions 运行”。";
+ if(/(?:分支|branch)/i.test(value)){
+  const namedBranch=/(?:分支|branch)\s*(?:名称|名)?\s*[：:]?\s*[A-Za-z0-9][A-Za-z0-9._/-]{2,}/i.test(value)||/(?:分支|branch)\s*(?:名称|名)?\s*[：:]?\s*[A-Za-z0-9][A-Za-z0-9._/-]{2,}/i.test(history)||/\b(?:fix|feat|chore|feature|bugfix|hotfix|ops|main|release)\/[A-Za-z0-9._/-]+\b/i.test(value+"\n"+history);
+  if(!namedBranch)return"请提供目标分支名称；我不会猜测“这个分支”指哪一条。";
+ }
+ if(/(?:运行|跑|触发).{0,12}测试|测试.{0,12}(?:运行|跑|触发)/i.test(value)&&!/[A-Za-z0-9._/-]+\.ya?ml\b/i.test(value)&&!/[A-Za-z0-9._/-]+\.test\.[cm]?js\b/i.test(value))return"请指定要运行的测试文件或目标 workflow，避免擅自选择测试范围。";
+ if(creatingPr&&!/(?:分支|branch)\s*[：:]?\s*[A-Za-z0-9][A-Za-z0-9._/-]{2,}/i.test(value+"\n"+history)&&!/\b(?:fix|feat|chore|feature|bugfix|hotfix|ops|main|release)\/[A-Za-z0-9._/-]+\b/i.test(value+"\n"+history))return"请提供要创建 PR 的源分支名称；创建 PR 仍需单独确认。";
+ if(/部署/.test(value)&&!/(?:Worker|Pages|Gateway)/i.test(value))return"请说明部署目标（Gateway Worker 或 Pages）；生产部署还需要单独授权。";
+ if(/部署/.test(value)&&!/(?:Preview|预览|生产|production)/i.test(value))return"请说明部署环境（隔离 Preview 或生产）；生产部署还需要单独授权。";
+ if(/(?:GitHub|MCP)/i.test(value)&&!/(?:PR|pull request|workflow|工作流|Actions|分支|branch|commit|提交记录|issue|仓库|repository)/i.test(value))return"请说明具体要查询或执行的 GitHub/MCP 操作及目标对象。";
+ return"";
+}
+
 const WRITING_ROUTE_PROMPT = "【明确写作请求·先出路线】用户明确要求撰写长篇成果。现在先不要写正文或文件，只回 3 条写作路线，每条 1 句话，格式严格如下：\\nA. ……\\nB. ……\\nC. ……\\n最后一行问：你选哪条路线？（回复 A / B / C）\\n用户没选之前，不要往下写。";
 const routeChoice = t => { const m = /^\s*(?:我?选(?:择)?|路线|走)?\s*([ABCabc])\s*(?:路线|方案|条|吧)?\s*[。.!！]?\s*$/.exec(String(t || "")); return m ? m[1].toUpperCase() : ""; };
 function hardAfterReply(c, am) {

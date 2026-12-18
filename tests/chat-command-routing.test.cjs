@@ -9,6 +9,7 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const frontend = fs.readFileSync(path.join(root, 'frontend/index.html'), 'utf8');
 const worker = fs.readFileSync(path.join(root, 'worker.js'), 'utf8');
+const relay = fs.readFileSync(path.join(root, '.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
 
 function loadIntent() {
   const start = frontend.indexOf('function isStructuredCommand(t) {');
@@ -16,13 +17,13 @@ function loadIntent() {
   assert.ok(start >= 0 && end > start, 'command and writing intent helpers exist');
   const source = frontend.slice(start, end);
   const sandbox = { JSON, String, RegExp, Object, Array };
-  vm.runInNewContext(source + '\nglobalThis.intent = {isStructuredCommand,isToolCommandIntent,isCommandModeExit,isCodeModificationRequest,isExplicitWritingRequest,hardClassify,resolveChatMode};', sandbox);
+  vm.runInNewContext(source + '\nglobalThis.intent = {parseChatDispatch,agentCommandClarification,isStructuredCommand,isToolCommandIntent,isCommandModeExit,isCodeModificationRequest,isExplicitWritingRequest,hardClassify,resolveChatMode};', sandbox);
   return sandbox.intent;
 }
 
 test('CHAT-CMD-001: dispatch JSON routes to Agent tools and never to long-writing mode', () => {
   const intent = loadIntent();
-  const command = JSON.stringify({target_workflow:'verify-project.yml',target_ref:'main',target_inputs:{request_id:'cmd-12345678'}});
+  const command = JSON.stringify({protocol_version:1,target_workflow:'verify-project.yml',target_ref:'main',target_inputs:{request_id:'cmd-12345678'}});
   assert.equal(intent.isStructuredCommand(command), true);
   assert.equal(intent.isToolCommandIntent(command), true);
   assert.equal(intent.hardClassify(command), false);
@@ -30,7 +31,18 @@ test('CHAT-CMD-001: dispatch JSON routes to Agent tools and never to long-writin
 
 test('CHAT-CMD-002: explicit command mode is sticky until explicit exit or writing request', () => {
   const intent = loadIntent();
-  assert.equal(intent.isToolCommandIntent('直接执行命令'), true);
+  assert.equal(intent.isToolCommandIntent('直接执行命令'), false);
+  assert.equal(intent.isToolCommandIntent('执行这个任务'), false);
+  assert.equal(intent.isToolCommandIntent('执行这个命令'), false);
+  assert.equal(intent.isToolCommandIntent('开始执行这个任务'), false);
+  assert.equal(intent.isToolCommandIntent('查一下 PR 状态'), true);
+  assert.equal(intent.isToolCommandIntent('看一下这个 PR 的检查结果'), true);
+  assert.equal(intent.isToolCommandIntent('跑一下 workflow'), true);
+  assert.equal(intent.isToolCommandIntent('帮我查一下 Actions 最近一次运行'), true);
+  assert.equal(intent.isToolCommandIntent('把这个分支的提交记录拉出来'), true);
+  assert.equal(intent.isToolCommandIntent('解释一下这个 PR 状态是什么意思'), false);
+  assert.equal(intent.isToolCommandIntent('为什么这个 workflow 会失败？'), false);
+  assert.equal(intent.isToolCommandIntent('我想了解 GitHub 工具调用原理'), false);
   assert.equal(intent.isCommandModeExit('退出命令模式'), true);
   assert.equal(intent.isExplicitWritingRequest('请帮我写一篇长文报告'), true);
   assert.equal(intent.hardClassify('请帮我写一篇长文报告'), true);
@@ -48,12 +60,14 @@ test('CHAT-CMD-002: explicit command mode is sticky until explicit exit or writi
   assert.equal(intent.isToolCommandIntent('target_workflow 是什么意思？'), false);
   assert.equal(intent.isToolCommandIntent('请运行测试'), true);
   assert.equal(intent.isToolCommandIntent('不要切换到 Agent 模式'), false);
+  assert.equal(intent.isCodeModificationRequest('这段代码有什么问题'), false);
   assert.equal(intent.isCodeModificationRequest('不要修改 worker.js'), false);
   assert.equal(intent.isCodeModificationRequest('我不想修改 worker.js'), false);
   assert.equal(intent.isExplicitWritingRequest('我不想写长文，简要回答'), false);
-  const fencedDispatch = ['请执行以下 JSON：', '```json', JSON.stringify({target_workflow:'verify-project.yml',target_ref:'main',target_inputs:{}}), '```'].join(String.fromCharCode(10));
+  const fencedDispatch = ['请执行以下 JSON：', '```json', JSON.stringify({protocol_version:1,target_workflow:'verify-project.yml',target_ref:'main',target_inputs:{}}), '```'].join(String.fromCharCode(10));
   assert.equal(intent.isStructuredCommand(fencedDispatch), true);
   assert.equal(intent.isStructuredCommand('{"request_id":"only-a-correlation-id"}'), false);
+  assert.equal(intent.isStructuredCommand('{"target_workflow":"verify-project.yml","target_ref":"main","target_inputs":{}}'), false);
   assert.equal(intent.isCommandModeExit('切回普通聊天'), true);
   assert.match(frontend, /const resolveChatMode = \(text, currentCommandMode = false, explicitCodeMode = false\)/);
   assert.match(frontend, /const resolvedMode = resolveChatMode\(text, c\.commandMode === true, codeModeOn\(\)\)/);
@@ -63,7 +77,8 @@ test('CHAT-CMD-002: explicit command mode is sticky until explicit exit or writi
 });
 
 test('CHAT-CMD-003: command mode invokes the existing Agent tool API with an empty history', () => {
-  assert.match(frontend, /taskMessage\.command_mode === true/);
+  assert.match(frontend, /const storedTaskMode = \["agent", "code", "writing", "chat"\]/);
+  assert.match(frontend, /storedTaskMode \? storedTaskMode === "agent" : taskMessage\.command_mode === true && !codeMode/);
   assert.match(frontend, /authFetch\(GATEWAY \+ \"\/api\/chat\"/);
   assert.match(frontend, /message: taskMessage\.text \|\| "", history: \[\]/);
   assert.doesNotMatch(frontend, /message: taskMessage\.ctx \|\| taskMessage\.text/);
@@ -78,6 +93,51 @@ test('CHAT-CMD-004: command-mode request timeout is bounded and does not inherit
   assert.match(frontend, /const requestTimeoutMs = commandMode \? 65000/);
   assert.match(frontend, /rotationBudgetMs = 90000/);
   assert.match(frontend, /content: full\.slice\(-1500\)/);
+});
+
+test('CHAT-DISPATCH-001: dispatch JSON is a versioned hard protocol with explicit failure classes', () => {
+  const intent = loadIntent();
+  const valid = {protocol_version:1,target_workflow:'verify-project.yml',target_ref:'main',target_inputs:{}};
+  assert.equal(intent.parseChatDispatch(JSON.stringify(valid)).kind, 'valid');
+  assert.equal(intent.resolveChatMode(JSON.stringify(valid), false, true).taskMode, 'agent');
+  const malformed = '{"protocol_version":1,"target_workflow":"verify-project.yml","target_ref":,"target_inputs":{}}';
+  assert.equal(intent.parseChatDispatch(malformed).errorCode, 'json_syntax_error');
+  assert.equal(intent.resolveChatMode(malformed).taskMode, 'dispatch_error');
+  const missing = {protocol_version:1,target_workflow:'verify-project.yml',target_ref:'main'};
+  assert.equal(intent.parseChatDispatch(JSON.stringify(missing)).errorCode, 'missing_dispatch_fields');
+  const unsupported = {...valid, protocol_version:2};
+  assert.equal(intent.parseChatDispatch(JSON.stringify(unsupported)).errorCode, 'unsupported_dispatch_version');
+  assert.equal(intent.parseChatDispatch('{"ordinary":"JSON"}').kind, 'none');
+  assert.equal(intent.resolveChatMode('{"ordinary":"JSON"}').taskMode, 'chat');
+  assert.equal(intent.parseChatDispatch('{"target_workflow" "verify-project.yml"}').errorCode, 'json_syntax_error');
+});
+
+test('CHAT-INTENT-001: action plus object routes Agent; missing target asks before any tool call', () => {
+  const intent = loadIntent(), emptyChat = {msgs:[]};
+  assert.match(intent.agentCommandClarification('查一下 PR 状态', emptyChat), /PR 编号/);
+  assert.match(intent.agentCommandClarification('跑一下 workflow', emptyChat), /workflow 文件名/);
+  assert.match(intent.agentCommandClarification('把这个分支的提交记录拉出来', emptyChat), /分支名称/);
+  assert.equal(intent.agentCommandClarification('查一下 PR #1880 状态', emptyChat), '');
+  assert.equal(intent.agentCommandClarification('跑一下 workflow verify-project.yml', emptyChat), '');
+  assert.equal(intent.agentCommandClarification('查看这个 PR 的检查结果', {msgs:[{role:'user',text:'当前处理 PR #1880'}]}), '');
+  assert.match(intent.agentCommandClarification('创建 PR', emptyChat), /源分支名称/);
+  assert.match(intent.agentCommandClarification('部署生产', emptyChat), /部署目标/);
+  assert.match(intent.agentCommandClarification('部署 Gateway', emptyChat), /部署环境/);
+});
+
+test('CHAT-COMPOSITE-001: combined work starts with Agent evidence, then explicit Code handoff; PR, merge and deploy gates stay separate', () => {
+  const intent = loadIntent(), emptyChat = {msgs:[]};
+  const combined = '先检查 PR #1880 的代码和 CI 结果，定位问题，再修复 worker.js 并补测试，最后创建 PR。';
+  assert.equal(intent.resolveChatMode(combined, false, true).taskMode, 'agent');
+  assert.equal(intent.agentCommandClarification(combined, emptyChat), '', 'later Code/PR stages must not block the first Agent evidence stage');
+  assert.equal(intent.resolveChatMode('请修复 worker.js 并补测试', true, false).taskMode, 'code');
+  assert.match(frontend, /storedTaskMode \? storedTaskMode === "agent"/);
+  assert.match(worker, /function codeMergeConfirmation\(body\)[\s\S]*confirm_merge === true/);
+  assert.match(worker, /if \(!codeMergeConfirmation\(body\)\)/);
+  assert.match(worker, /if \(body\.confirm_pr_merge !== true\)/);
+  assert.match(worker, /codeOwnerGuard\(env, user, "批准并合并 Workbench PR"\)/);
+  assert.match(relay, /inputs\.get\("authorize_deploy"\) != "yes"/);
+  assert.match(relay, /if ref != "main"/);
 });
 
 test('CHAT-MODEL-001: 413 shrinks context and output budget before one changed retry', async () => {
@@ -252,11 +312,11 @@ test('CHAT-ROUTE-001: the full input matrix selects chat, Agent, code, or writin
     const resolved = intent.resolveChatMode(text, initialCommandMode, explicitCodeMode);
     return { task_mode: resolved.taskMode, commandMode: resolved.commandMode };
   };
-  const dispatch = JSON.stringify({target_workflow:'verify-project.yml',target_ref:'main',target_inputs:{request_id:'cmd-12345678'}});
+  const dispatch = JSON.stringify({protocol_version:1,target_workflow:'verify-project.yml',target_ref:'main',target_inputs:{request_id:'cmd-12345678'}});
   const cases = [
     ['ordinary chat','你好，今天过得怎么样？','chat'],
     ['question','什么是 Durable Objects？','chat'],
-    ['command','请直接执行这个命令','agent'],
+    ['command','查一下 PR #1880 状态','agent'],
     ['run tests command','请运行测试','agent'],
     ['JSON dispatch',dispatch,'agent'],
     ['code modification','请修改 worker.js 中的路由判断并补测试','code'],
@@ -265,7 +325,7 @@ test('CHAT-ROUTE-001: the full input matrix selects chat, Agent, code, or writin
     ['ordinary complex request','这个任务很复杂，帮我解释一下','chat']
   ];
   for (const [name,text,expected] of cases) assert.equal(classify(text).task_mode, expected, name);
-  const afterCommand = classify('请直接执行这个命令');
+  const afterCommand = classify('查一下 PR #1880 状态');
   const nextOrdinary = classify('顺便解释一下刚才的结果', afterCommand.commandMode);
   assert.equal(afterCommand.task_mode, 'agent');
   assert.equal(nextOrdinary.task_mode, 'agent', 'ordinary follow-up preserves Agent mode');
@@ -275,9 +335,11 @@ test('CHAT-ROUTE-001: the full input matrix selects chat, Agent, code, or writin
   assert.equal(explicitWriteInAgent.task_mode, 'writing', 'explicit writing request exits Agent mode');
   const manualCodeMode = classify('你好，先检查一下', false, true);
   assert.equal(manualCodeMode.task_mode, 'code', 'persisted Studio Code Mode is an explicit route override');
-  const codeWhileAgent = classify('顺便检查这个文件', true, true);
-  assert.equal(codeWhileAgent.task_mode, 'code', 'Code Mode takes precedence for this message');
-  assert.equal(codeWhileAgent.commandMode, true, 'the conversation Agent mode remains stored for later messages');
+  const codeWhileAgent = classify('请修复这个文件', true, true);
+  assert.equal(codeWhileAgent.task_mode, 'code', 'an explicit Code task hands off from sticky Agent mode');
+  assert.equal(codeWhileAgent.commandMode, false, 'Code handoff exits Agent mode for this message');
+  const agentWhileCodeMode = classify('查一下 PR #1880 状态', false, true);
+  assert.equal(agentWhileCodeMode.task_mode, 'agent', 'an explicit Agent command outranks the Studio Code Mode toggle');
 });
 
 test('CHAT-ROUTE-002: visible Agent toggle persists per chat and Direct/Plan exits Agent mode', () => {
@@ -285,8 +347,9 @@ test('CHAT-ROUTE-002: visible Agent toggle persists per chat and Direct/Plan exi
   assert.match(frontend, /chat\.commandMode = chat\.commandMode !== true/);
   assert.match(frontend, /chat\.commandMode = false; save\(\)/);
   assert.match(frontend, /localStorage\.setItem\(KEY, JSON\.stringify\(chats, stripThumb\)\)/);
-  assert.match(frontend, /const codeMode = taskMessage\.code_mode === true \|\| codeModeOn\(\)/);
-  assert.match(frontend, /const commandMode = taskMessage\.command_mode === true && !codeMode/);
+  assert.match(frontend, /const storedTaskMode = \["agent", "code", "writing", "chat"\]/);
+  assert.match(frontend, /const commandMode = storedTaskMode \? storedTaskMode === "agent"/);
+  assert.match(frontend, /um\.task_mode = resolvedMode\.taskMode/);
 });
 
 test('CHAT-ROUTE-003: explicit code edits enter the existing code assistant path', () => {
