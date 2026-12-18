@@ -187,3 +187,30 @@ test("RUNNER-DELIVERY-007: test result and log-delivery failure are reported as 
   assert.match(gate, /record\.conclusion = "runner_log_delivery_failed"/);
   assert.match(gate, /record\.test_conclusion = "success"/);
 });
+
+
+test("RUNNER-DELIVERY-002B: Gateway HTTP rejection without a JSON code still records a non-null safe refusal code", () => {
+  const harness = String.raw\`
+import importlib.util, io, json, pathlib, sys, urllib.error
+spec = importlib.util.spec_from_file_location("uploader", sys.argv[1])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+def fail(*args, **kwargs):
+    raise urllib.error.HTTPError("https://gateway.invalid/logs", 403, "forbidden", {}, io.BytesIO(b"<html>edge denied</html>"))
+m.urllib.request.urlopen = fail
+try:
+    m.post_line("https://gateway.invalid/logs", "secret-token", {"line":"safe"}, 0, 1)
+    raise AssertionError("expected Gateway rejection")
+except m.RunnerLogError as error:
+    result = m.safe_diagnostic_payload(error)
+    assert result["http_status"] == 403
+    assert result["refusal_code"] == "gateway_http_rejected_without_safe_code"
+    assert result["refusal_code_source"] == "safe_fallback"
+    assert result["response_body_kind"] == "non_json"
+    assert result["last_success_sequence"] == 0
+    assert result["source_sequence"] == 1
+    assert "secret-token" not in json.dumps(result)
+print("ok")
+\`;
+  const result = spawnSync("python3", ["-c", harness, path.join(root, "scripts/runner-log-stream.py")], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+});

@@ -15767,18 +15767,19 @@ async function handle(request, env, ctx) {
       const state = await codeRunnerCall(env, index.owner_user, requestId, "state", {}).catch(() => null);
       const runner = state && state.runner;
       const runnerExpected = {
-        record_present: "true", repo, task_id: taskId, request_id: requestId,
-        target_workflow: workflow, target_ref: index.target_ref
+        record_present: "true", owner_matches: "true", repo, task_id: taskId,
+        request_id: requestId, target_workflow: workflow, target_ref: index.target_ref
       };
       const runnerActual = {
         record_present: runner ? "true" : "false",
+        owner_matches: runner && runner.owner_user === index.owner_user ? "true" : "false",
         repo: runner && runner.repo, task_id: runner && runner.task_id,
         request_id: runner && runner.request_id, target_workflow: runner && runner.target_workflow,
         target_ref: runner && runner.target_ref
       };
       const runnerBindingMismatches = codeRunnerIdentityMismatches(
         runnerExpected, runnerActual,
-        ["record_present", "repo", "task_id", "request_id", "target_workflow", "target_ref"]
+        ["record_present", "owner_matches", "repo", "task_id", "request_id", "target_workflow", "target_ref"]
       );
       if (runner && runner.target_run_id && String(runner.target_run_id) !== runId) {
         runnerBindingMismatches.target_run_id = {

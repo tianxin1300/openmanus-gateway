@@ -20,7 +20,7 @@ SAFE_DIAGNOSTIC_FIELDS = {
     "sha", "request_id", "task_id", "repo", "target_workflow", "target_ref",
     "target_request_id", "target_run_id", "relay_run_id", "head_sha",
     "expected_target_run_id", "task_target_run_id", "task_relay_run_id",
-    "do_target_run_id", "do_relay_run_id", "do_run_id_alias"
+    "do_target_run_id", "do_relay_run_id", "do_run_id_alias", "record_present", "owner_matches"
 }
 
 
@@ -162,8 +162,10 @@ def post_line(endpoint, token, payload, last_success_sequence=0, source_sequence
                     response_body_kind = "non_json"
         except Exception:
             response_body_kind = "unreadable"
-        code_source = "gateway_response" if refusal_code else "safe_fallback"
-        if not refusal_code:
+        if SAFE_CODE.fullmatch(str(refusal_code or "")):
+            code_source = "gateway_response"
+        else:
+            code_source = "safe_fallback"
             refusal_code = "gateway_http_rejected_without_safe_code"
         raise RunnerLogError(
             "gateway_http_rejected", error.code, refusal_code, last_success_sequence, source_sequence,
