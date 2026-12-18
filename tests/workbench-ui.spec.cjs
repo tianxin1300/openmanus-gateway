@@ -458,7 +458,7 @@ test("failed renamed-file rejection keeps the row retryable after restoring its 
   await expect(row).toHaveCount(0);
 });
 
-test("mobile workbench opens the dedicated full-screen Runner terminal from code and composer controls", async ({ page }) => {
+test("mobile workbench opens the dedicated full-screen Runner terminal from the code page toolbar, never the chat composer", async ({ page }) => {
   const state = fixtures();
   await installApiFixtures(page, state);
   await page.route("**/api/code/mcp/status**", route => route.fulfill({
@@ -473,6 +473,7 @@ test("mobile workbench opens the dedicated full-screen Runner terminal from code
   await expect(page.locator("#wb-terminal-shortcuts")).toHaveCount(0);
   await expect(page.locator("#wb-open-logs")).toHaveCount(0);
   await expect(page.locator("#wb-logs-dialog")).toHaveCount(0);
+  await expect(page.locator("#composer-terminal-open")).toHaveCount(0);
   await expect(page.locator("#runner-terminal-page")).toHaveCount(1);
   await expect(page.locator("#wb-terminal")).toHaveCount(1);
   await expect(page.locator("#runner-terminal-toolbar")).toHaveCount(1);
@@ -499,7 +500,9 @@ test("mobile workbench opens the dedicated full-screen Runner terminal from code
   });
 
   await page.locator('#wb-studio-tabs [data-wbpanel="chat"]').click();
-  await page.locator("#composer-terminal-open").click();
+  await expect(page.locator("#composer-terminal-open")).toHaveCount(0);
+  await page.locator('#wb-studio-tabs [data-wbpanel="code"]').click();
+  await page.locator("#wb-terminal-open").click();
   await expect(page.locator("#runner-terminal-page")).toBeVisible();
   await expect(page.locator("#runner-terminal-task-id")).toHaveText("task-fixture-12345678");
   await expect(page.locator("#runner-terminal-run-id")).toContainText("等待 Target Run");
@@ -510,16 +513,7 @@ test("mobile workbench opens the dedicated full-screen Runner terminal from code
   await expect.poll(fitsViewport).toMatchObject({ all: true });
   await page.locator("#runner-terminal-back").click();
   await expect(page.locator("#runner-terminal-page")).toBeHidden();
-
-  await page.locator('#wb-studio-tabs [data-wbpanel="code"]').click();
-  await page.locator("#wb-terminal-open").click();
-  await expect(page.locator("#runner-terminal-page")).toBeVisible();
-  await expect(page.locator("#runner-terminal-task-id")).toHaveText("task-fixture-12345678");
-  await expect.poll(fitsViewport).toMatchObject({ all: true });
-  await page.locator("#runner-terminal-back").click();
-  await expect(page.locator("#runner-terminal-page")).toBeHidden();
 });
-
 test("merged history recovery remains retryable after reload without a second GitHub merge", async ({ page }) => {
   const state = fixtures();
   state.mergePartialFailure = "merged_history_failed";
