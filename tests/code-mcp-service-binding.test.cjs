@@ -24,6 +24,8 @@ test('MCP calls use the Service Binding and never fall back to public global fet
   assert.doesNotMatch(block, /\bfetch\(endpoint/);
   assert.match(block, /X-Openmanus-Context/);
   assert.match(block, /X-Openmanus-Signature/);
+  assert.match(block, /method: "tools\/list"/);
+  assert.match(block, /MCP_TOOL_CONTRACT_MISMATCH/);
   assert.match(block, /method: "tools\/call"/);
 });
 
