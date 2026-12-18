@@ -56,7 +56,7 @@ test('CHAT-CMD-002: explicit command mode is sticky until explicit exit or writi
   assert.equal(intent.isStructuredCommand('{"request_id":"only-a-correlation-id"}'), false);
   assert.equal(intent.isCommandModeExit('切回普通聊天'), true);
   assert.match(frontend, /const resolveChatMode = \(text, currentCommandMode = false\)/);
-  assert.match(frontend, /const resolvedMode = resolveChatMode\(text, c\.commandMode === true\)/);
+  assert.match(frontend, /const resolvedMode = resolveChatMode\(text, c\.commandMode === true, codeModeOn\(\)\)/);
   assert.match(frontend, /const commandMode = resolvedMode\.commandMode/);
   assert.match(frontend, /const editedMode = resolveChatMode\(t,/);
   assert.match(frontend, /if \(commandMode\) um\.command_mode = true/);
@@ -248,8 +248,8 @@ test('CHAT-MODEL-005: timeout retries the same model exactly once', async () => 
 
 test('CHAT-ROUTE-001: the full input matrix selects chat, Agent, code, or writing explicitly', () => {
   const intent = loadIntent();
-  const classify = (text, initialCommandMode = false) => {
-    const resolved = intent.resolveChatMode(text, initialCommandMode);
+  const classify = (text, initialCommandMode = false, explicitCodeMode = false) => {
+    const resolved = intent.resolveChatMode(text, initialCommandMode, explicitCodeMode);
     return { task_mode: resolved.taskMode, commandMode: resolved.commandMode };
   };
   const dispatch = JSON.stringify({target_workflow:'verify-project.yml',target_ref:'main',target_inputs:{request_id:'cmd-12345678'}});
@@ -273,6 +273,11 @@ test('CHAT-ROUTE-001: the full input matrix selects chat, Agent, code, or writin
   assert.equal(negativeInAgent.task_mode, 'agent', 'negative writing request must not clear Agent mode');
   const explicitWriteInAgent = classify('请写一篇长文总结这个结果', true);
   assert.equal(explicitWriteInAgent.task_mode, 'writing', 'explicit writing request exits Agent mode');
+  const manualCodeMode = classify('你好，先检查一下', false, true);
+  assert.equal(manualCodeMode.task_mode, 'code', 'persisted Studio Code Mode is an explicit route override');
+  const codeWhileAgent = classify('顺便检查这个文件', true, true);
+  assert.equal(codeWhileAgent.task_mode, 'code', 'Code Mode takes precedence for this message');
+  assert.equal(codeWhileAgent.commandMode, true, 'the conversation Agent mode remains stored for later messages');
 });
 
 test('CHAT-ROUTE-002: visible Agent toggle persists per chat and Direct/Plan exits Agent mode', () => {
@@ -280,7 +285,7 @@ test('CHAT-ROUTE-002: visible Agent toggle persists per chat and Direct/Plan exi
   assert.match(frontend, /chat\.commandMode = chat\.commandMode !== true/);
   assert.match(frontend, /chat\.commandMode = false; save\(\)/);
   assert.match(frontend, /localStorage\.setItem\(KEY, JSON\.stringify\(chats, stripThumb\)\)/);
-  assert.match(frontend, /const commandMode = taskMessage\.command_mode === true && taskMessage\.code_mode !== true/);
+  assert.match(frontend, /const codeMode = taskMessage\.code_mode === true \|\| codeModeOn\(\)/);\n  assert.match(frontend, /const commandMode = taskMessage\.command_mode === true && !codeMode/);
 });
 
 test('CHAT-ROUTE-003: explicit code edits enter the existing code assistant path', () => {
@@ -288,7 +293,7 @@ test('CHAT-ROUTE-003: explicit code edits enter the existing code assistant path
   assert.equal(intent.isCodeModificationRequest('请修改 worker.js 中的路由判断并补测试'), true);
   assert.equal(intent.isCodeModificationRequest('请解释一下 worker.js 的路由逻辑'), false);
   assert.match(frontend, /if \(codeMode\) um\.code_mode = true/);
-  assert.match(frontend, /code_mode: taskMessage\.code_mode === true/);
+  assert.match(frontend, /code_mode: codeMode/);
   assert.match(worker, /const codeForced = b\.code_mode === true/);
 });
 
