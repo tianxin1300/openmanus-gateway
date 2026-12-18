@@ -37,13 +37,14 @@ with tempfile.TemporaryDirectory() as temp:
         "RUNNER_LOG_WORKFLOW": "test-project.yml",
         "SECRET_CANARY": "canary-secret-value-123456"
     })
-    module.oidc_token = lambda: "ephemeral-oidc-token"
+    module.oidc_token = lambda *args: "ephemeral-oidc-token"
     delivered = []
     delivery_lock = threading.Lock()
 
-    def capture(endpoint, token, payload):
+    def capture(endpoint, token, payload, last_success_sequence=0, source_sequence=0):
         with delivery_lock:
             delivered.append(dict(payload))
+        return int(last_success_sequence or 0) + 1
 
     module.post_line = capture
     sys.argv = [str(script), "--file", str(log_file), "--done-file", str(done_file)]

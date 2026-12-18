@@ -1894,6 +1894,12 @@ function createDispatchReceiptUI(m) {
   link.target = "_blank"; link.rel = "noopener noreferrer";
   linkRow.appendChild(link);
   root.append(taskRow, statusRow, linkRow);
+  if (receipt.rawDetails) {
+    const details = document.createElement("details"); details.className = "dispatch-receipt-details";
+    const summary = document.createElement("summary"); summary.textContent = "调度原始详情";
+    const raw = document.createElement("pre"); raw.className = "dispatch-receipt-raw"; raw.textContent = String(receipt.rawDetails);
+    details.append(summary, raw); root.appendChild(details);
+  }
   let timer = 0, stopped = false, missingAttempts = 0;
   const terminal = new Set(["completed", "failed", "cancelled"]);
   const refresh = () => {
@@ -2807,6 +2813,7 @@ async function requestReply(c, am) {
       if (dispatchStep) {
         am.dispatchReceipt = am.dispatchReceipt || { task_id: chatTaskId };
         am.dispatchReceipt.accepted = !!dispatchStep.ok;
+        am.dispatchReceipt.rawDetails = String(dispatchStep.text || "");
         am.dispatchReceipt.status = dispatchStep.ok ? "queued" : "failed";
         am.dispatchReceipt.statusLabel = dispatchStep.ok ? "queued · 等待 Runner" : "调度未受理";
         if (live.taskStatusUI && typeof live.taskStatusUI.stop === "function" && !dispatchStep.ok) live.taskStatusUI.stop();
@@ -9057,7 +9064,7 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 })();
 })();
 </script>
-<script src="/studio.js?v=bfc235598dc5c1be39b9c16c767c3d662d9aa072"></script>
+<script src="/studio.js?v=a04c1543b772c1540ddc0e37253cb2580ee4a4f9"></script>
 <link rel="stylesheet" href="/aggregator-studio.css?v=4500f6e2470459b181d81bfc0f55c2a1ca7439fd">
 <link rel="stylesheet" href="/visual-system.css?v=3320335f4c2d2baeba1ad94aa31ab0a195471350">
 <link rel="stylesheet" href="/studio-components.css?v=7a1d3ba5871737f764e7c576113aa61764ef1cc6">

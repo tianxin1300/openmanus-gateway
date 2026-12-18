@@ -11878,6 +11878,13 @@ async function runWorkChat(o) {
     const dispatchTool = FS_TOOLS.find(item => item.name === "dispatch_workflow");
     if (!dispatchTool) return { reply: "dispatch_workflow 工具未登记；未执行。", direct: true, steps: [], decided: true };
     const result = await fsAgentExec(cx, dispatchTool, directDispatch.args, false);
+    let dispatchReply = String(result.text || "");
+    if (result.ok && !result.held) {
+      try {
+        const receipt = JSON.parse(dispatchReply);
+        if (receipt && receipt.accepted === true && receipt.task_id) dispatchReply = "已受理，正在等待 Runner 执行。";
+      } catch {}
+    }
     cx.steps.push({
       tool: dispatchTool.name, ok: !!result.ok, text: result.text,
       wikiSpaces: result.wikiSpaces, held: !!result.held,
@@ -11885,7 +11892,7 @@ async function runWorkChat(o) {
     });
     if (result.aborted) return { reply: "", direct: false, aborted: true, steps: cx.steps, decided: true };
     return {
-      reply: result.held ? (cx.confirmQ || result.text) : String(result.text || ""),
+      reply: result.held ? (cx.confirmQ || result.text) : dispatchReply,
       direct: true, awaiting: !!result.held, taskDone: false,
       taskNote: String(result.pending || result.request_id || "").slice(0, 200),
       taskIntent: null, modelFail: "", decided: true,
@@ -15774,6 +15781,10 @@ async function handle(request, env, ctx) {
                 if (Number(entry.sequence || 0) <= cursor) continue;
                 cursor = Number(entry.sequence);
                 send("log", entry, cursor);
+                await codeRunnerCall(env, user, requestId, "mark-pushed", { sequence: cursor }).catch(() => null);
+              }
+              if ((snapshot.logs || []).length < 250 && Number(snapshot.sequence || 0) > cursor) {
+                await codeRunnerCall(env, user, requestId, "mark-pushed", { sequence: Number(snapshot.sequence) }).catch(() => null);
               }
               const current = snapshot.runner || {};
               const status = JSON.stringify({
@@ -15781,7 +15792,10 @@ async function handle(request, env, ctx) {
                 relay_run_id: current.relay_run_id || "", relay_run_url: current.relay_run_url || "",
                 target_run_id: current.target_run_id || "", target_run_url: current.target_run_url || "",
                 head_sha: current.head_sha || "", jobs: current.jobs || [], artifacts: current.artifacts || [],
-                log_sequence: snapshot.sequence || cursor
+                log_sequence: snapshot.sequence || cursor,
+                last_received_record: snapshot.last_received_record || null,
+                last_pushed_sequence: Number(snapshot.last_pushed_sequence || 0),
+                log_delivery_complete: snapshot.log_delivery_complete === true
               });
               if (status !== lastStatus) { lastStatus = status; send("status", JSON.parse(status)); }
               if (["completed", "failed", "cancelled"].includes(String(current.status || "").toLowerCase())) {
@@ -15842,6 +15856,7 @@ async function handle(request, env, ctx) {
           return json({ ok: false, msg: "任务记录与 Runner 关联不一致。" }, 403);
         }
         const snapshot = await codeRunnerCall(env, user, index.request_id, "state", {}).catch(() => null);
+        const logSnapshot = await codeRunnerCall(env, user, index.request_id, "events", { after: 0 }).catch(() => null);
         const runner = snapshot && snapshot.runner;
         if (!runner || runner.owner_user !== String(user) || runner.repo !== index.repo ||
             runner.task_id !== taskId || runner.request_id !== index.request_id ||
@@ -15873,8 +15888,16 @@ async function handle(request, env, ctx) {
           relay_run_id: runner.relay_run_id || "", relay_run_url: runner.relay_run_url || "",
           relay_status: runner.relay_status || "", relay_conclusion: runner.relay_conclusion || null,
           target_run_id: runner.target_run_id || "", target_run_url: runner.target_run_url || "",
-          target_status: runner.status || "", target_conclusion: runner.conclusion || null,
-          head_sha: runner.head_sha || "", updated_at: runner.updated_at || saved.checked_at || ""
+          target_status: runner.github_status || runner.status || "", target_conclusion: runner.github_conclusion || runner.conclusion || null,
+          head_sha: runner.head_sha || "", updated_at: runner.updated_at || saved.checked_at || "",
+          test_conclusion: runner.test_conclusion || null,
+          log_sequence: Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0),
+          last_received_record: logSnapshot && logSnapshot.last_received_record || null,
+          last_pushed_sequence: Number(logSnapshot && logSnapshot.last_pushed_sequence || 0),
+          log_delivery_complete: !!(logSnapshot && logSnapshot.log_delivery_complete),
+          log_delivery_state: !logSnapshot ? "unavailable" : !Number(logSnapshot.sequence || runner.log_sequence || 0) ? "not_received" :
+            !(logSnapshot && logSnapshot.log_delivery_complete) ? "partial" :
+            Number(logSnapshot && logSnapshot.last_pushed_sequence || 0) < Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0) ? "persisted_not_pushed" : "delivered"
         });
       }
       {
@@ -16814,6 +16837,8 @@ export class CodeRunnerDO {
       record.target_run_url = live.html_url || record.target_run_url || "";
       record.head_sha = live.head_sha || record.head_sha || "";
       record.status = live.status || record.status || "queued";
+      record.github_status = live.status || record.github_status || "";
+      record.github_conclusion = live.conclusion || null;
       record.conclusion = live.conclusion || null;
       record.state = record.conclusion
         ? (record.conclusion === "success" ? "success" : record.conclusion === "cancelled" ? "cancelled" : "failure")
@@ -16833,6 +16858,30 @@ export class CodeRunnerDO {
           }))
         }));
         record.jobs_available = true;
+        const fastValidation = record.jobs.find(job => /L1\/L2 impact-based tests/i.test(job.name));
+        const runnerStream = record.jobs.find(job => /runner[ -]log[ -]stream/i.test(job.name));
+        const deliveryGate = record.jobs.find(job => /runner log delivery outcome gate/i.test(job.name));
+        if (live.status === "completed" && live.conclusion === "failure" &&
+            fastValidation && fastValidation.conclusion === "success" &&
+            runnerStream && runnerStream.conclusion === "success" &&
+            deliveryGate && deliveryGate.conclusion === "failure") {
+          record.test_conclusion = "success";
+          record.status = "failed";
+          record.conclusion = "runner_log_delivery_failed";
+          record.state = "failure";
+          record.evidence_error = "tests_passed_runner_log_delivery_failed";
+        } else if (runnerStream && runnerStream.conclusion === "failure") {
+          const validationStep = (runnerStream.steps || []).find(step => /Run task-bound L1\/L2 tests and stream real Runner output/i.test(step.name));
+          if (validationStep && validationStep.conclusion === "success") {
+            record.test_conclusion = "success";
+            record.conclusion = "runner_artifact_or_job_failure";
+            record.state = "failure";
+          } else {
+            record.test_conclusion = "failure";
+          }
+        } else if (fastValidation && fastValidation.conclusion) {
+          record.test_conclusion = fastValidation.conclusion;
+        }
       } else {
         record.jobs_available = false;
         record.jobs_error = "target_jobs_http_" + jobsResponse.status;
@@ -16935,7 +16984,7 @@ export class CodeRunnerDO {
       record.target_run_pending = false;
       const workbenchEvidenceRequired = record.target_workflow === "workbench-github-write.yml" && record.conclusion === "success";
       const workbenchEvidenceComplete = !workbenchEvidenceRequired || (/^[0-9a-f]{40}$/.test(String(record.commit_sha || "")) && !!record.diff && record.diff.sha === record.commit_sha);
-      let terminal = record.status === "completed" && !!record.conclusion && workbenchEvidenceComplete;
+      let terminal = live.status === "completed" && !!record.conclusion && workbenchEvidenceComplete;
       record.watch_attempts = Number(record.watch_attempts || 0) + 1;
       if (!terminal && record.target_workflow === "test-project.yml" && record.watch_attempts >= 120) {
         record.status = "failed";
@@ -17177,8 +17226,10 @@ export class CodeRunnerDO {
         const jobId = String(body.job_id || "").slice(0, 160);
         const sourceSequence = Number(body.source_sequence);
         const sourceAttempt = Number(body.source_attempt || 1);
+        const eventType = String(body.event_type || "log");
         const line = String(body.line || "").slice(0, 8000);
-        if (!jobId || !Number.isSafeInteger(sourceSequence) || sourceSequence < 1 ||
+        if (!jobId || !["log", "stream_complete"].includes(eventType) ||
+            !Number.isSafeInteger(sourceSequence) || sourceSequence < 1 ||
             !Number.isSafeInteger(sourceAttempt) || sourceAttempt < 1 || sourceAttempt > 1000 || !line) {
           return { ok: false, msg: "runner_log_entry_invalid" };
         }
@@ -17189,17 +17240,27 @@ export class CodeRunnerDO {
         const entry = {
           sequence, request_id: body.request_id, repo: body.repo, workflow: body.workflow,
           run_id: String(body.run_id), sha: String(body.sha), job_id: jobId,
-          source_attempt: sourceAttempt,
+          source_attempt: sourceAttempt, source_sequence: sourceSequence, event_type: eventType,
           step: String(body.step || "").slice(0, 200), line, at: new Date().toISOString()
         };
         const logs = await txn.get("logs") || [];
-        logs.push(entry);
-        if (logs.length > 20000) logs.splice(0, logs.length - 20000);
+        if (eventType !== "stream_complete") {
+          logs.push(entry);
+          if (logs.length > 20000) logs.splice(0, logs.length - 20000);
+        }
         sources[sourceKey] = sourceSequence;
         await txn.put("logs", logs);
         await txn.put("log_sources", sources);
         await txn.put("log_sequence", sequence);
-        await txn.put("runner", { ...current, log_sequence: sequence, updated_at: entry.at });
+        await txn.put("last_received_record", {
+          sequence, source_sequence: sourceSequence, run_id: String(body.run_id),
+          job_id: jobId, source_attempt: sourceAttempt, event_type: eventType, received_at: entry.at
+        });
+        await txn.put("runner", {
+          ...current, log_sequence: sequence,
+          log_delivery_complete: eventType === "stream_complete",
+          updated_at: entry.at
+        });
         return { ok: true, duplicate: false, sequence, entry };
       });
       return this.response(result, result.ok ? 200 : 403);
@@ -17211,8 +17272,23 @@ export class CodeRunnerDO {
       const oldestSequence = allLogs.length ? Number(allLogs[0].sequence || 0) : 0;
       const logs = allLogs.filter(entry => Number(entry.sequence || 0) > after).slice(0, 250);
       const sequence = Number(await this.storage.get("log_sequence") || 0);
+      const lastReceivedRecord = await this.storage.get("last_received_record") || null;
+      const lastPushedSequence = Number(await this.storage.get("last_pushed_sequence") || 0);
       return this.response({ ok: true, runner, logs, sequence, oldest_sequence: oldestSequence,
+        last_received_record: lastReceivedRecord, last_pushed_sequence: lastPushedSequence,
+        log_delivery_complete: !!(runner && runner.log_delivery_complete),
         gap: oldestSequence > 0 && after < oldestSequence - 1 });
+    }
+    if (action === "mark-pushed") {
+      const sequence = Number(body.sequence || 0);
+      if (!Number.isSafeInteger(sequence) || sequence < 1) return this.response({ ok: false, msg: "runner_push_sequence_invalid" }, 400);
+      const current = Number(await this.storage.get("last_pushed_sequence") || 0);
+      const total = Number(await this.storage.get("log_sequence") || 0);
+      if (sequence > total) return this.response({ ok: false, msg: "runner_push_sequence_ahead" }, 409);
+      const next = Math.max(current, sequence);
+      await this.storage.put("last_pushed_sequence", next);
+      await this.storage.put("last_pushed_at", new Date().toISOString());
+      return this.response({ ok: true, sequence: next });
     }
     if (action === "update") {
       const current = await this.storage.transaction(async (txn) => {
@@ -17241,6 +17317,9 @@ export class CodeRunnerDO {
       await this.storage.delete("logs");
       await this.storage.delete("log_sources");
       await this.storage.delete("log_sequence");
+      await this.storage.delete("last_received_record");
+      await this.storage.delete("last_pushed_sequence");
+      await this.storage.delete("last_pushed_at");
       if (this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
       return this.response({ ok: true });
     }

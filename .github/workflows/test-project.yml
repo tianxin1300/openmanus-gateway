@@ -772,6 +772,19 @@ jobs:
               core.setFailed(`${failures.length} run-owned E2E cleanup operation(s) failed.`);
             }
 
+  runner-log-delivery-gate:
+    name: Runner log delivery outcome gate
+    needs: runner-log-stream
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.task_id != '' && needs.runner-log-stream.outputs.test_result == 'passed' && needs.runner-log-stream.outputs.delivery_result == 'failed' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Mark log delivery failure separately from passing tests
+        run: |
+          echo "CODE_TEST_RESULT: passed"
+          echo "RUNNER_LOG_DELIVERY_RESULT: failed"
+          echo "The Target Run conclusion is runner_log_delivery_failed, not a code test failure."
+          exit 1
+
   l4-device-matrix:
     name: L4 browser, device and local server matrix
     needs: [fast-validation, runner-log-stream]
@@ -954,6 +967,9 @@ jobs:
   runner-log-stream:
     name: OIDC task-bound L1/L2 Runner log stream
     needs: fast-validation
+    outputs:
+      test_result: ${{ steps.validation.outputs.test_result }}
+      delivery_result: ${{ steps.validation.outputs.delivery_result }}
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.task_id != '' && needs.fast-validation.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -986,6 +1002,7 @@ jobs:
           printf 'SECRET_CANARY=%s\n' "$SECRET_CANARY" >> "$GITHUB_ENV"
 
       - name: Run task-bound L1/L2 tests and stream real Runner output through OIDC
+        id: validation
         env:
           L1_FILES: ${{ needs.fast-validation.outputs.l1_files }}
           L2_FILES: ${{ needs.fast-validation.outputs.l2_files }}
@@ -1006,6 +1023,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-project-runner-log
-          path: .ci-evidence/runner-log/validation.log
-          if-no-files-found: ignore
+          path: .ci-evidence/runner-log/
+          if-no-files-found: warn
           retention-days: 1
