@@ -1023,7 +1023,6 @@
   function init() {
     mountRunnerTerminalPage();
     bindRunnerTerminalControls();
-    if (typeof initRunnerTerminalTabs === "function") initRunnerTerminalTabs();
     mountToggle();
     var ready = loadProjects();
     if (typeof document.getElementById === "function") {
