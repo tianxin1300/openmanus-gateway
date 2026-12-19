@@ -76,7 +76,8 @@ test('relay permits only the exact authorized P0 test-project input schema and m
   const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/test-project.yml'), 'utf8');
   assert.match(relay, /not \{"ref", "authorize_l4"\}\.issubset\(inputs\) or set\(inputs\) - \{"ref", "authorize_l4", "request_id", "task_id"\}/);
   assert.match(relay, /request_id\.startswith\("mcp-"\) and "task_id" not in inputs/);
-  assert.match(relay, /inputs\.get\("ref"\) != ref or not \(ref\.startswith\("fix\/p0-"\) or ref\.startswith\("ci\/"\)\)/);
+  assert.match(relay, /task_bound_workbench_ref = bool\(inputs\.get\("task_id"\)\)/);
+  assert.match(relay, /ref\.startswith\("fix\/p0-"\) or ref\.startswith\("ci\/"\) or task_bound_workbench_ref/);
   assert.match(relay, /inputs\.get\("authorize_l4"\) not in \{"no", "yes"\}/);
   assert.match(workflow, /inputs\.ref != ''.*github\.ref == format\('refs\/heads\/\{0\}', inputs\.ref\).*inputs\.authorize_l4 == 'yes'/);
   assert.match(workflow, /github\.ref == format\('refs\/heads\/\{0\}', inputs\.ref\)/);

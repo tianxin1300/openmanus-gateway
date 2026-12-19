@@ -2000,7 +2000,9 @@ function createDispatchReceiptUI(m) {
   const taskLinkRow = document.createElement("div"); taskLinkRow.className = "dispatch-receipt-row";
   const taskLink = document.createElement("a");
   taskLink.textContent = "打开开发台任务与 Runner 终端";
-  taskLink.href = window.location.origin + "/?task_id=" + encodeURIComponent(taskId) + "&panel=terminal";
+  const taskRepo = String(receipt.repo || "").trim();
+  const repoQuery = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(taskRepo) ? "&repo=" + encodeURIComponent(taskRepo) : "";
+  taskLink.href = window.location.origin + "/?task_id=" + encodeURIComponent(taskId) + repoQuery + "&panel=terminal";
   taskLink.target = "_blank"; taskLink.rel = "noopener noreferrer";
   taskLinkRow.appendChild(taskLink); root.appendChild(taskLinkRow);
   if (receipt.rawDetails) {
@@ -2994,6 +2996,7 @@ async function requestReply(c, am) {
       const dispatchStep = steps.find(step => step && step.tool === "dispatch_workflow");
       if (dispatchStep) {
         am.dispatchReceipt = am.dispatchReceipt || { task_id: chatTaskId };
+        am.dispatchReceipt.repo = repo;
         am.dispatchReceipt.accepted = !!dispatchStep.ok;
         am.dispatchReceipt.rawDetails = dispatchReceiptRawDetails(reply, dispatchStep);
         reply = dispatchReceiptHumanReply(reply, dispatchStep);
@@ -9258,7 +9261,7 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 })();
 })();
 </script>
-<script src="/studio.js?v=c4bf71ceb34d7531f15399c822a94c4cde2436e6"></script>
+<script src="/studio.js?v=daf8ba479c3488e859509bfb8d15bfa1760aeb29"></script>
 <link rel="stylesheet" href="/aggregator-studio.css?v=4500f6e2470459b181d81bfc0f55c2a1ca7439fd">
 <link rel="stylesheet" href="/visual-system.css?v=028a7f9b228af412e1646712e89c011e10fdb193">
 <link rel="stylesheet" href="/studio-components.css?v=7a1d3ba5871737f764e7c576113aa61764ef1cc6">

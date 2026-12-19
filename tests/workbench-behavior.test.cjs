@@ -515,7 +515,7 @@ function mergeHarness(options = {}) {
       calls.gh.push(url);
       if (url.includes("/compare/")) {
         const files = compareQueue.length ? compareQueue.shift() : [];
-        return { ok: true, data: { files } };
+        return { ok: true, data: { base_commit: { sha: baseSha }, commits: [{ sha: headSha }], files } };
       }
       if (url.includes("/pulls/1")) return { ok: true, data: {
         state: state.merged ? "closed" : "open", merged: state.merged,
@@ -564,7 +564,8 @@ function mergeHarness(options = {}) {
       return options.deleteResult || { ok: true };
     },
     codeOwnerGuard: () => "",
-    codeWorkbenchExecutionContext: () => ({ operation: "workbench.branch.approve_merge" })
+    codeWorkbenchExecutionContext: () => ({ operation: "workbench.branch.approve_merge" }),
+    codeWorkbenchExecutionEvidence: async (_env, _user, _repo, _taskId, _branch) => ({ ok: true, execution_sha: headSha, run_id: "8801" })
   };
   const mergeImpl = loadFunction("codeWorkbenchBranchMergeUnlocked", sharedDeps);
   const approveImpl = loadFunction("codeWorkbenchBranchApproveUnlocked", sharedDeps);

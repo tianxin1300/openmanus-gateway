@@ -38,7 +38,7 @@ function runFunction(source, name, globals) {
     const allowed = Array.isArray(manifest.allowed_paths) ? manifest.allowed_paths : [];
     const checkpoint = stored && stored.checkpoint || { version: 1, branch: branchRecord && branchRecord.branch || "code/test-task", base_ref: manifest.base_ref || "main", base_sha: branchRecord && branchRecord.baseCommit || "a".repeat(40), files: Object.fromEntries(allowed.map(file => [file, { base_blob_sha: "b".repeat(40) }])) };
     return { owner_user: _user, repo: _repo, task_id: id, ...(stored || {}), task_manifest: manifest, checkpoint };
-  }, codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target), codeTaskCheckpointSnapshot: async () => null, codeWorkbenchPolicyEvaluate: globals.codeWorkbenchPolicyEvaluate || (() => ({ ok: true })), workbenchPolicyDecision: globals.workbenchPolicyDecision || (() => ({ ok: true })), codeOwnerGuard: () => "", codeDeleteConfirmation: () => true, codeMergeConfirmation: () => true, codeRollbackConfirmation: () => true, codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'), codePathProtected: () => false, codeRunnerLockCall: async () => ({ ok: true }), ...globals, URL, Date, Math, JSON, Set, Map, Promise, AbortController, AbortSignal, console, codeWorkbenchLocalLockControllers: globals.codeWorkbenchLocalLockControllers || new Map(), setInterval: globals.setInterval || setInterval, clearInterval: globals.clearInterval || clearInterval, crypto: globals.crypto || require('node:crypto').webcrypto, codeMcpCall: globals.codeMcpCall || (async (_env, _user, _repo, _taskId, _name, args) => { const inputs = args && args.target_inputs || {}; const sha = String(inputs.expected_head_sha || inputs.expected_base_sha || "a".repeat(40)); return { ok: true, status: 200, request_id: "mcp-test-0001", text: JSON.stringify({ status: "completed", conclusion: "success", commit_sha: sha, pr_number: 1, pr_url: "https://github.com/tianxin1300/openmanus-gateway/pull/1" }) }; }), codeMcpRequestId: globals.codeMcpRequestId || (async () => "mcp-" + "c".repeat(48)), codeGitRefUrl: globals.codeGitRefUrl || ((repo, ref) => "https://api.github.com/repos/" + repo + "/git/ref/" + String(ref).split("/").map(encodeURIComponent).join("/")), codeGitRefWriteUrl: globals.codeGitRefWriteUrl || ((repo, ref) => 'https://api.github.com/repos/' + repo + '/git/refs/' + String(ref).split('/').map(encodeURIComponent).join('/')), codeWorkbenchWithLock: globals.codeWorkbenchWithLock || (async (_env, _user, _repo, _operation, run) => run()) };
+  }, codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target), codeTaskCheckpointSnapshot: async () => null, codeWorkbenchPolicyEvaluate: globals.codeWorkbenchPolicyEvaluate || (() => ({ ok: true })), workbenchPolicyDecision: globals.workbenchPolicyDecision || (() => ({ ok: true })), codeOwnerGuard: () => "", codeDeleteConfirmation: () => true, codeMergeConfirmation: () => true, codeRollbackConfirmation: () => true, codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'), codePathProtected: () => false, codeRunnerLockCall: async () => ({ ok: true }), codeWorkbenchExecutionEvidence: async (_env, _user, _repo, _taskId, _branch) => ({ ok: true, execution_sha: globals.executionSha || "b".repeat(40), run_id: "8801" }), ...globals, URL, Date, Math, JSON, Set, Map, Promise, AbortController, AbortSignal, console, codeWorkbenchLocalLockControllers: globals.codeWorkbenchLocalLockControllers || new Map(), setInterval: globals.setInterval || setInterval, clearInterval: globals.clearInterval || clearInterval, crypto: globals.crypto || require('node:crypto').webcrypto, codeMcpCall: globals.codeMcpCall || (async (_env, _user, _repo, _taskId, _name, args) => { const inputs = args && args.target_inputs || {}; const sha = String(inputs.expected_head_sha || inputs.expected_base_sha || "a".repeat(40)); return { ok: true, status: 200, request_id: "mcp-test-0001", text: JSON.stringify({ status: "completed", conclusion: "success", commit_sha: sha, pr_number: 1, pr_url: "https://github.com/tianxin1300/openmanus-gateway/pull/1" }) }; }), codeMcpRequestId: globals.codeMcpRequestId || (async () => "mcp-" + "c".repeat(48)), codeGitRefUrl: globals.codeGitRefUrl || ((repo, ref) => "https://api.github.com/repos/" + repo + "/git/ref/" + String(ref).split("/").map(encodeURIComponent).join("/")), codeGitRefWriteUrl: globals.codeGitRefWriteUrl || ((repo, ref) => 'https://api.github.com/repos/' + repo + '/git/refs/' + String(ref).split('/').map(encodeURIComponent).join('/')), codeWorkbenchWithLock: globals.codeWorkbenchWithLock || (async (_env, _user, _repo, _operation, run) => run()) };
   vm.runInNewContext(deliveryEvidenceNormalizeSource + '\n' + source + '\nglobalThis.__tested = ' + name + ';', sandbox);
   return sandbox.__tested;
 }
@@ -78,7 +78,7 @@ function makeMergeHarness(options = {}) {
     record: {
       project: 'p', repo: 'tianxin1300/openmanus-gateway', branch: 'code/p',
       task_id: 'task-acceptance-0001', baseBranch: 'main', baseCommit: 'a'.repeat(40),
-      status: 'awaiting_approval', pr_number: 1, pr_head_sha: 'b'.repeat(40), pr_base_sha: 'a'.repeat(40),
+      status: 'awaiting_approval', pr_number: 1, diff_base_sha: 'a'.repeat(40), diff_head_sha: 'b'.repeat(40), execution_sha: 'b'.repeat(40), pr_head_sha: 'b'.repeat(40), pr_base_sha: 'a'.repeat(40),
       pr_url: 'https://github.com/tianxin1300/openmanus-gateway/pull/1', pr_files: ['app.js'], pr_title: 'Workbench acceptance'
     },
     history: [], mergeCalls: 0, deleteCalls: 0, kvDeleteCalls: 0, merged: false
@@ -104,7 +104,7 @@ function makeMergeHarness(options = {}) {
         merge_commit_sha: state.merged ? 'c'.repeat(40) : null,
         html_url: state.record && state.record.pr_url
       } };
-      if (url.includes('/compare/')) return { ok: true, data: { files: [{ filename: 'app.js' }] } };
+      if (url.includes('/compare/')) return { ok: true, data: { base_commit: { sha: 'a'.repeat(40) }, commits: [{ sha: 'b'.repeat(40) }], files: [{ filename: 'app.js' }] } };
       if (url === 'ref:heads/main') return { ok: true, data: { object: { sha: 'a'.repeat(40) } } };
       if (url === 'ref:heads/code/p') return { ok: true, data: { object: { sha: 'b'.repeat(40) } } };
       throw new Error('unexpected approval API ' + url);
@@ -219,7 +219,7 @@ test('ACCEPTANCE REVIEW-01: rejected file is absent from the created PR diff', a
     codeTaskLoad: async () => taskRecord,
     codeTaskManifestAllowsPath: (manifest, target) => manifest.allowed_paths.includes(target),
     codeGhApi: async (_env, url) => {
-      if (url.includes('/compare/')) return { ok: true, data: { files: Object.keys(branch).filter(k => branch[k] !== main[k]).map(filename => ({ filename })) } };
+      if (url.includes('/compare/')) return { ok: true, data: { base_commit: { sha: 'a'.repeat(40) }, commits: [{ sha: 'b'.repeat(40) }], files: Object.keys(branch).filter(k => branch[k] !== main[k]).map(filename => ({ filename })) } };
       if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'a'.repeat(40) } } };
       if (url.includes('/heads/code/')) return { ok: true, data: { object: { sha: 'b'.repeat(40) } } };
       if (url.includes('/pulls/1')) return { ok: true, data: { state: 'open', merged: false, head: { ref: record.branch, sha: 'b'.repeat(40) }, base: { ref: 'main' }, html_url: 'https://github.com/tianxin1300/openmanus-gateway/pull/1' } };
@@ -538,8 +538,11 @@ test('ACCEPTANCE WORKBENCH-ROLLBACK-LOCK-01: history rollback acquires the repos
 
 test('ACCEPTANCE WORKBENCH-RENAME-DIFF-01: branch diff preserves the previous filename for UI rejection', async () => {
   const diff = runFunction(sourceOf('async function codeWorkbenchBranchDiff(', 'async function codeWorkbenchBranchRejectFileUnlocked('), 'codeWorkbenchBranchDiff', {
-    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/rename', baseBranch: 'main' }),
-    codeGhApi: async () => ({ ok: true, data: { files: [
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/rename', baseBranch: 'main', task_id: 'task-rename-diff-12345678' }),
+    codeTaskLoad: async () => ({ task_id: 'task-rename-diff-12345678', owner_user: 'owner', repo: 'owner/repo',
+      task_manifest: { version: 1, objective: 'rename diff test', base_ref: 'main', allowed_paths: ['new-name.js', 'old-name.js'], expected_outputs: ['updated files'], exit_checks: ['diff review'] },
+      checkpoint: { version: 1, base_ref: 'main', base_sha: 'a'.repeat(40), branch: 'code/rename', files: {} } }),
+    codeGhApi: async () => ({ ok: true, data: { base_commit: { sha: 'a'.repeat(40) }, commits: [{ sha: 'b'.repeat(40) }], files: [
       { filename: 'new-name.js', previous_filename: 'old-name.js', status: 'renamed', additions: 1, deletions: 1, patch: '@@ rename' }
     ] } })
   });
@@ -631,7 +634,7 @@ test('ACCEPTANCE PERMISSION-01: unauthorized identities cannot create, save, rev
     codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
     codeTaskCheckpointSnapshot: async (_e, _u, _r, _id, paths) => ({ ...mergeCheckpoint, files: Object.fromEntries(paths.map(file => [file, mergeCheckpoint.files[file]])) }),
     codeGhApi: async (_env, url) => {
-      if (url.includes('/compare/')) return { ok: true, data: { files: [{ filename: 'a.js' }] } };
+      if (url.includes('/compare/')) return { ok: true, data: { base_commit: { sha: 'a'.repeat(40) }, commits: [{ sha: 'b'.repeat(40) }], files: [{ filename: 'a.js' }] } };
       if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'a'.repeat(40) } } };
       if (url.includes('/heads/code/')) return { ok: true, data: { object: { sha: 'b'.repeat(40) } } };
       if (url.includes('/pulls/1')) return { ok: true, data: { state: 'open', merged: false, head: { ref: 'code/p', sha: 'b'.repeat(40) }, base: { ref: 'main' }, html_url: 'https://github.com/tianxin1300/openmanus-gateway/pull/1' } };
@@ -689,7 +692,7 @@ test('ACCEPTANCE IDEMPOTENCY-01: repeated create reuses one branch and repeated 
     codeTaskLoad: async () => taskRecord,
     codeTaskManifestAllowsPath: (manifest, target) => !!manifest && manifest.allowed_paths.includes(target),
     codeGhApi: async (_env, url) => {
-      if (url.includes('/compare/')) return { ok: true, data: { files: [{ filename: 'a.js' }] } };
+      if (url.includes('/compare/')) return { ok: true, data: { base_commit: { sha: 'a'.repeat(40) }, commits: [{ sha: 'b'.repeat(40) }], files: [{ filename: 'a.js' }] } };
       if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'a'.repeat(40) } } };
       if (url.endsWith('/heads/code/p-idempotent')) return { ok: true, data: { object: { sha: 'b'.repeat(40) } } };
       if (url.includes('/pulls/1')) return { ok: true, data: { state: 'open', merged: false, head: { ref: 'code/p-idempotent', sha: 'b'.repeat(40) }, base: { ref: 'main' }, html_url: 'https://github.com/tianxin1300/openmanus-gateway/pull/1' } };
@@ -786,7 +789,10 @@ test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and exc
   const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeMemoryAppend('), 'codeWorkbenchBranchMerge', {
     codeRepoOk: () => true, codePushGuard: () => '', codeWorkbenchBranchKey: () => 'key',
     codeGhApi: async (_env, url) => {
-      if (url.includes('/compare/')) return { ok: true, data: { files: compareCount++ === 0 ? changes : [{ filename: 'keep.js' }, { filename: 'add.js' }] } };
+      if (url.includes('/compare/')) {
+        const compareHeadSha = compareCount++ === 0 ? 'b'.repeat(40) : 'c'.repeat(40);
+        return { ok: true, data: { base_commit: { sha: 'a'.repeat(40) }, commits: [{ sha: compareHeadSha }], files: compareHeadSha === 'b'.repeat(40) ? changes : [{ filename: 'keep.js' }, { filename: 'add.js' }] } };
+      }
       if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'a'.repeat(40) } } };
       if (url.endsWith('/heads/code/mixed')) return { ok: true, data: { object: { sha: 'c'.repeat(40) } } };
       if (url.includes('/pulls/1')) return { ok: true, data: { state: 'open', merged: false, head: { ref: 'code/mixed', sha: 'c'.repeat(40) }, base: { ref: 'main' }, html_url: 'https://github.com/tianxin1300/openmanus-gateway/pull/1' } };
@@ -795,6 +801,7 @@ test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and exc
     codeWorkbenchBranchRejectFileUnlocked: async (_e, _u, body) => { rejected.push(body); return { ok: true }; },
     codeTaskLoad: async () => task,
     codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
+    codeWorkbenchExecutionEvidence: async () => ({ ok: true, execution_sha: 'c'.repeat(40), run_id: '8801' }),
     codeMcpRequestId: async () => 'mcp-' + 'f'.repeat(48),
     codeMcpCall: async (_e, _u, _r, _id, _name, args) => ({ ok: true, text: JSON.stringify({
       status: 'completed', conclusion: 'success', commit_sha: args.target_inputs.expected_head_sha,
@@ -1909,10 +1916,11 @@ test('ACCEPTANCE RENAME-REJECT-MERGE-01: real rename rejection restores the sour
       codeWorkbenchBranchRejectFileUnlocked: reject,
       codeTaskLoad: async () => task,
       codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
+      codeWorkbenchExecutionEvidence: async () => ({ ok: true, execution_sha: branchHeadSha, run_id: '8801' }),
       codeGhApi: async (_env, url) => {
         if (url.includes('/compare/')) {
           compareCalls++;
-          if (compareCalls === 1) return { ok: true, data: { files: [
+          if (compareCalls === 1) return { ok: true, data: { base_commit: { sha: baseSha }, commits: [{ sha: initialBranchSha }], files: [
             { filename: 'keep.js', status: 'modified' },
             { filename: 'new-name.js', previous_filename: 'old-name.js', status: 'renamed' }
           ] } };
@@ -1923,7 +1931,7 @@ test('ACCEPTANCE RENAME-REJECT-MERGE-01: real rename rejection restores the sour
             else if (row.base != null && row.branch == null) remaining.push({ filename: path, status: 'removed' });
             else if (row.base !== row.branch) remaining.push({ filename: path, status: 'modified' });
           }
-          return { ok: true, data: { files: remaining } };
+          return { ok: true, data: { base_commit: { sha: baseSha }, commits: [{ sha: branchHeadSha }], files: remaining } };
         }
         if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: baseSha } } };
         if (url.endsWith('/heads/code/rename-regression')) return { ok: true, data: { object: { sha: branchHeadSha } } };
@@ -2121,10 +2129,10 @@ test('ACCEPTANCE ROLLBACK-PROTECTED-PATH-01: legacy history cannot restore prote
 
 test('ACCEPTANCE DIFF-PROTECTED-PATH-01: compare diffs never expose protected file patches', async () => {
   const diff = runFunction(sourceOf('async function codeWorkbenchBranchDiff(', 'async function codeWorkbenchBranchRejectFileUnlocked('), 'codeWorkbenchBranchDiff', {
-    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/task', baseBranch: 'main' }),
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/task', baseBranch: 'main', task_id: 'task-diff-protected-12345678' }),
     codeGhApi: async () => ({
       ok: true,
-      data: { files: [
+      data: { base_commit: { sha: 'a'.repeat(40) }, commits: [{ sha: 'b'.repeat(40) }], files: [
         { filename: 'src/app.js', status: 'modified', patch: '@@ safe code @@' },
         { filename: '.env.production', status: 'modified', patch: 'OPENAI_API_KEY=secret-value' },
         { filename: 'secrets/service.json', status: 'added', patch: '"private_key":"secret-value"' },
@@ -2398,4 +2406,50 @@ test('ACCEPTANCE WORKBENCH-LOCAL-L4-05: browser matrix uses the CI-local app and
   assert.match(l4, /PLAYWRIGHT_BASE_URL=http:\/\/127\.0\.0\.1:3000/);
   assert.match(l4, /Playwright UI E2E · Chromium · iPhone 14/);
   assert.doesNotMatch(l4, /wrangler pages deploy|Deploy isolated Cloudflare Pages PR preview|pages-preview-deploy\.log/);
+});
+
+test('ACCEPTANCE WORKBENCH-SHA-TRIPLET-01: execution evidence is immutable and bound to the owner, repo, task and Workbench ref', async () => {
+  const helper = runFunction(sourceOf('async function codeWorkbenchExecutionEvidence(', 'async function codeRunnerLockCall('), 'codeWorkbenchExecutionEvidence', {
+    codeRunnerCall: async (_env, user, requestId, action) => {
+      assert.equal(action, 'state');
+      return { ok: true, runner: { owner_user: user, repo: 'tianxin1300/openmanus-gateway', task_id: 'task-sha-12345678',
+        request_id: requestId, target_request_id: 'request-task-sha-12345678', target_workflow: 'test-project.yml', target_ref: 'code/sha-test',
+        head_sha: 'b'.repeat(40), status: 'completed', conclusion: 'success', test_conclusion: 'success', delivery_conclusion: 'success',
+        log_delivery_complete: true, log_sequence: 4, target_run_id: '8801' } };
+    }
+  });
+  const index = { owner_user: 'owner', repo: 'tianxin1300/openmanus-gateway', task_id: 'task-sha-12345678',
+    request_id: 'mcp-' + 'a'.repeat(48), target_request_id: 'request-task-sha-12345678', target_workflow: 'test-project.yml', target_ref: 'code/sha-test' };
+  const env = { KV: { get: async key => key.includes('task-sha-12345678') ? index : null } };
+  const valid = await helper(env, 'owner', 'tianxin1300/openmanus-gateway', 'task-sha-12345678', 'code/sha-test');
+  assert.equal(valid.ok, true);
+  assert.equal(valid.execution_sha, 'b'.repeat(40));
+  const mismatch = await helper(env, 'owner', 'tianxin1300/openmanus-gateway', 'task-sha-12345678', 'code/other');
+  assert.equal(mismatch.ok, false);
+  assert.equal(mismatch.code, 'workbench_execution_binding_mismatch');
+});
+
+test('ACCEPTANCE WORKBENCH-SHA-TRIPLET-03: approval is blocked when the Runner execution SHA drifts', async () => {
+  const h = makeMergeHarness({ globals: { executionSha: 'c'.repeat(40) } });
+  const result = await h.merge(h.env, 'owner', { repo: 'tianxin1300/openmanus-gateway' });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 409);
+  assert.equal(result.code, 'workbench_sha_binding_mismatch');
+  assert.equal(h.state.mergeCalls, 0, 'no merge request may be dispatched on SHA mismatch');
+});
+
+test('ACCEPTANCE WORKBENCH-SHA-TRIPLET-02: diff and PR approval compare three exact commit SHAs', () => {
+  const diff = sourceOf('async function codeWorkbenchBranchDiff(', 'async function codeWorkbenchBranchRejectFileUnlocked(');
+  const create = sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeWorkbenchBranchMerge(');
+  const approve = sourceOf('async function codeWorkbenchBranchApproveUnlocked(', 'async function codeWorkbenchBranchApprove(');
+  assert.match(diff, /diff_base_sha/);
+  assert.match(diff, /diff_head_sha/);
+  assert.match(create, /executionEvidence\.execution_sha !== diffHeadSha/);
+  assert.match(create, /diff_head_sha: diffHeadSha/);
+  assert.match(create, /execution_sha: executionEvidence\.execution_sha/);
+  assert.match(approve, /currentDiffHeadSha !== String\(record\.diff_head_sha\)/);
+  assert.match(approve, /currentExecutionSha !== String\(record\.execution_sha\)/);
+  assert.match(approve, /currentPrHeadSha !== String\(record\.pr_head_sha\)/);
+  assert.match(approve, /workbench_sha_binding_mismatch/);
+  assert.match(approve, /approval_status: "approved_pending"/);
 });
