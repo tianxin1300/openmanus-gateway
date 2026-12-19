@@ -469,6 +469,25 @@ test("MCP-PATCH-SHA-17: caller request_id does not alter the server idempotency 
   );
 });
 
+test("MCP-PATCH-SHA-19: saved Workbench request mismatch is rejected before dispatch", async () => {
+  const requestId = "mcp-" + "c".repeat(48);
+  const args = patchArgs({ task_id: taskId, request_id: requestId });
+  const saved = {
+    request_id: requestId, task_id: taskId, repo, tool: "dispatch_workflow",
+    target_workflow: "workbench-github-write.yml", target_ref: "main",
+    target_inputs: { ...args.target_inputs, task_id: "task-other-12345678" }
+  };
+  const { subject, calls } = makeSubject({ task: { mcp_request: saved } });
+  const result = await subject(
+    { MCP_DISPATCH_TOKEN: "test-dispatch-secret" }, user, repo, taskId,
+    "dispatch_workflow", args, { internalWorkbench: true, requestId, reconcile: true }
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(result.error_code, "mcp_request_reconcile_mismatch");
+  assert.equal(calls.binding.length, 0);
+});
+
 test("MCP-PATCH-SHA-18: tampering with signed context remains rejected by MCP signature verification", async () => {
   const { subject, calls, serviceBinding } = makeSubject();
   const tamperingBinding = {

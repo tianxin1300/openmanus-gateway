@@ -2873,11 +2873,11 @@ async function requestReply(c, am) {
   const taskMode = storedTaskMode || (commandMode ? "agent" : codeMode ? "code" : taskMessage.mode === "route" ? "writing" : "chat");
   const targetMatch = taskMode === "writing" ? String(taskMessage.text || "").match(/(?:不少于|至少|目标|约|大约|写到|写一篇|写出|完成)?\s*(\d{3,5})\s*(?:个)?\s*(?:字|汉字|字符)/) : null;
   const targetChars = targetMatch ? Number(targetMatch[1]) : 0;
-  const chatTaskId = taskMessage.task_id || (taskMessage.task_id = newTaskId());
+  let chatTaskId = taskMessage.task_id || (taskMessage.task_id = newTaskId());
   const dispatchIntent = commandMode && /"target_workflow"\s*:\s*"test-project\.yml"/.test(String(taskMessage.text || "")) &&
     /"authorize_l4"\s*:\s*"no"/.test(String(taskMessage.text || ""));
   if (dispatchIntent) am.dispatchReceipt = { task_id: chatTaskId, status: "submitting", statusLabel: "正在提交调度…" };
-  am.taskStatus = {state:"running",summary:commandMode ? "正在交给 Agent 工具执行…" : "任务已提交，等待服务器状态…",events:[],expanded:false,warning:false,chars:0,provider:commandMode ? "AgentOS" : "",model:commandMode ? "Tool Hub" : ""};
+  am.taskStatus = {task_id:chatTaskId,state:"running",summary:commandMode ? "正在交给 Agent 工具执行…" : "任务已提交，等待服务器状态…",events:[],expanded:false,warning:false,chars:0,provider:commandMode ? "AgentOS" : "",model:commandMode ? "Tool Hub" : ""};
   const messages = commandMode ? [] : buildMessages(c, am);
   [...ART.seen].forEach(k => { if (k.startsWith(mid(am) + "#")) ART.seen.delete(k); });
   const box = $("msgs");
@@ -2895,6 +2895,7 @@ async function requestReply(c, am) {
     const count = Number(e.chars_written || e.total_chars || e.chars || taskStatus.chars || 0);
     const target = taskMode === "writing" && targetChars ? " / " + targetChars : "";
     if (type === "task_created") return "任务已创建";
+    if (type === "task_attempt") return "终态失败后已创建第 " + (Number(e.attempt) || 2) + " 次新尝试";
     if (type === "task_queued") return "任务已进入执行队列";
     if (type === "model_start") { const phase = taskMode === "writing" ? "执行写作" : taskMode === "code" ? "生成代码" : taskMode === "agent" ? "规划工具调用" : "生成回复"; return "正在用 " + provider + " " + model + " " + phase + "，已生成 " + count + target + " 字"; }
     if (type === "model_timeout") return provider + " " + model + " 超时，错误码 " + (e.error_code || "timeout") + "，准备切换";
@@ -2911,7 +2912,17 @@ async function requestReply(c, am) {
   const refreshTaskUI = () => { if (live.taskStatusUI) live.taskStatusUI.refresh(); };
     const onTaskEvent = (type, e) => {
     window.__omTaskStatusEventCallCount = (window.__omTaskStatusEventCallCount || 0) + 1;
-    if (e && e.task_id && e.task_id !== chatTaskId) return;
+    if (type === "task_attempt") {
+      const nextTaskId = String(e && e.task_id || "");
+      if (!nextTaskId || String(e && e.parent_task_id || "") !== chatTaskId) return;
+      chatTaskId = nextTaskId;
+      taskMessage.task_id = nextTaskId;
+      taskMessage.parent_task_id = String(e.parent_task_id || "");
+      taskMessage.task_attempt = Number(e.attempt) || 2;
+      taskStatus.task_id = nextTaskId;
+      if (codeMode) { window.__openmanusActiveTaskId = nextTaskId; window.__omActiveTaskId = nextTaskId; }
+      if (window.WorkspaceStores) window.WorkspaceStores.SessionStore.set({ taskId: nextTaskId });
+    } else if (e && e.task_id && e.task_id !== chatTaskId) return;
     taskLastEventAt = Date.now(); taskStatus.warning = false;
     if (type === "task_done" || type === "task_failed" || type === "task_awaiting_approval") { taskTerminal = true; if (taskWatch) clearInterval(taskWatch); }
     if (type === "task_done" || type === "task_awaiting_approval") taskStatus.expanded = true;

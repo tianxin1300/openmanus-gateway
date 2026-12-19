@@ -47,7 +47,7 @@ test('TASK-LINEAGE-04: verify/deploy/parallel runs and run index keep task_id di
 });
 
 test('TASK-LINEAGE-05: browser creates task_id before chat request and forwards it to Workbench mutations', () => {
-  assert.match(frontend, /const chatTaskId = taskMessage\.task_id \|\| \(taskMessage\.task_id = newTaskId\(\)\)/);
+  assert.match(frontend, /let chatTaskId = taskMessage\.task_id \|\| \(taskMessage\.task_id = newTaskId\(\)\)/);
   assert.match(frontend, /location_context: requestLocation, task_id: chatTaskId/);
   assert.match(frontend, /task_id: activeBranchRecord\.task_id \|\| ""/);
   const ensureStart = frontend.indexOf('async function ensureWorkbenchBranch()');
@@ -81,7 +81,7 @@ test('TASK-LINEAGE-08: user messages own stable task ids and edits create a new 
   assert.ok(frontend.includes('role: "user", task_id: newTaskId()'), "new user messages get a fresh task_id");
   assert.ok(frontend.includes('parent_task_id: priorTask ? priorTask.task_id : ""'), "new messages retain parent_task_id independent of object field order");
   assert.match(frontend, /um\.task_id = newTaskId\(\)/);
-  assert.match(frontend, /const chatTaskId = taskMessage\.task_id \|\| \(taskMessage\.task_id = newTaskId\(\)\)/);
+  assert.match(frontend, /let chatTaskId = taskMessage\.task_id \|\| \(taskMessage\.task_id = newTaskId\(\)\)/);
   assert.match(frontend, /function currentChatTaskId\(\)/);
 });
 
@@ -157,3 +157,93 @@ test('TASK-LINEAGE-10: workflow dispatch binds task_id to the authenticated proj
 
 test('TASK-LINEAGE-11: durable task lookup is isolated by authenticated user, authorized repo and task_id',async()=>{const load=loadIsolatedFunction('async function codeTaskLoad(','async function codeVerifyStart(','codeTaskLoad',{codeTaskKey:(user,repo,id)=>'task:'+user+':'+repo.toLowerCase()+':'+id,codeRepoOk:(_env,repo)=>repo==='owner/project'});const id='task-12345678-1234-4234-9234-123456789abc',row={owner_user:'user-a',repo:'owner/project',task_id:id,stage:'preview_pending'};const env={KV:{get:async key=>key==='task:user-a:owner/project:'+id?row:null}};assert.equal((await load(env,'user-a','owner/project',id)).stage,'preview_pending');assert.equal(await load(env,'user-b','owner/project',id),null);assert.equal(await load(env,'user-a','owner/other',id),null);assert.equal(await load(env,'user-a','owner/project','bad-id'),null);});
 test('TASK-LINEAGE-12: task detail route authenticates and refreshes pending Pages preview into durable task history',()=>{const a=worker.indexOf('if (path === "/api/code/tasks" && request.method === "GET")'),b=worker.indexOf('if (path === "/api/code/history" && request.method === "GET")',a);assert.ok(a>=0&&b>a);const route=worker.slice(a,b);for(const token of ['userFromReq','codeRepoReadAccess','codeTaskLoad','codeWorkbenchPagesPreviewRefresh','codeTaskRecord','event: { type: previewStage'])assert.ok(route.includes(token),'task detail route must include '+token);});
+
+
+test('TASK-LINEAGE-13: terminal retry persists a new attempt and dispatches with a fresh MCP request_id', async () => {
+  const oldTaskId = 'task-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const newTaskId = 'task-12345678-1234-4234-9234-123456789abc';
+  const oldRequestId = 'mcp-' + 'a'.repeat(48);
+  const newRequestId = 'mcp-' + 'b'.repeat(48);
+  const sha = 'c'.repeat(40);
+  const repo = 'tianxin1300/openmanus-gateway';
+  const tasks = new Map([[oldTaskId, { task_id: oldTaskId, status: 'failed', attempt: 1, mcp_request: {
+    request_id: oldRequestId, attempt: 1, task_id: oldTaskId, repo, tool: 'dispatch_workflow',
+    target_workflow: 'workbench-github-write.yml', target_ref: 'main', status: 'failed'
+  } }]]);
+  const dispatches = [];
+  let attemptEvent = null;
+  const validTaskId = value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '';
+  const createTempBranch = loadIsolatedFunction(
+    'async function codeCreateTempBranch(',
+    '\nasync function codeDeleteBranch(',
+    'codeCreateTempBranch',
+    {
+      codeTaskId: validTaskId,
+      codeVerifyRef: value => value,
+      codeTempBranch: () => 'code/retry-12345678',
+      codeGitRefUrl: (_repo, ref) => 'https://github.test/' + ref,
+      codeGhApi: async () => ({ ok: true, data: { object: { sha } } }),
+      codeTaskManifestNormalize: value => value,
+      codeTaskLoad: async (_env, _user, _repo, id) => tasks.get(id) || null,
+      codeTaskRecord: async (_env, _user, _repo, id, patch) => {
+        const row = { ...(tasks.get(id) || {}), ...patch, task_id: id };
+        tasks.set(id, row);
+        return row;
+      },
+      codeWorkbenchPolicyEvaluate: () => ({ ok: true }),
+      codeMcpRequestId: async (_user, id) => id === newTaskId ? newRequestId : oldRequestId,
+      codeMcpCall: async (_env, _user, _repo, id, _name, args, options) => {
+        const saved = tasks.get(id);
+        assert.equal(id, newTaskId, 'dispatch must bind to the new attempt task_id');
+        assert.equal(saved.attempt, 2);
+        assert.equal(saved.mcp_request.attempt, 2);
+        assert.equal(saved.mcp_request.request_id, newRequestId, 'request_id must be durable before dispatch');
+        assert.equal(options.requestId, newRequestId);
+        assert.equal(saved.mcp_request.target_inputs.task_id, newTaskId, 'the persisted Relay inputs must bind the new attempt task_id');
+        assert.equal(args.target_inputs.task_id, newTaskId, 'the actual Relay dispatch must carry the new attempt task_id');
+        assert.equal(args.target_inputs.request_id, newRequestId);
+        assert.notEqual(options.requestId, oldRequestId);
+        dispatches.push({ task_id: id, request_id: options.requestId });
+        return { ok: true, status: 200, request_id: options.requestId,
+          text: JSON.stringify({ status: 'completed', conclusion: 'success', commit_sha: sha }) };
+      }
+    }
+  );
+  const entry = loadIsolatedFunction(
+    'async function codeChatEntry(',
+    '\n// 前端带 stream:true',
+    'codeChatEntry',
+    {
+      codeTaskId: validTaskId,
+      codeNewTaskId: () => newTaskId,
+      codeRepoReadableList: async () => ({ ok: true, repos: [repo] }),
+      codeShortcutKind: () => 'edit',
+      CODE_EDIT_RE: /^edit\s+([^\s]+)/,
+      CODE_TRIGGER_RE: /^edit\s+/,
+      codeProjectRegistry: () => [{ names: ['app'], repo }],
+      codeTaskLoad: async (_env, _user, _repo, id) => tasks.get(id) || null,
+      codeProject: async (_env, user, proj, _req, _history, _ui, id, parentId, attempt, onTaskAttempt) => {
+        tasks.set(id, { task_id: id, owner_user: user, repo: proj.repo, status: 'running', attempt, parent_task_id: parentId });
+        if (typeof onTaskAttempt === 'function') {
+          attemptEvent = { task_id: id, parent_task_id: parentId, attempt };
+          await onTaskAttempt(attemptEvent);
+        }
+        const branchResult = await createTempBranch({ KV: {} }, proj.repo, 'app', 'main', {
+          user, taskId: id,
+          manifest: { version: 1, objective: 'retry dispatch', base_ref: 'main', allowed_paths: ['worker.js'], expected_outputs: ['dispatch'], exit_checks: ['success'] },
+          checkpointFiles: { 'worker.js': { base_blob_sha: null } }
+        });
+        return { ...branchResult, task_id: id, reply: 'dispatch completed' };
+      }
+    }
+  );
+  const result = await entry({ KV: {} }, 'user', 'edit app retry the failed task', [], {
+    forced: true, task_id: oldTaskId, project: 'app',
+    onTaskAttempt: async event => { attemptEvent = event; }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.task_id, newTaskId);
+  assert.equal(result.task_attempt, 2);
+  assert.deepEqual(attemptEvent, { task_id: newTaskId, parent_task_id: oldTaskId, attempt: 2 });
+  assert.deepEqual(dispatches, [{ task_id: newTaskId, request_id: newRequestId }]);
+});

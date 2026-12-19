@@ -694,49 +694,90 @@ async function codeCreateTempBranch(env, repo, project, base = "main", options =
             message: "Workbench: create " + branch
           }
         };
+    const priorRequestStatus = String(priorRequest && priorRequest.status || "").toLowerCase();
+    if (priorRequest && ["queued", "running", "pending", "in_progress"].includes(priorRequestStatus)) {
+      return { ok: false, pending: true, status: 202, request_id: priorRequest.request_id, branch,
+        base: safeBase, sha, msg: "当前 attempt 已有 Relay 派发在途；不重复发送同一 request_id。" };
+    }
+    if (priorRequest && ["failed", "failure"].includes(priorRequestStatus)) {
+      return { ok: false, status: 409, error_code: "terminal_task_requires_new_attempt", msg: "终态失败任务必须先分配新的 task_id/attempt，拒绝复用旧 MCP request_id。" };
+    }
     const requestId = priorRequest && priorRequest.request_id || await codeMcpRequestId(principal, taskId, "dispatch_workflow", dispatchArgs);
+    const attemptNumber = Math.min(100000, Math.max(1, Math.floor(Number(saved.attempt) || 1)));
+    const attemptDispatchArgs = { ...dispatchArgs, target_inputs: { ...dispatchArgs.target_inputs, task_id: taskId, request_id: requestId } };
+    const attemptRecord = await codeTaskRecord(env, principal, scopeRepo, taskId, {
+      status: "running", stage, attempt: attemptNumber,
+      mcp_request: { request_id: requestId, attempt: attemptNumber, task_id: taskId, repo: scopeRepo,
+        tool: "dispatch_workflow", target_workflow: attemptDispatchArgs.target_workflow,
+        target_ref: attemptDispatchArgs.target_ref, target_inputs: attemptDispatchArgs.target_inputs, status: "queued" },
+      event: { type: "mcp_request_attempt_started", request_id: requestId, attempt: attemptNumber }
+    }).catch(() => null);
+    if (!attemptRecord || !attemptRecord.mcp_request || attemptRecord.mcp_request.request_id !== requestId ||
+        Number(attemptRecord.mcp_request.attempt) !== attemptNumber || Number(attemptRecord.attempt) !== attemptNumber ||
+        String(attemptRecord.mcp_request.target_inputs && attemptRecord.mcp_request.target_inputs.task_id || "") !== taskId ||
+        String(attemptRecord.mcp_request.target_inputs && attemptRecord.mcp_request.target_inputs.request_id || "") !== requestId) {
+      return { ok: false, status: 503, request_id: requestId, error_code: "mcp_attempt_persist_failed",
+        msg: "新 MCP attempt/request_id 未能作为同一任务记录原子持久化；拒绝派发。" };
+    }
     const mcpContractContext = { toolsValidated: false };
-    let last = null;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const dispatched = await codeMcpCall(env, principal, scopeRepo, taskId, "dispatch_workflow", dispatchArgs, {
-        internalWorkbench: true, requestId, reconcile: attempt > 0, access: options.access || null,
-        expectedBaseSha: sha, contractContext: mcpContractContext
-      });
-      if (!dispatched.ok) {
-        await codeTaskRecord(env, principal, scopeRepo, taskId, {
-          status: "failure", stage: "branch_creation_failed",
-          mcp_request: { request_id: requestId, task_id: taskId, repo: scopeRepo, tool: "dispatch_workflow", target_workflow: "workbench-github-write.yml", target_ref: "main", target_inputs: dispatchArgs.target_inputs, status: "failed", error: String(dispatched.msg || "Relay dispatch failed").slice(0, 240) },
-          event: { type: "branch_creation_failed", request_id: requestId }
-        }).catch(() => null);
-        return { ok: false, status: dispatched.status || 502, request_id: requestId, msg: "受控 Relay 创建临时分支失败：" + (dispatched.msg || "MCP 调度失败") };
-      }
-      const firstLine = String(dispatched.text || "{}").split("\n")[0].trim();
-      try { last = JSON.parse(firstLine || "{}"); } catch { last = null; }
-      const resultSha = String(last && last.commit_sha || "");
-      if (last && last.status === "completed" && last.conclusion === "success" && resultSha === sha) {
-        await codeTaskRecord(env, principal, scopeRepo, taskId, {
-          status: "running", stage: "branch_created", mcp_request: null,
-          event: { type: "branch_created", request_id: requestId, branch, base_ref: safeBase, base_sha: sha }
-        }).catch(() => null);
-        return { ok: true, branch, base: safeBase, sha, request_id: requestId };
-      }
-      if (last && last.status === "completed" && last.conclusion && last.conclusion !== "success") {
-        await codeTaskRecord(env, principal, scopeRepo, taskId, {
-          status: "failure", stage: "branch_creation_failed",
-          event: { type: "branch_creation_failed", request_id: requestId, conclusion: last.conclusion }
-        }).catch(() => null);
-        return { ok: false, status: 502, request_id: requestId, msg: "受控 Relay 创建分支目标 Job 失败：" + last.conclusion };
-      }
-      if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 900));
+    const dispatched = await codeMcpCall(env, principal, scopeRepo, taskId, "dispatch_workflow", attemptDispatchArgs, {
+      internalWorkbench: true, requestId, access: options.access || null,
+      expectedBaseSha: sha, contractContext: mcpContractContext
+    });
+    if (!dispatched.ok) {
+      await codeTaskRecord(env, principal, scopeRepo, taskId, {
+        status: "failure", stage: "branch_creation_failed",
+        mcp_request: { request_id: requestId, attempt: attemptNumber, task_id: taskId, repo: scopeRepo,
+          tool: "dispatch_workflow", target_workflow: "workbench-github-write.yml", target_ref: "main",
+          target_inputs: attemptDispatchArgs.target_inputs, status: "failed",
+          error: String(dispatched.msg || "Relay dispatch failed").slice(0, 240) },
+        event: { type: "branch_creation_failed", request_id: requestId, attempt: attemptNumber }
+      }).catch(() => null);
+      return { ok: false, status: dispatched.status || 502, request_id: requestId,
+        msg: "受控 Relay 创建临时分支失败：" + (dispatched.msg || "MCP 调度失败") };
+    }
+    const firstLine = String(dispatched.text || "{}").split("\n")[0].trim();
+    let relayResult = null;
+    try { relayResult = JSON.parse(firstLine || "{}"); } catch { relayResult = null; }
+    const resultSha = String(relayResult && relayResult.commit_sha || "");
+    if (relayResult && relayResult.status === "completed" && relayResult.conclusion === "success" && resultSha === sha) {
+      await codeTaskRecord(env, principal, scopeRepo, taskId, {
+        status: "running", stage: "branch_created", mcp_request: null,
+        event: { type: "branch_created", request_id: requestId, attempt: attemptNumber, branch, base_ref: safeBase, base_sha: sha }
+      }).catch(() => null);
+      return { ok: true, branch, base: safeBase, sha, request_id: requestId };
+    }
+    if (relayResult && relayResult.status === "completed" && relayResult.conclusion && relayResult.conclusion !== "success") {
+      await codeTaskRecord(env, principal, scopeRepo, taskId, {
+        status: "failure", stage: "branch_creation_failed",
+        mcp_request: { request_id: requestId, attempt: attemptNumber, task_id: taskId, repo: scopeRepo,
+          tool: "dispatch_workflow", target_workflow: "workbench-github-write.yml", target_ref: "main",
+          target_inputs: attemptDispatchArgs.target_inputs, status: "failed", error: String(relayResult.conclusion).slice(0, 240) },
+        event: { type: "branch_creation_failed", request_id: requestId, attempt: attemptNumber, conclusion: relayResult.conclusion }
+      }).catch(() => null);
+      return { ok: false, status: 502, request_id: requestId, msg: "受控 Relay 创建分支目标 Job 失败：" + relayResult.conclusion };
+    }
+    if (relayResult && ["queued", "running", "in_progress"].includes(String(relayResult.status || "").toLowerCase())) {
+      await codeTaskRecord(env, principal, scopeRepo, taskId, {
+        status: "running", stage: "branch_creation_pending",
+        mcp_request: { request_id: requestId, attempt: attemptNumber, task_id: taskId, repo: scopeRepo,
+          tool: "dispatch_workflow", target_workflow: "workbench-github-write.yml", target_ref: "main",
+          target_inputs: attemptDispatchArgs.target_inputs, status: "running" },
+        event: { type: "branch_creation_pending", request_id: requestId, attempt: attemptNumber, branch,
+          relay_run_id: relayResult.run_id || "", target_run_id: relayResult.target_run_id || "" }
+      }).catch(() => null);
+      return { ok: false, pending: true, status: 202, request_id: requestId, branch, base: safeBase, sha,
+        msg: "Relay 已接受本次 attempt；目标 Job 尚未完成。保留任务关联，不重复派发。" };
     }
     await codeTaskRecord(env, principal, scopeRepo, taskId, {
-      status: "running", stage, mcp_request: {
-        request_id: requestId, task_id: taskId, repo: scopeRepo, tool: "dispatch_workflow",
-        target_workflow: "workbench-github-write.yml", target_ref: "main", target_inputs: dispatchArgs.target_inputs, status: "running"
-      },
-      event: { type: "branch_creation_pending", request_id: requestId, branch, relay_run_id: last && last.run_id || "", target_run_id: last && last.target_run_id || "" }
+      status: "failure", stage: "branch_creation_failed",
+      mcp_request: { request_id: requestId, attempt: attemptNumber, task_id: taskId, repo: scopeRepo,
+        tool: "dispatch_workflow", target_workflow: "workbench-github-write.yml", target_ref: "main",
+        target_inputs: attemptDispatchArgs.target_inputs, status: "failed", error: "unrecognized_relay_dispatch_state" },
+      event: { type: "branch_creation_failed", request_id: requestId, attempt: attemptNumber, reason: "unrecognized_relay_dispatch_state" }
     }).catch(() => null);
-    return { ok: false, pending: true, status: 202, request_id: requestId, branch, base: safeBase, sha, msg: "Relay 已接受临时分支创建；目标 Job 尚未完成，任务检查点已保留，禁止重复创建。" };
+    return { ok: false, status: 502, request_id: requestId, error_code: "mcp_dispatch_unconfirmed",
+      msg: "Relay 返回了无法识别的派发状态；已停止，不会自动重复派发。" };
   }
   const made = await codeGhApi(env, "https://api.github.com/repos/" + scopeRepo + "/git/refs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ref: "refs/heads/" + branch, sha }) });
   if (!made.ok) return { ok: false, msg: "创建临时分支失败：" + made.msg };
@@ -4976,7 +5017,7 @@ async function codeSearchRecordUsage(env, user, repo, taskId, entries, answer) {
   return { ok: true, citations: used.map(item => "- [" + item.title + "](" + item.url + ")（" + item.time + "）").join("\n") };
 }
 
-async function codeProject(env, user, proj, req, history, ui, taskIdValue, parentTaskIdValue) {
+async function codeProject(env, user, proj, req, history, ui, taskIdValue, parentTaskIdValue, attemptValue, onTaskAttempt) {
   const branch = String(env.CODE_BASE_BRANCH || "main"), deadline = Date.now() + 170000, tag = proj.names[0], scopeRepo = codePendingRepo(env, proj.repo);
   if (!scopeRepo) return { ok: false, reply: "当前项目不在 CODE_REPOS 授权名单内，拒绝读取或写入待处理修改。" };
   const readAccess = await codeRepoReadAccess(env, user, scopeRepo);
@@ -4985,13 +5026,16 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   if (ownerGuard) return { ok: false, status: 403, reply: ownerGuard };
   if (!req) return { ok: false, reply: "想改什么？请说明功能，或给出文件名 / 路径（例如 studio.js、tests/example.test.js）。（你现在在代码模式里，直接说就行。）" };
   if (!env.KV || !env.CODE_CLAIMS) return { ok: false, reply: "❌ 代码推送需要 CODE_CLAIMS Durable Object 绑定，未启用 KV 模拟锁" };
-  const taskId = codeTaskId(taskIdValue) || codeNewTaskId(), parentTaskId = codeTaskId(parentTaskIdValue);
+  const taskId = codeTaskId(taskIdValue) || codeNewTaskId(), parentTaskId = codeTaskId(parentTaskIdValue), attempt = Math.min(100000, Math.max(1, Math.floor(Number(attemptValue) || 1)));
   const createRecordDiagnostic = {};
-  const createdTaskRecord = await codeTaskRecord(env, user, scopeRepo, taskId, { parent_task_id: parentTaskId || "", project: tag, status: "running", stage: "ai_generating", event: { type: "created", project: tag, parent_task_id: parentTaskId || "" } }, createRecordDiagnostic).catch(() => null);
+  const createdTaskRecord = await codeTaskRecord(env, user, scopeRepo, taskId, { parent_task_id: parentTaskId || "", attempt, project: tag, status: "running", stage: "ai_generating", event: { type: "created", project: tag, parent_task_id: parentTaskId || "", attempt } }, createRecordDiagnostic).catch(() => null);
   if (!createdTaskRecord) {
     const reason = createRecordDiagnostic.reason || "task_record_write_failed";
     console.error("[code_task_manifest]", JSON.stringify({ task_id: taskId, repo: scopeRepo, reason, stage: "task_record_create" }));
     return { ok: false, status: 503, task_id: taskId, error_code: reason, reply: "❌ 任务记录未能持久化，已停止模型调用（" + reason + "）。" };
+  }
+  if (parentTaskId && attempt > 1 && typeof onTaskAttempt === "function") {
+    try { await onTaskAttempt({ task_id: taskId, parent_task_id: parentTaskId, attempt }); } catch {}
   }
   const previous = await codePendingLoad(env, user, scopeRepo);
   if (codePendingActive(previous)) {
@@ -5494,6 +5538,7 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
   if (o.task_id && !codeTaskId(o.task_id)) return { ok: false, reply: "任务 ID 不合法，已停止代码任务。" };
   let taskId = codeTaskId(o.task_id) || codeNewTaskId();
   let parentTaskId = codeTaskId(o.parent_task_id);
+  let attempt = 1;
   const kind = codeShortcutKind(text), inCode = !!(o.inCode || o.forced);
   if (kind === "confirm") {
     // Do not let a read-only user trigger fallback expiry cleanup while resolving a chat confirmation.
@@ -5519,7 +5564,8 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
       if (priorTask) {
         const priorStatus = String(priorTask.status || "").toLowerCase();
         if (["failed", "failure", "completed", "discarded", "cancelled"].includes(priorStatus)) {
-          parentTaskId = parentTaskId || taskId;
+          parentTaskId = taskId;
+          attempt = Math.min(100000, Math.max(1, Math.floor(Number(priorTask.attempt) || 1) + 1));
           taskId = codeNewTaskId();
         } else {
           return { ok: false, status: 409, task_id: taskId, error_code: "task_id_active_conflict",
@@ -5527,7 +5573,7 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
         }
       }
     }
-    const result = await codeProject(env, user, proj, req, history, !!o.ui, taskId, parentTaskId);
+    const result = await codeProject(env, user, proj, req, history, !!o.ui, taskId, parentTaskId, attempt, o.onTaskAttempt);
     if (!result || result.ok !== true) {
       const prior = await codeTaskLoad(env, user, proj.repo, taskId, { strictRead: true }).catch(() => null);
       const priorStatus = String(prior && prior.status || "").toLowerCase();
@@ -5540,7 +5586,7 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
         if (!saved) console.error("[code_task_terminal]", JSON.stringify({ task_id: taskId, repo: proj.repo, reason: "task_failure_persist_failed" }));
       }
     }
-    return result && typeof result === "object" ? { ...result, task_id: codeTaskId(result.task_id) || taskId } : result;
+    return result && typeof result === "object" ? { ...result, task_id: codeTaskId(result.task_id) || taskId, task_attempt: attempt } : result;
   }
   return inCode ? await codeAssist(env, user, text, history, o.budgetMs) : null;
 }
@@ -13952,7 +13998,27 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
      (name === "dispatch_workflow" && savedMcpRequest.tool === "dispatch_workflow" &&
       savedMcpRequest.target_workflow === args.target_workflow && savedMcpRequest.target_ref === args.target_ref &&
       JSON.stringify(withoutCallerRequestId(savedMcpRequest.target_inputs)) === JSON.stringify(withoutCallerRequestId(args.target_inputs))));
-  if (options.reconcile === true && !reconcileSaved && !reusedRunnerDispatch) return { ok: false, status: 403, msg: "MCP 回查 request_id 与任务中持久化的原始请求不匹配；拒绝重新派发。" };
+  if (options.reconcile === true && !reconcileSaved && !reusedRunnerDispatch) {
+    console.warn("mcp_request_reconcile_mismatch", {
+      task_id: taskId, repo: scope,
+      persisted_request_id: String(savedMcpRequest && savedMcpRequest.request_id || ""),
+      dispatch_request_id: requestId,
+      persisted_task_id: String(savedMcpRequest && savedMcpRequest.task_id || ""),
+      persisted_attempt: Number(savedMcpRequest && savedMcpRequest.attempt) || 0,
+      persisted_target_input_keys: Object.keys(savedMcpRequest && savedMcpRequest.target_inputs || {}).sort(),
+      dispatch_target_input_keys: Object.keys(args && args.target_inputs || {}).sort()
+    });
+    return { ok: false, status: 403, error_code: "mcp_request_reconcile_mismatch", msg: "本地持久化的 MCP 请求与当前派发参数不匹配；尚未发起 MCP 回查或重新派发。" };
+  }
+  if (options.reconcile === true && reconcileSaved) {
+    console.info("mcp_request_reconcile_verified", {
+      task_id: taskId, repo: scope,
+      persisted_request_id: String(savedMcpRequest.request_id),
+      dispatch_request_id: requestId,
+      persisted_task_id: String(savedMcpRequest.task_id || ""),
+      persisted_attempt: Number(savedMcpRequest.attempt) || 0
+    });
+  }
   if (workbenchInputs && env.KV && typeof env.KV.get === "function" && typeof env.KV.put === "function") {
     const operationKey = "code:mcp-operation:" + requestId;
     const operationRecord = {
@@ -14416,7 +14482,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       await codeTaskRecord(env, principal, scope, taskId, {
         ...taskStatusPatch,
         mcp_request: {
-          ...prior, request_id: requestId, task_id: taskId, repo: scope, tool: "dispatch_workflow",
+          ...prior, request_id: requestId, attempt: Number(savedMcpRequest && savedMcpRequest.attempt) || Number(task && task.attempt) || 1, task_id: taskId, repo: scope, tool: "dispatch_workflow",
           target_workflow: runnerWorkflow, target_ref: String(args.target_ref || ""),
           target_inputs: args.target_inputs && typeof args.target_inputs === "object" ? args.target_inputs : {},
           target_request_id: targetRequestId || prior.target_request_id || "",
@@ -16819,10 +16885,11 @@ async function handle(request, env, ctx) {
                 codeResult = await codeChatEntry(env, cu, (codeForced || codeKind) ? rawMsg : lastText, msgs, {
                   inCode: codeIn || codeForced, forced: codeForced, project: String(b.code_project || ""),
                   ui: codeForced, task_id: apiTaskId, parent_task_id: codeTaskId(b.parent_task_id) || "",
+                  onTaskAttempt: async attemptInfo => { const previousTaskId = apiTaskId; apiTaskId = String(attemptInfo && attemptInfo.task_id || apiTaskId); env = { ...env, __codeTaskId: apiTaskId }; await emitTaskEvent("task_attempt", { parent_task_id: String(attemptInfo && attemptInfo.parent_task_id || previousTaskId), attempt: Number(attemptInfo && attemptInfo.attempt) || 2, status: "running" }); },
                   budgetMs: Math.min(420000, Math.max(15000, Number(b.code_budget_ms) || 110000))
                 });
                 if (codeResult) {
-                  if (codeResult.task_id) { apiTaskId = codeResult.task_id; env = { ...env, __codeTaskId: apiTaskId }; }
+                  if (codeResult.task_id && String(codeResult.task_id) !== apiTaskId) { const previousTaskId = apiTaskId; apiTaskId = String(codeResult.task_id); env = { ...env, __codeTaskId: apiTaskId }; await emitTaskEvent("task_attempt", { parent_task_id: previousTaskId, attempt: Number(codeResult.task_attempt) || 2, status: "running" }); }
                   apiOutcome = codeResult.ok === true ? "completed" : "failed";
                   if (codeResult.ok === true && (codeResult.awaiting_approval === true || codeResult.status === "awaiting_approval" || codeResult.pending_id)) apiOutcome = "awaiting_approval";
                   else if (codeResult.ok === true && codeResult.pending === true) apiOutcome = "running";
