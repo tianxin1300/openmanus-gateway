@@ -137,15 +137,66 @@ test('my-github-mcp preserves original tool names and parameter schemas', async 
   const worker = await workerPromise;
   const response = await worker.fetch(rpc('tools/list', {}), { MCP_DISPATCH_TOKEN: secret }, {});
   const payload = await response.json();
-  assert.deepEqual(payload.result.tools.map(tool => tool.name), ['dispatch_workflow', 'get_file', 'update_file']);
-  const [dispatch, getFile, updateFile] = payload.result.tools;
+  assert.deepEqual(payload.result.tools.map(tool => tool.name), ['dispatch_workflow', 'get_task_status', 'get_file', 'update_file']);
+  const [dispatch, getTaskStatus, getFile, updateFile] = payload.result.tools;
   assert.deepEqual(dispatch.inputSchema.required, ['target_workflow', 'target_ref', 'target_inputs']);
   assert.deepEqual(Object.keys(dispatch.inputSchema.properties), ['target_workflow', 'target_ref', 'target_inputs']);
+  assert.deepEqual(getTaskStatus.inputSchema.required, ['task_id']);
+  assert.deepEqual(Object.keys(getTaskStatus.inputSchema.properties), ['task_id']);
+  assert.equal(getTaskStatus.inputSchema.additionalProperties, false);
   assert.deepEqual(getFile.inputSchema.required, ['repo', 'path']);
   assert.deepEqual(Object.keys(getFile.inputSchema.properties), ['repo', 'path', 'branch']);
   assert.deepEqual(updateFile.inputSchema.required, ['repo', 'path', 'content']);
   assert.deepEqual(Object.keys(updateFile.inputSchema.properties), ['repo', 'path', 'branch', 'content', 'message']);
 });
+test('my-github-mcp get_task_status uses signed service auth and returns task status without browser credentials', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const taskId = 'task-151144c0-785a-489f-afca-54aa1f156632';
+  const targetContext = { ...context, operation: 'get_task_status', task_id: 'task-mcp-tool-call-0001' };
+  const expected = {
+    ok: true, found: true, task_id: taskId, repo: 'tianxin1300/openmanus-gateway',
+    status: 'success', conclusion: 'success', target_status: 'completed',
+    log_sequence: 4, gateway_received_count: 4, uploader_confirmed_count: 3,
+    last_success_sequence: 3, stream_complete_received: true
+  };
+  let serviceRequestVerified = false;
+  globalThis.fetch = async (input, init = {}) => {
+    assert.equal(String(input), 'https://openmanus-gateway.tianxinyuan881.workers.dev/api/internal/mcp/task-status');
+    assert.equal(String(init.method || 'GET').toUpperCase(), 'POST');
+    const headers = new Headers(init.headers || {});
+    assert.equal(headers.get('Authorization'), 'Bearer ' + secret);
+    const payload = headers.get('X-Openmanus-Context');
+    const signature = headers.get('X-Openmanus-Signature');
+    assert.ok(payload && signature);
+    assert.equal(signature, createHmac('sha256', secret).update(payload).digest('base64url'));
+    const serviceContext = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    assert.equal(serviceContext.iss, 'my-github-mcp');
+    assert.equal(serviceContext.aud, 'openmanus-gateway-task-status');
+    assert.equal(serviceContext.scope, 'task.status.read');
+    assert.equal(serviceContext.user, context.user);
+    assert.equal(serviceContext.repo, 'tianxin1300/openmanus-gateway');
+    assert.equal(serviceContext.task_id, taskId);
+    assert.equal(serviceContext.method, 'POST');
+    assert.equal(serviceContext.path, '/api/internal/mcp/task-status');
+    assert.ok(serviceContext.exp > serviceContext.iat);
+    assert.equal(JSON.parse(String(init.body)).task_id, taskId);
+    serviceRequestVerified = true;
+    return new Response(JSON.stringify(expected), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'get_task_status', arguments: { task_id: taskId }
+    }, signedHeaders(targetContext)), { MCP_DISPATCH_TOKEN: secret }, {});
+    const payload = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(serviceRequestVerified, true);
+    assert.deepEqual(JSON.parse(payload.result.content[0].text), expected);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('my-github-mcp dispatch correlates the target workflow Run separately from the Relay Run', async () => {
   const worker = await workerPromise;
   const originalFetch = globalThis.fetch;
