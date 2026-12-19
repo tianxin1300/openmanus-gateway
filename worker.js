@@ -17471,7 +17471,8 @@ export class CodeRunnerDO {
       const lastReceivedRecord = await this.storage.get("last_received_record") || null;
       const uploaderConfirmedCount = Number(await this.storage.get("uploader_confirmed_count") || 0);
       const lastPushedSequence = Number(await this.storage.get("last_pushed_sequence") || 0);
-      return this.response({ ok: true, runner, logs, sequence, uploader_confirmed_count: uploaderConfirmedCount,
+      return this.response({ ok: true, runner, logs, sequence, oldest_sequence: oldestSequence,
+        uploader_confirmed_count: uploaderConfirmedCount,
         last_received_record: lastReceivedRecord, last_pushed_sequence: lastPushedSequence,
         log_delivery_complete: !!(runner && runner.log_delivery_complete),
         gap: oldestSequence > 0 && after < oldestSequence - 1 });
