@@ -264,7 +264,8 @@ test("Gateway Workbench branch creation persists Manifest/checkpoint before prot
   assert.match(body, /codeMcpCall\(env, principal, scopeRepo, taskId, "dispatch_workflow"/);
   assert.match(body, /requestId, reconcile: attempt > 0/);
   assert.match(body, /const attemptRecord = await codeTaskRecord[\s\S]*mcp_request: \{ request_id: requestId, attempt: attemptNumber[\s\S]*target_inputs: attemptDispatchArgs.target_inputs/);
-  assert.ok(body.indexOf("const attemptRecord = await codeTaskRecord") < body.indexOf("codeMcpCall(env, principal, scopeRepo, taskId, \\"dispatch_workflow\\", attemptDispatchArgs"), "attempt and request_id must be persisted together before MCP dispatch");
+  const dispatchCall = body.indexOf('codeMcpCall(env, principal, scopeRepo, taskId, "dispatch_workflow", attemptDispatchArgs');
+  assert.ok(body.indexOf("const attemptRecord = await codeTaskRecord") < dispatchCall, "attempt and request_id must be persisted together before MCP dispatch");
   assert.match(body, /priorRequest && priorInputs && priorInputs.operation === "create_branch"/);
 });
 
