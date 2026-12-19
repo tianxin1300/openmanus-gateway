@@ -1067,6 +1067,11 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
   const base = codeVerifyRef(body.base || "main");
   if (!env.KV || !codeRepoOk(env, repo) || !base) return { ok: false, msg: "项目仓库、KV 或基线分支不合法" };
   const objective = String(body.task_objective || "").trim();
+  const key = codeWorkbenchBranchKey(user, repo);
+  let old;
+  try { old = await env.KV.get(key, "json"); }
+  catch { return { ok: false, status: 503, checkpoint_failed: true, msg: "读取当前任务分支授权记录失败，拒绝创建或覆盖分支。" }; }
+  if (old != null && (typeof old !== "object" || Array.isArray(old) || !String(old.branch || "").trim() || !codeVerifyRef(String(old.branch || "").trim()) || !/^code\/[A-Za-z0-9._\/-]+$/.test(String(old.branch || "").trim()) || (old.task_id !== undefined && old.task_id !== null && old.task_id !== "" && (typeof old.task_id !== "string" || !codeTaskId(old.task_id))))) return { ok: false, status: 503, checkpoint_failed: true, msg: "当前任务分支授权记录格式或绑定无效，拒绝创建或覆盖分支。" };
   const tree = await codeFileTree(env, repo, base, user);
   if (!tree.ok) return { ok: false, status: tree.status || 503, msg: "解析任务范围时读取仓库文件树失败：" + (tree.msg || "unknown") };
   const resolvedScope = codeTaskManifestResolvePaths(objective, tree.files, []);
@@ -1077,11 +1082,6 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
   const policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.create", user, repo, ref: base, taskId, manifest: taskManifest, paths: allowedPaths, allowUnpersistedTask: true });
   if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝创建任务：" + policy.reason };
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
-  const key = codeWorkbenchBranchKey(user, repo);
-  let old;
-  try { old = await env.KV.get(key, "json"); }
-  catch { return { ok: false, status: 503, checkpoint_failed: true, msg: "读取当前任务分支授权记录失败，拒绝创建或覆盖分支。" }; }
-  if (old != null && (typeof old !== "object" || Array.isArray(old) || !String(old.branch || "").trim() || !codeVerifyRef(String(old.branch || "").trim()) || !/^code\/[A-Za-z0-9._\/-]+$/.test(String(old.branch || "").trim()) || (old.task_id !== undefined && old.task_id !== null && old.task_id !== "" && (typeof old.task_id !== "string" || !codeTaskId(old.task_id))))) return { ok: false, status: 503, checkpoint_failed: true, msg: "当前任务分支授权记录格式或绑定无效，拒绝创建或覆盖分支。" };
   if (old && old.branch) {
     const ref = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + old.branch));
     if (ref.ok) {
