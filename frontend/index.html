@@ -892,6 +892,14 @@ body.runner-terminal-open{overflow:hidden!important}
     <div id="comp-pill" role="button" tabindex="0" aria-label="展开输入框"><span id="pill-text">写回复…</span><span class="pill-up" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></span></div>
     <div id="composer-inner">
     <div id="att"></div>
+    <div id="composer-connection-row" class="composer-connection-row">
+      <div id="composer-github-status" class="composer-github-status" data-state="loading" role="status" aria-live="polite">
+        <span class="composer-github-dot" aria-hidden="true"></span>
+        <span id="composer-github-label">GitHub 状态读取中…</span>
+      </div>
+      <button id="composer-tools-toggle" class="composer-tools-toggle" type="button" aria-expanded="false" aria-controls="composer-tools-menu" aria-label="打开工具菜单" title="工具与设置">＋</button>
+    </div>
+    <div id="composer-tools-menu" class="composer-tools-menu" hidden>
     <div id="toolhub-popover" class="toolhub-popover" role="dialog" aria-label="Tool Hub 授权工具集" hidden>
       <div class="toolhub-pop-head">
         <strong id="toolhub-pop-title">Tool Hub · 授权工具与技能</strong>
@@ -919,6 +927,7 @@ body.runner-terminal-open{overflow:hidden!important}
           <button type="button" class="sec" id="agent-mode-toggle" aria-pressed="false" title="Agent：此对话持续走工具执行；再次点击退出">Agent</button>
         </div>
       </div>
+    </div>
     </div>
     <div id="box" class="composer-box" role="group" aria-label="消息输入区">
       <button id="clip" class="sec composer-attach" type="button" title="添加到对话" aria-label="添加到对话"><span aria-hidden="true">＋</span></button>
