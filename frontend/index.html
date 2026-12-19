@@ -788,6 +788,69 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 #runner-terminal-approval #om-code-panel{display:block!important}
 #runner-terminal-approval #om-code-panel[hidden]{display:none!important}
 @media(max-width:600px){.assistant .bub .dispatch-receipt{gap:4px 8px}.assistant .bub .dispatch-receipt-open{min-height:0;width:auto}}
+
+/* Flat conversation: no message bubbles, panels, or task-detail boxes. */
+#msgs .row .bub,
+#msgs .row.user .bub,
+#msgs .row.assistant .bub,
+#msgs .user .bub,
+#msgs .assistant .bub {
+  box-sizing:border-box!important;
+  width:100%!important;
+  max-width:100%!important;
+  margin:0!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+#msgs .row.user .bub { color:var(--om-ink,#f4f4f5)!important; }
+#msgs .row.assistant .bub { color:var(--om-ink,#f4f4f5)!important; }
+#msgs .row .bub blockquote,
+#msgs .row .bub code:not(pre code) {
+  border:0!important;
+  border-radius:0!important;
+  box-shadow:none!important;
+}
+#msgs .assistant .bub .task-live {
+  margin:8px 0 2px!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+#msgs .assistant .bub .task-live-trigger {
+  min-height:0!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+}
+#msgs .assistant .bub .task-live-panel {
+  max-height:38vh!important;
+  padding:4px 0!important;
+  border:0!important;
+  background:transparent!important;
+}
+#msgs .assistant .bub .task-live-event { border:0!important; padding:4px 0!important; }
+#runner-terminal-inspector {
+  max-height:34vh!important;
+  border:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+#runner-terminal-inspector>summary { min-height:24px!important; padding:3px 0!important; background:transparent!important; }
+#runner-terminal-inspector-body { padding:4px 0!important; background:transparent!important; }
+#runner-terminal-inspector-body .runner-terminal-diff {
+  border:0!important;
+  border-radius:0!important;
+  padding:8px 0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+
 </style>
 
 <style id="aggregator-dark-minimal-theme">
