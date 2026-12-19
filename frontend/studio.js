@@ -970,6 +970,11 @@
     item("提交 SHA", task.commit_sha);
     item("Diff HEAD SHA", task.diff_head_sha);
     item("执行 SHA", task.execution_sha);
+    item("Runner Run ID", task.execution_run_id);
+    item("测试结论", task.test_conclusion);
+    item("日志投递结论", task.delivery_conclusion);
+    item("日志完成", task.log_delivery_complete === true ? "true" : task.log_delivery_complete === false ? "false" : "—");
+    item("日志 sequence", task.log_sequence);
     item("PR HEAD SHA", task.pr_head_sha);
     item("审批状态", task.approval_status);
     item("PR 编号", task.pr_number);
