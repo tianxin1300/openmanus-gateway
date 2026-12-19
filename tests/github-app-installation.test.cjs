@@ -24,7 +24,7 @@ const repoRows = [
   { id: 101, full_name: 'alice/alpha', name: 'alpha', owner: { login: 'alice' }, private: true, default_branch: 'main' },
   { id: 202, full_name: 'alice/beta', name: 'beta', owner: { login: 'alice' }, private: false, default_branch: 'trunk' }
 ];
-function githubMock({ repositories = repoRows, failInstall = false, oauthError = null, installationToken = 'installation-token-test', appIdentity = { id: 12345, client_id: 'Iv1.test-client-id', slug: 'openmanus-gateway-app' }, authorizedInstallations = [{ id: 9001, app_id: 12345, account: { id: 77, login: 'alice' } }] } = {}) {
+function githubMock({ repositories = repoRows, failInstall = false, oauthError = null, installationToken = 'installation-token-test', installationPermissions = { contents: 'read', actions: 'write', metadata: 'read' }, appIdentity = { id: 12345, client_id: 'Iv1.test-client-id', slug: 'openmanus-gateway-app' }, authorizedInstallations = [{ id: 9001, app_id: 12345, account: { id: 77, login: 'alice' } }] } = {}) {
   const calls = [];
   const fetchMock = async (input, init = {}) => {
     const url = new URL(String(input));
@@ -48,7 +48,7 @@ function githubMock({ repositories = repoRows, failInstall = false, oauthError =
       if (failInstall) return new Response(JSON.stringify({ message: 'installation revoked' }), { status: 404 });
       return ok({ id: 9001, account: { id: 77, login: 'alice' }, permissions: { contents: 'read', actions: 'write', metadata: 'read' } });
     }
-    if (/^\/app\/installations\/\d+\/access_tokens$/.test(url.pathname) && method === 'POST') return ok({ token: installationToken, expires_at: '2099-01-01T00:00:00Z' });
+    if (/^\/app\/installations\/\d+\/access_tokens$/.test(url.pathname) && method === 'POST') return ok({ token: installationToken, expires_at: '2099-01-01T00:00:00Z', permissions: installationPermissions });
     if (url.pathname === '/repos/alice/alpha' && method === 'GET') return ok({ ...repoRows[0], owner: { id: 77, login: 'alice' } });
     if (url.pathname === '/installation/repositories') return ok({ total_count: repositories.length, repositories });
     if (url.pathname.endsWith('/contents/.github/workflows/controlled-workflow-dispatch-relay.yml')) return ok({
