@@ -10,7 +10,7 @@ const styles = fs.readFileSync(path.join(root, "frontend/studio-components.css")
 
 test("GitHub repository state is fetched on every composer initialization, independent of callback query parameters", () => {
   assert.ok(studio.includes("function ghAppResumeAfterInstall()"));
-  assert.ok(studio.includes("return ghAppRefresh(false)"));
+  assert.ok(studio.includes("return ghAppRefresh(false, false)"));
   assert.ok(studio.includes('api("/api/github/app/status", { cache: "no-store", rawUnauthorized: true })'));
   assert.ok(studio.includes("toolbarBar.appendChild(ghAppPanel);\n    ghAppResumeAfterInstall();"));
   assert.ok(studio.includes("mountGitHubApp(bar)"));
@@ -22,15 +22,13 @@ test("GitHub connect control is a native button with an explicit button type and
   assert.match(studio, /ghAppConnectButton\.type\s*=\s*"button"/);
 });
 
-test("GitHub connect control handles touchend and click without double activation", () => {
-  assert.match(studio, /addEventListener\("click",\s*activateGitHubConnect\)/);
-  assert.match(studio, /addEventListener\("touchend",\s*activateGitHubConnect,\s*\{\s*passive:\s*false\s*\}\)/);
-  assert.match(studio, /event\.preventDefault\(\)/);
-  assert.match(studio, /ghAppLastTouchAt/);
-  assert.match(studio, /正在连接 GitHub/);
-  assert.match(studio, /aria-busy/);
+test("GitHub connect control uses one native click activation", () => {
+  assert.ok(studio.includes('addEventListener("click", activateGitHubConnect)'));
+  assert.ok(!studio.includes('addEventListener("touchend", activateGitHubConnect'));
+  assert.ok(!studio.includes("event.preventDefault()") && !studio.includes("ghAppLastTouchAt"));
+  assert.ok(studio.includes("正在连接 GitHub"));
+  assert.ok(studio.includes("aria-busy"));
 });
-
 test("GitHub connect touch target disables selection and uses manipulation touch action", () => {
   assert.match(styles, /#om-github-connect\.om-github-connect-button[\s\S]*?-webkit-user-select:\s*none/);
   assert.match(styles, /user-select:\s*none/);
@@ -71,7 +69,7 @@ test("composer toolbar is a swipeable single row and keeps each control at its f
   assert.ok(styles.includes("background: var(--om-surface-3) !important;"));
   assert.ok(styles.includes("border: 1px solid var(--om-border-strong) !important;"));
   assert.ok(styles.includes('button[aria-pressed="true"]'));
-  assert.ok(studio.includes('"GitHub 仓库 " + selectedCount'));
+  assert.ok(studio.includes('"管理 GitHub 仓库 · " + selectedCount'));
   assert.doesNotMatch(studio, /om-github-count-badge/);
 });
 
