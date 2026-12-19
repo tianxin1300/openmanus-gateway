@@ -18,7 +18,7 @@ function run(source, globals) { const box = { Date, Set, JSON, Object, Array, St
 test('TASK-MANIFEST-01: schema rejects empty, protected, duplicate and malformed scope', () => {
   const decl = worker.match(/^const codePathOk = .*;$/m)[0];
   const helpers = functionSource('codeTaskManifestNormalize', 'function codeTaskMatches(');
-  const box = run(decl + '\n' + helpers + '\nglobalThis.norm=codeTaskManifestNormalize; globalThis.resolve=codeTaskManifestResolvePaths; globalThis.build=codeTaskManifestBuild; globalThis.allow=codeTaskManifestAllowsPath;', {
+  const box = run(decl + '\n' + helpers + '\nglobalThis.norm=codeTaskManifestNormalize; globalThis.resolve=codeTaskManifestResolvePaths; globalThis.build=codeTaskManifestBuild; globalThis.resolve=codeTaskManifestResolvePaths; globalThis.build=codeTaskManifestBuild; globalThis.allow=codeTaskManifestAllowsPath;', {
     codeVerifyRef: v => v === 'main' ? 'main' : '', codePathProtected: p => p === '.env'
   });
   assert.equal(box.norm(manifest).allowed_paths.length, 2);
