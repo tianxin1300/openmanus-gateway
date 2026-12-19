@@ -199,6 +199,8 @@ test('TASK-LINEAGE-13: terminal retry persists a new attempt and dispatches with
         assert.equal(saved.mcp_request.attempt, 2);
         assert.equal(saved.mcp_request.request_id, newRequestId, 'request_id must be durable before dispatch');
         assert.equal(options.requestId, newRequestId);
+        assert.equal(saved.mcp_request.target_inputs.task_id, newTaskId, 'the persisted Relay inputs must bind the new attempt task_id');
+        assert.equal(args.target_inputs.task_id, newTaskId, 'the actual Relay dispatch must carry the new attempt task_id');
         assert.equal(args.target_inputs.request_id, newRequestId);
         assert.notEqual(options.requestId, oldRequestId);
         dispatches.push({ task_id: id, request_id: options.requestId });
