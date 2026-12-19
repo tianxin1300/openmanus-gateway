@@ -60,9 +60,16 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
         continue;
       }
 
+      if (file === "github-app.js") {
+        add(l1, ["github-app-installation", "github-app-touch-target", "my-github-mcp-contract"]);
+        add(l2, ["workbench-repo-acl", "workbench-worker-runtime-acl"]);
+        l3 = true;
+        continue;
+      }
+
       if (file === "worker.js") {
-        add(l1, ["structured-output-contracts", "agent-conversation-capability", "workflow-trigger-contract"]);
-        tests.forEach((name) => { if (!l1.has(name)) l2.add(name); });
+        add(l1, ["github-app-installation", "code-permission-guard"]);
+        add(l2, ["workbench-repo-acl", "workbench-worker-runtime-acl", "workbench-github-write-runtime-guard", "my-github-mcp-contract"]);
         l3 = true;
         continue;
       }

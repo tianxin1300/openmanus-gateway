@@ -4,6 +4,13 @@ const buildTestPlan = async input => (await import("../scripts/ci-test-plan.mjs"
 
 const allTests = [
   "tests/agent-context-unification.test.cjs",
+  "tests/github-app-installation.test.cjs",
+  "tests/github-app-touch-target.test.cjs",
+  "tests/my-github-mcp-contract.test.cjs",
+  "tests/workbench-repo-acl.test.cjs",
+  "tests/workbench-worker-runtime-acl.test.cjs",
+  "tests/workbench-github-write-runtime-guard.test.cjs",
+  "tests/code-permission-guard.test.cjs",
   "tests/agent-conversation-capability.test.cjs",
   "tests/agent-tool-policy.test.cjs",
   "tests/code-auto-debug.test.cjs",
@@ -65,11 +72,34 @@ test("Runner uploader changes always include the streaming and delivery regressi
   ]) assert.ok(plan.l1Files.includes(file), file + " must be a required PR CI test");
 });
  
-test("worker entry changes run all remaining Node tests as L2", async () => {
+test("worker entry ACL changes select only the permission and Workbench ACL regression suites", async () => {
   const plan = await buildTestPlan({ changed: ["worker.js"], allTests });
-  assert.ok(plan.l1Files.length > 0);
-  assert.ok(plan.l2Files.length > 0);
-  assert.equal(plan.l1Files.length + plan.l2Files.length, allTests.length);
+  assert.deepEqual(plan.l1Files, [
+    "tests/code-permission-guard.test.cjs",
+    "tests/github-app-installation.test.cjs"
+  ]);
+  assert.deepEqual(plan.l2Files, [
+    "tests/my-github-mcp-contract.test.cjs",
+    "tests/workbench-github-write-runtime-guard.test.cjs",
+    "tests/workbench-repo-acl.test.cjs",
+    "tests/workbench-worker-runtime-acl.test.cjs"
+  ]);
+  assert.equal(plan.l3Required, true);
+  assert.equal(plan.l4Required, false);
+});
+
+test("GitHub App module changes do not fall back to the full Node suite", async () => {
+  const plan = await buildTestPlan({ changed: ["github-app.js"], allTests });
+  assert.deepEqual(plan.l1Files, [
+    "tests/github-app-installation.test.cjs",
+    "tests/github-app-touch-target.test.cjs",
+    "tests/my-github-mcp-contract.test.cjs"
+  ]);
+  assert.deepEqual(plan.l2Files, [
+    "tests/workbench-repo-acl.test.cjs",
+    "tests/workbench-worker-runtime-acl.test.cjs"
+  ]);
+  assert.equal(plan.fallbackReason, "");
 });
 
 
