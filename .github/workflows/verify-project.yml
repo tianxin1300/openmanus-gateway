@@ -132,6 +132,12 @@ jobs:
           set -o pipefail
           npm test 2>&1 | tee /tmp/verify-test.log
 
+      - name: npm run build
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | tee /tmp/verify-build.log
+
       - name: Record dependency-free verification context
         run: echo 'No package installation is required; tests use Node built-ins.' > /tmp/verify-install.log
 
@@ -148,6 +154,7 @@ jobs:
               ['Prepared dependencies', '/tmp/verify-install.log'],
               ['Targeted test rerun', '/tmp/verify-targeted.log'],
               ['npm test', '/tmp/verify-test.log'],
+              ['npm run build', '/tmp/verify-build.log'],
             ];
             const redact = value => String(value || '')
               .replace(/Authorization\s*:\s*Bearer\s+[^\s"'\x60]+/gi, 'Authorization: Bearer [REDACTED]')
