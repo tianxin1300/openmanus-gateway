@@ -10,7 +10,7 @@ const chat = fs.readFileSync(path.join(root, "frontend/index.html"), "utf8");
 const studio = fs.readFileSync(path.join(root, "frontend/studio.js"), "utf8");
 const targetWorkflow = fs.readFileSync(path.join(root, ".github/workflows/test-project.yml"), "utf8");
 
-test("DISPATCH-CLOSURE-01: test-project dispatch is limited to authorized ci/fix-p0 refs and explicit L4=no", () => {
+test("DISPATCH-CLOSURE-01: test-project dispatch allows ci/fix-p0 and task-bound code refs with explicit L4=no", () => {
   const start = worker.indexOf('if (name === "dispatch_workflow" && args.target_workflow === "test-project.yml")');
   const end = worker.indexOf("\n  let expectedHeadSha", start);
   assert.ok(start >= 0 && end > start, "test-project dispatch policy guard exists");
@@ -18,6 +18,8 @@ test("DISPATCH-CLOSURE-01: test-project dispatch is limited to authorized ci/fix
   assert.match(guard, /targetRef/);
   assert.match(guard, /ci\\\//);
   assert.match(guard, /fix\\\/p0-/);
+  assert.match(guard, /taskBoundWorkbenchRef/);
+  assert.match(guard, /inputs\.task_id/);
   assert.match(guard, /inputs\.ref\s*\|\|?\s*""/);
   assert.match(guard, /inputs\.authorize_l4\s*\|\|?\s*""/);
   assert.match(guard, /!== "no"/);
@@ -211,5 +213,15 @@ test("DISPATCH-CLOSURE-10: service-authenticated task status is read-only and do
     'context.scope !== "task.status.read"', 'context.method !== "POST"', 'context.path !== "/api/internal/mcp/task-status"',
     "context.exp < now", "context.iat > now + 10", "context.repo !=="]) {
     assert.ok(auth.includes(token), "service auth must enforce " + token);
+  }
+});
+
+test("DISPATCH-CLOSURE-11: Workbench task detail is restored from the owner-scoped persisted task record", () => {
+  assert.match(worker, /path === "\/api\/code\/tasks" && request\.method === "GET"/);
+  assert.match(worker, /codeTaskLoad\(env, user, repo, taskId, \{ strictRead: true \}\)/);
+  assert.match(studio, /function refreshPersistedTaskDetail\(taskId, repo\)/);
+  assert.match(studio, /api\("\/api\/code\/tasks" \+ query/);
+  for (const field of ["diff_head_sha", "execution_sha", "pr_head_sha", "approval_status", "task.events"]) {
+    assert.ok(studio.includes(field), "task detail restores " + field);
   }
 });
