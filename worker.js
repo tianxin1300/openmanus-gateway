@@ -1155,6 +1155,11 @@ async function codeWorkbenchBranchDiff(env, user, repo) {
   const diff = await codeGhApi(env, url);
   if (!diff.ok) return { ok: false, msg: "读取分支改动失败：" + diff.msg };
   const files = Array.isArray(diff.data && diff.data.files) ? diff.data.files : [];
+  const diffBaseSha = String(diff.data && diff.data.base_commit && diff.data.base_commit.sha || "");
+  const diffHeadSha = String(diff.data && diff.data.head_commit && diff.data.head_commit.sha || "");
+  if (!/^[0-9a-f]{40}$/i.test(diffBaseSha) || !/^[0-9a-f]{40}$/i.test(diffHeadSha)) {
+    return { ok: false, status: 503, msg: "GitHub compare 未返回可验证的完整 base/head SHA，拒绝展示无绑定 diff。" };
+  }
   // Compare responses include patch contents. Apply the same sensitive-path
   // boundary to both sides of renames before returning any diff to the browser.
   const visibleFiles = files.filter((file) => {
@@ -1165,7 +1170,9 @@ async function codeWorkbenchBranchDiff(env, user, repo) {
   const diffPaths = visibleFiles.flatMap(file => [String(file.filename || ""), String(file.previous_filename || "")].filter(Boolean));
   const pathPolicy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.diff", user, repo, ref: current.branch, taskId, taskRecord, manifest, paths: diffPaths, access: "read" });
   if (!pathPolicy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝返回越权文件差异：" + pathPolicy.reason };
-  return { ok: true, task_id: codeTaskId(current.task_id) || "", branch: current.branch, baseBranch: current.baseBranch, files: visibleFiles.map((f) => ({ path: f.filename, previous_path: f.previous_filename || "", status: f.status, additions: f.additions, deletions: f.deletions, patch: f.patch || "" })) };
+  return { ok: true, task_id: taskId || "", branch: current.branch, baseBranch: current.baseBranch,
+    diff_base_sha: diffBaseSha, diff_head_sha: diffHeadSha,
+    files: visibleFiles.map((f) => ({ path: f.filename, previous_path: f.previous_filename || "", status: f.status, additions: f.additions, deletions: f.deletions, patch: f.patch || "" })) };
 }
 async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
   const repo = String(body.repo || ""), path = String(body.path || "");
@@ -2262,6 +2269,31 @@ async function codeRunnerCall(env, user, requestId, action, payload) {
   if (!ns || !id) return null;
   const r = await ns.get(id).fetch("https://runner/" + action, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload || {}) });
   return await r.json().catch(() => null);
+}
+
+async function codeWorkbenchExecutionEvidence(env, user, repo, taskIdValue, branchValue) {
+  const taskId = codeTaskId(taskIdValue), branch = String(branchValue || "");
+  if (!env || !env.KV || !taskId || !branch || !codeRepoOk(env, repo)) return { ok: false, status: 409, code: "workbench_execution_binding_missing" };
+  let index;
+  try { index = await env.KV.get("code:mcp-task:" + encodeURIComponent(String(user)) + ":" + taskId, "json"); }
+  catch { return { ok: false, status: 503, code: "workbench_execution_index_unavailable" }; }
+  if (!index || index.owner_user !== String(user) || String(index.repo || "").toLowerCase() !== String(repo).toLowerCase() ||
+      index.task_id !== taskId || index.target_workflow !== "test-project.yml" || index.target_ref !== branch ||
+      !/^mcp-[0-9a-f]{48}$/.test(String(index.request_id || ""))) return { ok: false, status: 409, code: "workbench_execution_binding_mismatch" };
+  let snapshot;
+  try { snapshot = await codeRunnerCall(env, user, index.request_id, "state", {}); } catch { snapshot = null; }
+  const runner = snapshot && snapshot.ok === true ? snapshot.runner : null;
+  const executionSha = String(runner && runner.head_sha || "");
+  if (!runner || runner.owner_user !== String(user) || String(runner.repo || "").toLowerCase() !== String(repo).toLowerCase() ||
+      runner.task_id !== taskId || runner.request_id !== index.request_id || runner.target_workflow !== "test-project.yml" ||
+      runner.target_ref !== branch || !/^[0-9a-f]{40}$/i.test(executionSha)) return { ok: false, status: 409, code: "workbench_execution_evidence_mismatch" };
+  if (String(runner.status || "").toLowerCase() !== "completed" || String(runner.conclusion || "").toLowerCase() !== "success") {
+    return { ok: false, status: 409, code: "workbench_execution_not_successful",
+      execution_status: String(runner.status || ""), execution_conclusion: String(runner.conclusion || "") };
+  }
+  return { ok: true, execution_sha: executionSha, request_id: index.request_id,
+    run_id: String(runner.target_run_id || ""), run_url: String(runner.target_run_url || ""),
+    test_conclusion: String(runner.test_conclusion || ""), delivery_conclusion: String(runner.delivery_conclusion || "") };
 }
 async function codeMcpVerifyTaskStatusContext(request, env) {
   const secret = String(env && env.MCP_DISPATCH_TOKEN || "");
@@ -13658,12 +13690,13 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   if (name === "dispatch_workflow" && args.target_workflow === "test-project.yml") {
     const targetRef = String(args.target_ref || "");
     const inputs = args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : {};
+    const taskBoundWorkbenchRef = /^code\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(targetRef) && String(inputs.task_id || "") === taskId;
     if (scope !== "tianxin1300/openmanus-gateway" ||
-        !codeVerifyRef(targetRef) || !/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+)$/.test(targetRef) ||
+        !codeVerifyRef(targetRef) || !(/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+|code\/[A-Za-z0-9._/-]+)$/.test(targetRef) || taskBoundWorkbenchRef) ||
         targetRef === "main" || String(inputs.ref || "") !== targetRef ||
         String(inputs.authorize_l4 || "") !== "no" ||
         (inputs.task_id && String(inputs.task_id) !== taskId)) {
-      return { ok: false, status: 403, msg: "test-project.yml 仅允许本仓库 ci/* 或 fix/p0-* 分支，ref 必须与 target_ref 一致，authorize_l4 必须显式为 no，且不得调度 main。" };
+      return { ok: false, status: 403, msg: "test-project.yml 仅允许本仓库 ci/*、fix/p0-* 或显式绑定同一 task_id 的 code/* 分支；ref 必须匹配，authorize_l4 必须为 no，且不得调度 main。" };
     }
     args = { ...args, target_inputs: { ...inputs, task_id: taskId } };
   }
@@ -15801,7 +15834,7 @@ async function handle(request, env, ctx) {
       }
       const expectedRef = workflow === "workbench-github-write.yml"
         ? "refs/heads/main"
-        : workflow === "test-project.yml" && /^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+)$/.test(String(index.target_ref || "")) && index.target_ref !== "main"
+        : workflow === "test-project.yml" && /^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+|code\/[A-Za-z0-9._/-]+)$/.test(String(index.target_ref || "")) && index.target_ref !== "main"
           ? "refs/heads/" + index.target_ref : "";
       const expectedClaims = {
         repository: repo,
@@ -16041,7 +16074,7 @@ async function handle(request, env, ctx) {
         index.target_ref === targetRef
       );
       if (!indexMatches || !/^mcp-[0-9a-f]{48}$/.test(requestId) ||
-          !/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+)$/.test(targetRef) || targetRef === "main") {
+          !/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+|code\/[A-Za-z0-9._/-]+)$/.test(targetRef) || targetRef === "main") {
         return json({ ok: true, found: false, task_id: taskId, repo });
       }
       let requestIndex;
@@ -16117,7 +16150,7 @@ async function handle(request, env, ctx) {
         if (index.owner_user !== String(user) || index.task_id !== taskId || !index.repo ||
             !/^mcp-[0-9a-f]{48}$/.test(String(index.request_id || "")) ||
             index.target_workflow !== "test-project.yml" ||
-            !/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+)$/.test(targetRef) || targetRef === "main") {
+            !/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+|code\/[A-Za-z0-9._/-]+)$/.test(targetRef) || targetRef === "main") {
           return json({ ok: false, msg: "任务关联记录不匹配。" }, 403);
         }
         const access = await codeRepoReadAccess(env, user, index.repo);
