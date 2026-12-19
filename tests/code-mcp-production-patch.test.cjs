@@ -119,7 +119,9 @@ test("patch builder fails closed for CRLF and missing final newline", () => {
 });
 
 test("stable request IDs are accepted for server-side reconciliation only", () => {
-  assert.match(worker, /options\.requestId[\s\S]{0,120}await codeMcpRequestId/);
+  assert.match(worker, /const suppliedRequestId =[\s\S]{0,180}options\.requestId/);
+  assert.match(worker, /reusedRunnerDispatch = await env\.KV\.get\("code:mcp-runner:" \+ suppliedRequestId/);
+  assert.match(worker, /const requestId = suppliedRequestId && !reusedRunnerDispatch[\s\S]{0,120}await codeMcpRequestId/);
   assert.match(worker, /codeMcpClaimReplay\(claim, requestId, options\)/);
   assert.match(worker, /options\.reconcile === true[\s\S]{0,120}return null/);
 });

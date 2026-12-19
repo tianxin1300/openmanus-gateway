@@ -802,14 +802,22 @@ jobs:
   runner-log-delivery-gate:
     name: Runner log delivery outcome gate
     needs: runner-log-stream
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.task_id != '' && needs.runner-log-stream.outputs.test_result == 'passed' && needs.runner-log-stream.outputs.delivery_result == 'failed' }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.task_id != '' && needs.runner-log-stream.outputs.delivery_result == 'failed' }}
     runs-on: ubuntu-24.04
     steps:
-      - name: Mark log delivery failure separately from passing tests
+      - name: Mark log delivery failure independently from the test result
+        env:
+          TEST_RESULT: ${{ needs.runner-log-stream.outputs.test_result }}
         run: |
-          echo "CODE_TEST_RESULT: passed"
+          echo "CODE_TEST_RESULT: ${TEST_RESULT:-unknown}"
           echo "RUNNER_LOG_DELIVERY_RESULT: failed"
-          echo "The Target Run conclusion is runner_log_delivery_failed, not a code test failure."
+          if [[ "${TEST_RESULT:-unknown}" == "passed" ]]; then
+            echo "Attribution: tests passed; Runner log delivery failed."
+          elif [[ "${TEST_RESULT:-unknown}" == "failed" ]]; then
+            echo "Attribution: tests failed and Runner log delivery failed independently."
+          else
+            echo "Attribution: Runner log delivery failed; test result is unavailable."
+          fi
           exit 1
 
   l4-device-matrix:

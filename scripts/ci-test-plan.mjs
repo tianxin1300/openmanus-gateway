@@ -81,6 +81,9 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
 
       if (/^(scripts\/|package\.json$|playwright\.config|wrangler\.toml$)/.test(file)) {
         add(l1, ["ci-test-plan", "secret-canary-scan", "workflow-trigger-contract"]);
+        if (file === "scripts/runner-log-stream.py") {
+          add(l1, ["runner-log-delivery-closure", "runner-log-stream", "runner-log-stream-http", "runner-oidc-verification", "code-runner-target-monitor"]);
+        }
         add(l2, ["workflow-cache-coordination", "workbench-live-e2e-contract"]);
         l3 = true;
         if (/playwright/.test(file)) l4 = true;

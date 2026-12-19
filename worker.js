@@ -13647,8 +13647,16 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   if (targetInputsBeforeRequestId) delete targetInputsBeforeRequestId.request_id;
   const requestIdArgs = targetInputsBeforeRequestId
     ? { ...args, target_inputs: targetInputsBeforeRequestId } : args;
-  const requestId = /^mcp-[0-9a-f]{48}$/.test(String(options.requestId || ""))
-    ? String(options.requestId) : await codeMcpRequestId(principal, taskId, name, requestIdArgs);
+  const suppliedRequestId = /^mcp-[0-9a-f]{48}$/.test(String(options.requestId || "")) ? String(options.requestId) : "";
+  let reusedRunnerDispatch = null;
+  if (options.internalWorkbench === true && args && args.target_workflow === "workbench-github-write.yml" && suppliedRequestId && env.KV && typeof env.KV.get === "function" && typeof env.KV.put === "function") {
+    reusedRunnerDispatch = await env.KV.get("code:mcp-runner:" + suppliedRequestId, "json").catch(() => null);
+    if (!reusedRunnerDispatch || reusedRunnerDispatch.owner_user !== principal || reusedRunnerDispatch.repo !== scope ||
+        reusedRunnerDispatch.task_id !== taskId || reusedRunnerDispatch.request_id !== suppliedRequestId) reusedRunnerDispatch = null;
+  }
+  // A Workbench write must never reuse the immutable request ID of an in-flight test-project Runner.
+  const requestId = suppliedRequestId && !reusedRunnerDispatch
+    ? suppliedRequestId : await codeMcpRequestId(principal, taskId, name, requestIdArgs);
   if (targetInputsBeforeRequestId) {
     args = { ...args, target_inputs: args.target_workflow === "test-project.yml"
       ? { ...targetInputsBeforeRequestId }
@@ -13677,14 +13685,45 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     delete copy.request_id;
     return copy;
   };
-  const reconcileSaved = options.reconcile === true && !!savedMcpRequest &&
+  const reconcileSaved = !reusedRunnerDispatch && options.reconcile === true && !!savedMcpRequest &&
     savedMcpRequest.request_id === requestId && savedMcpRequest.task_id === taskId && savedMcpRequest.repo === scope &&
     ((name === "update_file" && savedMcpRequest.tool === "update_file" && savedMcpRequest.args &&
       JSON.stringify(savedMcpRequest.args) === JSON.stringify(args)) ||
      (name === "dispatch_workflow" && savedMcpRequest.tool === "dispatch_workflow" &&
       savedMcpRequest.target_workflow === args.target_workflow && savedMcpRequest.target_ref === args.target_ref &&
       JSON.stringify(withoutCallerRequestId(savedMcpRequest.target_inputs)) === JSON.stringify(withoutCallerRequestId(args.target_inputs))));
-  if (options.reconcile === true && !reconcileSaved) return { ok: false, status: 403, msg: "MCP 回查 request_id 与任务中持久化的原始请求不匹配；拒绝重新派发。" };
+  if (options.reconcile === true && !reconcileSaved && !reusedRunnerDispatch) return { ok: false, status: 403, msg: "MCP 回查 request_id 与任务中持久化的原始请求不匹配；拒绝重新派发。" };
+  if (workbenchInputs && env.KV && typeof env.KV.get === "function" && typeof env.KV.put === "function") {
+    const operationKey = "code:mcp-operation:" + requestId;
+    const operationRecord = {
+      owner_user: principal, repo: scope, task_id: taskId, request_id: requestId,
+      target_workflow: "workbench-github-write.yml", target_ref: String(args.target_ref || "main"),
+      operation: workbenchOperation, target_inputs: workbenchInputs, status: "running",
+      created_at: new Date().toISOString()
+    };
+    const priorOperation = await env.KV.get(operationKey, "json").catch(() => null);
+    if (priorOperation && (priorOperation.owner_user !== principal || priorOperation.repo !== scope ||
+        priorOperation.task_id !== taskId || priorOperation.request_id !== requestId ||
+        priorOperation.target_workflow !== operationRecord.target_workflow || priorOperation.target_ref !== operationRecord.target_ref ||
+        priorOperation.operation !== operationRecord.operation)) {
+      return { ok: false, status: 409, msg: "Workbench request_id 已绑定其他操作，拒绝覆盖。" };
+    }
+    await env.KV.put(operationKey, JSON.stringify({ ...(priorOperation || {}), ...operationRecord }), { expirationTtl: 2592000 });
+    if (reusedRunnerDispatch) {
+      const operationTaskRequest = {
+        request_id: requestId, task_id: taskId, repo: scope, tool: "dispatch_workflow",
+        target_workflow: operationRecord.target_workflow, target_ref: operationRecord.target_ref,
+        target_inputs: workbenchInputs, status: "running", created_at: operationRecord.created_at
+      };
+      const savedOperationTask = await codeTaskRecord(env, principal, scope, taskId, {
+        status: "running", stage: "workbench_operation_pending", mcp_request: operationTaskRequest,
+        event: { type: "workbench_operation_started", request_id: requestId, operation: workbenchOperation }
+      }).catch(() => null);
+      if (!savedOperationTask || !savedOperationTask.mcp_request || savedOperationTask.mcp_request.request_id !== requestId) {
+        return { ok: false, status: 503, msg: "Workbench 独立操作关联未能持久化；拒绝复用 Runner request_id。" };
+      }
+    }
+  }
   if (workbenchInputs && ["create_branch", "delete_branch", "create_pr", "merge_pr"].includes(workbenchOperation)) {
     const targetBranch = String(workbenchInputs.branch || "");
     const baseRef = String(workbenchInputs.base_ref || "main");
@@ -13888,7 +13927,8 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       const initialRunner = await codeRunnerCall(env, principal, requestId, "update", {
         kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId,
         tool: name, target_workflow: String(args.target_workflow || ""),
-        target_ref: String(args.target_ref || ""), ref: branch, dispatch_ref: String(args.target_ref || ""),
+        target_ref: String(args.target_ref || ""), target_request_id: requestId,
+        ref: branch, dispatch_ref: String(args.target_ref || ""),
         status: "queued", target_run_pending: true, target_run_id: "", relay_run_id: "",
         head_sha: "", jobs: [], artifacts: [], created_at: new Date().toISOString()
       }).catch(() => null);
@@ -16011,6 +16051,8 @@ async function handle(request, env, ctx) {
             relay_run_id: runner.relay_run_id || "", target_run_id: runner.target_run_id || "",
             target_run_url: runner.target_run_url || "", head_sha: runner.head_sha || "",
             test_conclusion: runner.test_conclusion || null,
+            delivery_conclusion: runner.delivery_conclusion || null,
+            outcome_attribution: runner.outcome_attribution || null,
             checked_at: runner.updated_at || new Date().toISOString()
           };
           const savedTask = await codeTaskRecord(env, user, index.repo, taskId, {
@@ -16029,9 +16071,13 @@ async function handle(request, env, ctx) {
           target_status: runner.github_status || runner.status || "", target_conclusion: runner.github_conclusion || runner.conclusion || null,
           head_sha: runner.head_sha || "", updated_at: runner.updated_at || requestIndex.updated_at || "",
           test_conclusion: runner.test_conclusion || null,
+          delivery_conclusion: runner.delivery_conclusion || null,
+          outcome_attribution: runner.outcome_attribution || null,
           log_sequence: Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0),
+          last_success_sequence: Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0),
           last_received_record: logSnapshot && logSnapshot.last_received_record || null,
           last_pushed_sequence: Number(logSnapshot && logSnapshot.last_pushed_sequence || 0),
+          stream_complete_received: !!(logSnapshot && logSnapshot.last_received_record && logSnapshot.last_received_record.event_type === "stream_complete"),
           log_delivery_complete: !!(logSnapshot && logSnapshot.log_delivery_complete),
           log_delivery_state: !logSnapshot ? "unavailable" : !Number(logSnapshot.sequence || runner.log_sequence || 0) ? "not_received" :
             !(logSnapshot && logSnapshot.log_delivery_complete) ? "partial" :
@@ -16999,27 +17045,26 @@ export class CodeRunnerDO {
         const fastValidation = record.jobs.find(job => /L1\/L2 impact-based tests/i.test(job.name));
         const runnerStream = record.jobs.find(job => /runner[ -]log[ -]stream/i.test(job.name));
         const deliveryGate = record.jobs.find(job => /runner log delivery outcome gate/i.test(job.name));
-        if (live.status === "completed" && live.conclusion === "failure" &&
-            fastValidation && fastValidation.conclusion === "success" &&
-            runnerStream && runnerStream.conclusion === "success" &&
-            deliveryGate && deliveryGate.conclusion === "failure") {
-          record.test_conclusion = "success";
-          record.status = "failed";
-          record.conclusion = "runner_log_delivery_failed";
-          record.state = "failure";
-          record.evidence_error = "tests_passed_runner_log_delivery_failed";
-        } else if (runnerStream && runnerStream.conclusion === "failure") {
-          const validationStep = (runnerStream.steps || []).find(step => /Run task-bound L1\/L2 tests and stream real Runner output/i.test(step.name));
-          if (validationStep && validationStep.conclusion === "success") {
-            record.test_conclusion = "success";
-            record.conclusion = "runner_artifact_or_job_failure";
-            record.state = "failure";
-          } else {
-            record.test_conclusion = "failure";
-          }
-        } else if (fastValidation && fastValidation.conclusion) {
-          record.test_conclusion = fastValidation.conclusion;
-        }
+        const validationStep = runnerStream && (runnerStream.steps || []).find(step =>
+          /Run task-bound L1\/L2 tests and stream real Runner output/i.test(step.name));
+        const testConclusion = validationStep && validationStep.conclusion
+          ? validationStep.conclusion : fastValidation && fastValidation.conclusion || null;
+        const deliveryConclusion = deliveryGate && deliveryGate.conclusion === "failure"
+          ? "failure"
+          : validationStep && validationStep.conclusion && runnerStream && ["success", "failure"].includes(runnerStream.conclusion)
+            ? "success" : null;
+        record.test_conclusion = testConclusion;
+        record.delivery_conclusion = deliveryConclusion;
+        record.outcome_attribution = {
+          test_conclusion: testConclusion,
+          delivery_conclusion: deliveryConclusion,
+          test_failure: testConclusion === "failure",
+          delivery_failure: deliveryConclusion === "failure"
+        };
+        if (deliveryConclusion === "failure") record.delivery_error = "runner_log_delivery_failed";
+        if (testConclusion === "failure") record.test_error = "runner_tests_failed";
+        // Keep the GitHub Target Run conclusion as the task conclusion; never replace
+        // it with a single-cause label when tests and delivery fail independently.
       } else {
         record.jobs_available = false;
         record.jobs_error = "target_jobs_http_" + jobsResponse.status;
@@ -17431,8 +17476,20 @@ export class CodeRunnerDO {
     if (action === "update") {
       const current = await this.storage.transaction(async (txn) => {
         const previous = await txn.get("runner") || {};
+        if (previous.kind === "mcp") {
+          for (const key of ["request_id", "owner_user", "repo", "task_id", "target_workflow", "target_ref", "target_request_id"]) {
+            const incoming = body[key], stored = previous[key];
+            if (incoming !== undefined && incoming !== null && incoming !== "" &&
+                stored !== undefined && stored !== null && stored !== "" && String(incoming) !== String(stored)) {
+              return { ok: false, status: 409, msg: "runner_dispatch_identity_immutable", field: key };
+            }
+          }
+        }
         const next = { ...previous, ...body, updated_at: new Date().toISOString() };
         if (previous.kind === "mcp") {
+          for (const key of ["request_id", "owner_user", "repo", "task_id", "target_workflow", "target_ref", "target_request_id"]) {
+            if (previous[key] !== undefined && previous[key] !== null && previous[key] !== "") next[key] = previous[key];
+          }
           for (const key of ["target_run_id", "target_run_url", "target_request_id", "head_sha", "commit_sha", "diff", "relay_run_id", "relay_run_url", "relay_status", "relay_conclusion", "conclusion"]) {
             if ((body[key] === undefined || body[key] === "" || body[key] === null) && previous[key] !== undefined) next[key] = previous[key];
           }
@@ -17445,6 +17502,7 @@ export class CodeRunnerDO {
         await txn.put("runner", next);
         return next;
       });
+      if (current && current.ok === false) return this.response(current, current.status || 409);
       if ((current.kind === "both" && current.state !== "success" && current.state !== "failure") ||
           (current.kind === "mcp" && !!current.target_workflow && (!["completed", "failed", "cancelled"].includes(String(current.status || "").toLowerCase()) ||
             (/^[0-9a-f]{40}$/.test(String(current.commit_sha || "")) && !current.diff)))) await this.scheduleWatch();

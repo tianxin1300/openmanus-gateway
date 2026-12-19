@@ -139,6 +139,56 @@ test("CodeRunnerDO rejects Runner logs whose repo, workflow, run or SHA do not m
   assert.equal(mismatch.msg, "runner_log_identity_mismatch");
 });
 
+test("RUNNER-BINDING-INTERLEAVE-01: Workbench write during Runner streaming cannot replace the Runner request binding", async () => {
+  const runnerRequestId = record.request_id;
+  const workbenchRequestId = "mcp-" + "b".repeat(48);
+  const runnerRecord = {
+    ...record, request_id: runnerRequestId, target_workflow: "test-project.yml",
+    target_ref: "ci/terminal-acceptance-20261218", target_request_id: runnerRequestId,
+    target_run_id: "9001", head_sha: "b".repeat(40), status: "running"
+  };
+  const { runner: runnerDO, storage: runnerStorage } = createRunner();
+  await post(runnerDO, "update", runnerRecord);
+
+  // The Workbench write is a separate operation/request and therefore owns a separate DO.
+  const { runner: workbenchDO } = createRunner();
+  const workbenchRecord = {
+    ...runnerRecord, request_id: workbenchRequestId, target_request_id: workbenchRequestId,
+    target_workflow: "workbench-github-write.yml", target_ref: "main",
+    target_run_id: "", relay_run_id: "", head_sha: "", status: "running"
+  };
+  const workbenchSaved = await post(workbenchDO, "update", workbenchRecord);
+  assert.equal(workbenchSaved.ok, true);
+
+  // Even an accidental attempt to route that operation into the Runner DO is rejected.
+  const overwrite = await post(runnerDO, "update", workbenchRecord);
+  assert.equal(overwrite.ok, false);
+  assert.equal(overwrite.status, 409);
+  assert.equal(overwrite.msg, "runner_dispatch_identity_immutable");
+
+  const base = {
+    request_id: runnerRequestId, repo: runnerRecord.repo, workflow: runnerRecord.target_workflow,
+    run_id: runnerRecord.target_run_id, sha: runnerRecord.head_sha, job_id: "runner-log-stream",
+    source_attempt: 1, step: "L1/L2 validation"
+  };
+  const appended = await post(runnerDO, "append-log", { ...base, source_sequence: 1, line: "L1 test started" });
+  assert.equal(appended.ok, true);
+  assert.equal(appended.sequence, 1);
+  const completed = await post(runnerDO, "append-log", {
+    ...base, source_sequence: 2, event_type: "stream_complete", line: "Runner log stream completed"
+  });
+  assert.equal(completed.ok, true);
+  assert.equal(completed.sequence, 2);
+  const current = await runnerStorage.get("runner");
+  assert.equal(current.request_id, runnerRequestId);
+  assert.equal(current.target_workflow, "test-project.yml");
+  assert.equal(current.target_ref, "ci/terminal-acceptance-20261218");
+  assert.equal(current.log_delivery_complete, true);
+  const lastReceived = await runnerStorage.get("last_received_record");
+  assert.equal(lastReceived.event_type, "stream_complete");
+  assert.equal(lastReceived.sequence, 2);
+});
+
 test("CodeRunnerDO monitors Target Run, Job/Step and artifact evidence using the user's Installation Token", async () => {
   const calls = [];
   const fetchImpl = async (input, init = {}) => {
