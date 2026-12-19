@@ -2904,6 +2904,7 @@ async function requestReply(c, am) {
     if (type === "task_continue") return taskMode === "writing" ? "正在续写，已写 " + count + target + " 字" : "正在继续生成，已生成 " + count + " 字";
     if (type === "task_done") return "任务完成，共 " + count + (targetChars ? " / " + targetChars : "") + " 字";
     if (type === "task_failed") return "任务失败：" + (e.error || "执行未完成");
+    if (type === "task_awaiting_approval") return "等待审批：修改预览已生成，尚未合并或交付";
     return type;
   };
   let taskUI = live.taskStatusUI;
@@ -2912,17 +2913,20 @@ async function requestReply(c, am) {
     window.__omTaskStatusEventCallCount = (window.__omTaskStatusEventCallCount || 0) + 1;
     if (e && e.task_id && e.task_id !== chatTaskId) return;
     taskLastEventAt = Date.now(); taskStatus.warning = false;
-    if (type === "task_done" || type === "task_failed") { taskTerminal = true; if (taskWatch) clearInterval(taskWatch); }
-    if (type === "task_done") taskStatus.expanded = true;
+    if (type === "task_done" || type === "task_failed" || type === "task_awaiting_approval") { taskTerminal = true; if (taskWatch) clearInterval(taskWatch); }
+    if (type === "task_done" || type === "task_awaiting_approval") taskStatus.expanded = true;
     const label = taskEventLabel(type, e || {});
     if (type === "model_retry" || type === "model_timeout" || type === "model_error") taskState = "retry";
     else if (type === "task_failed") taskState = "failed";
     else if (type === "task_done") taskState = "done";
+    else if (type === "task_awaiting_approval") taskState = "awaiting_approval";
     else taskState = "running";
     const serverTime = e && typeof e.server_time === "string" && Number.isFinite(Date.parse(e.server_time)) ? e.server_time : "";
     const stamp = serverTime ? new Date(serverTime) : null;
     const eventTime = stamp ? stamp.toLocaleTimeString("zh-CN",{hour12:false}) : "服务器时间缺失";
-    if (type === "task_done") taskStatus.completedServerTime = serverTime || null;
+    if (type === "task_done") { taskStatus.completedServerTime = serverTime || null; taskStatus.conclusion = "success"; }
+    else if (type === "task_failed") taskStatus.conclusion = "failure";
+    else if (type === "task_awaiting_approval") { taskStatus.conclusion = null; taskStatus.delivery_conclusion = "awaiting_approval"; }
     const chars = Number(e && (e.chars_written || e.total_chars || e.chars) || taskStatus.chars || 0);
     if (type === "model_start") { taskStatus.provider = e.provider || ""; taskStatus.model = e.model || ""; }
     if (chars) taskStatus.chars = chars;
