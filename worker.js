@@ -468,9 +468,13 @@ const codeRepoOk = (_env, repo) => /^[A-Za-z0-9_.\-]+\/[A-Za-z0-9_.\-]+$/.test(S
 const codeRepoAclKey = async (user, repo) => "code:repo-acl:v1:" + String(repo || "").trim().toLowerCase() + ":" + await sha256Hex(String(user || ""));
 async function codeRepoReadAccess(env, user, repo) {
   const scope = String(repo || "").trim().toLowerCase(), principal = String(user || "").trim();
-  if (!principal || !codeRepoOk(env, scope)) return {
-    ok: false, status: 403, reason: "repository_name_or_identity_invalid",
-    diagnostic: { product_identity_present: !!principal, repository_name_valid: codeRepoOk(env, scope) }
+  if (!principal) return {
+    ok: false, status: 401, reason: "product_identity_missing",
+    diagnostic: { product_identity_present: false, repository_name_valid: codeRepoOk(env, scope) }
+  };
+  if (!codeRepoOk(env, scope)) return {
+    ok: false, status: 403, reason: "repository_not_in_code_repo_allowlist",
+    diagnostic: { product_identity_present: true, repository_name_valid: false, code_repo_allowlist_match: false }
   };
   const access = await githubAppAccess(env, principal, scope);
   if (!access.ok) return {
