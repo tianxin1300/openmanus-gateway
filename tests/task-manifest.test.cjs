@@ -165,7 +165,7 @@ test('TASK-MANIFEST-09: streaming Code Mode failure emits a failed terminal inst
 
 
 test('TASK-MANIFEST-11: exact unescaped live Workbench request builds a field-valid manifest', () => {
-  const livePrompt = \`执行一次真实 Workbench 端到端验收。
+  const livePrompt = `执行一次真实 Workbench 端到端验收。
 
 1. 创建本次任务唯一 task_id，并在 AI 修改文件、Workbench dispatch、Runner 执行、终端日志、Diff、SHA 校验和任务详情中保持同一个 task_id。
 2. 在独立 code/* 任务分支中新增文件：
@@ -178,18 +178,18 @@ test('TASK-MANIFEST-11: exact unescaped live Workbench request builds a field-va
 7. 创建或进入待审批状态，最终停在 awaiting_approval。
 
 禁止批准、禁止合并 PR、禁止部署、禁止自行清理本次任务证据。
-任何 task_id 或 SHA 不一致，立即停止并报告具体断点。\`;
+任何 task_id 或 SHA 不一致，立即停止并报告具体断点。`;
   const decl = worker.match(/^const codePathOk = .*;$/m)[0];
   const helpers = functionSource('codeTaskManifestNormalize', 'function codeTaskMatches(');
-  const box = run(decl + '\\n' + helpers + '\\nglobalThis.norm=codeTaskManifestNormalize; globalThis.resolve=codeTaskManifestResolvePaths; globalThis.build=codeTaskManifestBuild;', {
+  const box = run(decl + '\n' + helpers + '\nglobalThis.norm=codeTaskManifestNormalize; globalThis.resolve=codeTaskManifestResolvePaths; globalThis.build=codeTaskManifestBuild;', {
     codeVerifyRef: value => value === 'main' ? 'main' : '',
     codePathProtected: value => value === '.env'
   });
-  const normalizedObjective = livePrompt.replace(/\\s+/g, ' ').trim();
-  assert.equal(normalizedObjective, livePrompt.replace(/\\s+/g, ' ').trim(), 'fixture is the exact unescaped user instruction');
+  const normalizedObjective = livePrompt.replace(/\s+/g, ' ').trim();
+  assert.equal(normalizedObjective, livePrompt.replace(/\s+/g, ' ').trim(), 'fixture is the exact unescaped user instruction');
   assert.equal(normalizedObjective.length, 540, 'objective length uses the same whitespace-normalized JavaScript string as Manifest normalization');
 
-  const mentioned = [...new Set(livePrompt.match(/[A-Za-z0-9_.-]+(?:\\/[A-Za-z0-9_.-]+)*\\.[A-Za-z0-9_.-]+/g) || [])];
+  const mentioned = [...new Set(livePrompt.match(/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.[A-Za-z0-9_.-]+/g) || [])];
   assert.deepEqual(mentioned, ['docs/acceptance/task-sha-live-trial.md'], 'code/* branch notation must not be misclassified as a file target');
   const scope = box.resolve(livePrompt, []);
   assert.equal(scope.ok, true, scope.reply || 'new docs path should be accepted while absent from the repository tree');
