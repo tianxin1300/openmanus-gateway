@@ -106,6 +106,9 @@ test("Runner log ingestion binds the supplied attempt to the signed OIDC run_att
   assert.match(route, /claims\.ref !== expectedRef/);
   assert.match(route, /claims\.workflow_ref !== expectedClaims\.workflow_ref/);
   assert.match(route, /claims\.repository !== repo/);
+  assert.match(worker, /code\\\/[A-Za-z0-9._/-]+/);
+  assert.match(worker, /codeWorkbenchExecutionEvidence/);
+
 });
 
 test("Runner log uploader has valid Python syntax and does not depend on a long-lived PAT", () => {
