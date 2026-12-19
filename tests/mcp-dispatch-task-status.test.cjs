@@ -79,7 +79,7 @@ test("DISPATCH-CLOSURE-03: status lookup is task_id-first and returns Relay, Tar
   assert.ok(!runnerStatus.includes("mcp_request: {"), "terminal status persistence must not overwrite the latest task operation pointer");
 });
 
-test("DISPATCH-CLOSURE-04: chat task card replaces the generic timeline and polls the same task", () => {
+test("DISPATCH-CLOSURE-04: inline chat task status replaces cards and polls the same task", () => {
   assert.ok(chat.includes("function createDispatchReceiptUI(m)"));
   assert.ok(chat.includes("dispatchIntent = commandMode"));
   assert.ok(chat.includes("createTaskStatusUI(am)"));
@@ -90,6 +90,16 @@ test("DISPATCH-CLOSURE-04: chat task card replaces the generic timeline and poll
   for (const token of ["dispatch-receipt-status", "dispatch-receipt-id", "dispatch-receipt-phase", "dispatch-receipt-run", "openTerminal(taskId, taskRepo())"]) {
     assert.ok(card.includes(token), "chat task card contains " + token);
   }
+  assert.ok(card.includes('document.createElement("div")'), "task status is a plain chat-flow element, not a card section");
+  assert.ok(card.includes('root.setAttribute("role", "group")'));
+  assert.ok(card.includes('root.setAttribute("tabindex", "0")'));
+  assert.ok(card.includes('root.addEventListener("click"'));
+  assert.ok(card.includes('root.addEventListener("keydown"'));
+  assert.ok(card.includes('openButton.textContent = "打开终端"'));
+  assert.ok(!card.includes("Agent 任务卡"));
+  assert.ok(!card.includes('document.createElement("button")'), "no boxed action button inside the chat status row");
+  assert.match(chat, /\.assistant \.bub \.dispatch-receipt\{[^}]*padding:0;[^}]*border:0;[^}]*background:transparent/);
+  assert.match(chat, /\.assistant \.bub \.dispatch-receipt-open\{[^}]*text-decoration:underline/);
   assert.ok(!card.includes("dispatch-receipt-conclusion"));
   assert.ok(!card.includes("appendDispatchCompletionReceipt"));
 });
