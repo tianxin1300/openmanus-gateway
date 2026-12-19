@@ -1994,7 +1994,7 @@ function normalizeDispatchReceiptStatus(status, conclusion) {
   if (["failure", "failed", "error", "timed_out"].includes(value) || (value === "completed" && result === "failure")) return "failure";
   if (["cancelled", "canceled"].includes(value) || (value === "completed" && result === "cancelled")) return "cancelled";
   if (["cancel_requested", "canceling"].includes(value)) return "cancelling";
-  if (["completed", "running", "in_progress", "cancelling", "cancel_requested", "queued", "pending", "requested", "waiting", "mcp_request_pending", "relay_running", "runner_executing"].includes(value)) return ["in_progress", "mcp_request_pending", "relay_running", "runner_executing"].includes(value) ? "running" : value;
+  if (["running", "in_progress", "cancelling", "cancel_requested", "queued", "pending", "requested", "waiting", "mcp_request_pending", "relay_running", "runner_executing"].includes(value)) return ["in_progress", "mcp_request_pending", "relay_running", "runner_executing"].includes(value) ? "running" : value;
   return "";
 }
 function dispatchReceiptOverallStatus(data, fallback) {
@@ -2123,6 +2123,16 @@ function createDispatchReceiptUI(m) {
         if (missingAttempts >= 20) { receipt.statusLabel = "暂未找到任务记录"; stopped = true; refresh(); return; }
       } else {
         missingAttempts = 0;
+        if (taskRepo) {
+          const detailResponse = await authFetch(GATEWAY + "/api/code/tasks?repo=" + encodeURIComponent(taskRepo) + "&task_id=" + encodeURIComponent(taskId), { cache: "no-store" });
+          const detailData = await detailResponse.json().catch(() => ({}));
+          if (detailResponse.ok && detailData.ok && detailData.task && String(detailData.task.task_id || "") === taskId) {
+            data.stage = detailData.task.stage || data.stage || "";
+            data.branch = detailData.task.branch || "";
+            data.diff_head_sha = detailData.task.diff_head_sha || "";
+            data.execution_sha = detailData.task.execution_sha || "";
+          }
+        }
         applyServerState(data);
         refresh();
         if (dispatchReceiptIsTerminal(receipt.status)) { stopped = true; clearTimeout(timer); return; }
