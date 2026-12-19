@@ -14213,6 +14213,31 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   if (!context.installation_id) return { ok: false, status: 503, msg: "当前用户 Installation ID 不可用，已拒绝 MCP 转发。" };
   const runnerWorkflow = name === "dispatch_workflow" ? String(args.target_workflow || "") : "";
   const runnerTracked = runnerWorkflow === "test-project.yml";
+  const workbenchLogTracked = runnerWorkflow === "workbench-github-write.yml";
+  // Workbench Git writes already run an OIDC uploader in their target workflow.
+  // Persist only the immutable request index here: the legacy Workbench status
+  // route remains authoritative and continues reconciling Relay/Target state.
+  if (workbenchLogTracked) {
+    if (!env.KV || String(args.target_ref || "") !== "main") {
+      return { ok: false, status: 503, msg: "Workbench Runner log correlation storage or main ref is invalid; dispatch refused." };
+    }
+    const runnerIndex = {
+      owner_user: principal, repo: scope, task_id: taskId, request_id: requestId,
+      target_workflow: runnerWorkflow, target_ref: "main", target_request_id: requestId,
+      created_at: new Date().toISOString()
+    };
+    try {
+      const key = "code:mcp-runner:" + requestId;
+      const prior = await env.KV.get(key, "json");
+      if (prior && (prior.owner_user !== principal || prior.repo !== scope || prior.task_id !== taskId ||
+          prior.target_workflow !== runnerWorkflow || prior.target_ref !== "main" || prior.target_request_id !== requestId)) {
+        return { ok: false, status: 409, msg: "Workbench Runner log request identity conflict; dispatch refused." };
+      }
+      await env.KV.put(key, JSON.stringify(prior || runnerIndex), { expirationTtl: 2592000 });
+    } catch {
+      return { ok: false, status: 503, msg: "Workbench Runner log request index could not be persisted; dispatch refused." };
+    }
+  }
   if (runnerTracked) {
     if (!env.KV) return { ok: false, status: 503, msg: "Runner request correlation storage is unavailable; dispatch refused." };
     const runnerIndex = {
@@ -14430,7 +14455,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     const targetRunId = codeRunnerTargetRunIdentity(runInfo);
     const targetRequestId = runnerTracked
       ? String(runInfo.target_request_id || runInfo.request_id || requestId || "")
-      : "";
+      : workbenchLogTracked ? requestId : "";
     await codeRunnerCall(env, principal, requestId, "update", {
       kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId, tool: name,
       target_workflow: name === "dispatch_workflow" ? String(args.target_workflow || "") : "",
@@ -16610,11 +16635,26 @@ async function handle(request, env, ctx) {
         try { await env.KV.put(codeWorkbenchBranchKey(user, repo), JSON.stringify(branchRecord), { expirationTtl: 2592000 }); }
         catch { return json({ ok: false, msg: "分支已创建且 SHA 已核验，但 Workbench 分支记录持久化失败；任务检查点已保留，请重试回查。" }, 503); }
       }
-      await codeTaskRecord(env, user, repo, taskId, {
-        status: "running", stage: status === "running" ? "mcp_request_pending" : "mcp_request_" + status,
-        mcp_request: { ...saved, status, commit_sha: status === "completed" ? commitSha : "", relay_run_id: runInfo.run_id || "", target_run_id: runInfo.target_run_id || "", checked_at: new Date().toISOString() },
-        event: { type: "mcp_request_reconciled", request_id: saved.request_id, status, commit_sha: status === "completed" ? commitSha : "" }
-      }).catch(() => null);
+      const nextCommitSha = status === "completed" ? commitSha : "";
+      const nextRelayRunId = String(runInfo.run_id || "");
+      const nextTargetRunId = String(runInfo.target_run_id || "");
+      const nextStage = status === "running"
+        ? (nextTargetRunId ? "runner_executing" : nextRelayRunId ? "relay_running" : "mcp_request_pending")
+        : "mcp_request_" + status;
+      const reconciliationChanged = String(task.stage || "") !== nextStage ||
+        String(saved.status || "") !== status ||
+        String(saved.commit_sha || "") !== nextCommitSha ||
+        String(saved.relay_run_id || "") !== nextRelayRunId ||
+        String(saved.target_run_id || "") !== nextTargetRunId;
+      // Status polling may run repeatedly while Actions is active. Persist a
+      // reconciliation event only when its stage or authoritative run evidence changes.
+      if (reconciliationChanged) {
+        await codeTaskRecord(env, user, repo, taskId, {
+          status: "running", stage: nextStage,
+          mcp_request: { ...saved, status, commit_sha: nextCommitSha, relay_run_id: nextRelayRunId, target_run_id: nextTargetRunId, checked_at: new Date().toISOString() },
+          event: { type: "mcp_request_reconciled", request_id: saved.request_id, status, stage: nextStage, commit_sha: nextCommitSha, relay_run_id: nextRelayRunId, target_run_id: nextTargetRunId }
+        }).catch(() => null);
+      }
       return json({
         ok: true, found: true, request_id: saved.request_id, tool, status,
         conclusion: runInfo.conclusion || null, commit_sha: status === "completed" ? commitSha : "",
@@ -16891,8 +16931,17 @@ async function handle(request, env, ctx) {
                 if (codeResult) {
                   if (codeResult.task_id && String(codeResult.task_id) !== apiTaskId) { const previousTaskId = apiTaskId; apiTaskId = String(codeResult.task_id); env = { ...env, __codeTaskId: apiTaskId }; await emitTaskEvent("task_attempt", { parent_task_id: previousTaskId, attempt: Number(codeResult.task_attempt) || 2, status: "running" }); }
                   apiOutcome = codeResult.ok === true ? "completed" : "failed";
-                  if (codeResult.ok === true && (codeResult.awaiting_approval === true || codeResult.status === "awaiting_approval" || codeResult.pending_id)) apiOutcome = "awaiting_approval";
-                  else if (codeResult.ok === true && codeResult.pending === true) apiOutcome = "running";
+                  const codeResultStatus = String(codeResult.status || "").toLowerCase();
+                  const codeResultConclusion = String(codeResult.conclusion || "").toLowerCase();
+                  if (codeResult.ok === true && (codeResult.awaiting_approval === true || codeResultStatus === "awaiting_approval" || codeResult.pending_id)) apiOutcome = "awaiting_approval";
+                  else if (codeResult.ok === true && (
+                    codeResult.pending === true ||
+                    ["pending", "queued", "submitting", "running", "in_progress", "cancelling", "cancel_requested", "mcp_request_pending", "runner_executing"].includes(codeResultStatus)
+                  )) apiOutcome = "running";
+                  else if (codeResult.ok === true && (
+                    ["failed", "failure", "error", "timed_out", "cancelled", "canceled"].includes(codeResultStatus) ||
+                    ["failure", "failed", "timed_out", "cancelled", "canceled"].includes(codeResultConclusion)
+                  )) apiOutcome = "failed";
                   if (codeResult.ok !== true) apiFailureCode = String(codeResult.error_code || codeResult.reason || "code_task_failed").slice(0, 100);
                   await emit(codeResult.reply);
                   handled = true;
