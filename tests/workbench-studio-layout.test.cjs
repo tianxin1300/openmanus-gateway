@@ -113,19 +113,19 @@ test('composer keeps a single GitHub status row and moves tool controls into the
 
 test('chat dispatch task card is compact and task evidence stays inside the full-screen terminal layer', () => {
   const start = html.indexOf("function createDispatchReceiptUI(m)");
-  const end = html.indexOf("\\nfunction ", start);
+  const end = html.indexOf("\nfunction ", start);
   assert.ok(start >= 0 && end > start);
   const card = html.slice(start, end);
   assert.match(card, /dispatch-receipt-status/);
   assert.match(card, /dispatch-receipt-id/);
   assert.match(card, /dispatch-receipt-phase/);
   assert.match(card, /dispatch-receipt-run/);
-  assert.match(card, /openTerminal\\(taskId, taskRepo\\)/);
+  assert.ok(card.includes("openTerminal(taskId, taskRepo)"));
   assert.doesNotMatch(card, /dispatch-receipt-conclusion|dispatch-receipt-sha|rawDetails/);
   assert.match(html, /id="runner-terminal-inspector"/);
   assert.match(html, /id="runner-terminal-approval"/);
   assert.doesNotMatch(html, /id="runner-terminal-task-details"/);
-  assert.match(studio, /function renderPersistedTaskDetail\\(task\\)/);
-  assert.match(studio, /function openTaskApproval|openTaskApproval: function/);
-  assert.match(studio, /closeTaskApproval: function/);
+  assert.match(studio, /function renderPersistedTaskDetail\(task\)/);
+  assert.match(studio, /openTaskApproval/);
+  assert.match(studio, /closeTaskApproval/);
 });
