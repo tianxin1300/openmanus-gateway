@@ -63,7 +63,7 @@ test("composer keeps one live GitHub status row and moves all controls into the 
   const index = fs.readFileSync(path.join(root, "frontend/index.html"), "utf8");
   const visual = fs.readFileSync(path.join(root, "frontend/visual-system.css"), "utf8");
   const status = index.indexOf('id="composer-github-status"');
-  const menu = index.indexOf('id="composer-tools-menu"');
+  const menu = index.indexOf('<div id="composer-tools-menu"');
   const toolbar = index.indexOf('id="composer-toolbar"');
   assert.ok(status >= 0 && menu > status && toolbar > menu);
   assert.ok(index.includes('id="composer-tools-toggle"'));
@@ -71,7 +71,7 @@ test("composer keeps one live GitHub status row and moves all controls into the 
   assert.ok(index.includes('id="loc-toggle"') && index.indexOf('id="loc-toggle"') > menu);
   assert.ok(index.includes('id="mic"') && index.indexOf('id="mic"') > menu);
   assert.ok(visual.includes(".composer-tools-menu[hidden]"));
-  assert.ok(visual.includes(".composer-github-status[data-state=\\"connected\\"] .composer-github-dot"));
+  assert.ok(visual.includes('.composer-github-status[data-state="connected"] .composer-github-dot'));
   assert.ok(studio.includes("function initComposerToolsMenu()"));
 });
 test("GitHub repository button keeps the 44px touch target without enlarging its visual height", () => {
