@@ -23,30 +23,27 @@ test("studio readiness marker is published only after initialization", () => {
   assert.equal(studio.slice(0, init).includes("window.__omStudio = true;"), false);
 });
 
-test("Runner terminal is a dedicated full-screen page with a file/code entry and no composer entry", () => {
+test("Runner terminal is a dedicated same-chat full-screen overlay", () => {
   assert.match(index, /id="runner-terminal-page"[^>]*role="dialog"/);
   assert.match(index, /id="runner-terminal-toolbar"/);
   assert.match(index, /id="runner-terminal-task-id"/);
-  assert.match(index, /id="runner-terminal-run-id"/);\n  assert.match(index, /id="runner-terminal-stage"/);
-  assert.match(index, /id="runner-terminal-branch"/);
+  assert.match(index, /id="runner-terminal-run-id"/);
+  assert.match(index, /id="runner-terminal-stage"/);
   assert.match(index, /id="wb-terminal-status"/);
   assert.match(index, /id="runner-terminal-stop"/);
   assert.match(index, /id="runner-terminal-back"/);
-  assert.match(index, /id="runner-terminal-mount">\s*<section id="wb-terminal"/);
-  assert.doesNotMatch(index, /id="wb-open-logs"/);
-  assert.doesNotMatch(index, /id="wb-logs-dialog"/);
-  assert.match(index, /id="wb-terminal-open"/);
-  assert.doesNotMatch(index, /id="composer-terminal-open"/);
-  assert.doesNotMatch(studio, /"composer-terminal-open"/);
+  assert.match(index, /id="runner-terminal-inspector"/);
+  assert.match(index, /id="runner-terminal-approval"/);
+  assert.match(index, /id="runner-terminal-mount">\\s*<section id="wb-terminal"/);
+  assert.match(studio, /function openRunnerTerminalPage\\(taskId, repo\\)/);
+  assert.match(studio, /function closeRunnerTerminalPage\\(\\)/);
+  const open = studio.slice(studio.indexOf("function openRunnerTerminalPage"), studio.indexOf("function closeRunnerTerminalPage"));
+  const close = studio.slice(studio.indexOf("function closeRunnerTerminalPage"), studio.indexOf("async function stopCurrentMcpTask"));
+  assert.doesNotMatch(open, /wb-open|wb-studio-tabs/);
+  assert.doesNotMatch(close, /wb-open|wb-studio-tabs/);
   assert.match(index, /aria-label="GitHub Actions Runner 实时日志"/);
   assert.match(index, /id="wb-terminal-output" role="log" aria-live="polite"/);
-  assert.match(studio, /function mountRunnerTerminalPage\(\)/);
-  assert.match(studio, /mount\.appendChild\(terminal\)/);
-  assert.match(studio, /function openRunnerTerminalPage\\(taskId, repo\\)/);
-  assert.match(studio, /function closeRunnerTerminalPage\(\)/);
-  assert.doesNotMatch(studio, /document\.getElementById\("wb-open-logs"\);\s*if \(logsButton\) logsButton\.click\(\);/);
 });
-
 test("Workbench terminal consumes authenticated SSE with sequence replay and no simulated EventSource output", () => {
   assert.match(studio, /api\("\/api\/code\/runner\/events"/);
   assert.match(studio, /Last-Event-ID/);
@@ -122,10 +119,11 @@ test("full-screen Stop control calls the authenticated task-scoped cancellation 
   }
 });
 
-test("chat dispatch receipt labels cancelling distinctly from running", () => {
-  assert.match(index, /receipt\.status === "cancelling" \? "cancelling · 正在请求停止"/);
+test("chat dispatch receipt labels pending and cancelling as nonterminal states", () => {
+  assert.match(index, /receipt\\.status === "pending" \\? "等待执行"/);
+  assert.match(index, /receipt\\.status === "cancelling" \\? "正在请求停止"/);
+  assert.doesNotMatch(index, /receipt\\.status === "completed" \\? "任务完成"/);
 });
-
 test("dispatch status polling continues while the Target Run is cancelling", () => {
   const start = studio.indexOf("function refreshMcpStatus()");
   const end = studio.indexOf("function openRunnerTerminalPage", start);
@@ -173,20 +171,17 @@ test("live validation shell syntax and credential redaction are executable", () 
 });
 
 
-test("mobile terminal header uses compact back control and non-overlapping vertical task metadata", () => {
-  const style = index.match(/<style id="runner-terminal-page-style">([\s\S]*?)<\/style>/);
+test("mobile terminal header keeps all metadata rows non-overlapping", () => {
+  const style = index.match(/<style id="runner-terminal-page-style">([\\s\\S]*?)<\\/style>/);
   assert.ok(style, "dedicated terminal page styles exist");
-  const mobile = style[1].match(/@media\(max-width:760px\)\{([\s\S]*?)\n\}/);
+  const mobile = style[1].match(/@media\\(max-width:760px\\)\\{([\\s\\S]*?)\\n\\}/);
   assert.ok(mobile, "mobile terminal layout rule exists");
-  assert.match(mobile[1], /grid-template-columns:auto minmax\(0,1fr\)/);
+  assert.match(mobile[1], /grid-template-columns:auto minmax\\(0,1fr\\)/);
   assert.match(mobile[1], /runner-terminal-back[^}]*padding:4px 8px/);
-  assert.match(mobile[1], /runner-terminal-meta:nth-of-type\(1\)[^}]*grid-row:2/);
-  assert.match(mobile[1], /runner-terminal-meta:nth-of-type\(3\)[^}]*grid-row:3/);
-  assert.match(mobile[1], /runner-terminal-meta:nth-of-type\(2\)[^}]*grid-row:4/);
-  assert.match(mobile[1], /runner-terminal-meta:nth-of-type\(4\)[^}]*grid-row:5/);
+  for (const [slot,row] of [[1,2],[2,3],[3,4],[4,5],[5,6]]) {
+    assert.match(mobile[1], new RegExp("runner-terminal-meta:nth-of-type\\\\(" + slot + "\\\\)[^}]*grid-row:" + row));
+  }
 });
-
-
 test("Runner SSE preflight explicitly permits the authenticated Last-Event-ID header", () => {
   assert.match(worker, /"Access-Control-Allow-Headers": "Content-Type,Authorization,Last-Event-ID"/);
   const routeStart = worker.indexOf('if (path === "/api/code/runner/events" && request.method === "GET")');
@@ -225,25 +220,22 @@ test("Runner terminal folds job/step prefixes and colors each line by semantic s
   assert.ok(studio.includes("lineNode.dataset.level = level"));
   assert.match(studio, /runner-log-lines/);
   assert.match(index, /id="wb-terminal-output" role="log"/);
-  assert.match(index, /dispatch-receipt-target/);
-  assert.match(index, /row\("目标结论"/);
-  assert.match(index, /row\("测试结论"/);
-  assert.match(index, /row\("投递结论"/);
+  assert.match(index, /id="runner-terminal-inspector"/);
+  assert.match(index, /查看实时终端日志/);
+  assert.doesNotMatch(index, /row\\("目标结论"|row\\("测试结论"|row\\("投递结论"/);
+  assert.match(studio, /Diff SHA/);
+  assert.match(studio, /openTaskApproval/);
 });
-
-
-
-test("terminal page does not apply the inline status class to body and preserves a scrollable log viewport", () => {
-  assert.doesNotMatch(index, /\.runner-terminal-open\s*\{\s*display\s*:\s*inline-flex/);
-  assert.match(index, /body\.runner-terminal-open\s*\{\s*overflow:hidden/);
-  assert.match(index, /#runner-terminal-page #wb-terminal\s*\{[^}]*flex-direction:column/);
-  assert.match(index, /#runner-terminal-page #wb-terminal-output\s*\{[^}]*overflow-y:auto/);
-  assert.match(studio, /function runnerTerminalNotice\(message\)/);
-  assert.match(studio, /requestAnimationFrame\(scrollToLatest\)/);
-  assert.match(studio, /runnerTerminalNotice\(message\)/);
-  assert.match(index, /#runner-terminal-task-details\s*\{[^}]*max-height:24vh/);
+test("terminal page has a real scroll viewport, visible stream notice and compact inspector", () => {
+  assert.doesNotMatch(index, /\\.runner-terminal-open\\s*\\{\\s*display\\s*:\\s*inline-flex/);
+  assert.match(index, /body\\.runner-terminal-open\\s*\\{\\s*overflow:hidden/);
+  assert.match(index, /#runner-terminal-page #wb-terminal\\s*\\{[^}]*flex-direction:column/);
+  assert.match(index, /#runner-terminal-page #wb-terminal-output\\s*\\{[^}]*overflow-y:auto/);
+  assert.match(index, /#runner-terminal-inspector\\s*\\{[^}]*max-height:34vh/);
+  assert.match(studio, /function runnerTerminalNotice\\(message\\)/);
+  assert.match(studio, /requestAnimationFrame\\(scrollToLatest\\)/);
+  assert.match(studio, /runnerTerminalNotice\\(message\\)/);
 });
-
 test("chat task card is compact, updates phase and opens the same-page terminal", () => {
   const start = index.indexOf("function createDispatchReceiptUI(m)");
   const end = index.indexOf("\nfunction ", start);
