@@ -216,8 +216,8 @@ test('TASK-LINEAGE-13: terminal retry persists a new attempt and dispatches with
       codeNewTaskId: () => newTaskId,
       codeRepoReadableList: async () => ({ ok: true, repos: [repo] }),
       codeShortcutKind: () => 'edit',
-      CODE_EDIT_RE: /^edit\\s+([^\\s]+)/,
-      CODE_TRIGGER_RE: /^edit\\s+/,
+      CODE_EDIT_RE: /^edit\s+([^\s]+)/,
+      CODE_TRIGGER_RE: /^edit\s+/,
       codeProjectRegistry: () => [{ names: ['app'], repo }],
       codeTaskLoad: async (_env, _user, _repo, id) => tasks.get(id) || null,
       codeProject: async (_env, user, proj, _req, _history, _ui, id, parentId, attempt, onTaskAttempt) => {
