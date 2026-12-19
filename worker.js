@@ -15962,7 +15962,7 @@ async function handle(request, env, ctx) {
                 log_delivery_complete: snapshot.log_delivery_complete === true
               });
               if (status !== lastStatus) { lastStatus = status; send("status", JSON.parse(status)); }
-              if (["completed", "failed", "cancelled"].includes(String(current.status || "").toLowerCase())) {
+              if (["success", "completed", "failure", "failed", "cancelled", "canceled", "timed_out", "action_required"].includes(String(current.status || "").toLowerCase())) {
                 send("done", JSON.parse(status));
                 break;
               }
@@ -16037,7 +16037,7 @@ async function handle(request, env, ctx) {
             (targetRequestId && String(runner.target_request_id || "") !== targetRequestId)) {
           return json({ ok: false, msg: "Runner 任务状态暂不可用或关联不匹配。" }, 503);
         }
-        const terminal = ["completed", "failed", "cancelled"].includes(String(runner.status || "").toLowerCase());
+        const terminal = ["success", "completed", "failure", "failed", "cancelled", "canceled", "timed_out", "action_required"].includes(String(runner.status || "").toLowerCase());
         if (terminal) {
           const runnerDispatches = task.runner_dispatches && typeof task.runner_dispatches === "object"
             ? { ...task.runner_dispatches } : {};
@@ -16074,7 +16074,9 @@ async function handle(request, env, ctx) {
           delivery_conclusion: runner.delivery_conclusion || null,
           outcome_attribution: runner.outcome_attribution || null,
           log_sequence: Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0),
-          last_success_sequence: Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0),
+          gateway_received_count: Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0),
+          last_success_sequence: Number(logSnapshot && logSnapshot.last_received_record && logSnapshot.last_received_record.source_sequence || 0),
+          uploader_confirmed_count: Number(logSnapshot && logSnapshot.last_received_record && logSnapshot.last_received_record.source_sequence || 0),
           last_received_record: logSnapshot && logSnapshot.last_received_record || null,
           last_pushed_sequence: Number(logSnapshot && logSnapshot.last_pushed_sequence || 0),
           stream_complete_received: !!(logSnapshot && logSnapshot.last_received_record && logSnapshot.last_received_record.event_type === "stream_complete"),
@@ -17504,7 +17506,7 @@ export class CodeRunnerDO {
       });
       if (current && current.ok === false) return this.response(current, current.status || 409);
       if ((current.kind === "both" && current.state !== "success" && current.state !== "failure") ||
-          (current.kind === "mcp" && !!current.target_workflow && (!["completed", "failed", "cancelled"].includes(String(current.status || "").toLowerCase()) ||
+          (current.kind === "mcp" && !!current.target_workflow && (!["success", "completed", "failure", "failed", "cancelled", "canceled", "timed_out", "action_required"].includes(String(current.status || "").toLowerCase()) ||
             (/^[0-9a-f]{40}$/.test(String(current.commit_sha || "")) && !current.diff)))) await this.scheduleWatch();
       return this.response({ ok: true, runner: current });
     }
