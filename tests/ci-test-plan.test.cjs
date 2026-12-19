@@ -93,11 +93,15 @@ test("documentation mixed with worker entry changes preserves separate L1 and L2
   assert.equal(plan.fallbackReason, "");
 });
 
-test("documentation-only changes retain the conservative full-suite fallback", async () => {
+test("documentation-only changes are DOCS_ONLY and do not run code tests", async () => {
   const plan = await buildTestPlan({ changed: ["PROJECT-MEMORY.md", ".github/copilot-instructions.md"], allTests });
-  assert.deepEqual(plan.l1Files, [...allTests].sort());
+  assert.deepEqual(plan.l1Files, []);
   assert.deepEqual(plan.l2Files, []);
-  assert.equal(plan.fallbackReason, "empty-l1-selection");
+  assert.deepEqual(plan.levels, []);
+  assert.equal(plan.docsOnly, true);
+  assert.equal(plan.l3Required, false);
+  assert.equal(plan.l4Required, false);
+  assert.equal(plan.fallbackReason, "docs-only");
 });
 
 test("Worker Wrangler config changes select integration validation without the browser device matrix", async () => {
