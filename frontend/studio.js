@@ -23,11 +23,14 @@
   var KEY_ON = "om_code_mode", KEY_PROJ = "om_code_project", PROJECTS = [];
   var state = { on: false, project: window.OM_CODE_PROJECT || "聚合体" };
   var requestedTaskId = "";
+  var requestedTaskRepo = "";
   var requestedPanel = "terminal";
   try {
     var initialQuery = new URLSearchParams(window.location.search || "");
     requestedTaskId = String(initialQuery.get("task_id") || "").trim();
+    requestedTaskRepo = String(initialQuery.get("repo") || "").trim();
     requestedPanel = initialQuery.get("panel") === "task" ? "task" : "terminal";
+    if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(requestedTaskRepo)) state.project = requestedTaskRepo;
     if (requestedTaskId) window.__omActiveTaskId = requestedTaskId;
   } catch (e) {}
   var mcpMissingAttempts = 0;
@@ -927,6 +930,81 @@
     runLink("Target Run", data.target_run_id, data.target_run_url);
   }
 
+  function renderPersistedTaskDetail(task) {
+    if (!task || typeof task !== "object") return;
+    var page = document.getElementById("runner-terminal-page");
+    if (!page) return;
+    var details = document.getElementById("runner-terminal-task-details");
+    if (!details) {
+      details = document.createElement("details");
+      details.id = "runner-terminal-task-details";
+      details.className = "runner-terminal-task-details";
+      var summary = document.createElement("summary");
+      summary.textContent = "持久化任务详情 · 点击展开";
+      details.appendChild(summary);
+      var body = document.createElement("div");
+      body.id = "runner-terminal-task-details-body";
+      details.appendChild(body);
+      var toolbar = document.getElementById("runner-terminal-toolbar");
+      if (toolbar && toolbar.parentNode === page) toolbar.insertAdjacentElement("afterend", details);
+      else page.insertBefore(details, page.firstChild);
+    }
+    var bodyNode = document.getElementById("runner-terminal-task-details-body");
+    if (!bodyNode) return;
+    bodyNode.replaceChildren();
+    bodyNode.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:7px;padding:8px 12px";
+    function item(label, value) {
+      var box = document.createElement("div");
+      box.style.cssText = "min-width:0;padding:7px 9px;border:1px solid #354052;border-radius:7px;background:#1a2230";
+      var name = document.createElement("small"); name.textContent = label;
+      name.style.cssText = "display:block;color:#9eabc0;font-size:10px;margin-bottom:3px";
+      var content = document.createElement("strong"); content.textContent = String(value == null || value === "" ? "—" : value);
+      content.style.cssText = "display:block;color:#e5eaf2;font-size:11px;overflow-wrap:anywhere";
+      box.append(name, content); bodyNode.appendChild(box);
+    }
+    item("task_id", task.task_id);
+    item("任务状态", task.status);
+    item("阶段", task.stage);
+    item("repo", task.repo);
+    item("工作分支", task.branch || task.checkpoint && task.checkpoint.branch);
+    item("提交 SHA", task.commit_sha);
+    item("Diff HEAD SHA", task.diff_head_sha);
+    item("执行 SHA", task.execution_sha);
+    item("PR HEAD SHA", task.pr_head_sha);
+    item("审批状态", task.approval_status);
+    item("PR 编号", task.pr_number);
+    if (task.pr_url && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[1-9][0-9]*$/.test(String(task.pr_url))) {
+      var link = document.createElement("a"); link.href = task.pr_url; link.target = "_blank"; link.rel = "noopener noreferrer";
+      link.textContent = "打开待审 PR"; link.style.cssText = "grid-column:1/-1;color:#9fc0f5;font-size:12px";
+      bodyNode.appendChild(link);
+    }
+    var events = Array.isArray(task.events) ? task.events.slice(-8) : [];
+    if (events.length) {
+      var history = document.createElement("pre");
+      history.style.cssText = "grid-column:1/-1;white-space:pre-wrap;overflow-wrap:anywhere;color:#cbd5e1;background:#111720;border:1px solid #354052;border-radius:7px;padding:8px;font:10px/1.5 ui-monospace,monospace";
+      history.textContent = events.map(function (event) {
+        return [event.at || "", event.type || "event", event.branch || "", event.diff_head_sha || event.execution_sha || event.head_sha || ""].filter(Boolean).join(" · ");
+      }).join("\n");
+      bodyNode.appendChild(history);
+    }
+  }
+
+  function refreshPersistedTaskDetail(taskId, repo) {
+    var id = String(taskId || requestedTaskId || window.__omActiveTaskId || "");
+    var scope = String(repo || requestedTaskRepo || state.project || "");
+    if (!id || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(scope) || !loggedIn()) return Promise.resolve(null);
+    var query = "?repo=" + encodeURIComponent(scope) + "&task_id=" + encodeURIComponent(id);
+    return api("/api/code/tasks" + query, { cache: "no-store" })
+      .then(function (response) { return response.json().catch(function () { return { ok: false }; }); })
+      .then(function (result) {
+        if (!result || result.ok !== true || !result.task || String(result.task.task_id || "") !== id ||
+            String(result.task.repo || "").toLowerCase() !== scope.toLowerCase()) return null;
+        renderPersistedTaskDetail(result.task);
+        return result.task;
+      })
+      .catch(function () { return null; });
+  }
+
   /* ---------- 读取 task_id 对应的 dispatch 任务 ---------- */
   function refreshMcpStatus() {
     if ((!state.on && !requestedTaskId) || !loggedIn()) {
@@ -936,6 +1014,7 @@
     }
     var taskId = String(requestedTaskId || window.__omActiveTaskId || "");
     if (!taskId) return Promise.resolve(null);
+    refreshPersistedTaskDetail(taskId, requestedTaskRepo || state.project);
     var statusPath = "/api/code/mcp/status?task_id=" + encodeURIComponent(taskId);
     if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(state.project || ""))) statusPath += "&repo=" + encodeURIComponent(state.project);
     return api(statusPath, { cache: "no-store" })
@@ -951,6 +1030,7 @@
         mcpMissingAttempts = 0;
         if (j.repo) state.project = String(j.repo);
         renderMcpTaskStatus(j);
+        refreshPersistedTaskDetail(taskId, j.repo || requestedTaskRepo || state.project);
         var terminalPage = document.getElementById("runner-terminal-page");
         if (j.request_id && (j.repo || state.project) && terminalPage && !terminalPage.hidden) connectRunnerTerminal(j.request_id, taskId, j.repo || state.project);
         if (["queued", "running", "in_progress", "cancelling"].includes(String(j.status || "").toLowerCase())) {
@@ -1014,6 +1094,7 @@
     if (taskNode) taskNode.textContent = id;
     var output = document.getElementById("wb-terminal-output");
     if (output && !runnerEventController) output.textContent = "正在读取任务状态并连接真实 GitHub Actions Runner 日志…";
+    refreshPersistedTaskDetail(id, requestedTaskRepo || state.project);
     refreshMcpStatus();
     return true;
   }
