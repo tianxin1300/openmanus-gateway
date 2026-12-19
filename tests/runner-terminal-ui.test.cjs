@@ -120,7 +120,7 @@ test("dispatch status polling continues while the Target Run is cancelling", () 
   const end = studio.indexOf("function openRunnerTerminalPage", start);
   assert.ok(start >= 0 && end > start, "task status polling function exists");
   const poll = studio.slice(start, end);
-  assert.match(poll, /\["queued", "running", "in_progress", "cancelling"\]\.includes/);
+  assert.ok(poll.includes('["queued", "pending", "submitting", "requested", "waiting", "running", "in_progress", "cancelling"].includes'));
 });
 
 test("task-bound validation streams real Runner output while tests execute and redacts secrets", () => {
