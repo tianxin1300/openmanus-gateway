@@ -16760,12 +16760,13 @@ async function handle(request, env, ctx) {
                 if (cr) {
                   if (cr.task_id) { apiTaskId = cr.task_id; env = { ...env, __codeTaskId: apiTaskId }; }
                   if (cr.ok === false) { apiOutcome = "failed"; apiFailureCode = String(cr.error_code || cr.reason || "code_task_failed").slice(0, 100); }
-                  else if (cr.ok === true && (cr.awaiting_approval === true || cr.status === "awaiting_approval" || cr.pending === true || cr.pending_id)) apiOutcome = "awaiting_approval";
+                  else if (cr.ok === true && (cr.awaiting_approval === true || cr.status === "awaiting_approval" || cr.pending_id)) apiOutcome = "awaiting_approval";
+                  else if (cr.ok === true && cr.pending === true) apiOutcome = "running";
                   await emit(cr.reply);
                   handled = true;
                 }
               }
-            } catch (e) { await emit("代码助手出错：" + String(e && e.message || e).slice(0, 200)); handled = true; }
+            } catch (e) { apiOutcome = "failed"; apiFailureCode = "code_mode_exception"; await emit("❌ 代码助手出错：" + String(e && e.message || e).slice(0, 200)); handled = true; }
             if (handled) {
               if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
               clearInterval(ping); return;
@@ -16941,7 +16942,7 @@ async function handle(request, env, ctx) {
           else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: "❌ " + e.message } }] }));
         } finally {
           clearInterval(ping);
-          const terminalType = apiOutcome === "completed" ? "response_ready" : apiOutcome === "awaiting_approval" ? "awaiting_approval" : "handler_failed";
+          const terminalType = apiOutcome === "completed" ? "response_ready" : apiOutcome === "awaiting_approval" ? "awaiting_approval" : apiOutcome === "running" ? "in_progress" : "handler_failed";
           const terminal = apiAuditReady && apiExecution
             ? await codeChannelExecutionRecord(env, apiExecution, { type: terminalType }, { status: apiOutcome, stage: terminalType })
             : true;
@@ -16958,7 +16959,8 @@ async function handle(request, env, ctx) {
             if (apiOutcome === "completed" && b.writing_rotation !== true) await emitTaskEvent("task_done", { chars_written: progressChars, total_chars: progressChars, status: "completed" });
             else if (apiOutcome === "completed") await emitTaskEvent("task_continue", { chars_written: progressChars, status: "continuing", reason: "长文模型轮换请求结束，等待前端判断是否续写" });
             else if (apiOutcome === "awaiting_approval") await emitTaskEvent("task_awaiting_approval", { chars_written: progressChars, status: "awaiting_approval", conclusion: null, delivery_conclusion: "awaiting_approval" });
-            else await emitTaskEvent("task_failed", { chars_written: progressChars, status: apiOutcome, error: "执行未能完成", error_code: apiFailureCode || undefined });
+            else if (apiOutcome === "running") await emitTaskEvent("task_continue", { chars_written: progressChars, total_chars: progressChars, status: "running", conclusion: null, delivery_conclusion: "in_progress" });
+            else await emitTaskEvent("task_failed", { chars_written: progressChars, status: apiOutcome, error: "执行未能完成", error_code: apiFailureCode || undefined, conclusion: "failure", delivery_conclusion: "not_delivered" });
             if (streamDoneRequested) await rawWrite("data: [DONE]\n\n");
           } else {
             responseFlushed = true;
