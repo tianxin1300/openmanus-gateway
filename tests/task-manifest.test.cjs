@@ -198,35 +198,36 @@ test('TASK-MANIFEST-11: the exact live Workbench request survives Markdown escap
   assert.equal(Object.prototype.hasOwnProperty.call(result, 'task_id'), false, 'task_id is bound separately and is not a Manifest field');
 });
 
-test('TASK-MANIFEST-12: Workbench and Code Mode derive the same immutable scope from the task instruction, never the editor file', () => {
-  const decl = worker.match(/^const codePathOk = .*;$/m)[0];
-  const helpers = functionSource('codeTaskManifestNormalize', 'function codeTaskMatches(');
-  const box = run(decl + '\n' + helpers + '\nglobalThis.resolve=codeTaskManifestResolvePaths; globalThis.build=codeTaskManifestBuild;', {
-    codeVerifyRef: value => value === 'main' ? 'main' : '',
-    codePathProtected: value => value === '.env'
-  });
-  const objective = '新增文件 docs/acceptance/task-sha-live-trial.md';
-  const scope = box.resolve(objective, []);
-  assert.ok(scope.ok);
-  const fromWorkbench = box.build(objective, 'main', scope.allowed_paths);
-  const fromCodeMode = box.build(objective, 'main', scope.allowed_paths);
-  assert.deepEqual(JSON.parse(JSON.stringify(fromWorkbench)), JSON.parse(JSON.stringify(fromCodeMode)));
+test('TASK-MANIFEST-12: Workbench and Code Mode reuse one persisted manifest for the same task_id', () => {
   const frontend = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'index.html'), 'utf8');
-  const start = frontend.indexOf('async function ensureWorkbenchBranch()');
-  const end = frontend.indexOf('function workbenchLanguage(', start);
-  assert.ok(start >= 0 && end > start, 'Workbench branch helper exists');
-  const ensure = frontend.slice(start, end);
-  assert.doesNotMatch(ensure, /allowed_paths:\s*\[FILE\]/);
+  const ensureStart = frontend.indexOf('async function ensureWorkbenchBranch()');
+  const ensureEnd = frontend.indexOf('function workbenchLanguage(', ensureStart);
+  assert.ok(ensureStart >= 0 && ensureEnd > ensureStart, 'Workbench branch helper exists');
+  const ensure = frontend.slice(ensureStart, ensureEnd);
+  assert.doesNotMatch(ensure, /allowed_paths:\\s*\\[FILE\\]/, 'editor FILE must never define the task scope');
+  assert.match(ensure, /const taskId = currentChatTaskId\\(\\)/);
+  assert.match(ensure, /const objective = currentChatTaskObjective\\(\\)/);
   assert.match(ensure, /task_id: taskId/);
-  assert.doesNotMatch(ensure, /currentChatTaskId\(\)\s*\|\|\s*newTaskId/);
-  const branchCreateStart = worker.indexOf('async function codeWorkbenchBranchCreateUnlocked(');
-  const branchCreateEnd = worker.indexOf('async function codeWorkbenchBranchCreate(', branchCreateStart);
-  const branchCreate = worker.slice(branchCreateStart, branchCreateEnd);
-  assert.match(branchCreate, /codeTaskManifestResolvePaths\(objective, tree\.files, \[\]\)/);
-  assert.match(branchCreate, /codeTaskManifestBuild\(objective, base, allowedPaths\)/);
-  const codeProjectStart = worker.indexOf('async function codeProject(');
-  const codeProjectEnd = worker.indexOf('\nasync function codeChatEntry', codeProjectStart);
-  const codeProject = worker.slice(codeProjectStart, codeProjectEnd);
-  assert.match(codeProject, /codeTaskManifestResolvePaths\(req, allPaths, proj\.files\)/);
-  assert.match(codeProject, /codeTaskManifestBuild\(req, branch, Object\.keys\(files\)\.sort\(\)\)/);
+  assert.match(ensure, /task_objective: objective/);
+  assert.doesNotMatch(ensure, /currentChatTaskId\\(\\)\\s*\\|\\|\\s*newTaskId/);
+
+  const branchStart = worker.indexOf('async function codeWorkbenchBranchCreateUnlocked(');
+  const branchEnd = worker.indexOf('async function codeWorkbenchBranchCreate(', branchStart);
+  const branchCreate = worker.slice(branchStart, branchEnd);
+  assert.match(branchCreate, /codeTaskManifestResolvePaths\\(objective, tree\\.files, \\[\\]\\)/);
+  assert.match(branchCreate, /codeTaskManifestBuild\\(objective, base, allowedPaths\\)/);
+  assert.match(branchCreate, /task_manifest: taskManifest/);
+  assert.match(branchCreate, /codeTaskRecord\\(env, user, repo, taskId,/);
+
+  const projectStart = worker.indexOf('async function codeProject(');
+  const projectEnd = worker.indexOf('\\nasync function codeChatEntry', projectStart);
+  const project = worker.slice(projectStart, projectEnd);
+  assert.match(project, /const lockedManifest = codeTaskManifestNormalize\\(createdTaskRecord\\.task_manifest\\)/);
+  assert.match(project, /const manifestObjective = lockedManifest \\? lockedManifest\\.objective : req/);
+  assert.match(project, /const targets = lockedManifest \\? \\[\\.\\.\\.lockedManifest\\.allowed_paths\\] : resolvedScope\\.targets/);
+  assert.match(project, /const taskManifest = lockedManifest \\|\\| codeTaskManifestBuild\\(req, branch, Object\\.keys\\(files\\)\\.sort\\(\\)\\)/);
+  assert.match(project, /manifest_conflict/);
+  assert.match(project, /codeTaskRecord\\(env, user, scopeRepo, taskId, \\{ execution_mode: "ai_code", task_manifest: taskManifest/);
+  assert.doesNotMatch(project, /codeTaskManifestBuild\\(req, branch, Object\\.keys\\(files\\)\\.sort\\(\\)\\);\\s*\\n\\s*if \\(!taskManifest\\)/,
+    'an existing Workbench task must not be assigned a second Manifest');
 });
