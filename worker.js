@@ -712,7 +712,12 @@ async function codeCreateTempBranch(env, repo, project, base = "main", options =
         target_ref: attemptDispatchArgs.target_ref, target_inputs: attemptDispatchArgs.target_inputs, status: "queued" },
       event: { type: "mcp_request_attempt_started", request_id: requestId, attempt: attemptNumber }
     }).catch(() => null);
-    if (!attemptRecord || !attemptRecord.mcp_request || attemptRecord.mcp_request.request_id !== requestId    const dispatched = await codeMcpCall(env, principal, scopeRepo, taskId, "dispatch_workflow", attemptDispatchArgs, {
+    if (!attemptRecord || !attemptRecord.mcp_request || attemptRecord.mcp_request.request_id !== requestId ||
+        Number(attemptRecord.mcp_request.attempt) !== attemptNumber || Number(attemptRecord.attempt) !== attemptNumber) {
+      return { ok: false, status: 503, request_id: requestId, error_code: "mcp_attempt_persist_failed",
+        msg: "新 MCP attempt/request_id 未能作为同一任务记录原子持久化；拒绝派发。" };
+    }
+    const dispatched = await codeMcpCall(env, principal, scopeRepo, taskId, "dispatch_workflow", attemptDispatchArgs, {
       internalWorkbench: true, requestId, access: options.access || null,
       expectedBaseSha: sha, contractContext: { toolsValidated: false }
     });
