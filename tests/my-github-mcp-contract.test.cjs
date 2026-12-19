@@ -149,11 +149,10 @@ test('my-github-mcp preserves original tool names and parameter schemas', async 
   assert.deepEqual(updateFile.inputSchema.required, ['repo', 'path', 'content']);
   assert.deepEqual(Object.keys(updateFile.inputSchema.properties), ['repo', 'path', 'branch', 'content', 'message']);
 });
-test('my-github-mcp get_task_status uses signed service auth and returns task status without browser credentials', async () => {
+test('my-github-mcp get_task_status works with service auth alone and no Gateway browser context', async () => {
   const worker = await workerPromise;
   const originalFetch = globalThis.fetch;
   const taskId = 'task-151144c0-785a-489f-afca-54aa1f156632';
-  const targetContext = { ...context, operation: 'get_task_status', task_id: 'task-mcp-tool-call-0001' };
   const expected = {
     ok: true, found: true, task_id: taskId, repo: 'tianxin1300/openmanus-gateway',
     status: 'success', conclusion: 'success', target_status: 'completed',
@@ -174,7 +173,7 @@ test('my-github-mcp get_task_status uses signed service auth and returns task st
     assert.equal(serviceContext.iss, 'my-github-mcp');
     assert.equal(serviceContext.aud, 'openmanus-gateway-task-status');
     assert.equal(serviceContext.scope, 'task.status.read');
-    assert.equal(serviceContext.user, context.user);
+    assert.equal(serviceContext.owner_user, 'tianxin1300');
     assert.equal(serviceContext.repo, 'tianxin1300/openmanus-gateway');
     assert.equal(serviceContext.task_id, taskId);
     assert.equal(serviceContext.method, 'POST');
@@ -187,7 +186,7 @@ test('my-github-mcp get_task_status uses signed service auth and returns task st
   try {
     const response = await worker.fetch(rpc('tools/call', {
       name: 'get_task_status', arguments: { task_id: taskId }
-    }, signedHeaders(targetContext)), { MCP_DISPATCH_TOKEN: secret }, {});
+    }, { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' }), { MCP_DISPATCH_TOKEN: secret }, {});
     const payload = await response.json();
     assert.equal(response.status, 200);
     assert.equal(serviceRequestVerified, true);
