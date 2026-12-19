@@ -37,7 +37,7 @@
 - **PR #77 仅为 Legacy fallback：** Relay 仍保留 `issue_comment` 触发器，限 PR #77 且作者关联为 OWNER/MEMBER/COLLABORATOR，评论以 `/dispatch ` 开头。它不是唯一入口，也不是默认路径；不得再写成“固定唯一 Relay 入口”。
 - **自建 MCP endpoint 是独立资产：** `https://my-github-mcp.tianxinyuan881.workers.dev/mcp`。历史记录中曾成功执行 MCP initialize/tools/list 与只读 get_file；最近一次记录为 HTTP 1010 `browser_signature_banned`。Server 源码、当前工具 schema、认证/allowlist/写入授权及是否暴露 dispatch 均未验证。不得猜测工具名，不得把它与平台 Connector 混为一谈，也不得宣称当前可用或不存在。
 - **权威操作契约：** [GITHUB-CONNECTOR-OPERATING-CONTRACT.md](./GITHUB-CONNECTOR-OPERATING-CONTRACT.md)。新对话必须先读该文件与当前 Relay YAML。
-- **安全边界：** Relay workflow allowlist 不是用户授权。生产部署、生产配置/资源变更必须另行取得本次明确授权；不得读取或输出 `DISPATCH_TOKEN` 明文。
+- **安全边界：** Relay workflow allowlist 不是用户授权。常规代码 PR 的对应生产部署按持续预授权规则执行；Secret/凭据变更、破坏性资源操作及核心架构不可逆变更仍遵守专项安全门禁；不得读取或输出 `DISPATCH_TOKEN` 明文。
 ## 3. Cloudflare 凭据与授权
 
 - Cloudflare Actions 授权事实、Secret 名称、使用工作流、作用边界和安全要求，统一见 `CLOUDFLARE-ACTIONS-AUTHORIZATION.md`。
@@ -50,8 +50,10 @@
 - 必须先按 `BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md` 查当前 main、所有分支和 PR 的完整状态及相关成果差异，然后核对目标 PR 的 base/head、完整 SHA、历史验收记录和最新 Actions 证据；不要沿用过期摘要。
 - 不得要求用户重复提供仓库、PR、分支或既有验收信息；先查项目账本和 GitHub。不得把未合并分支中的成果描述为 main 已完成。
 - 安装冻结只禁止安装和新增依赖，不是全项目只读；Build 当前独立禁用，不得执行 `npm run build` 或触发会运行 Build 的流程。
-- L1 / L2 / 静态检查可推进，不得被 L3 / L4 环境阻塞；各层状态必须区分 PASS、FAIL、SKIPPED、BLOCKED、NOT RUN、NOT_REQUIRED。
-- 隔离 Preview 与生产部署分开；生产部署需要单独明确授权。
+- PR CI 仅执行 base-to-head 变更相关测试；纯 Markdown 文档变更为 DOCS_ONLY。全量测试在合并后 main 验证运行，不阻塞 PR 合并。
+- L4 仅前端/UI 变更运行；OIDC 验证仅 Runner 链路变更运行。其他不适用项直接跳过，不列为待办。普通 task-bound Runner 日志投递是运行时功能，不等同于 PR OIDC 验证。
+- 相关测试及适用负向门禁通过即预授权合并和相应生产部署，不逐轮请示；执行前核对精确 HEAD。HEAD 漂移或负向门禁失败时暂停。普通测试通过不能覆盖负向门禁失败。
+- 汇报只报结果、SHA、适用测试/Actions 证据和实际断点，不汇报检索过程。
 - 仅在确实需要用户决策、授权或遇到无法绕过的真实阻塞时暂停。不要重复查询同一个旧 Run，不要空转。
 - 工作方式：优先复用现有分支、PR、提交和测试成果；只有证明没有可复用工作项时才创建新分支/PR。完成最新 main、全部相关分支/PR、差异和精确 SHA 验证后，及时回收并整合已验证的独有成果，不得因历史 Draft/冻结标签将其搁置，也不得重复堆积同类 PR。
 - 合并与部署：mainline 整合按当前用户指令、PR 检查和仓库门禁推进；生产部署、生产配置/资源变更分别遵守各自明确授权与安全门禁。不得把某个历史任务的“暂不合并/暂不部署”扩大成全项目长期禁令，也不得把 Preview 当成生产部署。
