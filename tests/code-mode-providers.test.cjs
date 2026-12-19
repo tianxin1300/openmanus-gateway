@@ -2301,3 +2301,50 @@ test('codeLLM: Zhipu uses glm-5.4 first and the free glm-4.7-flash fallback', as
   assert.equal(result.from, 'Zhipu · glm-4.7-flash');
   assert.equal(result.text, 'zhipu code reply');
 });
+
+test('Workbench CREATE blocks add an explicitly requested new file without searching default source files', () => {
+  const parseStart = workerSource.indexOf('const CODE_BLOCK_RE');
+  const parseEnd = workerSource.indexOf('\nfunction codePatchDiffOperations', parseStart);
+  const applyStart = workerSource.indexOf('function codeApply(files, edits) {');
+  const applyEnd = workerSource.indexOf('\nasync function codePendingUpdate(', applyStart);
+  assert.ok(parseStart >= 0 && parseEnd > parseStart, 'code edit parser source must exist');
+  assert.ok(applyStart >= 0 && applyEnd > applyStart, 'codeApply source must exist');
+  const sandbox = {
+    String, Object, Array, RegExp, Set,
+    codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') &&
+      !value.split('/').some(part => !part || part === '.' || part === '..') && !/[\\0\\\\]/.test(value),
+    codePathProtected: value => /(^|\\/)(?:\\.git|\\.env)(?:\\/|$)|(?:_token_|_secret)/i.test(String(value || '')),
+    codeLineAt: (value, position) => String(value).slice(0, position).split('\n').length
+  };
+  vm.runInNewContext(
+    workerSource.slice(parseStart, parseEnd) + '\n' +
+    workerSource.slice(applyStart, applyEnd) +
+    '\nglobalThis.normalize = codeEditProposalNormalize; globalThis.apply = codeApply;',
+    sandbox
+  );
+  const target = 'docs/acceptance/task-sha-live-trial.md';
+  const proposal = sandbox.normalize(
+    '<<<<<<< CREATE ' + target + '\n# Live task SHA trial\n\nRecord the task_id and SHA evidence.\n>>>>>>> CREATE'
+  );
+  assert.ok(proposal, 'valid CREATE block should normalize');
+  assert.equal(proposal.edits.length, 1);
+  assert.equal(proposal.edits[0].create, true);
+  const result = sandbox.apply({}, proposal.edits);
+  assert.equal(result.errs.length, 0);
+  assert.equal(result.out[target], '# Live task SHA trial\n\nRecord the task_id and SHA evidence.\n');
+  assert.equal(result.done[0].create, true);
+  const overwrite = sandbox.apply({ [target]: 'existing\n' }, proposal.edits);
+  assert.equal(overwrite.errs.length, 1);
+  assert.match(overwrite.errs[0].msg, /已存在/);
+});
+
+test('codeProject does not fall back to default worker.js when a new file path is explicitly requested', () => {
+  const start = workerSource.indexOf('async function codeProject(');
+  const end = workerSource.indexOf('\nasync function ', start + 1);
+  assert.ok(start >= 0 && end > start, 'codeProject source must exist');
+  const block = workerSource.slice(start, end);
+  assert.match(block, /const explicitCreate = \\/新建\\|创建\\|新增\\|新文件/);
+  assert.match(block, /else if \\(explicitCreate && codePathOk\\(wanted\\)/);
+  assert.match(block, /if \\(!targets\\.length && !newPaths\\.length\\) targets = proj\\.files/);
+  assert.match(block, /明确允许创建的新文件/);
+});
