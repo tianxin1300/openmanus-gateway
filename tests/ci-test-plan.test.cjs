@@ -75,11 +75,14 @@ test("Runner uploader changes always include the streaming and delivery regressi
 test("worker entry ACL changes select only the permission and Workbench ACL regression suites", async () => {
   const plan = await buildTestPlan({ changed: ["worker.js"], allTests });
   assert.deepEqual(plan.l1Files, [
+    "tests/agent-conversation-capability.test.cjs",
     "tests/code-permission-guard.test.cjs",
-    "tests/github-app-installation.test.cjs"
+    "tests/github-app-installation.test.cjs",
+    "tests/github-app-touch-target.test.cjs"
   ]);
   assert.deepEqual(plan.l2Files, [
     "tests/my-github-mcp-contract.test.cjs",
+    "tests/workbench-behavior.test.cjs",
     "tests/workbench-github-write-runtime-guard.test.cjs",
     "tests/workbench-repo-acl.test.cjs",
     "tests/workbench-worker-runtime-acl.test.cjs"
