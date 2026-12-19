@@ -1950,6 +1950,7 @@ function normalizeDispatchReceiptStatus(status, conclusion) {
   if (["success", "successful"].includes(value) || (value === "completed" && result === "success")) return "success";
   if (["failure", "failed", "error", "timed_out"].includes(value) || (value === "completed" && result === "failure")) return "failure";
   if (["cancelled", "canceled"].includes(value) || (value === "completed" && result === "cancelled")) return "cancelled";
+  if (["cancel_requested", "canceling"].includes(value)) return "cancelling";
   if (["completed", "running", "in_progress", "cancelling", "cancel_requested", "queued", "pending", "requested", "waiting"].includes(value)) return value === "in_progress" ? "running" : value;
   return "";
 }
@@ -2043,7 +2044,10 @@ function createDispatchReceiptUI(m) {
     receipt.last_success_sequence = Number(data.last_success_sequence || 0);
     receipt.stream_complete_received = data.stream_complete_received === true;
     receipt.log_delivery_complete = data.log_delivery_complete === true;
-    receipt.statusLabel = receipt.status + (receipt.conclusion ? " · " + receipt.conclusion : "");
+    receipt.statusLabel = receipt.status === "queued" ? "queued · 等待 Runner" :
+      receipt.status === "cancelling" ? "cancelling · 正在请求停止" :
+      receipt.status === "running" ? "running · Runner 执行中" :
+      receipt.status + (receipt.conclusion ? " · " + receipt.conclusion : "");
     if (changed || !receipt.persistedServerState) { receipt.persistedServerState = true; persist(); }
     return true;
   };
