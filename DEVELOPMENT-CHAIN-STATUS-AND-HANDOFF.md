@@ -392,7 +392,7 @@ The following is an operational handoff procedure, not product architecture. It 
 - 先记录目标 workflow、目标 ref 与解析后的完整 head SHA，并从 main 读取 Relay 当前 allowlist/schema 和目标 workflow active 状态。
 - 直接调度时，记录 Relay Run ID、event、workflow ref、inputs；检查 Relay Job 日志中的校验结果和 HTTP 204；随后确认目标 workflow Run 的 event、ref、head SHA 与预期完全一致。
 - 评论 fallback 时额外记录 comment ID、回读评论，并确认 Relay 的 `issue_comment` Run。不得把评论创建成功、Relay 成功或旧 SHA 的历史成功单独说成目标任务 PASS。
-- 结果必须区分 PASS、FAIL、SKIPPED、BLOCKED、QUEUED、IN_PROGRESS、NOT_RUN、NOT_REQUIRED。生产部署/生产配置变更仍须本次单独明确授权；Relay 技术 allowlist 不构成用户授权。
+- 结果必须区分 PASS、FAIL、SKIPPED、BLOCKED、QUEUED、IN_PROGRESS、NOT_RUN、NOT_REQUIRED。常规代码 PR 的相应生产部署按持续预授权规则执行；HEAD 漂移或负向门禁失败暂停。生产配置/资源变更及 Secret/凭据操作仍遵守专项安全门禁；Relay 技术 allowlist 本身不构成用户授权。
 - `DISPATCH_TOKEN` 只允许在 Actions 运行时从 GitHub Secret 读取；不得读取、请求、评论、提交或输出 Secret 明文。
 
 ---
