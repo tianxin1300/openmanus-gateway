@@ -225,7 +225,7 @@ test("terminal page has a real scroll viewport, visible stream notice and compac
   assert.ok(studio.includes("function runnerTerminalNotice(message)"));
   assert.ok(studio.includes("requestAnimationFrame(scrollToLatest)"));
 });
-test("chat task card is compact, updates phase and opens the same-page terminal", () => {
+test("inline task status is unboxed, updates phase and opens the same-page terminal", () => {
   const start = index.indexOf("function createDispatchReceiptUI(m)");
   const end = index.indexOf("\nfunction ", start);
   assert.ok(start >= 0 && end > start);
@@ -245,6 +245,6 @@ test("chat task card is compact, updates phase and opens the same-page terminal"
 test("conversation and task process details render without boxes", () => {
   assert.match(index, /#msgs \.row \.bub,[\s\S]*?padding:0!important;[\s\S]*?border:0!important;[\s\S]*?background:transparent!important/);
   assert.match(index, /#msgs \.assistant \.bub \.task-live\s*\{[\s\S]*?border:0!important;[\s\S]*?background:transparent!important/);
-  assert.match(index, /#runner-terminal-inspector\s*\{[\s\S]*?border:0!important;[\s\S]*?background:transparent!important/);
+  assert.match(index, /html body #runner-terminal-inspector\s*\{[\s\S]*?border:0!important;[\s\S]*?background:transparent!important/);
   assert.match(index, /#runner-terminal-inspector-body \.runner-terminal-diff\s*\{[\s\S]*?border:0!important;[\s\S]*?background:transparent!important/);
 });
