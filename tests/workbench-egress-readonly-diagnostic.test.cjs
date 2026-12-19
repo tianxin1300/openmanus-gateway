@@ -82,3 +82,61 @@ test('EGRESS-021: Cloudflare feature-disabled and missing API-route responses ar
   assert.match(workflow, /"10404"/);
   assert.match(workflow, /FORBIDDEN_UNCLASSIFIED/);
 });
+
+test('PREVIEW-001: isolated Preview Worker contract is fixed and GET-only', () => {
+  const marker = '      - name: Inspect isolated Preview Worker bindings, active deployment, versions and audit logs (GET only)';
+  const start = workflow.indexOf(marker);
+  assert.notEqual(start, -1, 'preview diagnostic step must exist');
+  const previewStep = workflow.slice(start);
+
+  assert.match(workflow, /^\s+- preview\s*$/m);
+  assert.match(previewStep, /PREVIEW_WORKER_NAME:\s*openmanus-gateway-pr60-preview/);
+  assert.match(previewStep, /worker != "openmanus-gateway-pr60-preview"/);
+  assert.doesNotMatch(previewStep, /inputs\.worker_name|inputs\.script_name/);
+  assert.match(previewStep, /b7af651ce05a42049c6da51921ccbcd7/);
+  assert.match(previewStep, /64c76b72f3a24a8a9d0d209e11a154c6/);
+  assert.match(previewStep, /method="GET"/);
+  assert.doesNotMatch(previewStep, /method\s*=\s*["'](?:POST|PUT|PATCH|DELETE)["']|curl\s+-X\s+(?:POST|PUT|PATCH|DELETE)|wrangler\s+(?:deploy|secret\s+put)/i);
+  assert.doesNotMatch(previewStep, /PREVIEW_REQUEST_LOG_QUERY[\s\S]{0,300}method="POST"/);
+  assert.match(previewStep, /PREVIEW_REQUEST_LOG_QUERY=NOT_RUN_POST_REQUIRED_BY_LOG_QUERY_API/);
+});
+
+test('PREVIEW-002: Worker, deployment, version, KV and observability evidence is classified', () => {
+  const marker = '      - name: Inspect isolated Preview Worker bindings, active deployment, versions and audit logs (GET only)';
+  const start = workflow.indexOf(marker);
+  assert.notEqual(start, -1);
+  const previewStep = workflow.slice(start);
+
+  assert.match(previewStep, /worker_path \+ "\/settings"/);
+  assert.match(previewStep, /worker_path \+ "\/deployments"/);
+  assert.match(previewStep, /\/workers\/workers\/.*\/versions\//);
+  assert.match(previewStep, /classification = "PRODUCTION_KV"/);
+  assert.match(previewStep, /classification = "PREVIEW_KV"/);
+  assert.match(previewStep, /classification = "UNKNOWN_KV"/);
+  assert.match(previewStep, /WORKER_OR_ENDPOINT_NOT_FOUND/);
+  assert.match(previewStep, /FORBIDDEN_OR_PERMISSION_MISSING/);
+  assert.match(previewStep, /worker_path \+ "\/script-settings"/);
+  assert.match(previewStep, /PREVIEW_REQUEST_LOGS_PERSIST/);
+  assert.match(previewStep, /PREVIEW_REQUEST_LOGS_SAMPLE_RATE/);
+  assert.match(previewStep, /UNKNOWN|unknown/);
+  assert.doesNotMatch(previewStep, /classification = "SAFE"/);
+});
+
+test('PREVIEW-003: Audit pagination, redaction and evidence limitations are enforced', () => {
+  const marker = '      - name: Inspect isolated Preview Worker bindings, active deployment, versions and audit logs (GET only)';
+  const start = workflow.indexOf(marker);
+  assert.notEqual(start, -1);
+  const previewStep = workflow.slice(start);
+
+  assert.match(previewStep, /"since": since/);
+  assert.match(previewStep, /"before": before/);
+  assert.match(previewStep, /"limit": 1000/);
+  assert.match(previewStep, /params\["cursor"\] = cursor/);
+  assert.match(previewStep, /PAGINATION_TRUNCATED/);
+  assert.match(previewStep, /AUDIT_LOGS_COVERAGE_LIMITATION/);
+  assert.match(previewStep, /No matching entry does not prove no read occurred/);
+  assert.match(previewStep, /def redact\(value\)/);
+  assert.match(previewStep, /REDACTED_TOKEN/);
+  assert.match(previewStep, /REDACTED_ACCOUNT_ID/);
+  assert.doesNotMatch(previewStep, /print\(json\.dumps\(entry|print\(\s*(?:token|account)\b/);
+});

@@ -11,9 +11,20 @@ on:
         options:
           - build
           - egress
+          - preview
       build_uuid:
         description: Cloudflare Build UUID (required only for build mode)
         required: false
+        type: string
+      audit_since:
+        description: Audit Logs v2 search start (RFC3339 UTC; preview mode only)
+        required: false
+        default: "2026-11-27T00:00:00Z"
+        type: string
+      audit_before:
+        description: Audit Logs v2 search end (RFC3339 UTC; preview mode only)
+        required: false
+        default: "2026-12-15T00:00:00Z"
         type: string
 permissions:
   contents: read
@@ -383,5 +394,354 @@ jobs:
               }, separators=(",", ":")))
 
           print("DIAGNOSTIC_MODE=READ_ONLY_GET_ONLY")
+          print("NO_WORKER_DEPLOYMENT_OR_CLOUDFLARE_RESOURCE_MUTATION=true")
+          PY
+
+      - name: Inspect isolated Preview Worker bindings, active deployment, versions and audit logs (GET only)
+        if: inputs.diagnostic_mode == 'preview'
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIEW_WORKER_NAME: openmanus-gateway-pr60-preview
+          AUDIT_SINCE: ${{ inputs.audit_since }}
+          AUDIT_BEFORE: ${{ inputs.audit_before }}
+        run: |
+          set -euo pipefail
+          set +x
+          python3 - <<'PY'
+          import datetime, json, os, re, urllib.parse, urllib.request, urllib.error
+
+          token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
+          account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+          worker = os.environ.get("PREVIEW_WORKER_NAME", "")
+          since = os.environ.get("AUDIT_SINCE", "")
+          before = os.environ.get("AUDIT_BEFORE", "")
+          production_kv = "b7af651ce05a42049c6da51921ccbcd7"
+          preview_kv = "64c76b72f3a24a8a9d0d209e11a154c6"
+
+          if not re.fullmatch(r"[0-9a-fA-F]{32}", account):
+              raise SystemExit("Invalid or missing CLOUDFLARE_ACCOUNT_ID")
+          if not token:
+              raise SystemExit("Missing CLOUDFLARE_API_TOKEN")
+          if worker != "openmanus-gateway-pr60-preview":
+              raise SystemExit("Preview diagnostic target is fixed and cannot be overridden")
+          try:
+              since_dt = datetime.datetime.fromisoformat(since.replace("Z", "+00:00"))
+              before_dt = datetime.datetime.fromisoformat(before.replace("Z", "+00:00"))
+          except ValueError:
+              raise SystemExit("AUDIT_SINCE and AUDIT_BEFORE must be RFC3339 timestamps")
+          if since_dt.tzinfo is None or before_dt.tzinfo is None or since_dt >= before_dt:
+              raise SystemExit("Audit time range must be timezone-aware and since must precede before")
+
+          base = "https://api.cloudflare.com/client/v4/accounts/" + account
+          worker_path = "/workers/scripts/" + urllib.parse.quote(worker, safe="")
+
+          def redact(value):
+              value = str(value).replace(token, "[REDACTED_TOKEN]")
+              value = value.replace(account, "[REDACTED_ACCOUNT_ID]")
+              value = re.sub(r"(?i)Bearer\s+\S+", "Bearer [REDACTED]", value)
+              value = re.sub(r"(?i)(token|secret|password|api[_-]?key)(\s*[:=]\s*)[^\s,;]+", r"\1\2[REDACTED]", value)
+              value = re.sub(r"\b[A-Fa-f0-9]{64,}\b", "[LONG_HEX_REDACTED]", value)
+              return value[:400]
+
+          def get(label, path, params=None):
+              url = base + path
+              if params:
+                  url += "?" + urllib.parse.urlencode(params, doseq=True)
+              request = urllib.request.Request(
+                  url,
+                  headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
+                  method="GET"
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=25) as response:
+                      status = response.status
+                      payload = json.loads(response.read().decode("utf-8", "replace"))
+              except urllib.error.HTTPError as error:
+                  try:
+                      payload = json.loads(error.read().decode("utf-8", "replace"))
+                  except Exception:
+                      payload = {}
+                  status = error.code
+              except Exception as error:
+                  print(label + "_ERROR=" + type(error).__name__)
+                  return 0, {}
+              return status, payload
+
+          def report(label, status, payload):
+              print(label + "_HTTP=" + str(status))
+              if isinstance(payload, dict):
+                  print(label + "_SUCCESS=" + str(payload.get("success")))
+                  for index, error in enumerate((payload.get("errors") or [])[:5], 1):
+                      if not isinstance(error, dict):
+                          continue
+                      print(label + f"_ERROR_{index}_CODE=" + redact(error.get("code", "unknown")))
+                      print(label + f"_ERROR_{index}_MESSAGE=" + redact(error.get("message", "unknown")))
+                  if status == 401:
+                      print(label + "_ACCESS=UNAUTHENTICATED_OR_INVALID_TOKEN")
+                  elif status == 403:
+                      print(label + "_ACCESS=FORBIDDEN_OR_PERMISSION_MISSING")
+                  elif status == 404:
+                      print(label + "_ACCESS=WORKER_OR_ENDPOINT_NOT_FOUND")
+                  elif status == 0:
+                      print(label + "_ACCESS=NETWORK_OR_RESPONSE_ERROR")
+                  elif status >= 400 or payload.get("success") is False:
+                      print(label + "_ACCESS=API_ERROR")
+                  return payload.get("result")
+              return None
+
+          def summarize_kv(label, bindings):
+              rows = []
+              for binding in bindings or []:
+                  if not isinstance(binding, dict) or binding.get("type") != "kv_namespace":
+                      continue
+                  namespace_id = str(binding.get("namespace_id") or "")
+                  if namespace_id == production_kv:
+                      classification = "PRODUCTION_KV"
+                  elif namespace_id == preview_kv:
+                      classification = "PREVIEW_KV"
+                  elif namespace_id:
+                      classification = "UNKNOWN_KV"
+                  else:
+                      classification = "UNKNOWN_KV"
+                  rows.append({"binding_name": binding.get("name", "unknown"), "classification": classification})
+              print(label + "_KV_BINDINGS=" + json.dumps(rows, separators=(",", ":")))
+              if not rows:
+                  print(label + "_KV_BINDINGS=NONE_OR_NOT_RETURNED")
+              return rows
+
+          print("DIAGNOSTIC_TARGET=" + worker)
+          print("AUDIT_WINDOW_SINCE=" + since_dt.isoformat())
+          print("AUDIT_WINDOW_BEFORE=" + before_dt.isoformat())
+          print("CLOUDFLARE_METHOD_POLICY=GET_ONLY")
+
+          # 1. Current script settings and bindings.
+          status, payload = get("PREVIEW_WORKER_SETTINGS", worker_path + "/settings")
+          settings = report("PREVIEW_WORKER_SETTINGS", status, payload)
+          if isinstance(settings, dict):
+              summarize_kv("CURRENT_SETTINGS", settings.get("bindings") or [])
+          else:
+              print("CURRENT_SETTINGS_KV_BINDINGS=UNKNOWN")
+
+          # 2. Latest deployment is the deployment currently serving traffic.
+          status, payload = get("PREVIEW_DEPLOYMENTS", worker_path + "/deployments", {"per_page": 100, "page": 1})
+          deployment_result = report("PREVIEW_DEPLOYMENTS", status, payload)
+          deployments = deployment_result.get("deployments", []) if isinstance(deployment_result, dict) else []
+          print("PREVIEW_DEPLOYMENT_COUNT_RETURNED=" + str(len(deployments)))
+          active_versions = []
+          if deployments:
+              latest = deployments[0]
+              print("PREVIEW_LATEST_DEPLOYMENT_PRESENT=true")
+              print("PREVIEW_LATEST_DEPLOYMENT_CREATED_ON=" + redact(latest.get("created_on", "unknown")))
+              print("PREVIEW_LATEST_DEPLOYMENT_SOURCE=" + redact(latest.get("source", "unknown")))
+              print("PREVIEW_LATEST_DEPLOYMENT_STRATEGY=" + redact(latest.get("strategy", "unknown")))
+              for version in latest.get("versions") or []:
+                  if not isinstance(version, dict):
+                      continue
+                  try:
+                      percentage = float(version.get("percentage", 0))
+                  except (TypeError, ValueError):
+                      percentage = 0
+                  if percentage > 0 and version.get("version_id"):
+                      active_versions.append((str(version["version_id"]), percentage))
+          else:
+              print("PREVIEW_LATEST_DEPLOYMENT_PRESENT=false")
+          print("PREVIEW_ACTIVE_VERSION_COUNT=" + str(len(active_versions)))
+
+          # 3. Read the exact version(s) referenced by the active deployment; do not fetch code modules.
+          for index, (version_id, percentage) in enumerate(active_versions[:5], 1):
+              encoded_version = urllib.parse.quote(version_id, safe="")
+              version_path = "/workers/workers/" + urllib.parse.quote(worker, safe="") + "/versions/" + encoded_version
+              status, payload = get("PREVIEW_ACTIVE_VERSION_" + str(index), version_path)
+              version = report("PREVIEW_ACTIVE_VERSION_" + str(index), status, payload)
+              if not isinstance(version, dict):
+                  continue
+              print("PREVIEW_ACTIVE_VERSION_" + str(index) + "_TRAFFIC_PERCENT=" + str(percentage))
+              print("PREVIEW_ACTIVE_VERSION_" + str(index) + "_CREATED_ON=" + redact(version.get("created_on", "unknown")))
+              print("PREVIEW_ACTIVE_VERSION_" + str(index) + "_NUMBER=" + str(version.get("number", "unknown")))
+              resources = version.get("resources") or {}
+              version_bindings = resources.get("bindings") or version.get("bindings") or []
+              summarize_kv("ACTIVE_VERSION_" + str(index), version_bindings)
+              print("PREVIEW_ACTIVE_VERSION_" + str(index) + "_COMPATIBILITY_DATE=" + redact(version.get("compatibility_date", "unknown")))
+          if len(active_versions) > 5:
+              print("PREVIEW_ACTIVE_VERSION_LIST_TRUNCATED=true")
+
+          # 4. Inspect existing branch Preview objects without creating or deploying previews.
+          def collect_preview_metadata(value, bindings, version_ids):
+              if isinstance(value, dict):
+                  found = value.get("bindings")
+                  if isinstance(found, list):
+                      bindings.extend(item for item in found if isinstance(item, dict) and item.get("type") == "kv_namespace")
+                  for key in ("version_id", "versionId"):
+                      version_id = value.get(key)
+                      if isinstance(version_id, str) and re.fullmatch(r"[A-Fa-f0-9-]{20,}", version_id):
+                          version_ids.add(version_id)
+                  for child in value.values():
+                      collect_preview_metadata(child, bindings, version_ids)
+              elif isinstance(value, list):
+                  for child in value:
+                      collect_preview_metadata(child, bindings, version_ids)
+
+          preview_names = (
+              "ops/cloudflare-preview-readonly-20261214",
+              "p0/task-correlation-event-envelope-20261214",
+              "ci/relay-serialize-duplicate-dispatch-20261204"
+          )
+          for preview_index, preview_name in enumerate(preview_names, 1):
+              preview_path = "/workers/workers/" + urllib.parse.quote(worker, safe="") + "/previews/" + urllib.parse.quote(preview_name, safe="")
+              status, payload = get("PREVIEW_OBJECT_" + str(preview_index), preview_path)
+              preview_object = report("PREVIEW_OBJECT_" + str(preview_index), status, payload)
+              print("PREVIEW_OBJECT_" + str(preview_index) + "_NAME=" + preview_name)
+              if not isinstance(preview_object, dict):
+                  print("PREVIEW_OBJECT_" + str(preview_index) + "_STATE=UNAVAILABLE")
+                  continue
+              print("PREVIEW_OBJECT_" + str(preview_index) + "_STATE=PRESENT")
+              print("PREVIEW_OBJECT_" + str(preview_index) + "_KEYS=" + json.dumps(sorted(preview_object.keys())))
+              print("PREVIEW_OBJECT_" + str(preview_index) + "_CREATED_ON=" + redact(preview_object.get("created_on", "unknown")))
+              preview_bindings = []
+              preview_version_ids = set()
+              collect_preview_metadata(preview_object, preview_bindings, preview_version_ids)
+              summarize_kv("PREVIEW_OBJECT_" + str(preview_index), preview_bindings)
+              print("PREVIEW_OBJECT_" + str(preview_index) + "_VERSION_IDS_FOUND=" + str(len(preview_version_ids)))
+              for version_index, version_id in enumerate(sorted(preview_version_ids)[:3], 1):
+                  version_path = "/workers/workers/" + urllib.parse.quote(worker, safe="") + "/versions/" + urllib.parse.quote(version_id, safe="")
+                  status, payload = get("PREVIEW_OBJECT_" + str(preview_index) + "_VERSION_" + str(version_index), version_path)
+                  version = report("PREVIEW_OBJECT_" + str(preview_index) + "_VERSION_" + str(version_index), status, payload)
+                  if isinstance(version, dict):
+                      resources = version.get("resources") or {}
+                      summarize_kv("PREVIEW_OBJECT_" + str(preview_index) + "_VERSION_" + str(version_index), resources.get("bindings") or version.get("bindings") or [])
+              if len(preview_version_ids) > 3:
+                  print("PREVIEW_OBJECT_" + str(preview_index) + "_VERSION_LIST_TRUNCATED=true")
+
+          # 4. Read legacy script settings for Workers Observability configuration only.
+          # The log-query API is not called here because it requires POST, outside this authorization.
+          status, payload = get("PREVIEW_OBSERVABILITY_SETTINGS", worker_path + "/script-settings")
+          observability_result = report("PREVIEW_OBSERVABILITY_SETTINGS", status, payload)
+          script_settings_keys = sorted(observability_result.keys()) if isinstance(observability_result, dict) else []
+          settings_observability = settings.get("observability") if isinstance(settings, dict) else None
+          script_observability = observability_result.get("observability") if isinstance(observability_result, dict) else None
+          observability = settings_observability or script_observability or {}
+          logs = observability.get("logs") or {} if isinstance(observability, dict) else {}
+          print("PREVIEW_SCRIPT_SETTINGS_KEYS=" + json.dumps(script_settings_keys))
+          print("PREVIEW_OBSERVABILITY_CONFIG_PRESENT=" + str(bool(observability)))
+          print("PREVIEW_OBSERVABILITY_CONFIG_STATE=" + ("PRESENT" if bool(observability) else "FIELD_NULL_OR_UNCONFIGURED"))
+          print("PREVIEW_OBSERVABILITY_KEYS=" + json.dumps(sorted(observability.keys()) if isinstance(observability, dict) else []))
+          print("PREVIEW_LOGS_CONFIG_KEYS=" + json.dumps(sorted(logs.keys()) if isinstance(logs, dict) else []))
+          print("PREVIEW_OBSERVABILITY_ENABLED=" + str(observability.get("enabled", "unknown") if isinstance(observability, dict) else "unknown"))
+          print("PREVIEW_REQUEST_LOGS_ENABLED=" + str(logs.get("enabled", "unknown") if isinstance(logs, dict) else "unknown"))
+          print("PREVIEW_INVOCATION_LOGS_ENABLED=" + str(logs.get("invocation_logs", "unknown") if isinstance(logs, dict) else "unknown"))
+          print("PREVIEW_REQUEST_LOGS_PERSIST=" + str(logs.get("persist", "unknown") if isinstance(logs, dict) else "unknown"))
+          print("PREVIEW_REQUEST_LOGS_SAMPLE_RATE=" + str(logs.get("head_sampling_rate", "unknown") if isinstance(logs, dict) else "unknown"))
+          print("PREVIEW_REQUEST_LOG_DESTINATIONS=" + json.dumps(logs.get("destinations") or [] if isinstance(logs, dict) else []))
+          print("PREVIEW_REQUEST_LOG_QUERY=NOT_RUN_POST_REQUIRED_BY_LOG_QUERY_API")
+
+          # 5. Audit Logs v2: query Worker resources and each KV namespace by resource_id.
+          # Results are aggregated; only bounded, redacted samples are emitted.
+          def query_audit(label, filters, targets, max_pages):
+              cursor = None
+              pages = 0
+              scanned = 0
+              matches = 0
+              available = True
+              aggregates = {}
+              samples = []
+              for page in range(1, max_pages + 1):
+                  params = {
+                      "since": since,
+                      "before": before,
+                      "limit": 1000,
+                      "direction": "desc"
+                  }
+                  params.update(filters)
+                  if cursor:
+                      params["cursor"] = cursor
+                  status, payload = get(label + "_PAGE_" + str(page), "/logs/audit", params)
+                  result = report(label + "_PAGE_" + str(page), status, payload)
+                  if status < 200 or status >= 300 or not isinstance(result, list):
+                      available = False
+                      break
+                  pages += 1
+                  scanned += len(result)
+                  for entry in result:
+                      if not isinstance(entry, dict):
+                          continue
+                      serialized = json.dumps(entry, ensure_ascii=False, default=str)
+                      matched = [target_label for target, target_label in targets if target in serialized]
+                      if not matched:
+                          continue
+                      matches += 1
+                      action = entry.get("action") or {}
+                      resource = entry.get("resource") or {}
+                      raw = entry.get("raw") or {}
+                      action_type = str(action.get("type") or "unknown")
+                      description = str(action.get("description") or "unknown")
+                      resource_type = str(resource.get("type") or "unknown")
+                      method = str(raw.get("method") or "unknown")
+                      status_code = str(raw.get("status_code") or "unknown")
+                      actor_context = str((entry.get("actor") or {}).get("context") or "unknown")
+                      event_time = str(action.get("time") or entry.get("timestamp") or "unknown")
+                      day = event_time[:10]
+                      key = (day, action_type, description, resource_type, method, status_code, actor_context, "+".join(matched))
+                      aggregates[key] = aggregates.get(key, 0) + 1
+                      if len(samples) < 50 or "PRODUCTION_KV" in matched or "PREVIEW_KV" in matched:
+                          uri_path = urllib.parse.urlsplit(str(raw.get("uri") or "")).path
+                          uri_path = re.sub(r"(/namespaces/[^/]+/values/)[^/]+", r"\1[REDACTED_KEY]", uri_path)
+                          samples.append({
+                              "matched_targets": matched,
+                              "time": event_time,
+                              "action_type": action_type,
+                              "action_description": redact(description),
+                              "resource_type": resource_type,
+                              "http_method": method,
+                              "http_status": status_code,
+                              "actor_context": actor_context,
+                              "uri_path": redact(uri_path)
+                          })
+                  cursor = (payload.get("result_info") or {}).get("cursor") if isinstance(payload, dict) else None
+                  if not cursor:
+                      break
+              print(label + "_AVAILABLE=" + str(available))
+              print(label + "_PAGES_SCANNED=" + str(pages))
+              print(label + "_RECORDS_SCANNED=" + str(scanned))
+              print(label + "_MATCHES=" + str(matches))
+              print(label + "_PAGE_LIMIT=" + str(max_pages))
+              print(label + "_PAGINATION_TRUNCATED=" + str(bool(cursor and pages == max_pages)))
+              for key, count in sorted(aggregates.items()):
+                  print(label + "_AGGREGATE=" + json.dumps({
+                      "day": key[0],
+                      "action_type": key[1],
+                      "action_description": key[2],
+                      "resource_type": key[3],
+                      "http_method": key[4],
+                      "http_status": key[5],
+                      "actor_context": key[6],
+                      "matched_targets": key[7].split("+"),
+                      "count": count
+                  }, separators=(",", ":")))
+              for sample in samples:
+                  print(label + "_SAMPLE=" + json.dumps(sample, separators=(",", ":")))
+              return {"available": available, "pages": pages, "records": scanned, "matches": matches, "truncated": bool(cursor and pages == max_pages)}
+
+          worker_resource_id_audit = query_audit(
+              "WORKER_RESOURCE_ID_AUDIT",
+              {"resource_id": worker},
+              ((worker, "PREVIEW_WORKER"), (production_kv, "PRODUCTION_KV"), (preview_kv, "PREVIEW_KV")),
+              5
+          )
+          production_kv_audit = query_audit(
+              "PRODUCTION_KV_AUDIT",
+              {"resource_id": production_kv},
+              ((production_kv, "PRODUCTION_KV"),),
+              5
+          )
+          preview_kv_audit = query_audit(
+              "PREVIEW_KV_AUDIT",
+              {"resource_id": preview_kv},
+              ((preview_kv, "PREVIEW_KV"),),
+              5
+          )
+          print("AUDIT_LOGS_COVERAGE_LIMITATION=Audit Logs v2 records control-plane audit events, not a complete KV data-plane access ledger; GET logging may be selective and 4xx events may be absent. No matching entry does not prove no read occurred.")
+          print("NO_KV_DATA_READ_OR_WRITE_PERFORMED=true")
           print("NO_WORKER_DEPLOYMENT_OR_CLOUDFLARE_RESOURCE_MUTATION=true")
           PY
