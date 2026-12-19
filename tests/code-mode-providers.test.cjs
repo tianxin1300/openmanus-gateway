@@ -2356,7 +2356,7 @@ test('GitHub App ACL preserves the failing authorization layer as safe diagnosti
   const end = workerSource.indexOf('\nasync function codeRepoReadableList(', start);
   assert.ok(start >= 0 && end > start, 'codeRepoReadAccess source must exist');
   const acl = workerSource.slice(start, end);
-  for (const reason of ['product_identity_missing', 'repository_not_in_code_repo_allowlist', 'contents_permission_missing']) {
+  for (const reason of ['product_identity_missing', 'repository_name_invalid', 'contents_permission_missing']) {
     assert.ok(acl.includes(reason), 'ACL reports ' + reason);
   }
   assert.match(acl, /access\.reason/);
