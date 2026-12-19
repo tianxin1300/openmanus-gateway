@@ -18,7 +18,7 @@ function run(source, globals) { const box = { Date, Set, JSON, Object, Array, St
 test('TASK-MANIFEST-01: schema rejects empty, protected, duplicate and malformed scope', () => {
   const decl = worker.match(/^const codePathOk = .*;$/m)[0];
   const helpers = functionSource('codeTaskManifestNormalize', 'function codeTaskMatches(');
-  const box = run(decl + '\n' + helpers + '\nglobalThis.norm=codeTaskManifestNormalize; globalThis.resolve=codeTaskManifestResolvePaths; globalThis.build=codeTaskManifestBuild; globalThis.resolve=codeTaskManifestResolvePaths; globalThis.build=codeTaskManifestBuild; globalThis.allow=codeTaskManifestAllowsPath;', {
+  const box = run(decl + '\n' + helpers + '\nglobalThis.norm=codeTaskManifestNormalize; globalThis.allow=codeTaskManifestAllowsPath;', {
     codeVerifyRef: v => v === 'main' ? 'main' : '', codePathProtected: p => p === '.env'
   });
   assert.equal(box.norm(manifest).allowed_paths.length, 2);
@@ -181,7 +181,7 @@ test('TASK-MANIFEST-11: the exact live Workbench request survives Markdown escap
   ].join("\n");
   const decl = worker.match(/^const codePathOk = .*;$/m)[0];
   const helpers = functionSource('codeTaskManifestNormalize', 'function codeTaskMatches(');
-  const box = run(decl + '\n' + helpers + '\nglobalThis.norm=codeTaskManifestNormalize;', {
+  const box = run(decl + '\n' + helpers + '\nglobalThis.norm=codeTaskManifestNormalize; globalThis.resolve=codeTaskManifestResolvePaths; globalThis.build=codeTaskManifestBuild;', {
     codeVerifyRef: value => value === 'main' ? 'main' : '',
     codePathProtected: value => value === '.env'
   });
@@ -201,7 +201,7 @@ test('TASK-MANIFEST-11: the exact live Workbench request survives Markdown escap
 test('TASK-MANIFEST-12: Workbench and Code Mode derive the same immutable scope from the task instruction, never the editor file', () => {
   const decl = worker.match(/^const codePathOk = .*;$/m)[0];
   const helpers = functionSource('codeTaskManifestNormalize', 'function codeTaskMatches(');
-  const box = run(decl + '\\n' + helpers + '\\nglobalThis.resolve=codeTaskManifestResolvePaths; globalThis.build=codeTaskManifestBuild;', {
+  const box = run(decl + '\n' + helpers + '\nglobalThis.resolve=codeTaskManifestResolvePaths; globalThis.build=codeTaskManifestBuild;', {
     codeVerifyRef: value => value === 'main' ? 'main' : '',
     codePathProtected: value => value === '.env'
   });
