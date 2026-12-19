@@ -2285,7 +2285,7 @@ async function codeMcpVerifyTaskStatusContext(request, env) {
         context.path !== "/api/internal/mcp/task-status" ||
         !Number.isInteger(context.iat) || context.iat > now + 10 || now - context.iat > 90 ||
         !Number.isInteger(context.exp) || context.exp < now || context.exp > now + 90 ||
-        typeof context.user !== "string" || !/^[A-Za-z0-9._-]{1,160}$/.test(context.user) ||
+        context.owner_user !== "tianxin1300" ||
         context.repo !== "tianxin1300/openmanus-gateway" || !codeTaskId(context.task_id) ||
         typeof context.nonce !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(context.nonce)) return null;
     return context;
@@ -16022,7 +16022,7 @@ async function handle(request, env, ctx) {
       const taskId = codeTaskId(body.task_id);
       if (!taskId || taskId !== service.task_id) return json({ ok: false, code: "TASK_ID_MISMATCH", msg: "Signed task_id does not match request body." }, 400);
       if (!env.KV || !codeRunnerNamespace(env)) return json({ ok: false, code: "TASK_STATUS_STORAGE_UNAVAILABLE", msg: "Task status storage is unavailable." }, 503);
-      const user = service.user, repo = service.repo;
+      const user = service.owner_user, repo = service.repo;
       let repoIndex, userIndex;
       try {
         repoIndex = await env.KV.get("code:mcp-task-repo:" + encodeURIComponent(repo) + ":" + taskId, "json");
