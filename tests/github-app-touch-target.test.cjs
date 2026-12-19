@@ -12,7 +12,7 @@ test("GitHub repository state is fetched on every composer initialization, indep
   assert.ok(studio.includes("function ghAppResumeAfterInstall()"));
   assert.ok(studio.includes("return ghAppRefresh(false, false)"));
   assert.ok(studio.includes('api("/api/github/app/status", { cache: "no-store", rawUnauthorized: true })'));
-  assert.ok(studio.includes("toolbarBar.appendChild(ghAppPanel);\n    ghAppResumeAfterInstall();"));
+  assert.ok(studio.includes("document.body.appendChild(ghAppBackdrop);\n    document.body.appendChild(ghAppPanel);\n    ghAppResumeAfterInstall();"));
   assert.ok(studio.includes("mountGitHubApp(bar)"));
   assert.ok(!studio.includes("github_app=connected"));
 });
