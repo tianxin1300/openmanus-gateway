@@ -2914,7 +2914,7 @@ async function requestReply(c, am) {
     if (e && e.task_id && e.task_id !== chatTaskId) return;
     taskLastEventAt = Date.now(); taskStatus.warning = false;
     if (type === "task_done" || type === "task_failed" || type === "task_awaiting_approval") { taskTerminal = true; if (taskWatch) clearInterval(taskWatch); }
-    if (type === "task_done") taskStatus.expanded = true;
+    if (type === "task_done" || type === "task_awaiting_approval") taskStatus.expanded = true;
     const label = taskEventLabel(type, e || {});
     if (type === "model_retry" || type === "model_timeout" || type === "model_error") taskState = "retry";
     else if (type === "task_failed") { taskState = "failed"; am.failed = true; }
