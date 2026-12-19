@@ -47,7 +47,7 @@ test("Runner HTTP 403 diagnostics retain an explicit edge refusal code and safe 
     "    assert 'Cloudflare denied' in payload['response_body_excerpt']",
     "request = captured['request']",
     "assert request.get_header('Accept') == 'application/json'",
-    "assert request.get_header('User-agent') == 'openmanus-gateway-runner-log/1.0'",
+    "assert request.get_header('User-agent') == 'openmanus-runner-log-stream'",
     "assert request.get_header('Authorization') == 'Bearer ephemeral-oidc-token'"
   ].join("\n");
   const result = spawnSync("python3", ["-c", harness, script], {
