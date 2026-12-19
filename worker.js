@@ -485,7 +485,11 @@ async function codeRepoReadAccess(env, user, repo) {
     }
     return { ok: false, status, reason, msg: (access.msg || "GitHub App Installation 未授权此仓库") + "（拒绝码：" + reason + "）" };
   }
-  return { ok: true, owner: true, repo: scope, user: principal, account: access.account, repository: access.repository };
+  return {
+    ok: true, owner: true, repo: scope, user: principal, account: access.account,
+    installation_id: access.installation_id, token: access.token,
+    repositories: access.repositories, repository: access.repository
+  };
 }
 async function codeRepoReadableList(env, user) {
   const access = await githubAppAccess(env, user);
