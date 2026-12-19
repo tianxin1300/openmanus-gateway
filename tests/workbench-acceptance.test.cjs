@@ -539,6 +539,9 @@ test('ACCEPTANCE WORKBENCH-ROLLBACK-LOCK-01: history rollback acquires the repos
 test('ACCEPTANCE WORKBENCH-RENAME-DIFF-01: branch diff preserves the previous filename for UI rejection', async () => {
   const diff = runFunction(sourceOf('async function codeWorkbenchBranchDiff(', 'async function codeWorkbenchBranchRejectFileUnlocked('), 'codeWorkbenchBranchDiff', {
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/rename', baseBranch: 'main', task_id: 'task-rename-diff-12345678' }),
+    codeTaskLoad: async () => ({ task_id: 'task-rename-diff-12345678', owner_user: 'owner', repo: 'owner/repo',
+      task_manifest: { version: 1, objective: 'rename diff test', base_ref: 'main', allowed_paths: ['new-name.js', 'old-name.js'], expected_outputs: ['updated files'], exit_checks: ['diff review'] },
+      checkpoint: { version: 1, base_ref: 'main', base_sha: 'a'.repeat(40), branch: 'code/rename', files: {} } }),
     codeGhApi: async () => ({ ok: true, data: { base_commit: { sha: 'a'.repeat(40) }, head_commit: { sha: 'b'.repeat(40) }, files: [
       { filename: 'new-name.js', previous_filename: 'old-name.js', status: 'renamed', additions: 1, deletions: 1, patch: '@@ rename' }
     ] } })
