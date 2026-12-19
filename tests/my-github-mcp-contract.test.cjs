@@ -536,6 +536,14 @@ test('Relay rejects Workbench writes from human actors and the public PR-comment
   assert.match(publicComment.stderr, /cannot be dispatched through the public PR comment relay/);
 });
 
+test('Workbench Git writes forward the immutable task id to the Runner workflow', () => {
+  const connector = fs.readFileSync(path.join(__dirname, '../integrations/my-github-mcp/worker.js'), 'utf8');
+  const start = connector.indexOf('const targetInputs = {', connector.indexOf('if (name === "update_file")'));
+  const end = connector.indexOf('};', start);
+  assert.ok(start >= 0 && end > start, 'update_file target input object exists');
+  assert.match(connector.slice(start, end), /task_id: context\\.task_id/);
+});
+
 test('Workbench write workflows reject public PR-comment and direct human dispatch paths', () => {
   const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
   const write = fs.readFileSync(path.join(__dirname, '../.github/workflows/workbench-github-write.yml'), 'utf8');
