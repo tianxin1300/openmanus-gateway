@@ -5462,7 +5462,15 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
     const proj = codeProjectRegistry(env).find((p) => p.names.some((candidate) => candidate.toLowerCase() === name.toLowerCase()));
     if (!proj) return { ok: false, reply: "❌ 当前项目不在 Worker 的 CODE_REPOS 授权白名单内，已拒绝读取或写入。请先由管理员把 owner/repo 加入 CODE_REPOS。" };
     const req = String(text).replace(CODE_TRIGGER_RE, " ").replace(/^[\s,，:：、]+/, "").trim();
-    return await codeProject(env, user, proj, req, history, !!o.ui, taskId, o.parent_task_id);
+    const result = await codeProject(env, user, proj, req, history, !!o.ui, taskId, o.parent_task_id);
+    if (!result || result.ok !== true) {
+      await codeTaskRecord(env, user, proj.repo, taskId, {
+        status: "failure", stage: String(result && (result.stage || result.reason) || "code_task_failed").slice(0, 80),
+        conclusion: "failure",
+        event: { type: "task_failed", conclusion: "failure", reason: String(result && (result.reason || result.msg || result.reply) || "code task failed").slice(0, 300) }
+      }).catch(() => null);
+    }
+    return result;
   }
   return inCode ? await codeAssist(env, user, text, history, o.budgetMs) : null;
 }
@@ -16693,13 +16701,26 @@ async function handle(request, env, ctx) {
             let handled = false;
             try {
               const cu = await userFromReq(request, env, url, String(b.token || ""));
-              if (!cu) { if (codeForced || codeIn || codeKind === "edit") { await emit("请先登录后再用代码助手。"); handled = true; } }
-              else {
+              if (!cu) {
+                if (codeForced || codeIn || codeKind === "edit") {
+                  apiOutcome = "failed";
+                  await emit("❌ 请先登录后再用代码助手。");
+                  handled = true;
+                }
+              } else {
                 env = { ...env, __codeGithubUser: String(cu), __codeTaskId: apiTaskId };
                 const cr = await codeChatEntry(env, cu, (codeForced || codeKind) ? rawMsg : lastText, msgs, { inCode: codeIn || codeForced, forced: codeForced, project: String(b.code_project || ""), ui: codeForced, budgetMs: Math.min(420000, Math.max(15000, Number(b.code_budget_ms) || 110000)) });
-                if (cr) { await emit(cr.reply); handled = true; }
+                if (cr) {
+                  apiOutcome = cr.ok === true ? "completed" : "failed";
+                  await emit(cr.reply);
+                  handled = true;
+                }
               }
-            } catch (e) { await emit("代码助手出错：" + String(e && e.message || e).slice(0, 200)); handled = true; }
+            } catch (e) {
+              apiOutcome = "failed";
+              await emit("❌ 代码助手出错：" + String(e && e.message || e).slice(0, 200));
+              handled = true;
+            }
             if (handled) {
               if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
               clearInterval(ping); return;
@@ -16877,7 +16898,7 @@ async function handle(request, env, ctx) {
           clearInterval(ping);
           const terminalType = apiOutcome === "completed" ? "response_ready" : "handler_failed";
           const terminal = apiAuditReady && apiExecution
-            ? await codeChannelExecutionRecord(env, apiExecution, { type: terminalType }, { status: apiOutcome, stage: terminalType })
+            ? await codeChannelExecutionRecord(env, apiExecution, { type: terminalType, conclusion: apiOutcome === "completed" ? "success" : "failure" }, { status: apiOutcome, stage: terminalType, conclusion: apiOutcome === "completed" ? "success" : "failure" })
             : true;
           if (!terminal) {
             apiOutcome = "audit_failed";
@@ -16889,9 +16910,9 @@ async function handle(request, env, ctx) {
               await rawWrite(sse("❌ 执行审计未能完成，结果不可确认"));
             } else await rawWrite(JSON.stringify({ error: "execution_audit_unavailable", choices: [{ message: { role: "assistant", content: "❌ 执行审计未能完成，结果不可确认" } }] }));
           } else if (wantStream) {
-            if (apiOutcome === "completed" && b.writing_rotation !== true) await emitTaskEvent("task_done", { chars_written: progressChars, total_chars: progressChars, status: "completed" });
+            if (apiOutcome === "completed" && b.writing_rotation !== true) await emitTaskEvent("task_done", { chars_written: progressChars, total_chars: progressChars, status: "completed", conclusion: "success" });
             else if (apiOutcome === "completed") await emitTaskEvent("task_continue", { chars_written: progressChars, status: "continuing", reason: "长文模型轮换请求结束，等待前端判断是否续写" });
-            else await emitTaskEvent("task_failed", { chars_written: progressChars, status: apiOutcome, error: "执行未能完成" });
+            else await emitTaskEvent("task_failed", { chars_written: progressChars, status: apiOutcome, conclusion: "failure", error: "执行未能完成" });
             if (streamDoneRequested) await rawWrite("data: [DONE]\n\n");
           } else {
             responseFlushed = true;
