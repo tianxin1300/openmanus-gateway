@@ -2338,28 +2338,29 @@ test('Workbench CREATE blocks add an explicitly requested new file without searc
   assert.match(overwrite.errs[0].msg, /已存在/);
 });
 
-test('codeProject does not fall back to default worker.js when a new file path is explicitly requested', () => {
+test('codeProject does not fall back to default worker.js for a pathless new-file request', () => {
   const start = workerSource.indexOf('async function codeProject(');
-  const end = workerSource.indexOf('\nasync function ', start + 1);
+  const end = workerSource.indexOf('\nasync function codeChatEntry(', start);
   assert.ok(start >= 0 && end > start, 'codeProject source must exist');
   const block = workerSource.slice(start, end);
-  assert.match(block, /const explicitCreate = \\/新建\\|创建\\|新增\\|新文件/);
-  assert.match(block, /else if \\(explicitCreate && codePathOk\\(wanted\\)/);
-  assert.match(block, /if \\(!targets\\.length && !newPaths\\.length\\) targets = proj\\.files/);
-  assert.match(block, /明确允许创建的新文件/);
+  assert.match(block, /const explicitCreate = \/新建\|创建\|新增\|新文件/);
+  assert.match(block, /else if \(explicitCreate && codePathOk\(wanted\)/);
+  assert.match(block, /if \(explicitCreate && !newPaths\.length && !targets\.length\) return/);
+  assert.match(block, /create_path_required/);
+  assert.match(block, /if \(!targets\.length && !newPaths\.length && !explicitCreate\) targets = proj\.files/);
+  assert.match(block, /对这些路径只使用 CREATE 块/);
 });
-
 
 test('GitHub App ACL preserves the failing authorization layer as safe diagnostic evidence', () => {
   const start = workerSource.indexOf('async function codeRepoReadAccess(');
-  const end = workerSource.indexOf('\\nasync function codeRepoReadableList(', start);
+  const end = workerSource.indexOf('\nasync function codeRepoReadableList(', start);
   assert.ok(start >= 0 && end > start, 'codeRepoReadAccess source must exist');
   const acl = workerSource.slice(start, end);
   for (const reason of ['product_identity_missing', 'repository_not_in_code_repo_allowlist', 'contents_permission_missing']) {
     assert.ok(acl.includes(reason), 'ACL reports ' + reason);
   }
-  assert.match(acl, /access\\.reason/);
-  assert.match(acl, /access\\.diagnostic/);
+  assert.match(acl, /access\.reason/);
+  assert.match(acl, /access\.diagnostic/);
   assert.match(acl, /contents_permission/);
   const app = fs.readFileSync(path.join(root, 'github-app.js'), 'utf8');
   for (const reason of ['installation_record_missing', 'repository_not_in_installation', 'repository_owner_mismatch', 'repository_not_selected']) {
@@ -2377,22 +2378,22 @@ test('code-mode early stream return emits a red terminal failure before DONE', (
   assert.ok(routeStart >= 0 && start > routeStart && end > start, 'code route early return must exist');
   const block = workerSource.slice(start, end);
   assert.match(block, /apiOutcome === "failed"/);
-  assert.match(block, /emitTaskEvent\\("task_failed"/);
+  assert.match(block, /emitTaskEvent\("task_failed"/);
   assert.match(block, /conclusion: "failure"/);
   assert.match(block, /delivery_conclusion: "not_delivered"/);
-  assert.ok(block.indexOf('emitTaskEvent("task_failed"') < block.indexOf('data: \\\\[DONE\\\\]'),
+  assert.ok(block.indexOf('emitTaskEvent("task_failed"') < block.indexOf('data: [DONE]'),
     'terminal failure is emitted before the stream closes');
   const route = workerSource.slice(routeStart, start);
-  assert.match(route, /apiOutcome = cr\\.ok === true \\? "completed" : "failed"/);
+  assert.match(route, /apiOutcome = cr\.ok === true \? "completed" : "failed"/);
 });
 
 test('pathless create request cannot fall back to default project files', () => {
   const start = workerSource.indexOf('async function codeProject(');
-  const end = workerSource.indexOf('\\nasync function codeChatEntry(', start);
+  const end = workerSource.indexOf('\nasync function codeChatEntry(', start);
   assert.ok(start >= 0 && end > start, 'codeProject source must exist');
   const block = workerSource.slice(start, end);
-  assert.match(block, /if \\(explicitCreate && !newPaths\\.length && !targets\\.length\\) return/);
+  assert.match(block, /if \(explicitCreate && !newPaths\.length && !targets\.length\) return/);
   assert.match(block, /create_path_required/);
-  assert.match(block, /if \\(!targets\\.length && !newPaths\\.length && !explicitCreate\\) targets = proj\\.files/);
+  assert.match(block, /if \(!targets\.length && !newPaths\.length && !explicitCreate\) targets = proj\.files/);
   assert.match(block, /对这些路径只使用 CREATE 块/);
 });
