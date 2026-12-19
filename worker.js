@@ -1780,6 +1780,10 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   record.diff_head_sha = diffHeadSha;
   record.execution_sha = executionEvidence.execution_sha;
   record.execution_run_id = executionEvidence.run_id;
+  record.test_conclusion = executionEvidence.test_conclusion;
+  record.delivery_conclusion = executionEvidence.delivery_conclusion;
+  record.log_delivery_complete = executionEvidence.log_delivery_complete;
+  record.log_sequence = executionEvidence.log_sequence;
   record.pr_head_sha = expectedHeadSha;
   record.pr_base_sha = previousSha;
   record.pr_files = files.slice();
@@ -1790,6 +1794,8 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
     status: "awaiting_approval", stage: "awaiting_approval", approval_status: "awaiting_approval", branch: record.branch,
     pr_number: record.pr_number, pr_url: record.pr_url, diff_base_sha: diffBaseSha, diff_head_sha: diffHeadSha,
     execution_sha: executionEvidence.execution_sha, execution_run_id: executionEvidence.run_id,
+    test_conclusion: executionEvidence.test_conclusion, delivery_conclusion: executionEvidence.delivery_conclusion,
+    log_delivery_complete: executionEvidence.log_delivery_complete, log_sequence: executionEvidence.log_sequence,
     pr_head_sha: expectedHeadSha, pr_base_sha: previousSha, mcp_request: null,
     event: { type: "pull_request_created", request_id: requestId, pr_number: record.pr_number, pr_url: record.pr_url,
       diff_head_sha: diffHeadSha, execution_sha: executionEvidence.execution_sha, pr_head_sha: expectedHeadSha, base_sha: previousSha, files }
