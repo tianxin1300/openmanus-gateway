@@ -200,6 +200,8 @@ test("DISPATCH-CLOSURE-10: service-authenticated task status is read-only and do
     "stream_complete_received"
   ]) assert.ok(route.includes(token), "service status route must verify " + token);
   assert.doesNotMatch(route, /userFromReq|session|cookie/i, "service status must not depend on browser authentication");
+  assert.ok(route.includes('const user = String(env.AGENT_USER || "").trim()'), "owner is derived from existing server-side AGENT_USER");
+  assert.ok(route.includes('code: "TASK_STATUS_OWNER_UNCONFIGURED"'), "missing service owner fails closed");
   assert.ok(route.includes("last_received_record: lastReceivedRecord"));
   const authStart = worker.indexOf("async function codeMcpVerifyTaskStatusContext");
   const authEnd = worker.indexOf("\nasync function codeRunnerUpdate", authStart);
@@ -207,7 +209,7 @@ test("DISPATCH-CLOSURE-10: service-authenticated task status is read-only and do
   const auth = worker.slice(authStart, authEnd);
   for (const token of ['context.iss !== "my-github-mcp"', 'context.aud !== "openmanus-gateway-task-status"',
     'context.scope !== "task.status.read"', 'context.method !== "POST"', 'context.path !== "/api/internal/mcp/task-status"',
-    "context.exp < now", "context.iat > now + 10", 'context.owner_user !== "tianxin1300"', "context.repo !=="]) {
+    "context.exp < now", "context.iat > now + 10", "context.repo !=="]) {
     assert.ok(auth.includes(token), "service auth must enforce " + token);
   }
 });
