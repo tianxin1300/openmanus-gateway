@@ -61,7 +61,7 @@ test('LIVE-TASK-004: task status is rendered inside its own assistant bubble, ne
   assert.match(frontend, /line\.startsWith\("data:"\)/);
   assert.match(frontend, /function createTaskStatusUI\(m\)/);
   assert.match(frontend, /const taskStatusUI = m\.role === "assistant" \? createTaskStatusUI\(m\) : null/);
-  assert.match(frontend, /am\.taskStatus = \{state:"running"/);
+  assert.match(frontend, /am\.taskStatus = \{(?:task_id:chatTaskId,)?state:"running"/);
   assert.match(frontend, /const taskStatus = am\.taskStatus/);
   assert.match(frontend, /e\.task_id !== chatTaskId/);
   assert.doesNotMatch(frontend, /id="task-live"/);
@@ -112,7 +112,7 @@ test('LIVE-TASK-007: retry attempt identity is announced and adopted before late
   const codeProjectStart = worker.indexOf('async function codeProject(');
   const codeProjectEnd = worker.indexOf('\nasync function codeConfirm(', codeProjectStart);
   const codeProject = worker.slice(codeProjectStart, codeProjectEnd);
-  assert.match(codeProject, /attempt, event: \{ type: "created"[\s\S]*attempt/);
+  assert.match(codeProject, /attempt, project: tag,[\s\S]*event: \{ type: "created"[\s\S]*attempt/);
   assert.match(codeProject, /createdTaskRecord[\s\S]*onTaskAttempt\(\{ task_id: taskId, parent_task_id: parentTaskId, attempt \}\)/);
   const chatStart = worker.indexOf('async function codeChatEntry(');
   const chatEnd = worker.indexOf('\n// 前端带 stream:true', chatStart);
