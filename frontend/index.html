@@ -1919,8 +1919,8 @@ function syncRunnerTerminalDots(status) {
 }
 function dispatchReceiptStatusRank(value) {
   const status = String(value || "").toLowerCase();
-  if (["success", "completed", "failure", "failed", "cancelled", "canceled", "timed_out", "action_required"].includes(status)) return 3;
-  if (["running", "in_progress", "cancelling", "canceling"].includes(status)) return 2;
+  if (["success", "failure", "failed", "cancelled", "canceled", "timed_out"].includes(status)) return 3;
+  if (["running", "in_progress", "cancelling", "canceling", "awaiting_approval"].includes(status)) return 2;
   if (["queued", "submitting", "pending"].includes(status)) return 1;
   return 0;
 }
@@ -1991,11 +1991,11 @@ function normalizeDispatchReceiptStatus(status, conclusion) {
   const value = String(status || "").toLowerCase();
   const result = String(conclusion || "").toLowerCase();
   if (["success", "successful"].includes(value) || (value === "completed" && result === "success")) return "success";
-  if (value === "action_required") return "action_required";
+  if (value === "action_required" || value === "awaiting_approval") return "awaiting_approval";
   if (["failure", "failed", "error", "timed_out"].includes(value) || (value === "completed" && result === "failure")) return "failure";
   if (["cancelled", "canceled"].includes(value) || (value === "completed" && result === "cancelled")) return "cancelled";
   if (["cancel_requested", "canceling"].includes(value)) return "cancelling";
-  if (["running", "in_progress", "cancelling", "cancel_requested", "queued", "pending", "requested", "waiting", "mcp_request_pending", "relay_running", "runner_executing"].includes(value)) return ["in_progress", "mcp_request_pending", "relay_running", "runner_executing"].includes(value) ? "running" : value;
+  if (["running", "in_progress", "cancelling", "cancel_requested", "queued", "pending", "requested", "waiting", "mcp_request_pending", "relay_running", "runner_executing", "awaiting_approval"].includes(value)) return ["in_progress", "mcp_request_pending", "relay_running", "runner_executing"].includes(value) ? "running" : value;
   return "";
 }
 function dispatchReceiptOverallStatus(data, fallback) {
@@ -2013,6 +2013,10 @@ function createDispatchReceiptUI(m) {
   const taskRepo = () => String(receipt.repo || "").trim();
   window.__omActiveTaskId = taskId;
   window.__omActiveTaskStatus = String(receipt.status || "queued");
+  if (String(receipt.status || "").toLowerCase() === "completed" && !receipt.conclusion) {
+    receipt.status = "running";
+    receipt.statusLabel = "等待服务端终态确认";
+  }
   if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(window.__omActiveTaskStatus);
 
   const root = document.createElement("section");
@@ -2080,6 +2084,7 @@ function createDispatchReceiptUI(m) {
     receipt.serverStatusConfirmed = true;
     receipt.statusLabel = receipt.status === "queued" ? "排队中" :
       receipt.status === "pending" ? "等待执行" :
+      receipt.status === "awaiting_approval" ? "等待审批" :
       receipt.status === "cancelling" ? "正在请求停止" :
       receipt.status === "running" ? "执行中" :
       receipt.status === "success" ? "已完成" :
