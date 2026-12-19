@@ -425,3 +425,13 @@ test('CHAT-ROUTE-006: provider diagnostics correlate request IDs, retain safe er
   vm.runInNewContext(worker.slice(start, end) + String.fromCharCode(10) + 'globalThis.safeModelLogText = safeModelLogText;', sandbox);
   assert.equal(sandbox.safeModelLogText('Bearer abc123 sk-or-v1-abcdefghijklmnop AIza12345678901234567890'), 'Bearer [redacted] [redacted] [redacted]');
 });
+
+
+test('CHAT-ROUTE-TERMINAL-001: failed code tools cannot emit a successful task terminal receipt', () => {
+  assert.match(worker, /apiOutcome = cr\.ok === true \? "completed" : "failed"/);
+  assert.match(worker, /task_failed", \{ chars_written: progressChars, status: apiOutcome, conclusion: "failure"/);
+  assert.match(worker, /type: terminalType, conclusion: apiOutcome === "completed" \? "success" : "failure"/);
+  assert.match(frontend, /type === "task_failed"\) \{ taskState = "failed"; am\.failed = true/);
+  assert.match(frontend, /taskStatus\.conclusion = e && e\.conclusion \|\| "failure"/);
+  assert.match(frontend, /conclusion:e\.conclusion \|\| \(type === "task_failed" \? "failure"/);
+});
