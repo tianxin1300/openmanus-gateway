@@ -2903,7 +2903,8 @@ async function requestReply(c, am) {
     if (type === "token_progress") { const phase = taskMode === "writing" ? "正在写作，" : taskMode === "code" ? "正在生成代码，" : taskMode === "agent" ? "Agent 正在处理，" : "正在生成回复，"; return (provider && model ? "正在用 " + provider + " " + model + " " + phase : phase) + "已生成 " + count + target + " 字"; }
     if (type === "task_continue") return taskMode === "writing" ? "正在续写，已写 " + count + target + " 字" : "正在继续生成，已生成 " + count + " 字";
     if (type === "task_done") return "任务完成，共 " + count + (targetChars ? " / " + targetChars : "") + " 字";
-    if (type === "task_failed") return "任务失败：" + (e.error || "执行未完成");
+    if (type === "task_failed") return "任务失败：" + (e.error_code || e.error || "执行未完成");
+    if (type === "task_awaiting_approval") return "等待审批：修改预览已生成，尚未合并或交付";
     return type;
   };
   let taskUI = live.taskStatusUI;
@@ -2912,12 +2913,13 @@ async function requestReply(c, am) {
     window.__omTaskStatusEventCallCount = (window.__omTaskStatusEventCallCount || 0) + 1;
     if (e && e.task_id && e.task_id !== chatTaskId) return;
     taskLastEventAt = Date.now(); taskStatus.warning = false;
-    if (type === "task_done" || type === "task_failed") { taskTerminal = true; if (taskWatch) clearInterval(taskWatch); }
-    if (type === "task_done") taskStatus.expanded = true;
+    if (type === "task_done" || type === "task_failed" || type === "task_awaiting_approval") { taskTerminal = true; if (taskWatch) clearInterval(taskWatch); }
+    if (type === "task_done" || type === "task_awaiting_approval") taskStatus.expanded = true;
     const label = taskEventLabel(type, e || {});
     if (type === "model_retry" || type === "model_timeout" || type === "model_error") taskState = "retry";
-    else if (type === "task_failed") taskState = "failed";
+    else if (type === "task_failed") { taskState = "failed"; am.failed = true; }
     else if (type === "task_done") taskState = "done";
+    else if (type === "task_awaiting_approval") { taskState = "awaiting_approval"; am.awaitingConfirmation = true; }
     else taskState = "running";
     const serverTime = e && typeof e.server_time === "string" && Number.isFinite(Date.parse(e.server_time)) ? e.server_time : "";
     const stamp = serverTime ? new Date(serverTime) : null;

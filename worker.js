@@ -3271,14 +3271,15 @@ async function codeWorkflowContext(env, user, body = {}, operation = "workbench.
   return { ok: true, repo, ref, task_id: resolvedTaskId, policy_scope: policyDecision.scope };
 }
 const codeTaskKey = (user, repo, taskId) => "code:task:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160) + ":" + String(taskId || "").slice(0, 120);
-async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
+async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}, diagnostics = null) {
+  const reject = reason => { if (diagnostics && typeof diagnostics === "object") diagnostics.reason = String(reason || "task_record_rejected"); return null; };
   const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
-  if (!env.KV || !taskId || !scope || !codeRepoOk(env, scope)) return null;
+  if (!env.KV || !taskId || !scope || !codeRepoOk(env, scope)) return reject("task_record_scope_invalid");
   const key = codeTaskKey(user, scope, taskId);
   let old;
-  try { old = await env.KV.get(key, "json"); } catch { return null; }
+  try { old = await env.KV.get(key, "json"); } catch { return reject("task_record_read_failed"); }
   if (old == null) old = {};
-  if (typeof old !== "object" || Array.isArray(old)) return null;
+  if (typeof old !== "object" || Array.isArray(old)) return reject("task_record_invalid");
   const { event, run_record, checkpoint, checkpoint_files, task_manifest, verification_result, delivery_evidence, execution_context, correlation_id: ignoredCorrelationId, parent_task_id: ignoredParentTaskId, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
   const parentTaskId = codeTaskId(old.parent_task_id) || codeTaskId(ignoredParentTaskId);
   let parentCorrelationId = "";
@@ -3286,46 +3287,46 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
     try {
       const parentRecord = await env.KV.get(codeTaskKey(user, scope, parentTaskId), "json");
       if (parentRecord && typeof parentRecord === "object" && !Array.isArray(parentRecord)) parentCorrelationId = String(parentRecord.correlation_id || "");
-    } catch { return null; }
+    } catch { return reject("task_parent_record_read_failed"); }
   }
   const correlationId = String(old.correlation_id || parentCorrelationId || ("corr-" + (parentTaskId || taskId)));
   let savedManifest = old.task_manifest && typeof old.task_manifest === "object" ? old.task_manifest : null;
   if (task_manifest !== undefined) {
     const incomingManifest = codeTaskManifestNormalize(task_manifest);
-    if (!incomingManifest) return null;
-    if (savedManifest) { const existingManifest = codeTaskManifestNormalize(savedManifest); if (!existingManifest || JSON.stringify(existingManifest) !== JSON.stringify(incomingManifest)) return null; }
+    if (!incomingManifest) return reject("manifest_invalid");
+    if (savedManifest) { const existingManifest = codeTaskManifestNormalize(savedManifest); if (!existingManifest || JSON.stringify(existingManifest) !== JSON.stringify(incomingManifest)) return reject("manifest_conflict"); }
     else savedManifest = { ...incomingManifest, created_at: new Date().toISOString() };
   }
   let savedVerification = old.verification_result ? codeVerificationResultNormalize(old.verification_result) : null;
-  if (old.verification_result && !savedVerification) return null;
-  if (verification_result !== undefined) { savedVerification = codeVerificationResultNormalize(verification_result); if (!savedVerification) return null; }
+  if (old.verification_result && !savedVerification) return reject("task_record_rejected");
+  if (verification_result !== undefined) { savedVerification = codeVerificationResultNormalize(verification_result); if (!savedVerification) return reject("task_record_rejected"); }
   let savedDelivery = old.delivery_evidence ? codeDeliveryEvidenceNormalize(old.delivery_evidence) : null;
-  if (old.delivery_evidence && !savedDelivery) return null;
-  if (delivery_evidence !== undefined) { savedDelivery = codeDeliveryEvidenceNormalize(delivery_evidence); if (!savedDelivery) return null; }
+  if (old.delivery_evidence && !savedDelivery) return reject("task_record_rejected");
+  if (delivery_evidence !== undefined) { savedDelivery = codeDeliveryEvidenceNormalize(delivery_evidence); if (!savedDelivery) return reject("task_record_rejected"); }
   let savedContext = old.execution_context ? codeExecutionContextNormalize(old.execution_context) : null;
-  if (old.execution_context && !savedContext) return null;
+  if (old.execution_context && !savedContext) return reject("task_record_rejected");
   if (execution_context !== undefined) {
     const incomingContext = codeExecutionContextNormalize(execution_context);
-    if (!incomingContext) return null;
-    if (incomingContext.user !== String(user || "") || incomingContext.repo.toLowerCase() !== scope.toLowerCase() || incomingContext.task_id !== taskId) return null;
-    if (savedContext && (savedContext.user !== incomingContext.user || savedContext.repo.toLowerCase() !== incomingContext.repo.toLowerCase() || savedContext.ref !== incomingContext.ref || savedContext.task_id !== incomingContext.task_id)) return null;
+    if (!incomingContext) return reject("task_record_rejected");
+    if (incomingContext.user !== String(user || "") || incomingContext.repo.toLowerCase() !== scope.toLowerCase() || incomingContext.task_id !== taskId) return reject("task_record_rejected");
+    if (savedContext && (savedContext.user !== incomingContext.user || savedContext.repo.toLowerCase() !== incomingContext.repo.toLowerCase() || savedContext.ref !== incomingContext.ref || savedContext.task_id !== incomingContext.task_id)) return reject("task_record_rejected");
     savedContext = incomingContext;
   }
   let savedCheckpoint = old.checkpoint && typeof old.checkpoint === "object" ? old.checkpoint : null;
   if (checkpoint && typeof checkpoint === "object") {
     const incomingBase = String(checkpoint.base_sha || ""), incomingBranch = String(checkpoint.branch || "");
     const incomingBaseRef = String(checkpoint.base_ref || "main");
-    if (checkpoint.version != null && Number(checkpoint.version) !== 1) return null;
+    if (checkpoint.version != null && Number(checkpoint.version) !== 1) return reject("task_record_rejected");
     if (savedCheckpoint && (
       Number(savedCheckpoint.version) !== 1 ||
       String(savedCheckpoint.base_sha || "") !== incomingBase ||
       String(savedCheckpoint.base_ref || "main") !== incomingBaseRef ||
       String(savedCheckpoint.branch || "") !== incomingBranch
-    )) return null;
+    )) return reject("task_record_rejected");
     if (!savedCheckpoint && /^[0-9a-f]{40}$/i.test(incomingBase) && codeVerifyRef(incomingBaseRef) && /^code\/[A-Za-z0-9._\/-]+$/.test(incomingBranch)) {
       savedCheckpoint = { version: 1, base_ref: incomingBaseRef, base_sha: incomingBase, branch: incomingBranch, created_at: String(checkpoint.created_at || new Date().toISOString()), files: {} };
       const initialFiles = checkpoint.files && typeof checkpoint.files === "object" ? checkpoint.files : {};
-      if (savedManifest && Object.keys(initialFiles).some(path => !savedManifest.allowed_paths.includes(path))) return null;
+      if (savedManifest && Object.keys(initialFiles).some(path => !savedManifest.allowed_paths.includes(path))) return reject("task_record_rejected");
       for (const [path, entry] of Object.entries(initialFiles)) {
         if (!codePathOk(path) || codePathProtected(path) || !entry || typeof entry !== "object") continue;
         const blob = entry.base_blob_sha == null ? null : String(entry.base_blob_sha);
@@ -3337,7 +3338,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
     const files = { ...(savedCheckpoint.files || {}) };
     for (const entry of checkpoint_files) {
       const path = String(entry && entry.path || ""), blob = entry && entry.base_blob_sha;
-      if (savedManifest && !savedManifest.allowed_paths.includes(path)) return null;
+      if (savedManifest && !savedManifest.allowed_paths.includes(path)) return reject("task_record_rejected");
       if (!codePathOk(path) || codePathProtected(path) || (blob != null && !/^[0-9a-f]{40}$/i.test(String(blob)))) continue;
       if (!Object.prototype.hasOwnProperty.call(files, path)) files[path] = { base_blob_sha: blob == null ? null : String(blob) };
     }
@@ -3356,7 +3357,9 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
     events.push({ ...event, schema_version: 1, event_id: "evt-" + Date.now().toString(36) + "-" + rand(8), task_id: taskId, correlation_id: correlationId, parent_task_id: parentTaskId, type: eventType, at: new Date().toISOString() });
   }
   const record = { ...old, ...fields, ...(savedCheckpoint ? { checkpoint: savedCheckpoint } : {}), ...(savedManifest ? { task_manifest: savedManifest } : {}), ...(savedVerification ? { verification_result: savedVerification } : {}), ...(savedDelivery ? { delivery_evidence: savedDelivery } : {}), ...(savedContext ? { execution_context: savedContext } : {}), task_id: taskId, parent_task_id: parentTaskId, correlation_id: correlationId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
-  await env.KV.put(key, JSON.stringify(record), { expirationTtl: 31536000 });
+  try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 31536000 }); }
+  catch { return reject("task_record_write_failed"); }
+  if (diagnostics && typeof diagnostics === "object") diagnostics.reason = "";
   return record;
 }
 async function codeTaskCheckpointSnapshot(env, user, repo, taskIdValue, paths) {
@@ -4928,7 +4931,13 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   if (!req) return { ok: false, reply: "想改什么？请说明功能，或给出文件名 / 路径（例如 studio.js、tests/example.test.js）。（你现在在代码模式里，直接说就行。）" };
   if (!env.KV || !env.CODE_CLAIMS) return { ok: false, reply: "❌ 代码推送需要 CODE_CLAIMS Durable Object 绑定，未启用 KV 模拟锁" };
   const taskId = codeTaskId(taskIdValue) || codeNewTaskId(), parentTaskId = codeTaskId(parentTaskIdValue);
-  await codeTaskRecord(env, user, scopeRepo, taskId, { parent_task_id: parentTaskId || "", project: tag, status: "running", stage: "ai_generating", event: { type: "created", project: tag, parent_task_id: parentTaskId || "" } });
+  const createRecordDiagnostic = {};
+  const createdTaskRecord = await codeTaskRecord(env, user, scopeRepo, taskId, { parent_task_id: parentTaskId || "", project: tag, status: "running", stage: "ai_generating", event: { type: "created", project: tag, parent_task_id: parentTaskId || "" } }, createRecordDiagnostic).catch(() => null);
+  if (!createdTaskRecord) {
+    const reason = createRecordDiagnostic.reason || "task_record_write_failed";
+    console.error("[code_task_manifest]", JSON.stringify({ task_id: taskId, repo: scopeRepo, reason, stage: "task_record_create" }));
+    return { ok: false, status: 503, task_id: taskId, error_code: reason, reply: "❌ 任务记录未能持久化，已停止模型调用（" + reason + "）。" };
+  }
   const previous = await codePendingLoad(env, user, scopeRepo);
   if (codePendingActive(previous)) {
     if (["verifying", "repairing", "rolling_back"].includes(previous.status)) {
@@ -4994,8 +5003,18 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   const taskManifest = { version: 1, objective: req, base_ref: branch, allowed_paths: Object.keys(files).sort(),
     expected_outputs: ["仅修改任务允许路径内的文件，并在临时分支生成可审查改动"],
     exit_checks: ["所有修改路径均属于 allowed_paths", "每个 SEARCH 原文必须精确匹配基线文件", "临时分支文件检查点必须先于写入持久化", "自动验证工作流必须针对本任务临时分支运行"] };
-  const manifestSaved = await codeTaskRecord(env, user, scopeRepo, taskId, { execution_mode: "ai_code", task_manifest: taskManifest, status: "running", stage: "manifest_locked", event: { type: "task_manifest_locked", allowed_paths: taskManifest.allowed_paths, base_ref: branch } }).catch(() => null);
-  if (!manifestSaved || !manifestSaved.task_manifest) return { ok: false, task_id: taskId, reply: "❌ 任务范围清单未能持久化或已与既有清单冲突，已停止模型调用。" };
+  const manifestDiagnostic = {};
+  const manifestSaved = await codeTaskRecord(env, user, scopeRepo, taskId, { execution_mode: "ai_code", task_manifest: taskManifest, status: "running", stage: "manifest_locked", event: { type: "task_manifest_locked", allowed_paths: taskManifest.allowed_paths, base_ref: branch } }, manifestDiagnostic).catch(() => null);
+  if (!manifestSaved || !manifestSaved.task_manifest) {
+    const reason = manifestDiagnostic.reason || "manifest_persist_failed";
+    console.error("[code_task_manifest]", JSON.stringify({ task_id: taskId, repo: scopeRepo, reason, stage: "manifest_locked" }));
+    if (!["task_record_invalid", "task_record_read_failed"].includes(reason)) {
+      await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failed", stage: "manifest_persist_failed", error_code: reason,
+        event: { type: "task_manifest_persist_failed", reason, error_code: reason } }).catch(() => null);
+    }
+    return { ok: false, status: reason === "manifest_conflict" ? 409 : 503, task_id: taskId, error_code: reason,
+      reply: "❌ 任务范围清单未能持久化，已停止模型调用（" + reason + "）。" };
+  }
   const createPolicy = codeWorkbenchPolicyEvaluate({
     operation: "workbench.branch.create", user, repo: scopeRepo, ref: branch, taskId,
     taskRecord: manifestSaved, manifest: taskManifest, paths: Object.keys(files), allowUncheckpointedTask: true
@@ -5425,11 +5444,12 @@ async function codeConfirm(env, user, yes, input = {}) {
 
 async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, reply}；返回 null 表示这句话不归代码助手管，走原来的聊天。o 也可以直接传 true/false（= inCode，旧写法）
   const appRepos = await codeRepoReadableList(env, user);
-  if (!appRepos.ok) return { ok: false, status: appRepos.status || 503, reply: appRepos.msg || "GitHub App Installation 无法验证，已拒绝代码操作。" };
+  if (!appRepos.ok) return { ok: false, status: appRepos.status || 503, reason: appRepos.reason || "github_app_installation_denied", diagnostic: appRepos.diagnostic || {}, reply: appRepos.msg || "GitHub App Installation 无法验证，已拒绝代码操作。" };
   env = { ...env, __codeGithubUser: String(user), __codeGithubRepos: appRepos.repos };
   o = o && typeof o === "object" ? o : { inCode: !!o };
   if (o.task_id && !codeTaskId(o.task_id)) return { ok: false, reply: "任务 ID 不合法，已停止代码任务。" };
-  const taskId = codeTaskId(o.task_id) || codeNewTaskId();
+  let taskId = codeTaskId(o.task_id) || codeNewTaskId();
+  let parentTaskId = codeTaskId(o.parent_task_id);
   const kind = codeShortcutKind(text), inCode = !!(o.inCode || o.forced);
   if (kind === "confirm") {
     // Do not let a read-only user trigger fallback expiry cleanup while resolving a chat confirmation.
@@ -5446,9 +5466,37 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
   if (o.forced || kind === "edit") {   // v105：开了代码模式（forced）就一定进来，不再猜这句话说了什么
     const nm = CODE_EDIT_RE.exec(String(text)), name = nm ? nm[1] : String(o.project || "");
     const proj = codeProjectRegistry(env).find((p) => p.names.some((candidate) => candidate.toLowerCase() === name.toLowerCase()));
-    if (!proj) return { ok: false, reply: "❌ 当前项目不在 Worker 的 CODE_REPOS 授权白名单内，已拒绝读取或写入。请先由管理员把 owner/repo 加入 CODE_REPOS。" };
+    if (!proj) return { ok: false, reply: "❌ 当前项目不在 Worker 的 GitHub App Installation 仓库范围内，已拒绝读取或写入。" };
     const req = String(text).replace(CODE_TRIGGER_RE, " ").replace(/^[\s,，:：、]+/, "").trim();
-    return await codeProject(env, user, proj, req, history, !!o.ui, taskId, o.parent_task_id);
+    if (o.task_id) {
+      let priorTask = null;
+      try { priorTask = await codeTaskLoad(env, user, proj.repo, taskId, { strictRead: true }); }
+      catch { return { ok: false, status: 503, task_id: taskId, error_code: "task_record_read_failed", reply: "❌ 无法读取上一轮任务记录，已拒绝复用任务范围。" }; }
+      if (priorTask) {
+        const priorStatus = String(priorTask.status || "").toLowerCase();
+        if (["failed", "failure", "completed", "discarded", "cancelled"].includes(priorStatus)) {
+          parentTaskId = parentTaskId || taskId;
+          taskId = codeNewTaskId();
+        } else {
+          return { ok: false, status: 409, task_id: taskId, error_code: "task_id_active_conflict",
+            reply: "❌ 该 task_id 仍有活动任务记录；为避免覆盖不可变清单，请等待终态后以新尝试重试。" };
+        }
+      }
+    }
+    const result = await codeProject(env, user, proj, req, history, !!o.ui, taskId, parentTaskId);
+    if (!result || result.ok !== true) {
+      const prior = await codeTaskLoad(env, user, proj.repo, taskId, { strictRead: true }).catch(() => null);
+      const priorStatus = String(prior && prior.status || "").toLowerCase();
+      if (!["failed", "failure", "completed", "discarded", "cancelled"].includes(priorStatus)) {
+        const reason = String(result && (result.error_code || result.reason || result.stage) || "code_task_failed").slice(0, 80);
+        const saved = await codeTaskRecord(env, user, proj.repo, taskId, {
+          status: "failed", stage: reason, error_code: reason,
+          event: { type: "task_failed", reason }
+        }).catch(() => null);
+        if (!saved) console.error("[code_task_terminal]", JSON.stringify({ task_id: taskId, repo: proj.repo, reason: "task_failure_persist_failed" }));
+      }
+    }
+    return result && typeof result === "object" ? { ...result, task_id: codeTaskId(result.task_id) || taskId } : result;
   }
   return inCode ? await codeAssist(env, user, text, history, o.budgetMs) : null;
 }
@@ -16569,11 +16617,11 @@ async function handle(request, env, ctx) {
       const raw = await request.text();
       if (raw.length > 400000) return json({ error: "请求太大", choices: [{ message: { role: "assistant", content: "❌ 请求太大" } }] }, 413);
       let b = {}; try { b = JSON.parse(raw); } catch {}
-      const apiTaskId = codeTaskId(b.task_id) || codeNewTaskId();
+      let apiTaskId = codeTaskId(b.task_id) || codeNewTaskId();
       let apiTaskMode = b.writing_rotation === true || b.task_mode === "writing" ? "writing" : "chat";
       env = { ...env, __codeTaskId: apiTaskId };
       const apiRequestId = String(request.headers.get("x-request-id") || b.request_id || ("openai-" + apiTaskId)).slice(0, 160);
-      let apiPrincipal = "anonymous", apiExecution = null, apiAuditReady = false;
+      let apiPrincipal = "anonymous", apiExecution = null, apiAuditReady = false, apiFailureCode = "";
       let apiOutcome = "completed";
       const msgs = (Array.isArray(b.messages) ? b.messages : [{ role: "user", content: String(b.prompt || "") }])
         .map((m) => m && m.role === "tool" ? { role: "user", content: "【工具返回】" + (typeof m.content === "string" ? m.content : textOf(m.content)) } : m)   // v91：只有“工具都失败、退回纯文本”时才用到；正常 Function Calling 走下面的 b.messages 原样转发
@@ -16705,13 +16753,20 @@ async function handle(request, env, ctx) {
             let handled = false;
             try {
               const cu = await userFromReq(request, env, url, String(b.token || ""));
-              if (!cu) { if (codeForced || codeIn || codeKind === "edit") { await emit("请先登录后再用代码助手。"); handled = true; } }
+              if (!cu) { if (codeForced || codeIn || codeKind === "edit") { apiOutcome = "failed"; apiFailureCode = "authentication_required"; await emit("❌ 请先登录后再用代码助手。"); handled = true; } }
               else {
                 env = { ...env, __codeGithubUser: String(cu), __codeTaskId: apiTaskId };
-                const cr = await codeChatEntry(env, cu, (codeForced || codeKind) ? rawMsg : lastText, msgs, { inCode: codeIn || codeForced, forced: codeForced, project: String(b.code_project || ""), ui: codeForced, budgetMs: Math.min(420000, Math.max(15000, Number(b.code_budget_ms) || 110000)) });
-                if (cr) { await emit(cr.reply); handled = true; }
+                const cr = await codeChatEntry(env, cu, (codeForced || codeKind) ? rawMsg : lastText, msgs, { inCode: codeIn || codeForced, forced: codeForced, project: String(b.code_project || ""), ui: codeForced, task_id: apiTaskId, parent_task_id: b.parent_task_id, budgetMs: Math.min(420000, Math.max(15000, Number(b.code_budget_ms) || 110000)) });
+                if (cr) {
+                  if (cr.task_id) { apiTaskId = cr.task_id; env = { ...env, __codeTaskId: apiTaskId }; }
+                  if (cr.ok === false) { apiOutcome = "failed"; apiFailureCode = String(cr.error_code || cr.reason || "code_task_failed").slice(0, 100); }
+                  else if (cr.ok === true && (cr.awaiting_approval === true || cr.status === "awaiting_approval" || cr.pending_id)) apiOutcome = "awaiting_approval";
+                  else if (cr.ok === true && cr.pending === true) apiOutcome = "running";
+                  await emit(cr.reply);
+                  handled = true;
+                }
               }
-            } catch (e) { await emit("代码助手出错：" + String(e && e.message || e).slice(0, 200)); handled = true; }
+            } catch (e) { apiOutcome = "failed"; apiFailureCode = "code_mode_exception"; await emit("❌ 代码助手出错：" + String(e && e.message || e).slice(0, 200)); handled = true; }
             if (handled) {
               if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
               clearInterval(ping); return;
@@ -16887,7 +16942,7 @@ async function handle(request, env, ctx) {
           else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: "❌ " + e.message } }] }));
         } finally {
           clearInterval(ping);
-          const terminalType = apiOutcome === "completed" ? "response_ready" : "handler_failed";
+          const terminalType = apiOutcome === "completed" ? "response_ready" : apiOutcome === "awaiting_approval" ? "awaiting_approval" : apiOutcome === "running" ? "in_progress" : "handler_failed";
           const terminal = apiAuditReady && apiExecution
             ? await codeChannelExecutionRecord(env, apiExecution, { type: terminalType }, { status: apiOutcome, stage: terminalType })
             : true;
@@ -16903,7 +16958,9 @@ async function handle(request, env, ctx) {
           } else if (wantStream) {
             if (apiOutcome === "completed" && b.writing_rotation !== true) await emitTaskEvent("task_done", { chars_written: progressChars, total_chars: progressChars, status: "completed" });
             else if (apiOutcome === "completed") await emitTaskEvent("task_continue", { chars_written: progressChars, status: "continuing", reason: "长文模型轮换请求结束，等待前端判断是否续写" });
-            else await emitTaskEvent("task_failed", { chars_written: progressChars, status: apiOutcome, error: "执行未能完成" });
+            else if (apiOutcome === "awaiting_approval") await emitTaskEvent("task_awaiting_approval", { chars_written: progressChars, status: "awaiting_approval", conclusion: null, delivery_conclusion: "awaiting_approval" });
+            else if (apiOutcome === "running") await emitTaskEvent("task_continue", { chars_written: progressChars, total_chars: progressChars, status: "running", conclusion: null, delivery_conclusion: "in_progress" });
+            else await emitTaskEvent("task_failed", { chars_written: progressChars, status: apiOutcome, error: "执行未能完成", error_code: apiFailureCode || undefined, conclusion: "failure", delivery_conclusion: "not_delivered" });
             if (streamDoneRequested) await rawWrite("data: [DONE]\n\n");
           } else {
             responseFlushed = true;

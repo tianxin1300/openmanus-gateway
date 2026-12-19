@@ -60,8 +60,10 @@ test('TASK-MANIFEST-02: manifest is immutable after durable creation', async () 
   const values = new Map(), KV = { async get(k) { return values.get(k) || null; }, async put(k,v) { values.set(k, JSON.parse(v)); } };
   const env = { KV }, first = await box.codeTaskRecord(env,'u','owner/repo','task-12345678',{task_manifest:manifest,execution_mode:'ai_code'});
   assert.ok(first.task_manifest);
-  const changed = await box.codeTaskRecord(env,'u','owner/repo','task-12345678',{task_manifest:{...manifest,objective:'篡改目标'}});
+  const diagnostic = {};
+  const changed = await box.codeTaskRecord(env,'u','owner/repo','task-12345678',{task_manifest:{...manifest,objective:'篡改目标'}}, diagnostic);
   assert.equal(changed, null);
+  assert.equal(diagnostic.reason, 'manifest_conflict');
   assert.equal(values.get('task:u:owner/repo:task-12345678').task_manifest.objective, '修复任务范围');
 });
 
@@ -95,4 +97,66 @@ test('TASK-MANIFEST-06: AI code branch creation and each staged file write pass 
   assert.ok(checkpoint >= 0 && checkpoint < writePolicy && writePolicy < relayWrite, 'persisted checkpoint and per-file policy must precede patch_file Relay writes');
   assert.ok(fallbackWrite > writePolicy, 'new-file/CRLF update_file fallback must also remain behind the same server policy');
   assert.match(body, /taskRecord: checkpointRecord, manifest: taskManifest, paths: \[path\]/);
+});
+
+
+test('TASK-MANIFEST-07: failed manifest persistence has a stable rejection reason and terminalizes the attempt', async () => {
+  const decl = worker.match(/^const CODE_TASK_ID_RE = .*;$/m)[0];
+  const code = functionSource('codeTaskRecord', 'async function codeTaskCheckpointSnapshot(');
+  const box = run(decl + '\n' + code, {
+    codeTaskId: v => /^task-[a-z0-9-]{8,}$/i.test(String(v || '')) ? String(v) : '',
+    codeTaskKey: (u,r,id) => 'task:'+u+':'+r+':'+id, codeRepoOk: () => true,
+    codeTaskManifestNormalize: v => v && v.objective && Array.isArray(v.allowed_paths) && v.allowed_paths.length ? { version:1, objective:v.objective, base_ref:'main', allowed_paths:[...v.allowed_paths].sort(), expected_outputs:v.expected_outputs, exit_checks:v.exit_checks } : null,
+    codeVerifyRef: () => 'main', codePathOk: () => true, codePathProtected: () => false,
+    codeTaskId: v => /^task-[a-z0-9-]{8,}$/i.test(String(v || '')) ? String(v) : '',
+    rand: () => 'test'
+  });
+  const values = new Map(), key = 'task:u:owner/repo:task-12345678';
+  const existing = { task_id:'task-12345678', owner_user:'u', repo:'owner/repo', status:'running', stage:'ai_generating',
+    task_manifest:{...manifest, objective:'旧任务范围'} };
+  values.set(key, existing);
+  const KV = { async get(k) { return values.get(k) || null; }, async put(k,v) { values.set(k, JSON.parse(v)); } };
+  const diagnostic = {};
+  const rejected = await box.codeTaskRecord({KV},'u','owner/repo','task-12345678',{task_manifest:manifest},diagnostic);
+  assert.equal(rejected, null);
+  assert.equal(diagnostic.reason, 'manifest_conflict');
+  const terminal = await box.codeTaskRecord({KV},'u','owner/repo','task-12345678',{
+    status:'failed', stage:'manifest_persist_failed', error_code:diagnostic.reason,
+    event:{type:'task_manifest_persist_failed',reason:diagnostic.reason}
+  });
+  assert.equal(terminal.status,'failed');
+  assert.equal(terminal.stage,'manifest_persist_failed');
+  assert.equal(terminal.error_code,'manifest_conflict');
+  assert.equal(terminal.task_manifest.objective,'旧任务范围');
+});
+
+test('TASK-MANIFEST-08: same task retry forks a new attempt after a failed attempt', () => {
+  const start = worker.indexOf('async function codeChatEntry(');
+  const end = worker.indexOf('\n// 前端带 stream:true', start);
+  const body = worker.slice(start,end);
+  assert.match(body, /priorStatus.*failed.*failure.*completed.*discarded.*cancelled/s);
+  assert.match(body, /parentTaskId = parentTaskId \|\| taskId/);
+  assert.match(body, /taskId = codeNewTaskId\(\)/);
+  assert.match(body, /task_id_active_conflict/);
+});
+
+test('TASK-MANIFEST-10: every failed Code Mode attempt is persisted as terminal before returning', () => {
+  const start = worker.indexOf('async function codeChatEntry(');
+  const end = worker.indexOf('\n// 前端带 stream:true', start);
+  const body = worker.slice(start, end);
+  assert.match(body, /const result = await codeProject/);
+  assert.match(body, /if \(!result \|\| result\.ok !== true\)/);
+  assert.match(body, /status: "failed", stage: reason, error_code: reason/);
+  assert.match(body, /type: "task_failed"/);
+  assert.match(body, /task_id: codeTaskId\(result\.task_id\) \|\| taskId/);
+});
+test('TASK-MANIFEST-09: streaming Code Mode failure emits a failed terminal instead of task_done', () => {
+  const start = worker.indexOf('if (codeForced || codeIn || codeKind) {');
+  const end = worker.indexOf('// v94：口令', start);
+  const body = worker.slice(start,end);
+  assert.match(body, /task_id: apiTaskId/);
+  assert.match(body, /if \(cr\.ok === false\) \{ apiOutcome = "failed"; apiFailureCode = String\(cr\.error_code/);
+  const terminal = worker.slice(worker.indexOf('const terminalType = apiOutcome'), worker.indexOf('await writer.close()', worker.indexOf('const terminalType = apiOutcome')));
+  assert.match(terminal, /apiOutcome === "completed".*task_done/s);
+  assert.match(terminal, /task_failed/);
 });

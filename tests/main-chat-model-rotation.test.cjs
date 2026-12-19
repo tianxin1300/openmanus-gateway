@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
+const frontend = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'index.html'), 'utf8');
 const handlerStart = worker.indexOf('const writingRotation = b.writing_rotation === true;');
 const handlerEnd = worker.indexOf('if (!interrupted)', handlerStart);
 const handler = worker.slice(handlerStart, handlerEnd);
@@ -47,6 +48,51 @@ test('Kaggle is not invoked by any chat or model-rotation path', () => {
 
 test('the public chat path does not alter credentials, task ID generation, or deployment configuration', () => {
   assert.match(handler, /canonicalRotation: !writingRotation/);
-  assert.match(worker, /const apiTaskId =/);
+  assert.match(worker, /let apiTaskId =/);
   assert.doesNotMatch(handler, /GROQ_API_KEY\s*=|GEMINI_API_KEY\s*=|OPENROUTER_API_KEY\s*=/);
+});
+
+test('task_failed SSE terminal is not overwritten by the post-stream success fallback', () => {
+  const start = frontend.indexOf('const onTaskEvent =');
+  const end = frontend.indexOf('window.__omTaskStatusEvent = onTaskEvent', start);
+  const handler = frontend.slice(start, end);
+  assert.match(handler, /type === "task_failed"[\s\S]*am\.failed = true/);
+  const finish = frontend.slice(frontend.indexOf('await autoContinuePartial(c, am)'), frontend.indexOf('hardAfterReply(c, am)'));
+  assert.match(finish, /if \(!am\.failed && !am\.stopped\)/);
+});
+
+test('Code Mode failure and awaiting approval remain distinct terminal states in the chat UI', () => {
+  const routeStart = worker.indexOf('const cr = await codeChatEntry');
+  const routeEnd = worker.indexOf('// v94', routeStart);
+  const route = worker.slice(routeStart, routeEnd);
+  assert.match(route, /cr\.pending_id\)\) apiOutcome = "awaiting_approval"/);
+  assert.match(route, /cr\.pending === true\) apiOutcome = "running"/);
+  assert.doesNotMatch(route, /cr\.pending === true \|\| cr\.pending_id/);
+  assert.match(route, /apiFailureCode = "code_mode_exception"/);
+  const terminalStart = worker.indexOf('const terminalType = apiOutcome');
+  const terminalEnd = worker.indexOf('await writer.close()', terminalStart);
+  const terminal = worker.slice(terminalStart, terminalEnd);
+  assert.match(terminal, /apiOutcome === "awaiting_approval"[\s\S]*task_awaiting_approval/);
+  assert.match(terminal, /apiOutcome === "running"[\s\S]*task_continue/);
+  assert.match(terminal, /conclusion: "failure", delivery_conclusion: "not_delivered"/);
+  const handlerStart = frontend.indexOf('const onTaskEvent =');
+  const handlerEnd = frontend.indexOf('window.__omTaskStatusEvent = onTaskEvent', handlerStart);
+  const handler = frontend.slice(handlerStart, handlerEnd);
+  assert.match(handler, /task_failed"\) \{ taskState = "failed"; am\.failed = true; \}/);
+  assert.match(handler, /task_awaiting_approval"\) \{ taskState = "awaiting_approval"; am\.awaitingConfirmation = true; \}/);
+  assert.match(handler, /task_done" \|\| type === "task_awaiting_approval"/);
+});
+
+test('Code Mode propagates safe rejection codes and authentication failures into task terminals', () => {
+  const entryStart = worker.indexOf('async function codeChatEntry(');
+  const entryEnd = worker.indexOf('// 前端带 stream:true', entryStart);
+  const entry = worker.slice(entryStart, entryEnd);
+  assert.match(entry, /reason: appRepos\.reason \|\| "github_app_installation_denied"/);
+  const routeStart = worker.indexOf('if (codeForced || codeIn || codeKind) {');
+  const routeEnd = worker.indexOf('// v94', routeStart);
+  const route = worker.slice(routeStart, routeEnd);
+  assert.match(route, /apiFailureCode = "authentication_required"/);
+  assert.match(route, /apiFailureCode = String\(cr\.error_code \|\| cr\.reason \|\| "code_task_failed"\)/);
+  assert.match(worker, /error_code: apiFailureCode \|\| undefined/);
+  assert.match(frontend, /e\.error_code \|\| e\.error \|\| "执行未完成"/);
 });
