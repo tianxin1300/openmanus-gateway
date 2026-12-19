@@ -1941,7 +1941,7 @@ async function codeWorkbenchBranchApproveUnlocked(env, user, body = {}) {
   if (!compare.ok) return { ok: false, status: compare.status || 503, msg: "重新核验 PR 文件范围失败，拒绝合并。" };
   const changes = Array.isArray(compare.data && compare.data.files) ? compare.data.files : [];
   const approvalCompareCommits = Array.isArray(compare.data && compare.data.commits) ? compare.data.commits : [];
-  const currentDiffHeadSha = approvalCompareCommits.length ? String(approvalCompareCommits[approvalCompareCommits.length - 1].sha || "") : String(branchRef.data && branchRef.data.object && branchRef.data.object.sha || "");
+  const currentDiffHeadSha = approvalCompareCommits.length ? String(approvalCompareCommits[approvalCompareCommits.length - 1].sha || "") : "";
   const currentDiffBaseSha = String(compare.data && compare.data.base_commit && compare.data.base_commit.sha || "");
   const currentExecution = await codeWorkbenchExecutionEvidence(env, user, repo, taskId, record.branch);
   const currentExecutionSha = String(currentExecution && currentExecution.execution_sha || "");
