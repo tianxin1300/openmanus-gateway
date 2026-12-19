@@ -1051,6 +1051,7 @@ test('ACCEPTANCE WORKBENCH-CONCURRENCY-01: simultaneous branch operations are se
   };
   const create = runFunction(helper + '\n' + wrapper, 'codeWorkbenchBranchCreate', {
     codeWorkbenchLockCall: async (_env, _repo, action, body) => codeClaimCall(_env, 'owner', action, body),
+    codeRepoReadAccess: async (_env, _user, repository) => ({ ok: true, owner: true, repo: repository, token: 'test-installation-token', repositories: [], repository: { full_name: repository } }),
     codeWorkbenchBranchCreateUnlocked: async () => { entered++; await wait; return { ok: true, branch: 'code/once' }; }
   });
   const merge = runFunction(helper + '\n' + mergeWrapper, 'codeWorkbenchBranchMerge', {

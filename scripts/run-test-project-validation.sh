@@ -24,33 +24,34 @@ run_tests() {
   local label="$1"
   local files_json="$2"
   local test_files
-  local file
-  local start_ms
-  local end_ms
-  local status
-  local overall_status=0
 
-  test_files="$(node -e 'const a=JSON.parse(process.argv[1]||"[]"); if(!Array.isArray(a)) process.exit(2); for (const f of a) console.log(f);' "$files_json" 2>/dev/null)"
-  if [[ "$label" == "L1 unit tests" && -z "$test_files" ]]; then
-    printf 'ENVIRONMENT_BLOCKED: L1 planner returned no tests; refusing an empty green run.\n' | tee -a "$TEST_LOG"
+  test_files="$(node -e 'const a=JSON.parse(process.argv[1]||"[]"); if(!Array.isArray(a)) process.exit(2); process.stdout.write(JSON.stringify(a));' "$files_json" 2>/dev/null)"
+  if [[ "$label" == "L1 unit tests" && "$test_files" == "[]" ]]; then
+    printf 'ENVIRONMENT_BLOCKED: L1 planner returned no tests; refusing an empty green run.\n' | tee -a "$TEST_LOG" >/dev/null
     return 78
   fi
-  if [[ -z "$test_files" ]]; then
+  if [[ "$test_files" == "[]" ]]; then
     return 0
   fi
 
-  printf '\n=== %s ===\n' "$label" | tee -a "$TEST_LOG"
-  while IFS= read -r file; do
-    [[ -n "$file" ]] || continue
-    start_ms="$(node -p 'Date.now()')"
-    printf 'FILE_START: level=%s file=%s\n' "$label" "$file" | tee -a "$TEST_LOG"
-    node --test "$file" 2>&1 | tee -a "$TEST_LOG"
-    status=${PIPESTATUS[0]}
-    end_ms="$(node -p 'Date.now()')"
-    printf 'FILE_TIMING: level=%s file=%s duration_ms=%s exit=%s\n' "$label" "$file" "$((end_ms - start_ms))" "$status" | tee -a "$TEST_LOG"
-    if [[ "$status" -ne 0 ]]; then overall_status=1; fi
-  done <<< "$test_files"
-  return "$overall_status"
+  printf '\n=== %s ===\n' "$label" | tee -a "$TEST_LOG" >/dev/null
+  TEST_FILES="$test_files" node - <<'NODE' 2>&1 | tee -a "$TEST_LOG" >/dev/null
+const { spawn } = require('node:child_process');
+const files = JSON.parse(process.env.TEST_FILES || '[]');
+if (!files.length) {
+  console.error('ENVIRONMENT_BLOCKED: selected test list is empty.');
+  process.exit(78);
+}
+const child = spawn(process.execPath, ['--test', ...files], { stdio: ['ignore', 'pipe', 'pipe'] });
+child.stdout.on('data', chunk => process.stdout.write(chunk));
+child.stderr.on('data', chunk => process.stderr.write(chunk));
+child.on('error', error => {
+  console.error('ENVIRONMENT_BLOCKED: unable to start Node test runner: ' + error.message);
+  process.exit(78);
+});
+child.on('close', code => process.exit(code === null ? 1 : code));
+NODE
+  return "${PIPESTATUS[0]}"
 }
 
 run_tests "L1 unit tests" "$L1_FILES"

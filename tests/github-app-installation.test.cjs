@@ -44,7 +44,7 @@ function githubMock({ repositories = repoRows, failInstall = false, oauthError =
     if (url.pathname === '/app' && method === 'GET') return ok(appIdentity);
     if (url.pathname === '/user' && method === 'GET') return ok({ id: 77, login: 'alice' });
     if (url.pathname === '/user/installations') return ok({ total_count: authorizedInstallations.length, installations: authorizedInstallations });
-    if (/^\\/app\\/installations\\/\\d+$/.test(url.pathname) && method === 'GET') {
+    if (/^\/app\/installations\/\d+$/.test(url.pathname) && method === 'GET') {
       const installationId = Number(url.pathname.split('/')[3]);
       if (failInstall) return new Response(JSON.stringify({ message: 'installation revoked' }), { status: 404 });
       return ok({ id: installationId, account: { id: 77, login: 'alice' }, permissions: { contents: 'read', actions: 'write', metadata: 'read' } });

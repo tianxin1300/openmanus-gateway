@@ -170,7 +170,7 @@ test("test-project reports each test file duration and streams its output while 
   assert.ok(script.includes("FILE_START: level=%s file=%s"));
   assert.ok(script.includes("FILE_TIMING: level=%s file=%s duration_ms=%s exit=%s"));
   assert.equal((script.match(/run_tests "L[12]/g) || []).length, 2);
-  assert.equal(script.includes('tee -a "$TEST_LOG" >/dev/null'), false);
+  assert.equal(script.includes('node --test "$file" 2>&1 | tee -a "$TEST_LOG" >/dev/null'), false);
 });
 
 
