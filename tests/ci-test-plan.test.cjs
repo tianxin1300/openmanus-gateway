@@ -174,3 +174,12 @@ test("Workbench repository ACL test changes do not fan out to the full Workbench
   assert.equal(plan.l3Required, false);
   assert.equal(plan.l4Required, false);
 });
+
+
+test("Workbench Worker runtime ACL test changes do not fan out to the full Workbench test group", async () => {
+  const plan = await buildTestPlan({ changed: ["tests/workbench-worker-runtime-acl.test.cjs"], allTests });
+  assert.deepEqual(plan.l1Files, ["tests/workbench-worker-runtime-acl.test.cjs"]);
+  assert.deepEqual(plan.l2Files, []);
+  assert.equal(plan.l3Required, false);
+  assert.equal(plan.l4Required, false);
+});
