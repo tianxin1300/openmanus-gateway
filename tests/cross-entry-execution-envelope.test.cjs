@@ -21,7 +21,7 @@ test('S5-OPENAI-ENVELOPE-01: OpenAI-compatible entry exposes correlation headers
   assert.match(route, /X-OpenManus-Task-Id/);
   assert.match(route, /X-OpenManus-Request-Id/);
   assert.match(route, /X-OpenManus-Trace-Id/);
-  assert.match(route, /const terminalType = apiOutcome === "completed" \? "response_ready" : apiOutcome === "awaiting_approval" \? "awaiting_approval" : "handler_failed"/);
+  assert.match(route, /const terminalType = apiOutcome === "completed" \\? "response_ready" : apiOutcome === "awaiting_approval" \\? "awaiting_approval" : apiOutcome === "running" \\? "in_progress" : "handler_failed"/);
   assert.match(route, /type: terminalType/);
   const resolverStart = worker.indexOf('async function codeChannelExecutionParentTaskResolve(');
   const resolverEnd = worker.indexOf('const CODE_CHANNEL_RECORD_LOCKS', resolverStart);
