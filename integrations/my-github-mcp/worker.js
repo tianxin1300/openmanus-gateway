@@ -22,7 +22,7 @@ const encodeB64 = bytes => {
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
 };
-const encodeB64url = bytes => encodeB64(bytes).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+const encodeB64url = bytes => encodeB64(bytes).split("+").join("-").split("/").join("_").replace(/=+$/g, "");
 const validRef = s => typeof s === "string" && s.length > 0 && s.length <= 255 && !s.startsWith("-") && !s.includes("..") && !s.includes("//") && /^[A-Za-z0-9._/-]+$/.test(s);
 const validPath = p => typeof p === "string" && p.length > 0 && p.length <= 500 && !p.startsWith("/") && !p.split("/").some(x => !x || x === "." || x === "..") &&
   !/(^|\/)\.git(\/|$)|(^|\/)\.env($|[./])|(^|\/)(?:secrets?|credentials?|private|certs?|keys?|tokens?)(\/|$)|\.(?:pem|p12|pfx|key|keystore|jks)$/i.test(p);
