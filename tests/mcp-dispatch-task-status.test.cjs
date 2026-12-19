@@ -216,6 +216,13 @@ test("DISPATCH-CLOSURE-10: service-authenticated task status is read-only and do
   }
 });
 
+test("DISPATCH-CLOSURE-12: AI Workbench edit and target dispatch preserve one server task_id", () => {
+  assert.match(worker, /codeCreateTempBranch\(env, proj\.repo,[\s\S]{0,180}\{\s*user,\s*taskId,/);
+  assert.match(worker, /codeMcpCall\(env, user, proj\.repo, taskId, "dispatch_workflow"/);
+  assert.match(worker, /target_inputs: \{ \.\.\.inputs, task_id: taskId \}/);
+  assert.match(worker, /runner\.task_id !== taskId/);
+});
+
 test("DISPATCH-CLOSURE-11: Workbench task detail is restored from the owner-scoped persisted task record", () => {
   assert.match(worker, /path === "\/api\/code\/tasks" && request\.method === "GET"/);
   assert.match(worker, /codeTaskLoad\(env, user, repo, taskId, \{ strictRead: true \}\)/);
