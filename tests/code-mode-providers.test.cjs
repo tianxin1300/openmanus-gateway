@@ -781,6 +781,9 @@ test('persistent runner, KV logs and Pages deployment are wired end to end', () 
   assert.match(workerSource, /path === "\/api\/code\/logs"/);
   assert.match(workerSource, /path === "\/api\/code\/runs"/);
   assert.match(workerSource, /CODE_DEPLOY_WORKFLOW = "deploy-project\.yml"/);
+  assert.match(workerSource, /path === "\/api\/code\/pages-health"/);
+  assert.match(workerSource, /fetch\("https:\/\/zhineng-et5\.pages\.dev\/", \{ method: "GET"/);
+  assert.match(workerSource, /status: response\.status/);
   assert.equal(fs.existsSync(path.join(root, ".github/workflows/deploy-worker.yml")), false, "retired Worker workflow must stay absent");
   assert.match(workerSource, /path === "\/api\/code\/deploy"/);
   assert.match(deploy, /name: deploy-project/);
