@@ -4957,8 +4957,9 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   const preferencePrompt = cognitive.systemPrompt;
   const allPaths = tree.files.filter((p) => !codePathProtected(p));
   const mentioned = [...new Set(String(req).match(/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.[A-Za-z0-9_.-]+/g) || [])];
-  const newFileIntent = /(?:新建|新增|创建|建立|create|add)\s*(?:一个|一份|新的|新)?\s*(?:docs?\s*)?(?:文档|文件|file|document)/i.test(req) ||
-    /(?:新建|新增|创建|建立)\s+docs?\//i.test(req);
+  const newFileIntent = /(?:新建|新增|创建|建立)\s*(?:一个|一份|新的|新)?\s*(?:docs?\s*)?(?:文档|文件)/i.test(req) ||
+    /(?:create|add)\s+(?:(?:a|an|the)\s+)?(?:new\s+)?(?:docs?\s+)?(?:file|document)\b/i.test(req) ||
+    /(?:新建|新增|创建|建立)\s*docs?\//i.test(req);
   if (newFileIntent && !mentioned.length) {
     return { ok: false, task_id: taskId, reply: "请给出新文件的完整仓库路径（例如 docs/agent-acceptance.md）。本轮不会回退读取 worker.js 或其他默认文件。" };
   }
@@ -12942,10 +12943,10 @@ function codeChatTerminalOutcome(result = {}) {
   const failedSteps = steps.filter(step => step && step.ok === false && step.held !== true);
   const awaiting = result.awaiting === true;
   const modelFailed = !!String(result.modelFail || "").trim();
-  const failed = !awaiting && (failedSteps.length > 0 || modelFailed || result.failed === true);
+  const failed = failedSteps.length > 0 || (!awaiting && (modelFailed || result.failed === true));
   return {
-    status: awaiting ? "awaiting_approval" : failed ? "failed" : "completed",
-    conclusion: awaiting ? null : failed ? "failure" : "success",
+    status: failed ? "failed" : awaiting ? "awaiting_approval" : "completed",
+    conclusion: failed ? "failure" : awaiting ? null : "success",
     event_type: failed ? "execution_failed" : awaiting ? "approval_requested" : "response_ready",
     failed_tools: failedSteps.map(step => ({ tool: String(step.tool || "unknown").slice(0, 120), text: String(step.text || "").slice(0, 500) })),
     failed_tool_count: failedSteps.length
