@@ -97,5 +97,8 @@ test('S2-WEBCHAT-RUNTIME-03: a failed Agent tool makes the overall task red and 
   const awaiting = sandbox.outcome({ awaiting: true, steps: [{ tool: 'write_file', ok: true, held: true }] });
   assert.equal(awaiting.status, 'awaiting_approval');
   assert.equal(awaiting.conclusion, null);
+  const failedBeforeApproval = sandbox.outcome({ awaiting: true, steps: [{ tool: 'get_file', ok: false }, { tool: 'write_file', ok: true, held: true }] });
+  assert.equal(failedBeforeApproval.status, 'failed');
+  assert.equal(failedBeforeApproval.conclusion, 'failure');
   assert.match(source, /terminal\.status !== "failed"/);
 });
