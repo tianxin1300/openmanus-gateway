@@ -136,7 +136,8 @@ test('TASK-MANIFEST-08: same task retry forks a new attempt after a failed attem
   const body = worker.slice(start,end);
   assert.match(body, /priorStatus.*failed.*failure.*completed.*discarded.*cancelled/s);
   assert.match(body, /parentTaskId = taskId/);
-  assert.match(body, /priorTask\.attempt[\s\S]*attempt = Math\.min\(100000/);
+  assert.match(body, /Number\(priorTask\.attempt\)/);
+  assert.match(body, /attempt = Math\.min\(100000/);
   assert.match(body, /taskId = codeNewTaskId\(\)/);
   assert.match(body, /task_id_active_conflict/);
 });
