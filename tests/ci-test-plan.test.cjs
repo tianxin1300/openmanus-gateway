@@ -18,7 +18,12 @@ const allTests = [
   "tests/workbench-secret-isolation.test.cjs",
   "tests/workflow-cache-coordination.test.cjs",
   "tests/workflow-installation-freeze-inventory.test.cjs",
-  "tests/workflow-trigger-contract.test.cjs"
+  "tests/workflow-trigger-contract.test.cjs",
+  "tests/runner-log-delivery-closure.test.cjs",
+  "tests/runner-log-stream.test.cjs",
+  "tests/runner-log-stream-http.test.cjs",
+  "tests/runner-oidc-verification.test.cjs",
+  "tests/code-runner-target-monitor.test.cjs"
 ];
 
 test("workflow changes select distinct L1 and L2 coverage", async () => {
@@ -49,6 +54,17 @@ test("workbench UI paths trigger the L4 matrix", async () => {
   assert.equal(plan.l4Required, true);
 });
 
+test("Runner uploader changes always include the streaming and delivery regression suite in PR CI", async () => {
+  const plan = await buildTestPlan({ changed: ["scripts/runner-log-stream.py"], allTests });
+  for (const file of [
+    "tests/runner-log-delivery-closure.test.cjs",
+    "tests/runner-log-stream.test.cjs",
+    "tests/runner-log-stream-http.test.cjs",
+    "tests/runner-oidc-verification.test.cjs",
+    "tests/code-runner-target-monitor.test.cjs"
+  ]) assert.ok(plan.l1Files.includes(file), file + " must be a required PR CI test");
+});
+ 
 test("worker entry changes run all remaining Node tests as L2", async () => {
   const plan = await buildTestPlan({ changed: ["worker.js"], allTests });
   assert.ok(plan.l1Files.length > 0);
