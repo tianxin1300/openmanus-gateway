@@ -834,6 +834,7 @@
     if (!data) return;
     if (label) label.textContent = String(data.status || "queued") + (data.conclusion ? " · conclusion=" + data.conclusion : "") +
       (data.test_conclusion ? " · tests=" + data.test_conclusion : "") +
+      (data.delivery_conclusion ? " · delivery=" + data.delivery_conclusion : "") +
       (data.log_delivery_state ? " · logs=" + data.log_delivery_state : "");
     var headerTask = document.getElementById("runner-terminal-task-id");
     var headerRun = document.getElementById("runner-terminal-run-id");
@@ -843,6 +844,8 @@
     var visibleTerminalStatus = document.getElementById("wb-terminal-status");
     if (visibleTerminalStatus) visibleTerminalStatus.textContent = String(data.status || "queued") +
       (data.conclusion ? " · conclusion=" + data.conclusion : "") +
+      (data.test_conclusion ? " · tests=" + data.test_conclusion : "") +
+      (data.delivery_conclusion ? " · delivery=" + data.delivery_conclusion : "") +
       (data.log_delivery_state ? " · logs=" + data.log_delivery_state : "");
     if (headerTask) headerTask.textContent = String(data.task_id || requestedTaskId || window.__omActiveTaskId || "—");
     if (headerBranch) headerBranch.textContent = String(data.ref || "—");
@@ -887,9 +890,12 @@
     item("conclusion", data.conclusion || data.target_conclusion || "等待终态");
     item("head SHA", data.head_sha);
     item("日志 sequence", data.log_sequence);
+    item("最后成功 sequence", data.last_success_sequence);
+    item("stream_complete", data.stream_complete_received ? "已收到" : "未收到");
     item("最后接收记录", data.last_received_record ? "seq " + data.last_received_record.sequence + " · source " + data.last_received_record.source_sequence + " · " + data.last_received_record.job_id : "尚未收到");
     item("日志投递状态", data.log_delivery_state || "unknown");
     item("测试结论", data.test_conclusion || "尚无独立测试结论");
+    item("投递结论", data.delivery_conclusion || "尚无独立投递结论");
     runLink("Relay Run", data.relay_run_id, data.relay_run_url);
     runLink("Target Run", data.target_run_id, data.target_run_url);
   }
