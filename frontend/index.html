@@ -7605,12 +7605,15 @@ function updateWorkbenchBranchUI() {
 async function ensureWorkbenchBranch() {
   const repo = workbenchRepoFull();
   if (!WORKBENCH_PROJECTS[repo]) throw new Error("当前仓库不在 CODE_REPOS 授权列表中，已阻止创建分支或写入。");
+  const taskId = currentChatTaskId();
+  const objective = currentChatTaskObjective();
+  if (!taskId || !objective) throw new Error("当前聊天缺少原始 task_id 或任务指令，已停止创建分支；不得用编辑器文件或临时占位 ID 推断任务范围。");
   const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(repo), { cache: "no-store" });
   let record = current.active ? current : null;
   if (!record) {
     record = await wbApi("/api/code/branch/create", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ repo, project: REPO.repo, base: "main", task_id: currentChatTaskId() || newTaskId(), task_objective: currentChatTaskObjective(), allowed_paths: [FILE] })
+      body: JSON.stringify({ repo, project: REPO.repo, base: "main", task_id: taskId, task_objective: objective })
     });
   }
   activeBranchRecord = record;
