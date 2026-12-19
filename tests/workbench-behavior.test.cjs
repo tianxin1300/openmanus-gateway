@@ -146,11 +146,11 @@ test("WB-MANIFEST-CREATE-01: manual Workbench creation persists a server-normali
   const result = await create({ KV: kv }, user, {
     repo, project: "project", base: "main", task_id: "task-12345678",
     task_objective: "修复 Workbench 文件保存越界问题，目标文件 src/workbench.js",
-    allowed_paths: ["src/workbench.js"]
+    allowed_paths: ["frontend/index.html"]
   });
   assert.equal(result.ok, true);
   assert.equal(writes.branches, 1);
-  assert.equal(writes.taskPatch.task_manifest.objective, "修复 Workbench 文件保存越界问题");
+  assert.equal(writes.taskPatch.task_manifest.objective, "修复 Workbench 文件保存越界问题，目标文件 src/workbench.js");
   assert.deepEqual(Array.from(writes.taskPatch.task_manifest.allowed_paths), ["src/workbench.js"]);
   assert.equal(writes.taskPatch.task_manifest.base_ref, "main");
   assert.ok(writes.taskPatch.task_manifest.expected_outputs.length);
