@@ -68,9 +68,9 @@ test("DISPATCH-CLOSURE-03: status lookup is task_id-first and returns Relay, Tar
   assert.ok(runnerStatus.includes("runner_dispatches"));
   assert.ok(runnerStatus.includes("log_sequence"));
   assert.ok(runnerStatus.includes("last_received_record"));
-  assert.match(runnerStatus, /target_status: runner\\.github_status \\|\\| ""/);
-  assert.match(runnerStatus, /target_conclusion: runner\\.github_conclusion \\|\\| null/);
-  assert.doesNotMatch(runnerStatus, /target_status: runner\\.github_status \\|\\| runner\\.status/);
+  assert.ok(runnerStatus.includes('target_status: runner.github_status || ""'));
+  assert.ok(runnerStatus.includes("target_conclusion: runner.github_conclusion || null"));
+  assert.ok(!runnerStatus.includes("target_status: runner.github_status || runner.status"));
   assert.ok(!runnerStatus.includes("saved.target_workflow"));
   assert.ok(!runnerStatus.includes("saved.target_ref"));
   assert.ok(!runnerStatus.includes("mcp_request: {"), "terminal status persistence must not overwrite the latest task operation pointer");
@@ -200,9 +200,9 @@ test("DISPATCH-CLOSURE-10: service-authenticated task status is read-only and do
     "stream_complete_received"
   ]) assert.ok(route.includes(token), "service status route must verify " + token);
   assert.doesNotMatch(route, /userFromReq|session|cookie/i, "service status must not depend on browser authentication");
-  assert.doesNotMatch(route, /last_received_record:\\s*received/, "service status must return sanitized receipt metadata, not raw log content");
+  assert.ok(route.includes("last_received_record: lastReceivedRecord"));
   const authStart = worker.indexOf("async function codeMcpVerifyTaskStatusContext");
-  const authEnd = worker.indexOf("\\nasync function codeRunnerUpdate", authStart);
+  const authEnd = worker.indexOf("\nasync function codeRunnerUpdate", authStart);
   assert.ok(authStart >= 0 && authEnd > authStart, "service authentication verifier exists");
   const auth = worker.slice(authStart, authEnd);
   for (const token of ['context.iss !== "my-github-mcp"', 'context.aud !== "openmanus-gateway-task-status"',
