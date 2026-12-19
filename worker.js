@@ -1156,9 +1156,11 @@ async function codeWorkbenchBranchDiff(env, user, repo) {
   if (!diff.ok) return { ok: false, msg: "读取分支改动失败：" + diff.msg };
   const files = Array.isArray(diff.data && diff.data.files) ? diff.data.files : [];
   const diffBaseSha = String(diff.data && diff.data.base_commit && diff.data.base_commit.sha || "");
-  const diffHeadSha = String(diff.data && diff.data.head_commit && diff.data.head_commit.sha || "");
-  if (!/^[0-9a-f]{40}$/i.test(diffBaseSha) || !/^[0-9a-f]{40}$/i.test(diffHeadSha)) {
-    return { ok: false, status: 503, msg: "GitHub compare 未返回可验证的完整 base/head SHA，拒绝展示无绑定 diff。" };
+  const compareCommits = Array.isArray(diff.data && diff.data.commits) ? diff.data.commits : [];
+  const diffHeadSha = compareCommits.length ? String(compareCommits[compareCommits.length - 1].sha || "") : diffBaseSha;
+  if (!/^[0-9a-f]{40}$/i.test(diffBaseSha) || !/^[0-9a-f]{40}$/i.test(diffHeadSha) ||
+      (files.length > 0 && compareCommits.length === 0)) {
+    return { ok: false, status: 503, msg: "GitHub compare 未返回可验证的完整 base/head commit SHA，拒绝展示无绑定 diff。" };
   }
   // Compare responses include patch contents. Apply the same sensitive-path
   // boundary to both sides of renames before returning any diff to the browser.
@@ -1706,9 +1708,11 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   if (!branchHead.ok || !/^[0-9a-f]{40}$/i.test(expectedHeadSha)) {
     return { ok: false, msg: "读取临时分支当前版本失败：" + (branchHead.msg || "缺少有效 head SHA") };
   }
-  const diffHeadSha = String(compared.data && compared.data.head_commit && compared.data.head_commit.sha || "");
+  const compareCommits = Array.isArray(compared.data && compared.data.commits) ? compared.data.commits : [];
+  const diffHeadSha = compareCommits.length ? String(compareCommits[compareCommits.length - 1].sha || "") : expectedHeadSha;
   const diffBaseSha = String(compared.data && compared.data.base_commit && compared.data.base_commit.sha || "");
   if (!/^[0-9a-f]{40}$/i.test(diffHeadSha) || !/^[0-9a-f]{40}$/i.test(diffBaseSha) ||
+      (files.length > 0 && compareCommits.length === 0) ||
       diffHeadSha !== expectedHeadSha || diffBaseSha !== previousSha) {
     return { ok: false, status: 409, conflict: true, msg: "Diff base/head SHA 与当前基线/分支 HEAD 不一致，拒绝创建 PR。" };
   }
@@ -1936,7 +1940,8 @@ async function codeWorkbenchBranchApproveUnlocked(env, user, body = {}) {
   const compare = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/compare/" + encodeURIComponent("main") + "..." + encodeURIComponent(record.branch));
   if (!compare.ok) return { ok: false, status: compare.status || 503, msg: "重新核验 PR 文件范围失败，拒绝合并。" };
   const changes = Array.isArray(compare.data && compare.data.files) ? compare.data.files : [];
-  const currentDiffHeadSha = String(compare.data && compare.data.head_commit && compare.data.head_commit.sha || "");
+  const approvalCompareCommits = Array.isArray(compare.data && compare.data.commits) ? compare.data.commits : [];
+  const currentDiffHeadSha = approvalCompareCommits.length ? String(approvalCompareCommits[approvalCompareCommits.length - 1].sha || "") : String(branchRef.data && branchRef.data.object && branchRef.data.object.sha || "");
   const currentDiffBaseSha = String(compare.data && compare.data.base_commit && compare.data.base_commit.sha || "");
   const currentExecution = await codeWorkbenchExecutionEvidence(env, user, repo, taskId, record.branch);
   const currentExecutionSha = String(currentExecution && currentExecution.execution_sha || "");
