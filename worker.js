@@ -5010,7 +5010,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     console.error("[code_task_manifest]", JSON.stringify({ task_id: taskId, repo: scopeRepo, reason, stage: "manifest_locked" }));
     if (!["task_record_invalid", "task_record_read_failed"].includes(reason)) {
       await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failed", stage: "manifest_persist_failed", error_code: reason,
-        event: { type: "task_manifest_persist_failed", reason } }).catch(() => null);
+        event: { type: "task_manifest_persist_failed", reason, error_code: reason } }).catch(() => null);
     }
     return { ok: false, status: reason === "manifest_conflict" ? 409 : 503, task_id: taskId, error_code: reason,
       reply: "❌ 任务范围清单未能持久化，已停止模型调用（" + reason + "）。" };
