@@ -205,8 +205,8 @@ test("RUNNER-DELIVERY-007: test result and log-delivery failure are reported as 
   assert.match(worker, /code:mcp-operation:/);
   assert.match(worker, /log_sequence: Number\(logSnapshot && logSnapshot\.sequence/);
   assert.match(worker, /gateway_received_count: Number\(logSnapshot && logSnapshot\.sequence/);
-  assert.match(worker, /last_success_sequence: Number\(logSnapshot && logSnapshot\.last_received_record && logSnapshot\.last_received_record\.source_sequence/);
-  assert.match(worker, /uploader_confirmed_count: Number\(logSnapshot && logSnapshot\.last_received_record && logSnapshot\.last_received_record\.source_sequence/);
+  assert.match(worker, /last_success_sequence: Number\(logSnapshot && logSnapshot\.uploader_confirmed_count/);
+  assert.match(worker, /uploader_confirmed_count: Number\(logSnapshot && logSnapshot\.uploader_confirmed_count/);
   assert.match(worker, /stream_complete_received: !!\(logSnapshot && logSnapshot\.last_received_record/);
   assert.match(studio, /item\("测试结论", data\.test_conclusion/);
   assert.match(studio, /item\("投递结论", data\.delivery_conclusion/);
