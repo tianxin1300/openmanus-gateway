@@ -473,8 +473,8 @@ async function codeRepoReadAccess(env, user, repo) {
     diagnostic: { product_identity_present: false, repository_name_valid: codeRepoOk(env, scope) }
   };
   if (!codeRepoOk(env, scope)) return {
-    ok: false, status: 403, reason: "repository_not_in_code_repo_allowlist",
-    diagnostic: { product_identity_present: true, repository_name_valid: false, code_repo_allowlist_match: false }
+    ok: false, status: 403, reason: "repository_name_invalid",
+    diagnostic: { product_identity_present: true, repository_name_valid: false }
   };
   const access = await githubAppAccess(env, principal, scope);
   if (!access.ok) return {
@@ -3630,7 +3630,7 @@ async function codeRetryRun(env, user, body = {}) {
 }
 async function codeGetFile(env, repo, path, ref, user) {   // = MCP get_file
   const access = await codeRepoReadAccess(env, user, repo);
-  if (!access.ok) return { ok: false, status: access.status, msg: access.status === 503 ? "仓库读取 ACL 无法验证，已拒绝读取。" : "当前用户没有该仓库的读取权限。" };
+  if (!access.ok) return { ok: false, status: access.status, reason: access.reason || "github_app_installation_denied", diagnostic: access.diagnostic || {}, msg: access.msg || (access.status === 503 ? "仓库读取 ACL 无法验证，已拒绝读取。" : "当前用户没有该仓库的读取权限。") };
   if (!codePathOk(path)) return { ok: false, msg: "文件路径不合法" };
   if (codePathProtected(path)) return { ok: false, msg: "敏感文件禁止读取" };
   if (ref && !codeVerifyRef(ref)) return { ok: false, msg: "GitHub 文件读取 ref 不合法" };
@@ -3644,7 +3644,7 @@ async function codeGetFile(env, repo, path, ref, user) {   // = MCP get_file
 }
 async function codeFileTree(env, repo, ref, user) {
   const access = await codeRepoReadAccess(env, user, repo);
-  if (!access.ok) return { ok: false, status: access.status, msg: access.status === 503 ? "仓库读取 ACL 无法验证，已拒绝读取。" : "当前用户没有该仓库的读取权限。" };
+  if (!access.ok) return { ok: false, status: access.status, reason: access.reason || "github_app_installation_denied", diagnostic: access.diagnostic || {}, msg: access.msg || (access.status === 503 ? "仓库读取 ACL 无法验证，已拒绝读取。" : "当前用户没有该仓库的读取权限。") };
   if (!codeVerifyRef(ref || "main")) return { ok: false, msg: "仓库或分支不合法" };
   const safe = codeVerifyRef(ref || "main"), head = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + safe));
   const sha = head.data && head.data.object && head.data.object.sha;
@@ -16708,7 +16708,7 @@ async function handle(request, env, ctx) {
                 }
               } else {
                 env = { ...env, __codeGithubUser: String(cu), __codeTaskId: apiTaskId };
-                const cr = await codeChatEntry(env, cu, (codeForced || codeKind) ? rawMsg : lastText, msgs, { inCode: codeIn || codeForced, forced: codeForced, project: String(b.code_project || ""), ui: codeForced, budgetMs: Math.min(420000, Math.max(15000, Number(b.code_budget_ms) || 110000)) });
+                const cr = await codeChatEntry(env, cu, (codeForced || codeKind) ? rawMsg : lastText, msgs, { inCode: codeIn || codeForced, forced: codeForced, project: String(b.code_project || ""), ui: codeForced, task_id: apiTaskId, parent_task_id: codeTaskId(b.parent_task_id) || "", budgetMs: Math.min(420000, Math.max(15000, Number(b.code_budget_ms) || 110000)) });
                 if (cr) {
                   apiOutcome = cr.ok === true ? "completed" : "failed";
                   await emit(cr.reply);
