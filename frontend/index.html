@@ -2916,7 +2916,7 @@ async function requestReply(c, am) {
     if (type === "task_done") taskStatus.expanded = true;
     const label = taskEventLabel(type, e || {});
     if (type === "model_retry" || type === "model_timeout" || type === "model_error") taskState = "retry";
-    else if (type === "task_failed") taskState = "failed";
+    else if (type === "task_failed") { taskState = "failed"; am.failed = true; }
     else if (type === "task_done") taskState = "done";
     else taskState = "running";
     const serverTime = e && typeof e.server_time === "string" && Number.isFinite(Date.parse(e.server_time)) ? e.server_time : "";
