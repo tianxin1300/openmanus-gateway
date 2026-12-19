@@ -26,6 +26,14 @@ function loadAcl() {
   return sandbox.api;
 }
 
+test('GitHub App ACL denial reason is preserved for runtime diagnosis without weakening Default Deny', async () => {
+  const api = loadAcl();
+  const denied = await api.codeRepoReadAccess({}, 'product-user-1', 'tianxin1300/openmanus-gateway');
+  assert.equal(denied.ok, false);
+  assert.equal(denied.reason, 'github_app_installation_denied');
+  assert.match(denied.msg, /not selected in Installation/);
+});
+
 test('GitHub App Installation selection is the repository authorization source; CODE_REPOS is not required', async () => {
   const api = loadAcl();
   const env = { installationRepositories: ['tianxin1300/openmanus-gateway', 'tianxin1300/other'] };
