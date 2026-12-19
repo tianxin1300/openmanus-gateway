@@ -207,7 +207,7 @@ test("DISPATCH-CLOSURE-10: service-authenticated task status is read-only and do
   const auth = worker.slice(authStart, authEnd);
   for (const token of ['context.iss !== "my-github-mcp"', 'context.aud !== "openmanus-gateway-task-status"',
     'context.scope !== "task.status.read"', 'context.method !== "POST"', 'context.path !== "/api/internal/mcp/task-status"',
-    "context.exp < now", "context.iat > now + 10", "context.user", "context.repo !=="]) {
+    "context.exp < now", "context.iat > now + 10", 'context.owner_user !== "tianxin1300"', "context.repo !=="]) {
     assert.ok(auth.includes(token), "service auth must enforce " + token);
   }
 });
