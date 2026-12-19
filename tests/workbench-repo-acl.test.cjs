@@ -13,7 +13,7 @@ assert.ok(repoStart >= 0 && aclStart > repoStart && aclEnd > aclStart, 'reposito
 
 function loadAcl() {
   const sandbox = {
-    String, Object, Array, Date, JSON, RegExp, Promise, Set,
+    String, Object, Array, Date, JSON, RegExp, Promise, Set, console: { warn() {} },
     githubAppAccess: async (_env, user, repo) => {
       const repositories = _env.installationRepositories || [];
       if (user !== 'product-user-1' || (repo && !repositories.includes(repo))) return { ok: false, status: 403, msg: 'not selected in Installation' };
