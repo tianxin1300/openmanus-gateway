@@ -2022,9 +2022,9 @@ function createDispatchReceiptUI(m) {
   const root = document.createElement("div");
   root.className = "dispatch-receipt";
   root.dataset.state = String(receipt.status || "queued");
-  root.setAttribute("role", "button");
+  root.setAttribute("role", "group");
   root.setAttribute("tabindex", "0");
-  root.setAttribute("aria-label", "任务状态，点击打开实时终端");
+  root.setAttribute("aria-label", "任务状态；聚焦后按回车或空格打开实时终端");
   root.addEventListener("click", function (event) {
     if (event.target && event.target.closest && event.target.closest("a")) return;
     if (window.omStudio && typeof window.omStudio.openTerminal === "function") window.omStudio.openTerminal(taskId, taskRepo());
