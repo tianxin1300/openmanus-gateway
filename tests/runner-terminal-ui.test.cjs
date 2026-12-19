@@ -230,3 +230,16 @@ test("Runner terminal folds job/step prefixes and colors each line by semantic s
   assert.match(index, /row\("测试结论"/);
   assert.match(index, /row\("投递结论"/);
 });
+
+
+
+test("terminal page does not apply the inline status class to body and preserves a scrollable log viewport", () => {
+  assert.doesNotMatch(index, /\.runner-terminal-open\s*\{\s*display\s*:\s*inline-flex/);
+  assert.match(index, /body\.runner-terminal-open\s*\{\s*overflow:hidden/);
+  assert.match(index, /#runner-terminal-page #wb-terminal\s*\{[^}]*flex-direction:column/);
+  assert.match(index, /#runner-terminal-page #wb-terminal-output\s*\{[^}]*overflow-y:auto/);
+  assert.match(studio, /function runnerTerminalNotice\(message\)/);
+  assert.match(studio, /requestAnimationFrame\(scrollToLatest\)/);
+  assert.match(studio, /runnerTerminalNotice\(message\)/);
+  assert.match(index, /#runner-terminal-task-details\s*\{[^}]*max-height:24vh/);
+});

@@ -801,7 +801,6 @@ a,.om-project-dot,.om-current-model{color:#d4d4d8!important}
 *{accent-color:var(--om-link)}
 </style>
 <style id="runner-terminal-page-style">
-.runner-terminal-open{display:inline-flex!important;align-items:center;gap:6px}
 .runner-terminal-dot{display:inline-block;width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#8993a3}
 .runner-terminal-dot[data-state="queued"]{background:#d6a53b}
 .runner-terminal-dot[data-state="running"],.runner-terminal-dot[data-state="in_progress"]{background:#22c55e;box-shadow:0 0 0 3px #22c55e20}
@@ -819,9 +818,15 @@ body.runner-terminal-open{overflow:hidden!important}
 #runner-terminal-toolbar code,#runner-terminal-toolbar a,#runner-terminal-toolbar strong,#wb-terminal-status{min-width:0;overflow-wrap:anywhere;color:#e5eaf2;font:600 12px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 #runner-terminal-toolbar a{text-decoration:underline;color:#9fc0f5}
 #runner-terminal-toolbar #wb-terminal-status{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+#runner-terminal-task-details{flex:0 0 auto;min-width:0;max-height:24vh;overflow:hidden;border-bottom:1px solid #354052;background:#151d29}
+#runner-terminal-task-details>summary{display:flex;align-items:center;min-height:26px;padding:2px 10px;color:#aebbd0;font-size:10px;line-height:1.3;cursor:pointer;list-style:none}
+#runner-terminal-task-details>summary::-webkit-details-marker{display:none}
+#runner-terminal-task-details[open]{max-height:24vh;overflow:hidden}
+#runner-terminal-task-details-body{min-width:0;max-height:calc(22vh - 30px);overflow:auto}
 #runner-terminal-mount{display:flex;flex:1 1 0;min-width:0;min-height:0;overflow:hidden}
-#runner-terminal-page #wb-terminal{display:flex;flex:1 1 0;min-width:0;min-height:0;max-height:none;overflow:hidden;border:0;border-radius:0}
-#runner-terminal-page #wb-terminal-output{flex:1 1 0;min-height:0;max-height:none;overflow:auto;padding:14px 16px;font-size:12px;line-height:1.55}
+#runner-terminal-page #wb-terminal{display:flex;flex:1 1 0;flex-direction:column;min-width:0;min-height:0;max-height:none;overflow:hidden;border:0;border-radius:0}
+#runner-terminal-page #wb-terminal-output{display:block;box-sizing:border-box;width:100%;flex:1 1 0;min-width:0;min-height:0;max-height:none;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:14px 16px;font-size:12px;line-height:1.55;white-space:pre-wrap;color:#d8e0ec;background:#171c25}
+.runner-terminal-stream-notice{flex:0 0 auto;padding:9px 10px;margin:0 0 8px;border-left:3px solid #d6a53b;background:#202938;color:#d8e0ec;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 @media(max-width:760px){
 #runner-terminal-toolbar{grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto;align-items:start;gap:8px;padding:8px}
 #runner-terminal-toolbar #runner-terminal-back{grid-column:1;grid-row:1;justify-self:start;width:auto;min-width:0;min-height:32px;padding:4px 8px;white-space:nowrap}
@@ -9278,7 +9283,7 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 })();
 })();
 </script>
-<script src="/studio.js?v=daf8ba479c3488e859509bfb8d15bfa1760aeb29"></script>
+<script src="/studio.js?v=f59721ab980c4ef9d2b350260cf9921c6d07d4d8"></script>
 <link rel="stylesheet" href="/aggregator-studio.css?v=4500f6e2470459b181d81bfc0f55c2a1ca7439fd">
 <link rel="stylesheet" href="/visual-system.css?v=028a7f9b228af412e1646712e89c011e10fdb193">
 <link rel="stylesheet" href="/studio-components.css?v=7a1d3ba5871737f764e7c576113aa61764ef1cc6">
