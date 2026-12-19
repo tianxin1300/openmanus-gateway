@@ -2127,3 +2127,175 @@ a, .bub a, .art-md a {
     flex: 0 1 auto !important;
   }
 }
+
+
+/* ==================== Semantic UI colors: one token set for chat and Workbench ==================== */
+button:disabled,
+[role="button"][aria-disabled="true"] {
+  opacity: 1 !important;
+  filter: none !important;
+  cursor: not-allowed !important;
+}
+
+#intent-mode-switch [data-exec-mode="direct"][aria-pressed="true"] {
+  background: var(--om-info-bg) !important;
+  color: var(--om-info-ink) !important;
+  border: 1px solid var(--om-info-border) !important;
+  box-shadow: none !important;
+}
+#intent-mode-switch [data-exec-mode="plan"][aria-pressed="true"] {
+  background: color-mix(in srgb, var(--om-info-bg) 35%, #8b5cf6 18%) !important;
+  color: #c4b5fd !important;
+  border: 1px solid #8b5cf6 !important;
+  box-shadow: none !important;
+}
+#intent-mode-switch #agent-mode-toggle[aria-pressed="true"] {
+  background: var(--om-ok-bg) !important;
+  color: var(--om-ok-ink) !important;
+  border: 1px solid var(--om-ok-border) !important;
+  box-shadow: none !important;
+}
+.route-btns button:nth-child(1) {
+  background: var(--om-info-bg) !important;
+  color: var(--om-info-ink) !important;
+  border-color: var(--om-info-border) !important;
+}
+.route-btns button:nth-child(2) {
+  background: rgba(139, 92, 246, .16) !important;
+  color: #c4b5fd !important;
+  border-color: rgba(139, 92, 246, .48) !important;
+}
+.route-btns button:nth-child(3) {
+  background: var(--om-ok-bg) !important;
+  color: var(--om-ok-ink) !important;
+  border-color: var(--om-ok-border) !important;
+}
+
+.dispatch-receipt-status[data-state="success"],
+.dispatch-receipt-conclusion[data-state="success"],
+.dispatch-receipt-conclusion[data-state="passed"],
+.dispatch-receipt-conclusion[data-state="completed"] {
+  color: var(--om-ok-ink) !important;
+}
+.dispatch-receipt-status[data-state="failure"],
+.dispatch-receipt-status[data-state="failed"],
+.dispatch-receipt-conclusion[data-state="failure"],
+.dispatch-receipt-conclusion[data-state="failed"] {
+  color: var(--om-err-ink) !important;
+}
+.dispatch-receipt-status[data-state="queued"],
+.dispatch-receipt-status[data-state="running"],
+.dispatch-receipt-conclusion[data-state="pending"],
+.dispatch-receipt-conclusion[data-state="in_progress"] {
+  color: var(--om-info-ink) !important;
+}
+.dispatch-receipt-conclusion[data-state="warning"],
+.dispatch-receipt-conclusion[data-state="cancelled"],
+.dispatch-receipt-conclusion[data-state="skipped"] {
+  color: var(--om-warn-ink) !important;
+}
+
+/* Runner terminal: job/step prefixes become collapsible groups; each log line keeps its own semantic color. */
+#runner-terminal-page {
+  background: var(--om-bg) !important;
+  color: var(--om-ink) !important;
+}
+#runner-terminal-toolbar {
+  background: var(--om-surface) !important;
+  border-color: var(--om-border) !important;
+}
+#runner-terminal-toolbar button {
+  background: var(--om-surface-2) !important;
+  color: var(--om-ink) !important;
+  border-color: var(--om-border-strong) !important;
+}
+#runner-terminal-toolbar small { color: var(--om-muted) !important; }
+#runner-terminal-toolbar code,
+#runner-terminal-toolbar strong,
+#wb-terminal-status { color: var(--om-text) !important; }
+#runner-terminal-toolbar a { color: var(--om-link) !important; }
+#wb-terminal-output {
+  display: block !important;
+  width: 100%;
+  min-width: 0;
+  overflow: auto !important;
+  white-space: normal !important;
+  background: var(--om-code-bg) !important;
+  color: var(--om-code-ink) !important;
+  border-color: var(--om-code-border) !important;
+  font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+}
+.runner-log-group {
+  margin: 0 0 5px;
+  border: 1px solid var(--om-border);
+  border-radius: 6px;
+  background: var(--om-surface);
+}
+.runner-log-prefix {
+  position: sticky;
+  top: 0;
+  padding: 5px 9px;
+  color: var(--om-info-ink);
+  background: var(--om-info-bg);
+  border-bottom: 1px solid var(--om-info-border);
+  cursor: pointer;
+  font: 650 11px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+.runner-log-lines { padding: 2px 0; }
+.runner-log-line {
+  display: block;
+  padding: 2px 9px;
+  color: var(--om-code-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-left: 3px solid transparent;
+}
+.runner-log-line[data-level="info"] { border-left-color: var(--om-info-border); }
+.runner-log-line[data-level="success"] {
+  color: var(--om-ok-ink);
+  background: var(--om-ok-bg);
+  border-left-color: var(--om-ok-border);
+}
+.runner-log-line[data-level="warn"] {
+  color: var(--om-warn-ink);
+  background: var(--om-warn-bg);
+  border-left-color: var(--om-warn-border);
+}
+.runner-log-line[data-level="error"] {
+  color: var(--om-err-ink);
+  background: var(--om-err-bg);
+  border-left-color: var(--om-err-border);
+}
+
+/* Diff lines fill the row, not just the glyph run. */
+.wb-file-diff pre {
+  display: block;
+  width: 100%;
+  min-width: 100%;
+  box-sizing: border-box;
+  overflow: auto;
+  white-space: pre;
+  background: var(--om-code-bg) !important;
+  color: var(--om-code-ink) !important;
+}
+.wb-file-diff pre > span {
+  display: block;
+  width: 100%;
+  min-width: max-content;
+  box-sizing: border-box;
+  padding: 1px 8px;
+}
+.wb-file-diff pre > span.wb-diff-add {
+  color: var(--om-ok-ink);
+  background: var(--om-ok-bg);
+}
+.wb-file-diff pre > span.wb-diff-del {
+  color: var(--om-err-ink);
+  background: var(--om-err-bg);
+}
+.wb-file-diff pre > span.wb-diff-meta {
+  color: var(--om-info-ink);
+  background: var(--om-info-bg);
+  border-bottom: 1px solid var(--om-info-border);
+}
