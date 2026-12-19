@@ -10,7 +10,7 @@ const chat = fs.readFileSync(path.join(root, "frontend/index.html"), "utf8");
 const worker = fs.readFileSync(path.join(root, "worker.js"), "utf8");
 
 function receiptHelpers(overrides = {}) {
-  const start = chat.indexOf("function normalizeDispatchReceiptStatus(status, conclusion)");
+  const start = chat.indexOf("function dispatchReceiptStatusRank(value)");
   const end = chat.indexOf("function createDispatchReceiptUI(m)", start);
   assert.ok(start >= 0 && end > start, "dispatch receipt helpers must be defined before the UI");
   const sandbox = { chats: [], cur: "", busy: false, save() {}, render() {}, Date, ...overrides };
