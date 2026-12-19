@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory() as temp:
     delivered = []
     delivery_lock = threading.Lock()
 
-    def capture(endpoint, token, payload, last_success_sequence=0, source_sequence=0):
+    def capture(endpoint, token, payload, last_success_sequence=0, source_sequence=0, secrets=None):
         with delivery_lock:
             delivered.append(dict(payload))
         return int(last_success_sequence or 0) + 1
