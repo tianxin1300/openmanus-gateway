@@ -153,7 +153,7 @@ test("RUNNER-DELIVERY-005: normal SSE EOF is silent; real HTTP/network failures 
   assert.match(worker, /mark-pushed/);
 });
 
-test("RUNNER-DELIVERY-006: direct dispatch returns human text and keeps raw JSON only in expandable details beside task receipt", () => {
+test("RUNNER-DELIVERY-006: direct dispatch returns human text and keeps raw JSON out of the unboxed chat", () => {
   const start = worker.indexOf("async function runWorkChat(o) {");
   const end = worker.indexOf("\nfunction fsAgentSystem(cx)", start);
   const direct = worker.slice(start, end);
@@ -171,7 +171,7 @@ test("RUNNER-DELIVERY-006: direct dispatch returns human text and keeps raw JSON
   const human = "已受理，正在等待 Runner 执行。";
   assert.equal(sandbox.subject(raw, { ok: true }), human, "reply equal to raw JSON must be replaced");
   assert.equal(sandbox.subject("accepted " + raw + " trailing", { ok: true }), human, "reply containing JSON must be replaced");
-  assert.equal(sandbox.subject(raw, { ok: false }), "调度未受理，具体原因请展开下方原始详情。");
+  assert.equal(sandbox.subject(raw, { ok: false }), "调度未受理。");
   assert.ok(!chat.includes("dispatch-receipt-details"));
   assert.ok(!chat.includes("调度原始详情"));
   assert.ok(!chat.includes("raw.textContent = String(receipt.rawDetails)"));
