@@ -55,6 +55,7 @@ test('TASK-LINEAGE-05: browser creates task_id before chat request and forwards 
   const ensure = frontend.slice(ensureStart, ensureEnd);
   assert.match(ensure, /const taskId = currentChatTaskId\(\)/);
   assert.match(ensure, /task_id: taskId/);
+  assert.match(ensure, /current\.active && String\(current\.task_id \|\| ""\) !== taskId/);
   assert.doesNotMatch(ensure, /currentChatTaskId\(\)\s*\|\|\s*newTaskId/);
   assert.match(ensure, /缺少原始 task_id 或任务指令/);
   assert.match(frontend, /function workbenchTaskId\(\)/);
