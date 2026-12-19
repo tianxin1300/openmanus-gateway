@@ -112,7 +112,7 @@ async function installationToken(env, installationId) {
     if (!token) throw new Error("GitHub did not return an installation access token");
     const expiresAt = Math.floor(Date.parse(String(created.data.expires_at || "")) / 1000);
     if (Number.isFinite(expiresAt) && expiresAt > Math.floor(Date.now() / 1000) + INSTALLATION_TOKEN_CACHE_MARGIN_SECONDS) {
-      installationTokenCache.set(cacheKey, { token, expiresAt });
+      installationTokenCache.set(cacheKey, { token, expiresAt, permissions: created.data.permissions || null });
     } else {
       installationTokenCache.delete(cacheKey);
     }
@@ -194,6 +194,15 @@ async function getLiveRepositoryConnection(env, user, repositoryFullName) {
     throw error;
   }
   const token = await installationToken(env, record.installation_id);
+  const config = appConfig(env);
+  const tokenEntry = config.ok ? installationTokenCache.get(config.appId + ":" + String(record.installation_id)) : null;
+  const permissions = tokenEntry && tokenEntry.permissions;
+  if (!permissions || permissions.contents !== "read" || permissions.actions !== "write" || permissions.metadata !== "read") {
+    const error = new Error("GitHub App Installation Token lacks required contents:read, actions:write, metadata:read permissions");
+    error.status = 403;
+    error.reason = "installation_permissions_insufficient";
+    throw error;
+  }
   let result;
   try {
     result = await githubRequest("/repos/" + encodeURIComponent(match[1]) + "/" + encodeURIComponent(match[2]), token);
@@ -255,7 +264,7 @@ async function getLiveRepositoryConnection(env, user, repositoryFullName) {
     stargazers_count: Number(repo.stargazers_count || 0), forks_count: Number(repo.forks_count || 0),
     language: String(repo.language || ""), license: String(repo.license && repo.license.spdx_id || "")
   };
-  return { record, repositories: [repository], repository, token, permissions: {} };
+  return { record, repositories: [repository], repository, token, permissions };
 }
 async function getLiveConnection(env, user) {
   const record = await loadInstallation(env, user);
