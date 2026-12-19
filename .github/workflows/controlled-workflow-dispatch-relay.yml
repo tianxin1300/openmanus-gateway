@@ -130,8 +130,10 @@ jobs:
               if inputs.get("request_id") and inputs["request_id"] != request_id:
                   raise SystemExit("Workbench write request_id must match the server-generated relay request")
               inputs["request_id"] = request_id
+              if not re.fullmatch(r"task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}", str(inputs.get("task_id", ""))):
+                  raise SystemExit("Workbench writes require the Gateway-bound task_id")
               operation = str(inputs.get("operation", ""))
-              common = {"request_id", "operation", "repo", "branch", "base_ref", "expected_head_sha", "allowed_paths_json", "message"}
+              common = {"request_id", "task_id", "operation", "repo", "branch", "base_ref", "expected_head_sha", "allowed_paths_json", "message"}
               operation_fields = {
                   "create_branch": set(),
                   "update_file": {"path", "content_b64", "expected_blob_sha"},
