@@ -482,6 +482,11 @@ jobs:
               codeMcpRequestId: async (_user, _taskId, _name, args) => 'mcp-' + (args && args.target_inputs && args.target_inputs.operation === 'merge_pr' ? 'f' : 'e').repeat(48),
               codeOwnerGuard: () => '',
               codeWorkbenchExecutionContext: () => ({ operation: 'workbench.branch.merge' }),
+              codeWorkbenchExecutionEvidence: async (_env, _user, _repo, _taskId, branch) => ({
+                ok: true, execution_sha: branch === casHeadBranch ? casCommit.data.sha : headCommit.data.sha,
+                run_id: 'e2e-' + runKey, test_conclusion: 'success', delivery_conclusion: 'success',
+                log_delivery_complete: true, log_sequence: 4
+              }),
               codeWorkbenchPolicyEvaluate: () => ({ ok: true, allowed: true, decision: 'allow' }),
               codeTaskManifestNormalize: value => value,
               codeTaskManifestAllowsPath: (manifest, path) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(path),
