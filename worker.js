@@ -5444,7 +5444,7 @@ async function codeConfirm(env, user, yes, input = {}) {
 
 async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, reply}；返回 null 表示这句话不归代码助手管，走原来的聊天。o 也可以直接传 true/false（= inCode，旧写法）
   const appRepos = await codeRepoReadableList(env, user);
-  if (!appRepos.ok) return { ok: false, status: appRepos.status || 503, reply: appRepos.msg || "GitHub App Installation 无法验证，已拒绝代码操作。" };
+  if (!appRepos.ok) return { ok: false, status: appRepos.status || 503, reason: appRepos.reason || "github_app_installation_denied", diagnostic: appRepos.diagnostic || {}, reply: appRepos.msg || "GitHub App Installation 无法验证，已拒绝代码操作。" };
   env = { ...env, __codeGithubUser: String(user), __codeGithubRepos: appRepos.repos };
   o = o && typeof o === "object" ? o : { inCode: !!o };
   if (o.task_id && !codeTaskId(o.task_id)) return { ok: false, reply: "任务 ID 不合法，已停止代码任务。" };
@@ -5466,7 +5466,7 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
   if (o.forced || kind === "edit") {   // v105：开了代码模式（forced）就一定进来，不再猜这句话说了什么
     const nm = CODE_EDIT_RE.exec(String(text)), name = nm ? nm[1] : String(o.project || "");
     const proj = codeProjectRegistry(env).find((p) => p.names.some((candidate) => candidate.toLowerCase() === name.toLowerCase()));
-    if (!proj) return { ok: false, reply: "❌ 当前项目不在 Worker 的 CODE_REPOS 授权白名单内，已拒绝读取或写入。请先由管理员把 owner/repo 加入 CODE_REPOS。" };
+    if (!proj) return { ok: false, reply: "❌ 当前项目不在 Worker 的 GitHub App Installation 仓库范围内，已拒绝读取或写入。" };
     const req = String(text).replace(CODE_TRIGGER_RE, " ").replace(/^[\s,，:：、]+/, "").trim();
     if (o.task_id) {
       let priorTask = null;
@@ -16621,7 +16621,7 @@ async function handle(request, env, ctx) {
       let apiTaskMode = b.writing_rotation === true || b.task_mode === "writing" ? "writing" : "chat";
       env = { ...env, __codeTaskId: apiTaskId };
       const apiRequestId = String(request.headers.get("x-request-id") || b.request_id || ("openai-" + apiTaskId)).slice(0, 160);
-      let apiPrincipal = "anonymous", apiExecution = null, apiAuditReady = false;
+      let apiPrincipal = "anonymous", apiExecution = null, apiAuditReady = false, apiFailureCode = "";
       let apiOutcome = "completed";
       const msgs = (Array.isArray(b.messages) ? b.messages : [{ role: "user", content: String(b.prompt || "") }])
         .map((m) => m && m.role === "tool" ? { role: "user", content: "【工具返回】" + (typeof m.content === "string" ? m.content : textOf(m.content)) } : m)   // v91：只有“工具都失败、退回纯文本”时才用到；正常 Function Calling 走下面的 b.messages 原样转发
@@ -16753,13 +16753,13 @@ async function handle(request, env, ctx) {
             let handled = false;
             try {
               const cu = await userFromReq(request, env, url, String(b.token || ""));
-              if (!cu) { if (codeForced || codeIn || codeKind === "edit") { await emit("请先登录后再用代码助手。"); handled = true; } }
+              if (!cu) { if (codeForced || codeIn || codeKind === "edit") { apiOutcome = "failed"; apiFailureCode = "authentication_required"; await emit("❌ 请先登录后再用代码助手。"); handled = true; } }
               else {
                 env = { ...env, __codeGithubUser: String(cu), __codeTaskId: apiTaskId };
                 const cr = await codeChatEntry(env, cu, (codeForced || codeKind) ? rawMsg : lastText, msgs, { inCode: codeIn || codeForced, forced: codeForced, project: String(b.code_project || ""), ui: codeForced, task_id: apiTaskId, parent_task_id: b.parent_task_id, budgetMs: Math.min(420000, Math.max(15000, Number(b.code_budget_ms) || 110000)) });
                 if (cr) {
                   if (cr.task_id) { apiTaskId = cr.task_id; env = { ...env, __codeTaskId: apiTaskId }; }
-                  if (cr.ok === false) apiOutcome = "failed";
+                  if (cr.ok === false) { apiOutcome = "failed"; apiFailureCode = String(cr.error_code || cr.reason || "code_task_failed").slice(0, 100); }
                   else if (cr.ok === true && (cr.awaiting_approval === true || cr.status === "awaiting_approval" || cr.pending === true || cr.pending_id)) apiOutcome = "awaiting_approval";
                   await emit(cr.reply);
                   handled = true;
@@ -16958,7 +16958,7 @@ async function handle(request, env, ctx) {
             if (apiOutcome === "completed" && b.writing_rotation !== true) await emitTaskEvent("task_done", { chars_written: progressChars, total_chars: progressChars, status: "completed" });
             else if (apiOutcome === "completed") await emitTaskEvent("task_continue", { chars_written: progressChars, status: "continuing", reason: "长文模型轮换请求结束，等待前端判断是否续写" });
             else if (apiOutcome === "awaiting_approval") await emitTaskEvent("task_awaiting_approval", { chars_written: progressChars, status: "awaiting_approval", conclusion: null, delivery_conclusion: "awaiting_approval" });
-            else await emitTaskEvent("task_failed", { chars_written: progressChars, status: apiOutcome, error: "执行未能完成" });
+            else await emitTaskEvent("task_failed", { chars_written: progressChars, status: apiOutcome, error: "执行未能完成", error_code: apiFailureCode || undefined });
             if (streamDoneRequested) await rawWrite("data: [DONE]\n\n");
           } else {
             responseFlushed = true;
