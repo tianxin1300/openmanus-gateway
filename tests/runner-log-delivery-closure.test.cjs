@@ -263,5 +263,5 @@ test("RUNNER-DELIVERY-009: uploader source acknowledgements and Gateway receive 
   assert.match(uploader, /"gateway_received_count": gateway_received_sequence/);
   const runner = worker.slice(worker.indexOf("export class CodeRunnerDO"), worker.indexOf("export default WORKER_DEFAULT"));
   assert.match(runner, /uploaderConfirmedInput > sourceSequence/);
-  assert.match(runner, /txn\\.put\\("uploader_confirmed_count", uploaderConfirmedCount\\)/);
+  assert.match(runner, /txn\.put\("uploader_confirmed_count", uploaderConfirmedCount\)/);
 });
