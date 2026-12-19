@@ -2121,10 +2121,10 @@ test('ACCEPTANCE ROLLBACK-PROTECTED-PATH-01: legacy history cannot restore prote
 
 test('ACCEPTANCE DIFF-PROTECTED-PATH-01: compare diffs never expose protected file patches', async () => {
   const diff = runFunction(sourceOf('async function codeWorkbenchBranchDiff(', 'async function codeWorkbenchBranchRejectFileUnlocked('), 'codeWorkbenchBranchDiff', {
-    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/task', baseBranch: 'main' }),
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/task', baseBranch: 'main', task_id: 'task-diff-protected-12345678' }),
     codeGhApi: async () => ({
       ok: true,
-      data: { files: [
+      data: { base_commit: { sha: 'a'.repeat(40) }, head_commit: { sha: 'b'.repeat(40) }, files: [
         { filename: 'src/app.js', status: 'modified', patch: '@@ safe code @@' },
         { filename: '.env.production', status: 'modified', patch: 'OPENAI_API_KEY=secret-value' },
         { filename: 'secrets/service.json', status: 'added', patch: '"private_key":"secret-value"' },
