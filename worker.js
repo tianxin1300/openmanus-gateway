@@ -2009,7 +2009,7 @@ async function codeWorkbenchBranchApproveUnlocked(env, user, body = {}) {
       record.approved_by = String(user); record.approved_at = approvedAt; record.updated_at = new Date().toISOString();
       await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }).catch(() => null);
       await codeTaskRecord(env, user, repo, taskId, {
-        status: "authorizing", stage: "pr_merge_pending",
+        status: "authorizing", stage: "pr_merge_pending", approval_status: "approved_pending",
         mcp_request: { request_id: requestId, task_id: taskId, repo, tool: "dispatch_workflow", target_workflow: "workbench-github-write.yml", target_ref: "main", target_inputs: dispatchArgs.target_inputs, status: "running" },
         event: { type: "pr_merge_pending", request_id: requestId, pr_number: prNumber, head_sha: headSha, base_sha: baseSha }
       }).catch(() => null);
