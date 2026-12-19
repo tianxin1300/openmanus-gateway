@@ -60,3 +60,20 @@ test('task_failed SSE terminal is not overwritten by the post-stream success fal
   const finish = frontend.slice(frontend.indexOf('await autoContinuePartial(c, am)'), frontend.indexOf('hardAfterReply(c, am)'));
   assert.match(finish, /if \(!am\.failed && !am\.stopped\)/);
 });
+
+test('Code Mode failure and awaiting approval remain distinct terminal states in the chat UI', () => {
+  const routeStart = worker.indexOf('const cr = await codeChatEntry');
+  const routeEnd = worker.indexOf('// v94', routeStart);
+  const route = worker.slice(routeStart, routeEnd);
+  assert.match(route, /cr\.pending === true/);
+  const terminalStart = worker.indexOf('const terminalType = apiOutcome');
+  const terminalEnd = worker.indexOf('await writer.close()', terminalStart);
+  const terminal = worker.slice(terminalStart, terminalEnd);
+  assert.match(terminal, /apiOutcome === "awaiting_approval"[\s\S]*task_awaiting_approval/);
+  const handlerStart = frontend.indexOf('const onTaskEvent =');
+  const handlerEnd = frontend.indexOf('window.__omTaskStatusEvent = onTaskEvent', handlerStart);
+  const handler = frontend.slice(handlerStart, handlerEnd);
+  assert.match(handler, /task_failed"\) \{ taskState = "failed"; am\.failed = true; \}/);
+  assert.match(handler, /task_awaiting_approval"\) \{ taskState = "awaiting_approval"; am\.awaitingConfirmation = true; \}/);
+  assert.match(handler, /task_done" \|\| type === "task_awaiting_approval"/);
+});
