@@ -113,6 +113,9 @@ test("CHAT-FLAT-01: chat messages and task events render as unboxed native conve
   assert.ok(renderer.includes("events.forEach"));
   assert.ok(renderer.includes("eventsHost.appendChild(row)"));
   assert.ok(renderer.includes("eventsHost.hidden = eventsHost.childElementCount === 0"));
+  assert.ok(renderer.includes("root.hidden = summary.hidden && eventsHost.hidden"), "empty task activity does not occupy chat space");
+  assert.ok(renderer.includes('summary.textContent = String(state.summary || "").trim()'), "no placeholder summary is rendered");
+  assert.ok(!renderer.includes("任务已提交，等待服务器状态"));
   assert.ok(!renderer.includes('document.createElement("button")'));
   assert.ok(!renderer.includes("task-live-panel"));
   assert.ok(!renderer.includes("aria-expanded"));
@@ -125,6 +128,7 @@ test("CHAT-FLAT-01: chat messages and task events render as unboxed native conve
     assert.ok(css.includes(token), "final flat style enforces " + token);
   }
   assert.ok(!css.includes("border-bottom:1px solid"), "no event timeline separators");
+  assert.ok(!css.includes("task-live-panel") && !css.includes("task-live-trigger"), "no expandable task panel or trigger styles");
 });
 test("DISPATCH-CLOSURE-05: developer workbench resolves task_id from URL, opens task/terminal view and subscribes to SSE", () => {
   assert.match(studio, /new URLSearchParams\(window\.location\.search/);
