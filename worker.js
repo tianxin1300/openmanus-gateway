@@ -17502,6 +17502,7 @@ export class CodeRunnerDO {
         await txn.put("runner", next);
         return next;
       });
+      if (current && current.ok === false) return this.response(current, current.status || 409);
       if ((current.kind === "both" && current.state !== "success" && current.state !== "failure") ||
           (current.kind === "mcp" && !!current.target_workflow && (!["completed", "failed", "cancelled"].includes(String(current.status || "").toLowerCase()) ||
             (/^[0-9a-f]{40}$/.test(String(current.commit_sha || "")) && !current.diff)))) await this.scheduleWatch();
