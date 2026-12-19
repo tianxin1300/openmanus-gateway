@@ -15957,6 +15957,9 @@ async function handle(request, env, ctx) {
                 target_run_id: current.target_run_id || "", target_run_url: current.target_run_url || "",
                 head_sha: current.head_sha || "", jobs: current.jobs || [], artifacts: current.artifacts || [],
                 log_sequence: snapshot.sequence || cursor,
+                gateway_received_count: Number(snapshot.sequence || cursor),
+                uploader_confirmed_count: Number(snapshot.uploader_confirmed_count || snapshot.last_received_record && snapshot.last_received_record.uploader_confirmed_count || 0),
+                last_success_sequence: Number(snapshot.uploader_confirmed_count || snapshot.last_received_record && snapshot.last_received_record.uploader_confirmed_count || 0),
                 last_received_record: snapshot.last_received_record || null,
                 last_pushed_sequence: Number(snapshot.last_pushed_sequence || 0),
                 log_delivery_complete: snapshot.log_delivery_complete === true
@@ -16075,8 +16078,8 @@ async function handle(request, env, ctx) {
           outcome_attribution: runner.outcome_attribution || null,
           log_sequence: Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0),
           gateway_received_count: Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0),
-          last_success_sequence: Number(logSnapshot && logSnapshot.last_received_record && logSnapshot.last_received_record.source_sequence || 0),
-          uploader_confirmed_count: Number(logSnapshot && logSnapshot.last_received_record && logSnapshot.last_received_record.source_sequence || 0),
+          uploader_confirmed_count: Number(logSnapshot && logSnapshot.uploader_confirmed_count || logSnapshot && logSnapshot.last_received_record && logSnapshot.last_received_record.uploader_confirmed_count || 0),
+          last_success_sequence: Number(logSnapshot && logSnapshot.uploader_confirmed_count || logSnapshot && logSnapshot.last_received_record && logSnapshot.last_received_record.uploader_confirmed_count || 0),
           last_received_record: logSnapshot && logSnapshot.last_received_record || null,
           last_pushed_sequence: Number(logSnapshot && logSnapshot.last_pushed_sequence || 0),
           stream_complete_received: !!(logSnapshot && logSnapshot.last_received_record && logSnapshot.last_received_record.event_type === "stream_complete"),
@@ -17437,9 +17440,17 @@ export class CodeRunnerDO {
         await txn.put("logs", logs);
         await txn.put("log_sources", sources);
         await txn.put("log_sequence", sequence);
+        // Keep the uploader's successfully accepted source count independent from
+        // the Gateway's monotonically increasing receive sequence.
+        const uploaderConfirmedCount = Math.max(
+          Number(await txn.get("uploader_confirmed_count") || 0),
+          sourceSequence
+        );
+        await txn.put("uploader_confirmed_count", uploaderConfirmedCount);
         await txn.put("last_received_record", {
-          sequence, source_sequence: sourceSequence, run_id: String(body.run_id),
-          job_id: jobId, source_attempt: sourceAttempt, event_type: eventType, received_at: entry.at
+          sequence, source_sequence: sourceSequence, uploader_confirmed_count: uploaderConfirmedCount,
+          run_id: String(body.run_id), job_id: jobId, source_attempt: sourceAttempt,
+          event_type: eventType, received_at: entry.at
         });
         await txn.put("runner", {
           ...current, log_sequence: sequence,
@@ -17458,8 +17469,9 @@ export class CodeRunnerDO {
       const logs = allLogs.filter(entry => Number(entry.sequence || 0) > after).slice(0, 250);
       const sequence = Number(await this.storage.get("log_sequence") || 0);
       const lastReceivedRecord = await this.storage.get("last_received_record") || null;
+      const uploaderConfirmedCount = Number(await this.storage.get("uploader_confirmed_count") || 0);
       const lastPushedSequence = Number(await this.storage.get("last_pushed_sequence") || 0);
-      return this.response({ ok: true, runner, logs, sequence, oldest_sequence: oldestSequence,
+      return this.response({ ok: true, runner, logs, sequence, uploader_confirmed_count: uploaderConfirmedCount,
         last_received_record: lastReceivedRecord, last_pushed_sequence: lastPushedSequence,
         log_delivery_complete: !!(runner && runner.log_delivery_complete),
         gap: oldestSequence > 0 && after < oldestSequence - 1 });
