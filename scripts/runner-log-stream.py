@@ -83,7 +83,8 @@ def safe_refusal_details(value):
 
 class RunnerLogError(Exception):
     def __init__(self, category, http_status=None, refusal_code="", last_success_sequence=0, source_sequence=0,
-                 refusal_details=None, refusal_code_source="", response_body_kind=""):
+                 refusal_details=None, refusal_code_source="", response_body_kind="",
+                 response_metadata=None, response_body_excerpt=""):
         super().__init__(category)
         self.category = category
         self.http_status = int(http_status or 0)
@@ -93,6 +94,13 @@ class RunnerLogError(Exception):
         self.refusal_details = safe_refusal_details(refusal_details)
         self.refusal_code_source = str(refusal_code_source or "")[:48]
         self.response_body_kind = str(response_body_kind or "")[:48]
+        metadata = response_metadata if isinstance(response_metadata, dict) else {}
+        self.response_metadata = {
+            key: str(metadata.get(key, ""))[:160]
+            for key in ("server", "cf_ray", "content_type", "cf_mitigated")
+            if metadata.get(key)
+        }
+        self.response_body_excerpt = str(response_body_excerpt or "")[:512]
 
 
 def secret_values():
@@ -148,11 +156,27 @@ def oidc_token(last_success_sequence=0, source_sequence=0):
     return value
 
 
-def post_line(endpoint, token, payload, last_success_sequence=0, source_sequence=0):
+def safe_response_excerpt(raw, secrets=None):
+    value = raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw or "")
+    for secret in secrets or []:
+        if secret:
+            value = value.replace(secret, "[REDACTED]")
+    value = re.sub(r"(?i)bearer\s+[^\s\"'<>]+", "Bearer [REDACTED]", value)
+    value = re.sub(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b", "[REDACTED_JWT]", value)
+    value = re.sub(r"(?i)(token|secret|password|authorization)([\"']?\s*[:=]\s*[\"']?)[^\"'\s<,}]+", r"\1\2[REDACTED]", value)
+    return re.sub(r"\s+", " ", value).strip()[:512]
+
+
+def post_line(endpoint, token, payload, last_success_sequence=0, source_sequence=0, secrets=None):
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(
         endpoint, data=body, method="POST",
-        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+        headers={
+            "Authorization": "Bearer " + token,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "openmanus-runner-log-stream"
+        }
     )
     try:
         with urllib.request.urlopen(request, timeout=15) as response:
@@ -174,7 +198,17 @@ def post_line(endpoint, token, payload, last_success_sequence=0, source_sequence
         refusal_code = ""
         refusal_details = {}
         response_body_kind = "empty"
+        response_metadata = {}
+        raw_error_body = b""
         try:
+            headers = error.headers
+            if headers:
+                response_metadata = {
+                    "server": headers.get("Server", ""),
+                    "cf_ray": headers.get("CF-Ray", ""),
+                    "content_type": headers.get("Content-Type", ""),
+                    "cf_mitigated": headers.get("cf-mitigated", "")
+                }
             raw_error_body = error.read(8192)
             if raw_error_body:
                 try:
@@ -191,13 +225,22 @@ def post_line(endpoint, token, payload, last_success_sequence=0, source_sequence
             response_body_kind = "unreadable"
         if SAFE_CODE.fullmatch(str(refusal_code or "")):
             code_source = "gateway_response"
+        elif error.code == 403 and response_body_kind == "non_json" and (
+            str(response_metadata.get("server", "")).lower() == "cloudflare" or response_metadata.get("cf_ray")
+        ):
+            code_source = "cloudflare_response_metadata"
+            refusal_code = "cloudflare_http_403_non_json"
+        elif error.code == 403 and response_body_kind == "non_json":
+            code_source = "non_json_403_classification"
+            refusal_code = "gateway_http_403_non_json"
         else:
             code_source = "safe_fallback"
             refusal_code = "gateway_http_rejected_without_safe_code"
         raise RunnerLogError(
             "gateway_http_rejected", error.code, refusal_code, last_success_sequence, source_sequence,
             refusal_details=refusal_details, refusal_code_source=code_source,
-            response_body_kind=response_body_kind
+            response_body_kind=response_body_kind, response_metadata=response_metadata,
+            response_body_excerpt=safe_response_excerpt(raw_error_body, [token] + list(secrets or []))
         )
     except RunnerLogError:
         raise
@@ -213,6 +256,8 @@ def safe_diagnostic_payload(error):
         "refusal_code": error.refusal_code or ("gateway_http_rejected_without_safe_code" if error.category == "gateway_http_rejected" else None),
         "refusal_code_source": error.refusal_code_source or None,
         "response_body_kind": error.response_body_kind or None,
+        "response_metadata": error.response_metadata or None,
+        "response_body_excerpt": error.response_body_excerpt or None,
         "refusal_details": error.refusal_details or None,
         "last_success_sequence": error.last_success_sequence,
         "source_sequence": error.source_sequence
@@ -285,7 +330,9 @@ def main():
             last_error = None
             for attempt in range(5):
                 try:
-                    last_success_sequence = post_line(endpoint, token, payload, last_success_sequence, source_sequence)
+                    last_success_sequence = post_line(
+                        endpoint, token, payload, last_success_sequence, source_sequence, secrets=secrets
+                    )
                     delivered = True
                     break
                 except RunnerLogError as error:
@@ -320,7 +367,9 @@ def main():
         "step": step, "source_sequence": source_sequence, "event_type": "stream_complete",
         "line": "Runner log stream completed"
     }
-    last_success_sequence = post_line(endpoint, token, marker, last_success_sequence, source_sequence)
+    last_success_sequence = post_line(
+        endpoint, token, marker, last_success_sequence, source_sequence, secrets=secrets
+    )
 
 
 if __name__ == "__main__":
