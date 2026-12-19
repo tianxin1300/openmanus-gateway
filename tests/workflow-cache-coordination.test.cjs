@@ -57,7 +57,7 @@ test('layered validation runs L1/L2 independently and uses the local browser mat
   assert.ok(testProject.includes('authorize_l4'));
   assert.ok(testProject.includes("inputs.ref != ''"));
   assert.ok(testProject.includes("github.ref == format('refs/heads/{0}', inputs.ref)"));
-  assert.ok(fastJob.includes('Force L4 for explicitly authorized P0 dispatch'));
+  assert.doesNotMatch(fastJob, /Force L4 for explicitly authorized P0 dispatch/, 'manual L4 authorization must not override impact-based L4 selection');
   assert.ok(fastJob.includes('steps.plan.outputs.l4_required'));
   assert.ok(l4Job.includes('Start local Gateway and frontend server'));
   assert.ok(l4Job.includes('PLAYWRIGHT_BASE_URL=http://127.0.0.1:3000'));
