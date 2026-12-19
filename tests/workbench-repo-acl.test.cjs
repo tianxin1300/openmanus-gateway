@@ -13,7 +13,7 @@ assert.ok(repoStart >= 0 && aclStart > repoStart && aclEnd > aclStart, 'reposito
 
 function loadAcl() {
   const sandbox = {
-    String, Object, Array, Date, JSON, RegExp, Promise, Set,
+    String, Object, Array, Date, JSON, RegExp, Promise, Set, console: { warn() {} },
     githubAppAccess: async (_env, user, repo) => {
       const repositories = _env.installationRepositories || [];
       if (user !== 'product-user-1' || (repo && !repositories.includes(repo))) return { ok: false, status: 403, msg: 'not selected in Installation' };
@@ -25,6 +25,14 @@ function loadAcl() {
   vm.runInNewContext(worker.slice(repoStart, aclEnd) + '\nglobalThis.api = { codeRepoOk, codeRepoReadAccess, codeRepoReadableList };', sandbox);
   return sandbox.api;
 }
+
+test('GitHub App ACL denial reason is preserved for runtime diagnosis without weakening Default Deny', async () => {
+  const api = loadAcl();
+  const denied = await api.codeRepoReadAccess({}, 'product-user-1', 'tianxin1300/openmanus-gateway');
+  assert.equal(denied.ok, false);
+  assert.equal(denied.reason, 'github_app_installation_denied');
+  assert.match(denied.msg, /not selected in Installation/);
+});
 
 test('GitHub App Installation selection is the repository authorization source; CODE_REPOS is not required', async () => {
   const api = loadAcl();

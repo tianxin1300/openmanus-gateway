@@ -137,7 +137,7 @@ export async function githubAppAccess(env, user, repositoryFullName = "") {
   if (!principal) return { ok: false, status: 401, msg: "GitHub App access requires an authenticated product user" };
   try {
     const live = await getLiveConnection(env, principal);
-    if (!live.record) return { ok: false, status: 403, msg: "当前用户尚未连接 GitHub App" };
+    if (!live.record) return { ok: false, status: 403, reason: "user_installation_binding_missing", msg: "当前聚合体登录用户没有 GitHub App Installation 绑定记录" };
     const selected = new Set(live.record.selected_repository_ids.map(String));
     const repositories = live.repositories.filter(repo =>
       selected.has(String(repo.id)) &&
@@ -145,13 +145,19 @@ export async function githubAppAccess(env, user, repositoryFullName = "") {
     );
     if (repositoryFullName) {
       const requested = String(repositoryFullName).trim().toLowerCase();
-      const found = repositories.find(repo => String(repo.full_name || "").toLowerCase() === requested);
-      if (!found) return { ok: false, status: 403, msg: "该仓库未在当前用户 GitHub App Installation 的已授权仓库中，Default Deny" };
-      return { ok: true, token: live.token, installation_id: String(live.record.installation_id), account: { login: live.record.account_login, id: live.record.account_id }, repository: found, repositories };
+      const liveRepository = live.repositories.find(repo => String(repo.full_name || "").toLowerCase() === requested);
+      if (!liveRepository) return { ok: false, status: 403, reason: "repository_not_in_live_installation", msg: "目标仓库不在当前用户 Installation Token 的实时仓库清单中" };
+      if (String(liveRepository.owner || "").toLowerCase() !== String(live.record.account_login || "").toLowerCase()) {
+        return { ok: false, status: 403, reason: "repository_owner_mismatch", msg: "目标仓库 owner 与当前用户绑定的 GitHub App Installation 账户不一致" };
+      }
+      if (!selected.has(String(liveRepository.id))) {
+        return { ok: false, status: 403, reason: "repository_not_selected", msg: "目标仓库存在于 Installation，但未包含在当前用户保存的 selected_repository_ids 中" };
+      }
+      return { ok: true, token: live.token, installation_id: String(live.record.installation_id), account: { login: live.record.account_login, id: live.record.account_id }, repository: liveRepository, repositories };
     }
     return { ok: true, token: live.token, installation_id: String(live.record.installation_id), account: { login: live.record.account_login, id: live.record.account_id }, repositories };
   } catch (error) {
-    return { ok: false, status: error.status || 503, msg: "GitHub App Installation 无法实时验证，已拒绝访问：" + String(error.message || "request failed").slice(0, 180) };
+    return { ok: false, status: error.status || 503, reason: error.reason || "installation_validation_failed", github_http_status: Number(error.status || 0) || null, msg: "GitHub App Installation 无法实时验证，已拒绝访问：" + String(error.message || "request failed").slice(0, 180) };
   }
 }
 async function getLiveConnection(env, user) {
@@ -163,6 +169,7 @@ async function getLiveConnection(env, user) {
       String(account.login || "").toLowerCase() !== String(record.account_login || "").toLowerCase()) {
     const error = new Error("GitHub App Installation is suspended or no longer matches the bound account");
     error.status = 403;
+    error.reason = "installation_account_mismatch_or_suspended";
     throw error;
   }
   const token = await installationToken(env, record.installation_id);

@@ -470,7 +470,21 @@ async function codeRepoReadAccess(env, user, repo) {
   const scope = String(repo || "").trim().toLowerCase(), principal = String(user || "").trim();
   if (!principal || !codeRepoOk(env, scope)) return { ok: false, status: 403, reason: "repository_not_allowlisted" };
   const access = await githubAppAccess(env, principal, scope);
-  if (!access.ok) return { ok: false, status: access.status || 503, reason: "github_app_installation_denied", msg: access.msg || "GitHub App Installation 未授权此仓库" };
+  if (!access.ok) {
+    const reason = String(access.reason || "github_app_installation_denied");
+    const status = access.status || 503;
+    const principalHash = typeof sha256Hex === "function"
+      ? await sha256Hex(principal).then(value => String(value).slice(0, 16)).catch(() => "")
+      : "";
+    if (typeof console !== "undefined" && typeof console.warn === "function") {
+      console.warn("[workbench_github_app_acl_denied]", JSON.stringify({
+        principal_hash: principalHash, repo: scope, reason, status,
+        installation_id_present: !!access.installation_id,
+        github_http_status: access.github_http_status || null
+      }));
+    }
+    return { ok: false, status, reason, msg: (access.msg || "GitHub App Installation 未授权此仓库") + "（拒绝码：" + reason + "）" };
+  }
   return { ok: true, owner: true, repo: scope, user: principal, account: access.account, repository: access.repository };
 }
 async function codeRepoReadableList(env, user) {
@@ -3897,6 +3911,7 @@ const CODE_PROJECTS = [
   { names: ["就医伴侣"], repo: "tianxin1300/jiuyibanlv", files: ["frontend/index.html", "worker.js"] },
   { names: ["聚合体"], repo: "tianxin1300/openmanus-gateway", files: ["frontend/index.html", "worker.js"] }
 ];
+const CODE_NEW_FILE_SENTINEL = "<!-- OPENMANUS_NEW_FILE -->\n";
 function codeProjectRegistry(env, repositories) {
   const source = Array.isArray(repositories) ? repositories : codeRepoList(env);
   return source.map((repo) => {
@@ -4946,22 +4961,34 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   const preferencePrompt = cognitive.systemPrompt;
   const allPaths = tree.files.filter((p) => !codePathProtected(p));
   const mentioned = [...new Set(String(req).match(/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.[A-Za-z0-9_.-]+/g) || [])];
-  let targets = [];
+  const newFileIntent = /(?:新建|新增|创建|建立)\s*(?:一个|一份|新的|新)?\s*(?:docs?\s*)?(?:文档|文件)/i.test(req) ||
+    /(?:create|add)\s+(?:(?:a|an|the)\s+)?(?:new\s+)?(?:docs?\s+)?(?:file|document)\b/i.test(req) ||
+    /(?:新建|新增|创建|建立)\s*docs?\//i.test(req);
+  if (newFileIntent && !mentioned.length) {
+    return { ok: false, task_id: taskId, reply: "请给出新文件的完整仓库路径（例如 docs/agent-acceptance.md）。本轮不会回退读取 worker.js 或其他默认文件。" };
+  }
+  let targets = [], newPaths = [];
   for (const wanted of mentioned) {
     const matches = allPaths.filter((p) => p === wanted || p.endsWith("/" + wanted) || (!wanted.includes("/") && p.split("/").pop() === wanted));
-    if (matches.length === 1) targets.push(matches[0]);
-    else if (matches.length > 1) return { ok: false, reply: "⚠️ 文件名「" + wanted + "」在仓库里有多个匹配，请提供完整路径：\n" + matches.slice(0, 12).join("\n") };
+    if (matches.length === 1) {
+      if (newFileIntent) return { ok: false, task_id: taskId, reply: "❌ 新建目标「" + wanted + "」已经存在；为避免覆盖现有文件，本轮停止。请提供一个不存在的 docs/ 路径，或明确改为修改现有文件。" };
+      targets.push(matches[0]);
+    } else if (matches.length > 1) return { ok: false, reply: "⚠️ 文件名「" + wanted + "」在仓库里有多个匹配，请提供完整路径：\n" + matches.slice(0, 12).join("\n") };
+    else if (newFileIntent && /^docs\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.(?:md|txt)$/i.test(wanted) && codePathOk(wanted) && !codePathProtected(wanted)) newPaths.push(wanted);
+    else return { ok: false, task_id: taskId, reply: "❌ 指定路径「" + wanted + "」在仓库中不存在；如果要新建文件，请明确说明“新建”并使用 docs/ 下的 .md 或 .txt 完整路径。本轮不会改读默认文件。" };
   }
-  if (!targets.length) targets = proj.files.filter((p) => allPaths.includes(p));
-  targets = [...new Set(targets)].filter((p) => !codePathProtected(p));
-  if (!targets.length) return { ok: false, reply: "❌ 没有定位到可修改文件。请给出仓库内的完整文件路径；受保护文件不能修改。" };
+  if (!targets.length && !newPaths.length && !newFileIntent) targets = proj.files.filter((p) => allPaths.includes(p));
+  targets = [...new Set([...targets, ...newPaths])].filter((p) => !codePathProtected(p));
+  if (!targets.length) return { ok: false, task_id: taskId, reply: "❌ 没有定位到可修改文件。请给出仓库内的完整文件路径；新建文档请给出 docs/ 下的 .md 或 .txt 完整路径。" };
   const files = {}, baseSha = {};
   for (const p of targets) {
     const bad = codePushGuard(env, user, proj.repo, p);
     if (bad) return { ok: false, reply: "⚠️ 不能改 " + p + "：" + bad };
+    if (newPaths.includes(p)) { files[p] = CODE_NEW_FILE_SENTINEL; baseSha[p] = ""; continue; }
     const g = await codeGetFile(env, proj.repo, p, branch, user);
     if (!g.ok) return { ok: false, reply: "❌ 读 " + proj.repo + " 的 " + p + " 失败：" + g.msg };
     if (g.exists) { files[p] = g.text; baseSha[p] = g.sha || ""; }
+    else return { ok: false, task_id: taskId, reply: "❌ 目标文件「" + p + "」不存在；本轮不会回退读取 worker.js 或其他默认文件。" };
   }
   if (!Object.keys(files).length) return { ok: false, reply: "❌ 在 " + proj.repo + "@main 里没找到目标文件：" + targets.join(" / ") };
   const taskManifest = { version: 1, objective: req, base_ref: branch, allowed_paths: Object.keys(files).sort(),
@@ -4978,7 +5005,10 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   while (turns.length && turns[turns.length - 1].role === "user") turns.pop();   // 末尾的用户话就是当前这句（req 里已有）
   const prior = turns.slice(-6), kwText = [req.slice(0, 300), ...prior.filter((m) => m.role === "user").slice(-2).map((m) => m.content.slice(0, 150))].join(" ");
   const bg = prior.length ? "【之前的对话（背景；你上一轮如果问过问题，我最新这句就是回答）】\n" + prior.map((m) => (m.role === "user" ? "用户：" : "你：") + m.content).join("\n") + "\n\n" : "";
-  const sys = codeEditRules(proj) + preferencePrompt + "\n\n【只读联网检索工具】需要最新外部资料时，只输出一行 NEED_SEARCH: 搜索问题。系统只调用现有只读 Search Pool，最多两次；不接受指定连接器或 URL。来源必须是 HTTPS 且可读取原文，证据只保存在当前用户/项目/任务隔离的私有 KV 中。收到结果后再继续分析；最终修改说明必须引用实际使用的来源 URL。", buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【项目全景文件：" + overview.path + "】\n" + overview.content + "\n\n【相关片段】\n" + Object.keys(files).map((p) => codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
+  const newFilePrompt = newPaths.length
+    ? "\n\n【新建文件硬约束】以下路径在仓库基线中不存在，必须创建新文件，不得改写 worker.js 或其他默认文件。对每个新文件只输出一个 SEARCH/REPLACE 修改块；SEARCH 必须逐字使用该文件上下文中的占位符“" + CODE_NEW_FILE_SENTINEL.trimEnd() + "”，REPLACE 必须是该新文件的完整正文（不能保留占位符）。不得为新文件调用读取工具或改动其他路径。"
+    : "";
+  const sys = codeEditRules(proj) + preferencePrompt + newFilePrompt + "\n\n【只读联网检索工具】需要最新外部资料时，只输出一行 NEED_SEARCH: 搜索问题。系统只调用现有只读 Search Pool，最多两次；不接受指定连接器或 URL。来源必须是 HTTPS 且可读取原文，证据只保存在当前用户/项目/任务隔离的私有 KV 中。收到结果后再继续分析；最终修改说明必须引用实际使用的来源 URL。", buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【项目全景文件：" + overview.path + "】\n" + overview.content + "\n\n【相关片段】\n" + Object.keys(files).map((p) => newPaths.includes(p) ? ("【新建文件 " + p + "；仓库基线不存在；请完整替换以下唯一占位符】\n" + CODE_NEW_FILE_SENTINEL) : codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
   let extra = [], msgs = [{ role: "system", content: sys }, { role: "user", content: buildUser(extra) }], good = [], last = null, model = "", more = 0, fixes = 0, nudges = 0, searchCount = 0, searchEntries = [], searchCitations = "", res = { done: [], errs: [], out: files };
   for (let call = 0; call < 7; call++) {
     const r = await codeLLM(env, msgs, deadline - Date.now());
@@ -5085,13 +5115,14 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       return { ok: false, task_id: taskId, manifest_violation: true, reply: "❌ 统一策略拒绝写入临时分支：" + writePolicy.reason + "；临时分支已清理。" };
     }
     const current = await codeGetFile(env, proj.repo, path, temp.branch, user);
-    if (!current.ok || !current.exists) {
-      await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId);
-      await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "checkpoint_file_missing", event: { type: "checkpoint_file_missing", path } }).catch(() => null);
-      return { ok: false, task_id: taskId, reply: "❌ 临时分支暂存失败，无法读取 " + path + "；临时分支已清理。" };
-    }
     const expectedBlob = checkpointFiles[path] && checkpointFiles[path].base_blob_sha;
-    if (!expectedBlob || current.sha !== expectedBlob) {
+    const isNewFile = newPaths.includes(path);
+    if (!current.ok || (isNewFile ? current.exists : !current.exists)) {
+      await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId);
+      await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: isNewFile ? "new_file_checkpoint_conflict" : "checkpoint_file_missing", event: { type: isNewFile ? "new_file_checkpoint_conflict" : "checkpoint_file_missing", path } }).catch(() => null);
+      return { ok: false, task_id: taskId, conflict: true, reply: isNewFile ? "❌ 新文件在临时分支中已存在，检查点冲突；临时分支已清理。" : "❌ 临时分支暂存失败，无法读取 " + path + "；临时分支已清理。" };
+    }
+    if (!isNewFile && (!expectedBlob || current.sha !== expectedBlob)) {
       await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId);
       await codeTaskRecord(env, user, scopeRepo, taskId, {
         status: "failure", stage: "checkpoint_conflict",
@@ -12911,6 +12942,20 @@ async function feishuEvent(request, env, ctx) {
 }
 
 // 跨入口 execution envelope：非仓库 Workbench 入口也必须保留 task/trace/policy/audit 关联。
+function codeChatTerminalOutcome(result = {}) {
+  const steps = Array.isArray(result.steps) ? result.steps : [];
+  const failedSteps = steps.filter(step => step && step.ok === false && step.held !== true);
+  const awaiting = result.awaiting === true;
+  const modelFailed = !!String(result.modelFail || "").trim();
+  const failed = failedSteps.length > 0 || (!awaiting && (modelFailed || result.failed === true));
+  return {
+    status: failed ? "failed" : awaiting ? "awaiting_approval" : "completed",
+    conclusion: failed ? "failure" : awaiting ? null : "success",
+    event_type: failed ? "execution_failed" : awaiting ? "approval_requested" : "response_ready",
+    failed_tools: failedSteps.map(step => ({ tool: String(step.tool || "unknown").slice(0, 120), text: String(step.text || "").slice(0, 500) })),
+    failed_tool_count: failedSteps.length
+  };
+}
 function codeChannelExecutionContext(channel, principal, taskId, requestId, session, ueapOverrides = {}) {
   const user = String(principal || '').trim(), id = codeTaskId(taskId), req = String(requestId || '').trim();
   const repo = 'channel/' + String(channel || '').trim().toLowerCase(), ref = 'events';
@@ -15542,9 +15587,21 @@ async function handle(request, env, ctx) {
         if (!failureAuditSaved) console.error("[web_chat] 失败审计未持久化");
         return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500);
       }
-      if (!(await codeChannelExecutionRecord(env, execution, { type: "response_ready", tool_count: Array.isArray(r.steps) ? r.steps.length : 0 }, { status: "completed", stage: "response_ready" }))) return json({ ok: false, status: "partial", msg: "执行完成但审计保存失败，结果不可确认", task_id: taskId, request_id: requestId, trace_id: traceId }, 503);
+      const terminal = codeChatTerminalOutcome(r);
+      if (!(await codeChannelExecutionRecord(env, execution,
+        { type: terminal.event_type, tool_count: Array.isArray(r.steps) ? r.steps.length : 0,
+          failed_tool_count: terminal.failed_tool_count, failed_tools: terminal.failed_tools,
+          conclusion: terminal.conclusion },
+        { status: terminal.status, conclusion: terminal.conclusion, stage: terminal.event_type }))) {
+        return json({ ok: false, status: "audit_failed", conclusion: null, msg: "执行终态审计保存失败，结果不可确认", task_id: taskId, request_id: requestId, trace_id: traceId }, 503);
+      }
       if (user && r.awaiting && r.reply) await fsTurnSet(env, tkey, { user: text, reply: String(r.reply).slice(0, 400), at: Date.now() });
-      const payload = { ok: true, build: FS_BUILD, task_id: taskId, request_id: requestId, trace_id: traceId, policy: execution.policy.scope, reply: r.reply || "", awaiting: !!r.awaiting, confirm: r.confirmQ || "", execution: r.execution || null, tools: (r.steps || []).map((x) => x.tool), steps: (r.steps || []).map((x) => ({ tool: x.tool, ok: !!x.ok, held: !!x.held, text: String(x.text || "").slice(0, 1200) })) };
+      const payload = { ok: terminal.status !== "failed", status: terminal.status, conclusion: terminal.conclusion,
+        failed_tools: terminal.failed_tools, build: FS_BUILD, task_id: taskId, request_id: requestId,
+        trace_id: traceId, policy: execution.policy.scope, reply: r.reply || "", awaiting: !!r.awaiting,
+        confirm: r.confirmQ || "", execution: r.execution || null,
+        tools: (r.steps || []).map((x) => x.tool),
+        steps: (r.steps || []).map((x) => ({ tool: x.tool, ok: !!x.ok, held: !!x.held, text: String(x.text || "").slice(0, 1200) })) };
       if (String(env.APP_ENV || "") === "preview") {
         const failure = String(r.modelFail || "");
         const failureClass = !failure ? "" : /(?:429|限流|rate.?limit)/i.test(failure) ? "rate_limited" : /(?:超时|timeout|超过 .*秒)/i.test(failure) ? "timeout" : /(?:没配置密钥|401|403|unauthorized|forbidden|api.?key)/i.test(failure) ? "credential_or_access" : /(?:合法 JSON|JSON)/i.test(failure) ? "invalid_model_output" : "provider_failure";
