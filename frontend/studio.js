@@ -1002,64 +1002,96 @@
   function renderPersistedTaskDetail(task) {
     if (!task || typeof task !== "object") return;
     var page = document.getElementById("runner-terminal-page");
-    if (!page) return;
-    var details = document.getElementById("runner-terminal-task-details");
-    if (!details) {
-      details = document.createElement("details");
-      details.id = "runner-terminal-task-details";
-      details.className = "runner-terminal-task-details";
-      var summary = document.createElement("summary");
-      summary.textContent = "持久化任务详情 · 点击展开";
-      details.appendChild(summary);
-      var body = document.createElement("div");
-      body.id = "runner-terminal-task-details-body";
-      details.appendChild(body);
-      var toolbar = document.getElementById("runner-terminal-toolbar");
-      if (toolbar && toolbar.parentNode === page) toolbar.insertAdjacentElement("afterend", details);
-      else page.insertBefore(details, page.firstChild);
+    var inspector = document.getElementById("runner-terminal-inspector");
+    var bodyNode = document.getElementById("runner-terminal-inspector-body");
+    if (!page || !inspector || !bodyNode) return;
+    var evidence = document.createElement("div");
+    evidence.className = "runner-terminal-evidence";
+    function add(label, value) {
+      if (value == null || value === "") return;
+      var item = document.createElement("span");
+      item.textContent = label + " · " + String(value);
+      evidence.appendChild(item);
     }
-    var bodyNode = document.getElementById("runner-terminal-task-details-body");
-    if (!bodyNode) return;
+    add("分支", task.branch || task.checkpoint && task.checkpoint.branch);
+    add("Diff SHA", task.diff_head_sha);
+    add("执行 SHA", task.execution_sha);
+    add("提交 SHA", task.commit_sha);
+    add("PR HEAD", task.pr_head_sha);
     bodyNode.replaceChildren();
-    bodyNode.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px;padding:6px 10px;max-height:calc(22vh - 30px);overflow:auto";
-    function item(label, value) {
-      var box = document.createElement("div");
-      box.style.cssText = "min-width:0;padding:7px 9px;border:1px solid #354052;border-radius:7px;background:#1a2230";
-      var name = document.createElement("small"); name.textContent = label;
-      name.style.cssText = "display:block;color:#9eabc0;font-size:10px;margin-bottom:3px";
-      var content = document.createElement("strong"); content.textContent = String(value == null || value === "" ? "—" : value);
-      content.style.cssText = "display:block;color:#e5eaf2;font-size:11px;overflow-wrap:anywhere";
-      box.append(name, content); bodyNode.appendChild(box);
+    if (evidence.childNodes.length) bodyNode.appendChild(evidence);
+    var prUrl = String(task.pr_url || "");
+    if (prUrl && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[1-9][0-9]*$/.test(prUrl)) {
+      var prLink = document.createElement("a");
+      prLink.href = prUrl; prLink.target = "_blank"; prLink.rel = "noopener noreferrer";
+      prLink.textContent = "打开待审 PR";
+      bodyNode.appendChild(prLink);
     }
-    item("task_id", task.task_id);
-    item("任务状态", task.status);
-    item("阶段", task.stage);
-    item("repo", task.repo);
-    item("工作分支", task.branch || task.checkpoint && task.checkpoint.branch);
-    item("提交 SHA", task.commit_sha);
-    item("Diff HEAD SHA", task.diff_head_sha);
-    item("执行 SHA", task.execution_sha);
-    item("Runner Run ID", task.execution_run_id);
-    item("测试结论", task.test_conclusion);
-    item("日志投递结论", task.delivery_conclusion);
-    item("日志完成", task.log_delivery_complete === true ? "true" : task.log_delivery_complete === false ? "false" : "—");
-    item("日志 sequence", task.log_sequence);
-    item("PR HEAD SHA", task.pr_head_sha);
-    item("审批状态", task.approval_status);
-    item("PR 编号", task.pr_number);
-    if (task.pr_url && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[1-9][0-9]*$/.test(String(task.pr_url))) {
-      var link = document.createElement("a"); link.href = task.pr_url; link.target = "_blank"; link.rel = "noopener noreferrer";
-      link.textContent = "打开待审 PR"; link.style.cssText = "grid-column:1/-1;color:#9fc0f5;font-size:12px";
-      bodyNode.appendChild(link);
+    var diffButton = document.createElement("button");
+    diffButton.type = "button";
+    diffButton.textContent = "查看 Diff";
+    diffButton.disabled = !task.repo || !task.task_id || !(task.branch || task.diff_head_sha);
+    var diffOutput = document.createElement("pre");
+    diffOutput.className = "runner-terminal-diff";
+    diffOutput.hidden = true;
+    diffButton.addEventListener("click", async function () {
+      diffButton.disabled = true;
+      diffButton.textContent = "正在读取 Diff…";
+      try {
+        var response = await api("/api/code/branch/preview", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ repo: String(task.repo || state.project), task_id: String(task.task_id || requestedTaskId) })
+        });
+        var result = await response.json().catch(function () { return {}; });
+        if (!response.ok || !result.ok) throw new Error(result.msg || ("HTTP " + response.status));
+        var files = Array.isArray(result.files) ? result.files : [];
+        diffOutput.textContent = files.length ? files.map(function (file) {
+          return [file.path || file.previous_path || "文件", file.patch || ("+" + (file.additions || 0) + " / -" + (file.deletions || 0))].join("\n");
+        }).join("\n\n") : "当前任务没有可显示的文件差异。";
+        diffOutput.hidden = false;
+        diffButton.textContent = "刷新 Diff";
+      } catch (error) {
+        diffOutput.textContent = "Diff 读取失败：" + String(error && error.message || error);
+        diffOutput.hidden = false;
+        diffButton.textContent = "重试读取 Diff";
+      } finally { diffButton.disabled = false; }
+    });
+    if (task.branch || task.diff_head_sha) {
+      bodyNode.appendChild(diffButton);
+      bodyNode.appendChild(diffOutput);
     }
-    var events = Array.isArray(task.events) ? task.events.slice(-8) : [];
-    if (events.length) {
-      var history = document.createElement("pre");
-      history.style.cssText = "grid-column:1/-1;white-space:pre-wrap;overflow-wrap:anywhere;color:#cbd5e1;background:#111720;border:1px solid #354052;border-radius:7px;padding:8px;font:10px/1.5 ui-monospace,monospace";
-      history.textContent = events.map(function (event) {
-        return [event.at || "", event.type || "event", event.branch || "", event.diff_head_sha || event.execution_sha || event.head_sha || ""].filter(Boolean).join(" · ");
-      }).join("\n");
-      bodyNode.appendChild(history);
+    var approvalStatus = String(task.approval_status || task.status || "");
+    if (approvalStatus === "awaiting_approval" || task.pr_url) {
+      var approvalButton = document.createElement("button");
+      approvalButton.type = "button";
+      approvalButton.textContent = "打开审批操作";
+      approvalButton.addEventListener("click", function () {
+        if (window.omStudio && typeof window.omStudio.openTaskApproval === "function") {
+          window.omStudio.openTaskApproval(String(task.task_id || requestedTaskId), String(task.repo || state.project));
+        }
+      });
+      bodyNode.appendChild(approvalButton);
+    }
+    inspector.hidden = !(evidence.childNodes.length || prUrl || !diffButton.disabled || approvalStatus === "awaiting_approval");
+    if (inspector.hidden) inspector.open = false;
+    var stageNode = document.getElementById("runner-terminal-stage");
+    if (stageNode) stageNode.textContent = String(task.stage || "—");
+    var runNode = document.getElementById("runner-terminal-run-id");
+    if (runNode) {
+      var runId = String(task.target_run_id || task.execution_run_id || "");
+      var runUrl = String(task.target_run_url || "");
+      if (runUrl && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/[0-9]+$/.test(runUrl)) {
+        runNode.href = runUrl; runNode.textContent = runId ? "#" + runId : "打开 Actions";
+        runNode.hidden = false;
+      } else { runNode.removeAttribute("href"); runNode.textContent = ""; runNode.hidden = true; }
+    }
+    var branchNode = document.getElementById("runner-terminal-branch");
+    if (branchNode) {
+      var branch = String(task.branch || task.checkpoint && task.checkpoint.branch || "");
+      branchNode.textContent = branch;
+      var meta = branchNode.closest(".runner-terminal-meta");
+      if (meta) meta.hidden = !branch;
     }
   }
 
@@ -1146,18 +1178,18 @@
     return !!(mount && terminal);
   }
 
-  function openRunnerTerminalPage(taskId) {
+  function openRunnerTerminalPage(taskId, repo) {
     var id = String(taskId || window.__omActiveTaskId || requestedTaskId || "").trim();
     if (!/^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(id)) {
       if (typeof toast === "function") toast("当前对话没有可打开的 Agent 任务终端");
       return false;
     }
     requestedTaskId = id;
+    if (repo && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(repo))) {
+      requestedTaskRepo = String(repo);
+      state.project = requestedTaskRepo;
+    }
     window.__omActiveTaskId = id;
-    var workbenchButton = document.getElementById("wb-open");
-    if (workbenchButton && !document.body.classList.contains("wb-open")) workbenchButton.click();
-    var codeTab = document.querySelector('#wb-studio-tabs button[data-wbpanel="code"]');
-    if (codeTab) codeTab.click();
     mountRunnerTerminalPage();
     var page = document.getElementById("runner-terminal-page");
     if (!page) return false;
@@ -1167,8 +1199,13 @@
     var taskNode = document.getElementById("runner-terminal-task-id");
     if (taskNode) taskNode.textContent = id;
     var output = document.getElementById("wb-terminal-output");
-    if (output && !runnerEventController) output.textContent = "正在读取任务状态并连接真实 GitHub Actions Runner 日志…";
-    refreshPersistedTaskDetail(id, requestedTaskRepo || state.project);
+    if (output && !runnerEventController) output.textContent = "正在读取真实 GitHub Actions Runner 日志…";
+    refreshPersistedTaskDetail(id, requestedTaskRepo || state.project).then(function (task) {
+      if (task && (task.approval_status === "awaiting_approval" || task.status === "awaiting_approval") &&
+          window.omStudio && typeof window.omStudio.openTaskApproval === "function") {
+        window.omStudio.openTaskApproval(id, task.repo || requestedTaskRepo || state.project);
+      }
+    });
     refreshMcpStatus();
     return true;
   }
@@ -1178,10 +1215,7 @@
     if (page) { page.hidden = true; page.setAttribute("aria-hidden", "true"); }
     document.body.classList.remove("runner-terminal-open");
     closeRunnerTerminal();
-    var workbenchButton = document.getElementById("wb-open");
-    if (workbenchButton && !document.body.classList.contains("wb-open")) workbenchButton.click();
-    var codeTab = document.querySelector('#wb-studio-tabs button[data-wbpanel="code"]');
-    if (codeTab) codeTab.click();
+    if (window.omStudio && typeof window.omStudio.closeTaskApproval === "function") window.omStudio.closeTaskApproval();
   }
 
   async function stopCurrentMcpTask() {
@@ -1248,6 +1282,22 @@
         return refreshMcpStatus();
       },
       openTerminal: openRunnerTerminalPage,
+      openTaskApproval: function (taskId, repo) {
+        var id = String(taskId || requestedTaskId || "");
+        if (!id) return Promise.resolve(false);
+        requestedTaskId = id; if (repo) state.project = String(repo);
+        return refreshPending(true).then(function () {
+          if (!currentPending || String(currentPending.task_id || "") !== id || !panel) return false;
+          var host = document.getElementById("runner-terminal-approval");
+          if (!host) return false;
+          host.appendChild(panel); panel.hidden = false;
+          return true;
+        });
+      },
+      closeTaskApproval: function () {
+        if (panel) { panel.hidden = true; if (panel.parentNode !== document.body) document.body.appendChild(panel); }
+        if (reopenBtn) reopenBtn.classList.remove("on");
+      },
       enable: function () { if (!state.on && box) box.click(); },
       disable: function () { if (state.on && box) box.click(); }
     };
