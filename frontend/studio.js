@@ -735,9 +735,9 @@
     runnerLastSeq = sequence;
     var prefix = [entry.job_id, entry.step].filter(Boolean).join(" / ") || "Runner";
     var line = String(entry.line || "");
-    var level = /\\b(error|failed|failure|fatal|exception)\\b|❌|错误|失败/i.test(line) ? "error" :
-      /\\b(warn|warning)\\b|⚠|警告/i.test(line) ? "warn" :
-      /\\b(success|passed|pass|completed)\\b|✓|✔|成功|通过/i.test(line) ? "success" : "info";
+    var level = /\b(error|failed|failure|fatal|exception)\b|❌|错误|失败/i.test(line) ? "error" :
+      /\b(warn|warning)\b|⚠|警告/i.test(line) ? "warn" :
+      /\b(success|passed|pass|completed)\b|✓|✔|成功|通过/i.test(line) ? "success" : "info";
     var group = output.lastElementChild;
     if (!group || group.tagName !== "DETAILS" || group.dataset.groupKey !== prefix) {
       group = document.createElement("details");
