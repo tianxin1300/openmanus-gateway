@@ -16781,25 +16781,49 @@ async function handle(request, env, ctx) {
           apiTaskMode = codeForced || codeIn || codeKind ? "code" : (b.writing_rotation === true || b.task_mode === "writing" ? "writing" : "chat");
           console.info("[chat_route]", JSON.stringify({ task_id: apiTaskId, request_id: apiRequestId, task_mode: apiTaskMode, execution_mode: String(b.execution_mode || "direct"), code_mode: !!(codeForced || codeIn || codeKind), writing_rotation: b.writing_rotation === true, provider: String(b.provider || ""), requested_model: String(b.model || "") }));
           if (codeForced || codeIn || codeKind) {
-            let handled = false;
+            let handled = false, codeResult = null;
             try {
               const cu = await userFromReq(request, env, url, String(b.token || ""));
-              if (!cu) { if (codeForced || codeIn || codeKind === "edit") { apiOutcome = "failed"; apiFailureCode = "authentication_required"; await emit("❌ 请先登录后再用代码助手。"); handled = true; } }
-              else {
+              if (!cu) {
+                if (codeForced || codeIn || codeKind === "edit") {
+                  apiOutcome = "failed"; apiFailureCode = "authentication_required";
+                  await emit("❌ 请先登录后再用代码助手。"); handled = true;
+                }
+              } else {
                 env = { ...env, __codeGithubUser: String(cu), __codeTaskId: apiTaskId };
-                const cr = await codeChatEntry(env, cu, (codeForced || codeKind) ? rawMsg : lastText, msgs, { inCode: codeIn || codeForced, forced: codeForced, project: String(b.code_project || ""), ui: codeForced, task_id: apiTaskId, parent_task_id: b.parent_task_id, budgetMs: Math.min(420000, Math.max(15000, Number(b.code_budget_ms) || 110000)) });
-                if (cr) {
-                  if (cr.task_id) { apiTaskId = cr.task_id; env = { ...env, __codeTaskId: apiTaskId }; }
-                  if (cr.ok === false) { apiOutcome = "failed"; apiFailureCode = String(cr.error_code || cr.reason || "code_task_failed").slice(0, 100); }
-                  else if (cr.ok === true && (cr.awaiting_approval === true || cr.status === "awaiting_approval" || cr.pending_id)) apiOutcome = "awaiting_approval";
-                  else if (cr.ok === true && cr.pending === true) apiOutcome = "running";
-                  await emit(cr.reply);
+                codeResult = await codeChatEntry(env, cu, (codeForced || codeKind) ? rawMsg : lastText, msgs, {
+                  inCode: codeIn || codeForced, forced: codeForced, project: String(b.code_project || ""),
+                  ui: codeForced, task_id: apiTaskId, parent_task_id: codeTaskId(b.parent_task_id) || "",
+                  budgetMs: Math.min(420000, Math.max(15000, Number(b.code_budget_ms) || 110000))
+                });
+                if (codeResult) {
+                  if (codeResult.task_id) { apiTaskId = codeResult.task_id; env = { ...env, __codeTaskId: apiTaskId }; }
+                  apiOutcome = codeResult.ok === true ? "completed" : "failed";
+                  if (codeResult.ok === true && (codeResult.awaiting_approval === true || codeResult.status === "awaiting_approval" || codeResult.pending_id)) apiOutcome = "awaiting_approval";
+                  else if (codeResult.ok === true && codeResult.pending === true) apiOutcome = "running";
+                  if (codeResult.ok !== true) apiFailureCode = String(codeResult.error_code || codeResult.reason || "code_task_failed").slice(0, 100);
+                  await emit(codeResult.reply);
                   handled = true;
                 }
               }
-            } catch (e) { apiOutcome = "failed"; apiFailureCode = "code_mode_exception"; await emit("❌ 代码助手出错：" + String(e && e.message || e).slice(0, 200)); handled = true; }
+            } catch (e) {
+              apiOutcome = "failed"; apiFailureCode = "code_mode_exception";
+              await emit("❌ 代码助手出错：" + String(e && e.message || e).slice(0, 200));
+              handled = true;
+            }
             if (handled) {
-              if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
+              if (wantStream) {
+                if (apiOutcome === "failed") {
+                  await emitTaskEvent("task_failed", { task_id: apiTaskId, status: "failed", conclusion: "failure", tool_conclusion: "failure", delivery_conclusion: "not_delivered", error_code: apiFailureCode || "code_task_failed", error: "代码工具执行失败" });
+                } else if (apiOutcome === "awaiting_approval") {
+                  await emitTaskEvent("task_awaiting_approval", { task_id: apiTaskId, status: "awaiting_approval", conclusion: null, tool_conclusion: "success", delivery_conclusion: "awaiting_approval" });
+                } else if (apiOutcome === "running") {
+                  await emitTaskEvent("task_continue", { task_id: apiTaskId, status: "running", conclusion: null, delivery_conclusion: "in_progress" });
+                } else {
+                  await emitTaskEvent("task_done", { task_id: apiTaskId, status: "completed", conclusion: "success", tool_conclusion: "success", delivery_conclusion: "completed" });
+                }
+                await write("data: [DONE]\\n\\n");
+              } else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
               clearInterval(ping); return;
             }
           }
