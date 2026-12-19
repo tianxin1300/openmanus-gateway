@@ -2898,7 +2898,7 @@ function codeTaskManifestNormalize(value) {
   const outputs = value.expected_outputs.map(item => item.trim()).filter(Boolean);
   const checks = value.exit_checks.map(item => item.trim()).filter(Boolean);
   const baseRef = codeVerifyRef(value.base_ref);
-  if (!objective || objective.length > 500 || !baseRef || !allowed.length || allowed.length > 80 || new Set(allowed).size !== allowed.length || allowed.some(path => !codePathOk(path) || codePathProtected(path)) || !outputs.length || outputs.length > 20 || outputs.some(item => item.length > 300) || !checks.length || checks.length > 20 || checks.some(item => item.length > 300)) return null;
+  if (!objective || objective.length > 2000 || !baseRef || !allowed.length || allowed.length > 80 || new Set(allowed).size !== allowed.length || allowed.some(path => !codePathOk(path) || codePathProtected(path)) || !outputs.length || outputs.length > 20 || outputs.some(item => item.length > 300) || !checks.length || checks.length > 20 || checks.some(item => item.length > 300)) return null;
   return { version: 1, objective, base_ref: baseRef, allowed_paths: [...allowed].sort(), expected_outputs: outputs, exit_checks: checks };
 }
 function codeVerificationResultNormalize(value) {

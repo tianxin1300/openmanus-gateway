@@ -160,3 +160,39 @@ test('TASK-MANIFEST-09: streaming Code Mode failure emits a failed terminal inst
   assert.match(terminal, /apiOutcome === "completed".*task_done/s);
   assert.match(terminal, /task_failed/);
 });
+
+
+test('TASK-MANIFEST-11: the exact live Workbench request survives Markdown escaping and the objective limit', () => {
+  const livePrompt = [
+    "执行一次真实 Workbench 端到端验收。\\",
+    "\\",
+    "1\\. 创建本次任务唯一 task_id，并在 AI 修改文件、Workbench dispatch、Runner 执行、终端日志、Diff、SHA 校验和任务详情中保持同一个 task_id。\\",
+    "2\\. 在独立 code/* 任务分支中新增文件：\\",
+    "&#x20;  docs/acceptance/task-sha-live-trial.md\\",
+    "&#x20;  文件内容写明本次真实验收目标、task_id 和各阶段证据字段。\\",
+    "3\\. 使用正式 Workbench dispatch 流程执行仓库验证，不使用模拟日志或伪造 Runner 结果。\\",
+    "4\\. 终端必须展示真实 Runner 日志和执行结果。\\",
+    "5\\. 生成真实 Diff，核对 Diff HEAD SHA 与 Runner execution SHA 完全一致。\\",
+    "6\\. 展示任务详情恢复结果、分支、commit SHA、Diff base/head SHA、execution SHA、PR HEAD SHA。\\",
+    "7\\. 创建或进入待审批状态，最终停在 awaiting_approval。"
+  ].join("\n");
+  const decl = worker.match(/^const codePathOk = .*;$/m)[0];
+  const helpers = functionSource('codeTaskManifestNormalize', 'function codeTaskMatches(');
+  const box = run(decl + '\n' + helpers + '\nglobalThis.norm=codeTaskManifestNormalize;', {
+    codeVerifyRef: value => value === 'main' ? 'main' : '',
+    codePathProtected: value => value === '.env'
+  });
+  const normalizedObjective = livePrompt.replace(/\s+/g, ' ').trim();
+  assert.equal(normalizedObjective.length, 506, 'fixture preserves the exact Markdown-escaped user request');
+  const result = box.norm({
+    version: 1,
+    objective: livePrompt,
+    base_ref: 'main',
+    allowed_paths: ['docs/acceptance/task-sha-live-trial.md'],
+    expected_outputs: ['仅修改任务允许路径内的文件，并在临时分支生成可审查改动'],
+    exit_checks: ['所有修改路径均属于 allowed_paths', '每个 SEARCH 原文必须精确匹配基线文件', '临时分支文件检查点必须先于写入持久化', '自动验证工作流必须针对本任务临时分支运行']
+  });
+  assert.ok(result, 'exact live request must produce a valid immutable manifest');
+  assert.equal(result.objective.length, 506);
+  assert.deepEqual(Array.from(result.allowed_paths), ['docs/acceptance/task-sha-live-trial.md']);
+});
