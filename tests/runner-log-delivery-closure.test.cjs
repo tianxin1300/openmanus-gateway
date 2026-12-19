@@ -255,3 +255,13 @@ test("RUNNER-DELIVERY-008: uploader-confirmed source sequence and Gateway receiv
   assert.match(runner, /uploader_confirmed_count: uploaderConfirmedCount/);
   assert.match(worker, /gateway_received_count: Number\(snapshot\.sequence \|\| cursor\)/);
 });
+
+
+test("RUNNER-DELIVERY-009: uploader source acknowledgements and Gateway receive sequence advance independently", () => {
+  assert.match(uploader, /"uploader_confirmed_count": source_sequence/);
+  assert.match(uploader, /gateway_received_sequence = post_line/);
+  assert.match(uploader, /"gateway_received_count": gateway_received_sequence/);
+  const runner = worker.slice(worker.indexOf("export class CodeRunnerDO"), worker.indexOf("export default WORKER_DEFAULT"));
+  assert.match(runner, /uploaderConfirmedInput > sourceSequence/);
+  assert.match(runner, /txn\\.put\\("uploader_confirmed_count", uploaderConfirmedCount\\)/);
+});
