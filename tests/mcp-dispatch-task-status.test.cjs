@@ -83,7 +83,10 @@ test("DISPATCH-CLOSURE-04: chat dispatch receipt replaces the generic task timel
   const receiptStart = chat.indexOf("function createDispatchReceiptUI(m)");
   const receiptEnd = chat.indexOf("function createTaskStatusUI(m)", receiptStart);
   const receipt = chat.slice(receiptStart, receiptEnd);
-  assert.doesNotMatch(receipt, /relay_run_id|target_run_id|Relay Run|Target Run/);
+  assert.match(receipt, /test_conclusion/);
+  assert.match(receipt, /delivery_conclusion/);
+  assert.match(receipt, /target_run_url/);
+  assert.match(receipt, /appendDispatchCompletionReceipt/);
 });
 
 test("DISPATCH-CLOSURE-05: developer workbench resolves task_id from URL, opens task/terminal view and subscribes to SSE", () => {
