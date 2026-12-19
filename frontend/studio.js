@@ -1295,11 +1295,15 @@
       openTaskApproval: function (taskId, repo) {
         var id = String(taskId || requestedTaskId || "");
         if (!id) return Promise.resolve(false);
-        requestedTaskId = id; if (repo) state.project = String(repo);
+        requestedTaskId = id;
+        if (repo) { requestedTaskRepo = String(repo); state.project = requestedTaskRepo; }
         return refreshPending(true).then(function () {
-          if (!currentPending || String(currentPending.task_id || "") !== id || !panel) return false;
           var host = document.getElementById("runner-terminal-approval");
-          if (!host) return false;
+          if (!currentPending || String(currentPending.task_id || "") !== id || !panel || !host) {
+            if (panel) { panel.hidden = true; if (panel.parentNode !== document.body) document.body.appendChild(panel); }
+            if (reopenBtn) reopenBtn.classList.remove("on");
+            return false;
+          }
           host.appendChild(panel); panel.hidden = false;
           var inspector = document.getElementById("runner-terminal-inspector"); if (inspector) inspector.open = true;
           return true;
