@@ -16727,10 +16727,11 @@ async function handle(request, env, ctx) {
                 } else {
                   await emitTaskEvent("task_done", { status: "completed", conclusion: "success", tool_conclusion: "success", delivery_conclusion: "awaiting_approval" });
                 }
-                await write("data: [DONE]\\n\\n");
+                await write("data: [DONE]\n\n");
               } else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
               clearInterval(ping); return;
             }
+          }
           // v94：口令“测试早报”——马上推 1 条早报到飞书，不等 8 点
           if (/^\s*测试早报\s*$/.test(lastText)) {
             try { const r = await agMorningBrief(env, { force: true }); await emit(r.ok ? "✅ 早报已推送到飞书群（下面是推送的内容）\n\n" + r.preview : "❌ 早报没推出去：" + r.msg + (r.preview ? "\n\n（本来要推的内容）\n\n" + r.preview : "")); }
