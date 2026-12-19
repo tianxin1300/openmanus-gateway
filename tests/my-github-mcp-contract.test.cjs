@@ -173,7 +173,7 @@ test('my-github-mcp get_task_status works with service auth alone and no Gateway
     assert.equal(serviceContext.iss, 'my-github-mcp');
     assert.equal(serviceContext.aud, 'openmanus-gateway-task-status');
     assert.equal(serviceContext.scope, 'task.status.read');
-    assert.equal(serviceContext.owner_user, 'tianxin1300');
+    assert.equal(Object.prototype.hasOwnProperty.call(serviceContext, 'owner_user'), false);
     assert.equal(serviceContext.repo, 'tianxin1300/openmanus-gateway');
     assert.equal(serviceContext.task_id, taskId);
     assert.equal(serviceContext.method, 'POST');
