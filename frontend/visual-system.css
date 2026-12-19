@@ -35,6 +35,9 @@
   --om-info-bg: #eff6ff;
   --om-info-border: #bfdbfe;
   --om-info-ink: #1d4ed8;
+  --om-plan-bg: #f3e8ff;
+  --om-plan-border: #d8b4fe;
+  --om-plan-ink: #6b21a8;
   --om-code-bg: #f4f5f7;
   --om-code-border: #e4e8ef;
   --om-code-ink: #18181b;
@@ -99,6 +102,9 @@
     --om-info-bg: rgba(59, 130, 246, 0.18);
     --om-info-border: rgba(59, 130, 246, 0.42);
     --om-info-ink: #93c5fd;
+    --om-plan-bg: rgba(139, 92, 246, 0.18);
+    --om-plan-border: rgba(139, 92, 246, 0.48);
+    --om-plan-ink: #c4b5fd;
     --om-code-bg: #18181b;
     --om-code-border: #27272a;
     --om-code-ink: #f4f4f5;
@@ -2144,9 +2150,9 @@ button:disabled,
   box-shadow: none !important;
 }
 #intent-mode-switch [data-exec-mode="plan"][aria-pressed="true"] {
-  background: color-mix(in srgb, var(--om-info-bg) 35%, #8b5cf6 18%) !important;
-  color: #c4b5fd !important;
-  border: 1px solid #8b5cf6 !important;
+  background: var(--om-plan-bg) !important;
+  color: var(--om-plan-ink) !important;
+  border: 1px solid var(--om-plan-border) !important;
   box-shadow: none !important;
 }
 #intent-mode-switch #agent-mode-toggle[aria-pressed="true"] {
@@ -2161,9 +2167,9 @@ button:disabled,
   border-color: var(--om-info-border) !important;
 }
 .route-btns button:nth-child(2) {
-  background: rgba(139, 92, 246, .16) !important;
-  color: #c4b5fd !important;
-  border-color: rgba(139, 92, 246, .48) !important;
+  background: var(--om-plan-bg) !important;
+  color: var(--om-plan-ink) !important;
+  border-color: var(--om-plan-border) !important;
 }
 .route-btns button:nth-child(3) {
   background: var(--om-ok-bg) !important;
