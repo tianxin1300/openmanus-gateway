@@ -172,11 +172,13 @@ test("RUNNER-DELIVERY-006: direct dispatch returns human text and keeps raw JSON
   assert.equal(sandbox.subject(raw, { ok: true }), human, "reply equal to raw JSON must be replaced");
   assert.equal(sandbox.subject("accepted " + raw + " trailing", { ok: true }), human, "reply containing JSON must be replaced");
   assert.equal(sandbox.subject(raw, { ok: false }), "调度未受理，具体原因请展开下方原始详情。");
-  assert.match(chat, /dispatch-receipt-details/);
-  assert.match(chat, /调度原始详情/);
-  assert.match(chat, /raw\.textContent = String\(receipt\.rawDetails\)/);
-  assert.match(chat, /dispatch-receipt-id/);
-  assert.match(chat, /打开开发台任务与 Runner 终端/);
+  assert.ok(!chat.includes("dispatch-receipt-details"));
+  assert.ok(!chat.includes("调度原始详情"));
+  assert.ok(!chat.includes("raw.textContent = String(receipt.rawDetails)"));
+  assert.ok(chat.includes("dispatch-receipt-id"));
+  assert.ok(chat.includes("dispatch-receipt-phase"));
+  assert.ok(chat.includes("查看实时终端日志"));
+  assert.ok(!chat.includes("打开开发台任务与 Runner 终端"));
 });
 
 test("RUNNER-DELIVERY-007: test result and log-delivery failure are reported as separate outcomes", () => {
