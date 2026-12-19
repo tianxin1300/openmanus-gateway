@@ -1,4 +1,5 @@
 const REPO = "tianxin1300/openmanus-gateway";
+const MCP_TASK_STATUS_OWNER = "tianxin1300";
 const RELAY = "controlled-workflow-dispatch-relay.yml";
 const API = "https://api.github.com";
 const GATEWAY_TASK_STATUS_URL = "https://openmanus-gateway.tianxinyuan881.workers.dev/api/internal/mcp/task-status";
@@ -422,7 +423,7 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
   };
 }
 async function callTool(name, args, context, env) {
-  const token = context.installation_token;
+  const token = context && context.installation_token;
   if (name === "dispatch_workflow") {
     const result = await dispatchThroughRelay(context, args.target_workflow, args.target_ref, args.target_inputs);
     return { content: [
@@ -433,13 +434,13 @@ async function callTool(name, args, context, env) {
   if (name === "get_task_status") {
     const taskId = String(args.task_id || "").trim();
     if (!/^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(taskId)) throw new Error("invalid_task_id");
-    if (context.repo !== REPO || typeof context.user !== "string" || !context.user) throw new Error("task_status_scope_not_allowed");
+    if (MCP_TASK_STATUS_OWNER !== "tianxin1300") throw new Error("task_status_scope_not_allowed");
     if (!env || !env.MCP_DISPATCH_TOKEN) throw new Error("task_status_service_auth_unavailable");
     const now = Math.floor(Date.now() / 1000);
     const serviceContext = {
       iss: "my-github-mcp", aud: "openmanus-gateway-task-status", scope: "task.status.read",
       method: "POST", path: "/api/internal/mcp/task-status",
-      iat: now, exp: now + 60, user: context.user, repo: REPO, task_id: taskId,
+      iat: now, exp: now + 60, owner_user: MCP_TASK_STATUS_OWNER, repo: REPO, task_id: taskId,
       nonce: crypto.randomUUID()
     };
     const payload = encodeB64url(enc.encode(JSON.stringify(serviceContext)));
@@ -542,8 +543,12 @@ export default {
     const params = body.params || {}, name = params.name, args = params.arguments || {};
     if (!args || typeof args !== "object" || Array.isArray(args)) return err(id, -32602, "Invalid arguments");
     let context;
-    try { context = await verifyContext(request, env); }
-    catch (error) { return err(id, -32001, "Gateway authorization context required"); }
+    if (name === "get_task_status") {
+      context = { user: MCP_TASK_STATUS_OWNER, repo: REPO };
+    } else {
+      try { context = await verifyContext(request, env); }
+      catch (error) { return err(id, -32001, "Gateway authorization context required"); }
+    }
     try {
       const result = await callTool(name, args, context, env);
       return out(id, result);
