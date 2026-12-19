@@ -5540,7 +5540,7 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
       if (priorTask) {
         const priorStatus = String(priorTask.status || "").toLowerCase();
         if (["failed", "failure", "completed", "discarded", "cancelled"].includes(priorStatus)) {
-          parentTaskId = parentTaskId || taskId;
+          parentTaskId = taskId;
           attempt = Math.min(100000, Math.max(1, Math.floor(Number(priorTask.attempt) || 1) + 1));
           taskId = codeNewTaskId();
         } else {
