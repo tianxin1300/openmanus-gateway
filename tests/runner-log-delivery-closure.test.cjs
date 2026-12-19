@@ -102,7 +102,7 @@ with tempfile.TemporaryDirectory() as d:
     })
     m.oidc_token = lambda *a: "ephemeral-token"
     calls = []; second_failed = [False]
-    def post(endpoint, token, payload, last=0, source=0):
+    def post(endpoint, token, payload, last=0, source=0, secrets=None):
         calls.append(dict(payload))
         if payload.get("line") == "second" and not second_failed[0]:
             second_failed[0] = True
@@ -193,11 +193,16 @@ test("RUNNER-DELIVERY-007: test result and log-delivery failure are reported as 
   assert.match(workflow, /test_result: \$\{\{ steps\.validation\.outputs\.test_result \}\}/);
   assert.match(workflow, /delivery_result: \$\{\{ steps\.validation\.outputs\.delivery_result \}\}/);
   assert.match(workflow, /name: Runner log delivery outcome gate/);
-  assert.match(workflow, /needs\.runner-log-stream\.outputs\.test_result == 'passed'/);
   assert.match(workflow, /needs\.runner-log-stream\.outputs\.delivery_result == 'failed'/);
+  assert.doesNotMatch(workflow, /needs\.runner-log-stream\.outputs\.test_result == 'passed'/);
   const gate = worker.slice(worker.indexOf("const deliveryGate ="), worker.indexOf("} else if (runnerStream", worker.indexOf("const deliveryGate =")));
   assert.match(gate, /record\.conclusion = "runner_log_delivery_failed"/);
-  assert.match(gate, /record\.test_conclusion = "success"/);
+  assert.match(gate, /record\.test_conclusion = testConclusion/);
+  assert.match(gate, /record\.delivery_conclusion = deliveryConclusion/);
+  assert.match(gate, /test_failure: testConclusion === "failure"/);
+  assert.match(gate, /delivery_failure: deliveryConclusion === "failure"/);
+  assert.match(gate, /runner_dispatch_identity_immutable/);
+  assert.match(gate, /code:mcp-operation:/);
 });
 
 
@@ -215,8 +220,8 @@ try:
 except m.RunnerLogError as error:
     result = m.safe_diagnostic_payload(error)
     assert result["http_status"] == 403
-    assert result["refusal_code"] == "gateway_http_rejected_without_safe_code"
-    assert result["refusal_code_source"] == "safe_fallback"
+    assert result["refusal_code"] == "gateway_http_403_non_json"
+    assert result["refusal_code_source"] == "non_json_403_classification"
     assert result["response_body_kind"] == "non_json"
     assert result["last_success_sequence"] == 0
     assert result["source_sequence"] == 1
