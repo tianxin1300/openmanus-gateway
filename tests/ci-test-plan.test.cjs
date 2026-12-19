@@ -165,3 +165,12 @@ test("test-project captures large L1/L2 Node test output without the spawnSync d
   assert.equal((script.match(/run_tests "L[12]/g) || []).length, 2);
   assert.equal(script.includes("spawnSync"), false);
 });
+
+
+test("Workbench repository ACL test changes do not fan out to the full Workbench test group", async () => {
+  const plan = await buildTestPlan({ changed: ["tests/workbench-repo-acl.test.cjs"], allTests });
+  assert.deepEqual(plan.l1Files, ["tests/workbench-repo-acl.test.cjs"]);
+  assert.deepEqual(plan.l2Files, []);
+  assert.equal(plan.l3Required, false);
+  assert.equal(plan.l4Required, false);
+});
