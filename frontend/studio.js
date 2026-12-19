@@ -870,7 +870,11 @@
     var headerRun = document.getElementById("runner-terminal-run-id");
     var headerBranch = document.getElementById("runner-terminal-branch");
     var stopButton = document.getElementById("runner-terminal-stop");
-    var terminalStatus = String(data.status || "queued").toLowerCase();
+    var statusValue = String(data.status || "queued").toLowerCase();
+    var conclusionValue = String(data.conclusion || "").toLowerCase();
+    var failedConclusions = ["failure", "timed_out", "action_required", "startup_failure"];
+    var terminalStatus = failedConclusions.includes(conclusionValue) ? "failed" :
+      conclusionValue === "cancelled" ? "cancelled" : statusValue;
     var visibleTerminalStatus = document.getElementById("wb-terminal-status");
     if (visibleTerminalStatus) visibleTerminalStatus.textContent = String(data.status || "queued") +
       (data.conclusion ? " · conclusion=" + data.conclusion : "") +
