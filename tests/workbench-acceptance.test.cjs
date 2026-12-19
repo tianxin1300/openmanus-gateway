@@ -2411,7 +2411,8 @@ test('ACCEPTANCE WORKBENCH-SHA-TRIPLET-01: execution evidence is immutable and b
       assert.equal(action, 'state');
       return { ok: true, runner: { owner_user: user, repo: 'tianxin1300/openmanus-gateway', task_id: 'task-sha-12345678',
         request_id: requestId, target_request_id: 'request-task-sha-12345678', target_workflow: 'test-project.yml', target_ref: 'code/sha-test',
-        head_sha: 'b'.repeat(40), status: 'completed', conclusion: 'success', target_run_id: '8801' } };
+        head_sha: 'b'.repeat(40), status: 'completed', conclusion: 'success', test_conclusion: 'success', delivery_conclusion: 'success',
+        log_delivery_complete: true, log_sequence: 4, target_run_id: '8801' } };
     }
   });
   const index = { owner_user: 'owner', repo: 'tianxin1300/openmanus-gateway', task_id: 'task-sha-12345678',
