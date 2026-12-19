@@ -7,7 +7,7 @@
 - Only current roadmap: [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md), P0–P7. Legacy P0.5/P0–P5 route paragraphs below are historical and superseded.
 - Architecture-to-code crosswalk: [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md).
 - Acceptance evidence: [ACCEPTANCE.md](./ACCEPTANCE.md); preserve all independent acceptance denominators.
-- Current execution and integration rule: restrictions from a historical task apply only to that task; validated work must be recovered promptly into the designated working line. Branch-level consolidation, PR integration, merging to `main`, and production release are separate actions. Merging to `main` and production release each require their own explicit user authorization; neither gate may be expanded into a general freeze on development, verification, or recovery of completed work.
+- Current execution and integration rule: historical task restrictions apply only to that task; validated work must be recovered promptly. The current CI, merge/deployment and reporting policy below supersedes older per-iteration authorization wording.
 - Product layers: (1) Universal Agent Engine / Total Agent — one product; the Total Agent is its single root orchestration Agent and master gate; (2) Scenario Agents, coordinated as P1 workloads; (3) P7 Agent Developer Ecosystem / Agent Store for third-party publishing/distribution. The initial Store release is developer authoring, validation, provenance/signing, discovery, publication and package distribution only; seller onboarding, paid listings, commissions, revenue share, split payouts and creator withdrawals are later, separately accepted capabilities.
 - Total Agent is local-first by default; BYOA official account authorization and user API keys are parallel modes. AgentOS is a single-Agent cognitive kernel, not the team orchestrator.
 - First- and third-party Scenario Agents use the same versioned Manifest/Capability schemas and validation/runtime contract. Manifests request capabilities; server-side identity, account/key ownership, task/project/resource scope, policy, approval and revocation checks authorize each invocation. No implicit first-party privilege.
@@ -71,7 +71,7 @@ This summary is a navigation/continuity aid. It does not override the linked nor
 - 先记录目标 workflow、目标 ref 与解析后的完整 head SHA，并从 main 读取 Relay 当前 allowlist/schema 和目标 workflow active 状态。
 - 直接调度时，记录 Relay Run ID、event、workflow ref、inputs；检查 Relay Job 日志中的校验结果和 HTTP 204；随后确认目标 workflow Run 的 event、ref、head SHA 与预期完全一致。
 - 评论 fallback 时额外记录 comment ID、回读评论，并确认 Relay 的 `issue_comment` Run。不得把评论创建成功、Relay 成功或旧 SHA 的历史成功单独说成目标任务 PASS。
-- 结果必须区分 PASS、FAIL、SKIPPED、BLOCKED、QUEUED、IN_PROGRESS、NOT_RUN、NOT_REQUIRED。生产部署/生产配置变更仍须本次单独明确授权；Relay 技术 allowlist 不构成用户授权。
+- 结果必须区分 PASS、FAIL、SKIPPED、BLOCKED、QUEUED、IN_PROGRESS、NOT_RUN、NOT_REQUIRED。常规代码 PR 的合并与相应生产部署按持续预授权规则执行；HEAD 漂移/负向门禁失败暂停。Secret/凭据与破坏性资源操作仍按专项门禁处理；Relay 技术 allowlist 本身不构成用户授权。
 - `DISPATCH_TOKEN` 只允许在 Actions 运行时从 GitHub Secret 读取；不得读取、请求、评论、提交或输出 Secret 明文。
 
 ---
@@ -84,11 +84,22 @@ This summary is a navigation/continuity aid. It does not override the linked nor
 
 
 ## 项目与协作约定
+
+## 2026-12-19 当前 CI、合并部署与汇报规则（最高优先级）
+
+1. **PR CI 只运行变更相关测试。** 使用 base-to-head 变更清单选择 L1/L2；纯 Markdown 文档变更标记为 DOCS_ONLY，不运行代码测试。未知/无法映射的代码变更仍 fail-safe 执行完整相关测试集，不得静默漏测。
+2. **全量测试在合并后 main 验证。** main push 验证负责完整测试；全量测试不作为 PR 合并阻塞项。PR 的变更相关测试与必须适用的负向门禁必须通过。
+3. **条件化验证。** L4 四设备矩阵只对前端/UI 变更运行；非前端变更不强制、不手动覆盖触发。OIDC 验证只针对 Runner 链路变更；普通任务的 task-bound Runner 日志投递仍按其运行时契约执行，不把它误称为 PR OIDC 验证。其他不适用项直接 SKIPPED/NOT_REQUIRED，不列为断点或待办。
+4. **常规代码变更预授权。** 相关测试与适用负向门禁通过，即构成用户对该 PR 合并及相应生产部署的持续预授权，不逐轮请示。执行前必须核对 PR head、base 与当前 main 的精确 SHA；HEAD 漂移或负向门禁失败时暂停，重新核对/修复后再继续。普通测试通过不能覆盖负向门禁失败。
+5. **汇报只报结果。** 只报告实现/提交/合并/部署结果、精确 SHA、适用测试与 Actions 证据、实际断点；不叙述检索、浏览或排查过程。SKIPPED/NOT_REQUIRED 只在确实影响验收判断时说明。
+
+本规则覆盖此前“每次合并和生产部署分别逐次请示”的通用旧条款。涉及 Secret 明文、破坏性资源删除、账户/凭据安全边界或核心架构不可逆变更的操作，仍遵守各自专门安全门禁。
+
 - 仓库：tianxin1300/openmanus-gateway（项目名：聚合体）。
 - 主线目标：按已约定的 14 项阶段目标推进 AI 驱动的多项目开发、管理、验证与交付工作台。
 - 每个新任务/分支先读本文件和相关验收文档；先扫仓库现有实现，再决定是否补充，避免重复造轮子。
 - 所有 PR/分支（包括 Draft、关闭、冻结项）都是功能素材，必须参与全局查重和差异审计。PR 状态不等于功能价值：main 已有的去重，main 缺失且依赖完整的独有功能提取整合并验证；不得整包覆盖未经核验的历史。
-- 生产部署须取得用户明确授权；合并 main 与生产部署是独立决策，前者不自动授予后者权限。
+- 常规代码 PR 的合并与相应生产部署按 2026-12-19 持续预授权规则执行；HEAD 漂移或适用负向门禁失败时暂停。Secret/凭据、破坏性资源操作和核心架构变更仍受专项安全门禁。
 - 不擅自修改无关 UI；不重复安装浏览器；谨慎改 worker.js，尤其避免任务循环与重复 Actions 消耗。
 - SearXNG 已被用户淘汰。搜索能力方向是复用项目现有 Search Pool，不要重新引入 SearXNG。
 
