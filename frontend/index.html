@@ -772,6 +772,21 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 .assistant .bub .dispatch-receipt a{color:var(--accent,#3569d4);text-decoration:underline}
 @media(prefers-color-scheme:dark){.assistant .bub .task-live[data-state="warning"]{background:#422006;color:#fde68a;border-color:#a16207}.assistant .bub .task-live[data-state="warning"] .task-live-text{color:#fde68a!important}.assistant .bub .task-live[data-state="warning"] .task-live-detail small{color:#fcd34d}}
 @media(max-width:600px){.assistant .bub .task-live{margin-top:10px}.assistant .bub .task-live-trigger{min-height:44px;padding:9px 10px}.assistant .bub .task-live-panel{max-height:38vh}}
+.assistant .bub .dispatch-receipt{display:flex;flex-direction:column;gap:5px;margin:10px 0 2px;padding:9px 10px;border:1px solid var(--line,#e5e7eb);border-radius:11px;background:var(--panel,#fff);font-size:12px;line-height:1.4}
+.assistant .bub .dispatch-receipt-row{display:flex;align-items:center;gap:8px;min-width:0}
+.assistant .bub .dispatch-receipt-row[hidden]{display:none!important}
+.assistant .bub .dispatch-receipt-label{color:var(--muted,#6b7280);flex:0 0 auto}
+.assistant .bub .dispatch-receipt-id{min-width:0;overflow-wrap:anywhere;font-family:ui-monospace,monospace}
+.assistant .bub .dispatch-receipt-status{font-weight:700;overflow-wrap:anywhere}
+.assistant .bub .dispatch-receipt-status[data-state="running"],.assistant .bub .dispatch-receipt-status[data-state="pending"]{color:#d6a53b}
+.assistant .bub .dispatch-receipt-status[data-state="success"]{color:#22c55e}
+.assistant .bub .dispatch-receipt-status[data-state="failure"],.assistant .bub .dispatch-receipt-status[data-state="cancelled"]{color:#ef4444}
+.assistant .bub .dispatch-receipt a{color:var(--accent,#3569d4);text-decoration:underline}
+.assistant .bub .dispatch-receipt-open{align-self:flex-start;min-height:34px;margin-top:3px;padding:6px 10px;border:1px solid var(--om-border-strong,#3f3f46);border-radius:8px;background:var(--om-surface-2,#27272a);color:var(--om-ink,#f4f4f5);font-size:12px;font-weight:650;cursor:pointer}
+.runner-terminal-evidence span{display:inline-flex;max-width:100%;overflow-wrap:anywhere}
+#runner-terminal-approval:empty{display:none}
+#runner-terminal-approval #om-code-panel{display:block!important}
+@media(max-width:600px){.assistant .bub .dispatch-receipt-open{min-height:42px;width:100%}}
 </style>
 
 <style id="aggregator-dark-minimal-theme">
@@ -810,7 +825,7 @@ a,.om-project-dot,.om-current-model{color:#d4d4d8!important}
 #runner-terminal-page[hidden]{display:none!important}
 #runner-terminal-page{position:fixed;inset:0;z-index:20000;display:flex;flex-direction:column;min-width:0;min-height:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);background:#111720;color:#e5eaf2}
 body.runner-terminal-open{overflow:hidden!important}
-#runner-terminal-toolbar{flex:0 0 auto;display:grid;grid-template-columns:auto minmax(120px,1.4fr) minmax(100px,.8fr) minmax(100px,.8fr) minmax(120px,1fr) auto;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #354052;background:#1a2230}
+#runner-terminal-toolbar{flex:0 0 auto;display:grid;grid-template-columns:auto minmax(100px,1.1fr) minmax(90px,.8fr) minmax(100px,.8fr) minmax(100px,.8fr) minmax(120px,1fr) auto;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #354052;background:#1a2230}
 #runner-terminal-toolbar button{min-height:38px;padding:7px 12px;border:1px solid #53627a;border-radius:8px;background:#303b4d;color:#f0f3f8;font-size:12px;font-weight:650}
 #runner-terminal-toolbar button:disabled{opacity:.42}
 #runner-terminal-toolbar .runner-terminal-meta{display:flex;flex-direction:column;gap:3px;min-width:0}
@@ -836,9 +851,10 @@ body.runner-terminal-open{overflow:hidden!important}
 #runner-terminal-toolbar #runner-terminal-back{grid-column:1;grid-row:1;justify-self:start;width:auto;min-width:0;min-height:32px;padding:4px 8px;white-space:nowrap}
 #runner-terminal-toolbar #runner-terminal-stop{grid-column:2;grid-row:1;justify-self:end;min-height:32px;padding:4px 10px}
 #runner-terminal-toolbar .runner-terminal-meta:nth-of-type(1){grid-column:1 / -1;grid-row:2}
-#runner-terminal-toolbar .runner-terminal-meta:nth-of-type(3){grid-column:1 / -1;grid-row:3}
-#runner-terminal-toolbar .runner-terminal-meta:nth-of-type(2){grid-column:1 / -1;grid-row:4}
+#runner-terminal-toolbar .runner-terminal-meta:nth-of-type(2){grid-column:1 / -1;grid-row:3}
+#runner-terminal-toolbar .runner-terminal-meta:nth-of-type(3){grid-column:1 / -1;grid-row:4}
 #runner-terminal-toolbar .runner-terminal-meta:nth-of-type(4){grid-column:1 / -1;grid-row:5}
+#runner-terminal-toolbar .runner-terminal-meta:nth-of-type(5){grid-column:1 / -1;grid-row:6}
 #runner-terminal-toolbar button{min-height:32px}
 }
 </style>
@@ -7334,7 +7350,7 @@ const bestPlace = (list, q) => {
 <div class="runner-terminal-meta"><small>阶段</small><span id="runner-terminal-stage">等待阶段</span></div>
 <div class="runner-terminal-meta"><small>状态</small><span id="wb-terminal-status" aria-live="polite">等待任务状态</span></div>
 <button id="runner-terminal-stop" type="button" disabled>停止</button>
-</header><details id="runner-terminal-inspector" hidden><summary>Diff · SHA · 审批</summary><div id="runner-terminal-inspector-body"><div id="runner-terminal-approval"></div></div></details><div id="runner-terminal-mount"><section id="wb-terminal" role="region" aria-label="GitHub Actions Runner 实时日志">
+</header><details id="runner-terminal-inspector" hidden><summary>Diff · SHA · 审批</summary><div id="runner-terminal-inspector-body"></div><div id="runner-terminal-approval"></div></details><div id="runner-terminal-mount"><section id="wb-terminal" role="region" aria-label="GitHub Actions Runner 实时日志">
         <div class="wb-terminal-head"><strong>GitHub Actions Runner 实时日志</strong></div>
         <div id="wb-terminal-output" role="log" aria-live="polite" aria-relevant="additions text"></div>
       </section></div></section><div id="wb-legacy-runlog-storage" hidden><strong id="wb-runlogs-title">运行日志（历史记录 · Pages · Worker）</strong><section id="wb-task-panel" role="region" aria-label="Agent 任务状态数据" hidden>
