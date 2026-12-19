@@ -713,7 +713,9 @@ async function codeCreateTempBranch(env, repo, project, base = "main", options =
       event: { type: "mcp_request_attempt_started", request_id: requestId, attempt: attemptNumber }
     }).catch(() => null);
     if (!attemptRecord || !attemptRecord.mcp_request || attemptRecord.mcp_request.request_id !== requestId ||
-        Number(attemptRecord.mcp_request.attempt) !== attemptNumber || Number(attemptRecord.attempt) !== attemptNumber) {
+        Number(attemptRecord.mcp_request.attempt) !== attemptNumber || Number(attemptRecord.attempt) !== attemptNumber ||
+        String(attemptRecord.mcp_request.target_inputs && attemptRecord.mcp_request.target_inputs.task_id || "") !== taskId ||
+        String(attemptRecord.mcp_request.target_inputs && attemptRecord.mcp_request.target_inputs.request_id || "") !== requestId) {
       return { ok: false, status: 503, request_id: requestId, error_code: "mcp_attempt_persist_failed",
         msg: "新 MCP attempt/request_id 未能作为同一任务记录原子持久化；拒绝派发。" };
     }
