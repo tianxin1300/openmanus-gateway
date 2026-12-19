@@ -246,12 +246,12 @@ test("terminal page does not apply the inline status class to body and preserves
 
 test("chat task card is compact, updates phase and opens the same-page terminal", () => {
   const start = index.indexOf("function createDispatchReceiptUI(m)");
-  const end = index.indexOf("\\nfunction ", start);
+  const end = index.indexOf("\nfunction ", start);
   assert.ok(start >= 0 && end > start);
   const card = index.slice(start, end);
   assert.match(card, /当前阶段|阶段/);
-  assert.match(card, /api\\/code\\/tasks/);
-  assert.match(card, /window\\.omStudio\\.openTerminal\\(taskId, taskRepo\\)/);
+  assert.ok(card.includes("/api/code/tasks"));
+  assert.ok(card.includes("window.omStudio.openTerminal(taskId, taskRepo)"));
   assert.doesNotMatch(card, /dispatch-receipt-conclusion|HEAD SHA|dispatch-receipt-details/);
   assert.doesNotMatch(card, /appendDispatchCompletionReceipt/);
   assert.match(studio, /openTerminal: openRunnerTerminalPage/);
