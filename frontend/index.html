@@ -2000,7 +2000,9 @@ function createDispatchReceiptUI(m) {
   const taskLinkRow = document.createElement("div"); taskLinkRow.className = "dispatch-receipt-row";
   const taskLink = document.createElement("a");
   taskLink.textContent = "打开开发台任务与 Runner 终端";
-  taskLink.href = window.location.origin + "/?task_id=" + encodeURIComponent(taskId) + "&panel=terminal";
+  const taskRepo = String(receipt.repo || "").trim();
+  const repoQuery = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(taskRepo) ? "&repo=" + encodeURIComponent(taskRepo) : "";
+  taskLink.href = window.location.origin + "/?task_id=" + encodeURIComponent(taskId) + repoQuery + "&panel=terminal";
   taskLink.target = "_blank"; taskLink.rel = "noopener noreferrer";
   taskLinkRow.appendChild(taskLink); root.appendChild(taskLinkRow);
   if (receipt.rawDetails) {
@@ -2994,6 +2996,7 @@ async function requestReply(c, am) {
       const dispatchStep = steps.find(step => step && step.tool === "dispatch_workflow");
       if (dispatchStep) {
         am.dispatchReceipt = am.dispatchReceipt || { task_id: chatTaskId };
+        am.dispatchReceipt.repo = repo;
         am.dispatchReceipt.accepted = !!dispatchStep.ok;
         am.dispatchReceipt.rawDetails = dispatchReceiptRawDetails(reply, dispatchStep);
         reply = dispatchReceiptHumanReply(reply, dispatchStep);
