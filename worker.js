@@ -5011,10 +5011,15 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   });
   const preferencePrompt = cognitive.systemPrompt;
   const allPaths = tree.files.filter((p) => !codePathProtected(p));
-  const resolvedScope = codeTaskManifestResolvePaths(req, allPaths, proj.files);
+  const lockedManifest = codeTaskManifestNormalize(createdTaskRecord.task_manifest);
+  const manifestObjective = lockedManifest ? lockedManifest.objective : req;
+  const resolvedScope = codeTaskManifestResolvePaths(manifestObjective, allPaths, proj.files);
   if (!resolvedScope.ok) return { ok: false, task_id: taskId, reply: resolvedScope.reply };
-  const targets = resolvedScope.targets;
-  const newPaths = resolvedScope.new_paths;
+  const targets = lockedManifest ? [...lockedManifest.allowed_paths] : resolvedScope.targets;
+  const newPaths = resolvedScope.new_paths.filter(path => targets.includes(path));
+  if (lockedManifest && (lockedManifest.base_ref !== branch || JSON.stringify([...resolvedScope.allowed_paths].sort()) !== JSON.stringify([...lockedManifest.allowed_paths].sort()))) {
+    return { ok: false, status: 409, task_id: taskId, error_code: "manifest_conflict", reply: "❌ 当前 task_id 已锁定另一份任务范围清单；拒绝重建或替换 allowed_paths。" };
+  }
   const files = {}, baseSha = {};
   for (const p of targets) {
     const bad = codePushGuard(env, user, proj.repo, p);
@@ -5026,8 +5031,9 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     else return { ok: false, task_id: taskId, reply: "❌ 目标文件「" + p + "」不存在；本轮不会回退读取 worker.js 或其他默认文件。" };
   }
   if (!Object.keys(files).length) return { ok: false, reply: "❌ 在 " + proj.repo + "@main 里没找到目标文件：" + targets.join(" / ") };
-  const taskManifest = codeTaskManifestBuild(req, branch, Object.keys(files).sort());
+  const taskManifest = lockedManifest || codeTaskManifestBuild(req, branch, Object.keys(files).sort());
   if (!taskManifest) return { ok: false, task_id: taskId, error_code: "manifest_invalid", reply: "❌ 任务 Manifest 字段校验失败；请检查目标长度、基线分支和允许路径。" };
+  if (JSON.stringify([...taskManifest.allowed_paths].sort()) !== JSON.stringify(Object.keys(files).sort())) return { ok: false, status: 409, task_id: taskId, error_code: "manifest_conflict", reply: "❌ 实际读取文件与 task_id 已锁定的 allowed_paths 不一致，已停止模型调用。" };
   const manifestDiagnostic = {};
   const manifestSaved = await codeTaskRecord(env, user, scopeRepo, taskId, { execution_mode: "ai_code", task_manifest: taskManifest, status: "running", stage: "manifest_locked", event: { type: "task_manifest_locked", allowed_paths: taskManifest.allowed_paths, base_ref: branch } }, manifestDiagnostic).catch(() => null);
   if (!manifestSaved || !manifestSaved.task_manifest) {
