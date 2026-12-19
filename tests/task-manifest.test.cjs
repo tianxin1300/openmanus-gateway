@@ -186,7 +186,7 @@ test('TASK-MANIFEST-11: exact unescaped live Workbench request builds a field-va
     codePathProtected: value => value === '.env'
   });
   const normalizedObjective = livePrompt.replace(/\s+/g, ' ').trim();
-  assert.equal(normalizedObjective, livePrompt.replace(/\s+/g, ' ').trim(), 'fixture is the exact unescaped user instruction');
+  assert.equal(livePrompt.length, 548, 'fixture preserves the exact original unescaped prompt including indentation and line breaks');
   assert.equal(normalizedObjective.length, 540, 'objective length uses the same whitespace-normalized JavaScript string as Manifest normalization');
 
   const mentioned = [...new Set(livePrompt.match(/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.[A-Za-z0-9_.-]+/g) || [])];
