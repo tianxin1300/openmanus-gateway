@@ -5008,7 +5008,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   if (!manifestSaved || !manifestSaved.task_manifest) {
     const reason = manifestDiagnostic.reason || "manifest_persist_failed";
     console.error("[code_task_manifest]", JSON.stringify({ task_id: taskId, repo: scopeRepo, reason, stage: "manifest_locked" }));
-    if (!["manifest_conflict", "task_record_invalid", "task_record_read_failed"].includes(reason)) {
+    if (!["task_record_invalid", "task_record_read_failed"].includes(reason)) {
       await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failed", stage: "manifest_persist_failed", error_code: reason,
         event: { type: "task_manifest_persist_failed", reason } }).catch(() => null);
     }
