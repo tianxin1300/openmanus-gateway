@@ -118,6 +118,7 @@ test('LIVE-TASK-007: retry attempt identity is announced and adopted before late
   const chatEnd = worker.indexOf('\n// 前端带 stream:true', chatStart);
   const chat = worker.slice(chatStart, chatEnd);
   assert.match(chat, /priorTask\.attempt[\s\S]*taskId = codeNewTaskId\(\)/);
+  assert.match(chat, /parentTaskId = taskId/, "each subsequent retry must link to the immediately preceding attempt");
   assert.match(chat, /codeProject\(env, user, proj, req, history, !!o\.ui, taskId, parentTaskId, attempt, o\.onTaskAttempt\)/);
   const routeStart = worker.indexOf('codeResult = await codeChatEntry');
   const routeEnd = worker.indexOf('if (codeResult)', routeStart);
