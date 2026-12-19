@@ -2315,14 +2315,16 @@ async function codeWorkbenchExecutionEvidence(env, user, repo, taskIdValue, bran
   catch { return { ok: false, status: 503, code: "workbench_execution_index_unavailable" }; }
   if (!index || index.owner_user !== String(user) || String(index.repo || "").toLowerCase() !== String(repo).toLowerCase() ||
       index.task_id !== taskId || index.target_workflow !== "test-project.yml" || index.target_ref !== branch ||
-      !/^mcp-[0-9a-f]{48}$/.test(String(index.request_id || ""))) return { ok: false, status: 409, code: "workbench_execution_binding_mismatch" };
+      !/^mcp-[0-9a-f]{48}$/.test(String(index.request_id || "")) ||
+      !/^[A-Za-z0-9._:-]{8,160}$/.test(String(index.target_request_id || ""))) return { ok: false, status: 409, code: "workbench_execution_binding_mismatch" };
   let snapshot;
   try { snapshot = await codeRunnerCall(env, user, index.request_id, "state", {}); } catch { snapshot = null; }
   const runner = snapshot && snapshot.ok === true ? snapshot.runner : null;
   const executionSha = String(runner && runner.head_sha || "");
   if (!runner || runner.owner_user !== String(user) || String(runner.repo || "").toLowerCase() !== String(repo).toLowerCase() ||
-      runner.task_id !== taskId || runner.request_id !== index.request_id || runner.target_workflow !== "test-project.yml" ||
-      runner.target_ref !== branch || !/^[0-9a-f]{40}$/i.test(executionSha)) return { ok: false, status: 409, code: "workbench_execution_evidence_mismatch" };
+      runner.task_id !== taskId || runner.request_id !== index.request_id || runner.target_request_id !== index.target_request_id ||
+      runner.target_workflow !== "test-project.yml" || runner.target_ref !== branch ||
+      !/^\d{1,20}$/.test(String(runner.target_run_id || "")) || !/^[0-9a-f]{40}$/i.test(executionSha)) return { ok: false, status: 409, code: "workbench_execution_evidence_mismatch" };
   if (String(runner.status || "").toLowerCase() !== "completed" || String(runner.conclusion || "").toLowerCase() !== "success") {
     return { ok: false, status: 409, code: "workbench_execution_not_successful",
       execution_status: String(runner.status || ""), execution_conclusion: String(runner.conclusion || "") };
