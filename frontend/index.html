@@ -7609,6 +7609,7 @@ async function ensureWorkbenchBranch() {
   const objective = currentChatTaskObjective();
   if (!taskId || !objective) throw new Error("当前聊天缺少原始 task_id 或任务指令，已停止创建分支；不得用编辑器文件或临时占位 ID 推断任务范围。");
   const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(repo), { cache: "no-store" });
+  if (current.active && String(current.task_id || "") !== taskId) throw new Error("当前活动分支绑定其他 task_id，拒绝跨任务复用；请先完成或丢弃原任务。");
   let record = current.active ? current : null;
   if (!record) {
     record = await wbApi("/api/code/branch/create", {
