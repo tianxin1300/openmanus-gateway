@@ -139,7 +139,9 @@ test("task-bound validation streams real Runner output while tests execute and r
   const logJob = targetWorkflow.slice(logJobStart);
   assert.ok(logJobStart > 0);
   assert.ok(validationScript.includes('python3 scripts/runner-log-stream.py --file "$TEST_LOG" --done-file "$DONE_FILE"'));
-  assert.ok(validationScript.includes("spawn(process.execPath, ['--test'"));
+  assert.ok(validationScript.includes('while IFS= read -r file; do'));
+  assert.ok(validationScript.includes('node --test "$file" 2>&1 | tee -a "$TEST_LOG"'));
+  assert.ok(validationScript.includes("FILE_TIMING: level=%s file=%s duration_ms=%s exit=%s"));
   assert.ok(validationScript.includes('tee -a "$TEST_LOG"'));
   assert.ok(validationScript.includes('node scripts/secret-canary-scan.mjs --paths "$TEST_LOG"'));
   assert.ok(validationScript.includes('touch "$DONE_FILE"'));
