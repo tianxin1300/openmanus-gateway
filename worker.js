@@ -13990,7 +13990,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       task_id: taskId, repo: scope,
       persisted_request_id: String(savedMcpRequest.request_id),
       dispatch_request_id: requestId,
-      mcp_lookup_request_id: String(claim && claim.runner && claim.runner.request_id || claim && claim.request_id || requestId),
+      mcp_lookup_request_id: String(claim && claim.runner && claim.runner.request_id || claim && claim.request_id || ""),
       persisted_attempt: Number(savedMcpRequest.attempt) || 0
     });
   }
