@@ -103,7 +103,7 @@ test('TASK-MANIFEST-06: AI code branch creation and each staged file write pass 
 test('TASK-MANIFEST-07: failed manifest persistence has a stable rejection reason and terminalizes the attempt', async () => {
   const decl = worker.match(/^const CODE_TASK_ID_RE = .*;$/m)[0];
   const code = functionSource('codeTaskRecord', 'async function codeTaskCheckpointSnapshot(');
-  const box = run(decl + '\\n' + code, {
+  const box = run(decl + '\n' + code, {
     codeTaskId: v => /^task-[a-z0-9-]{8,}$/i.test(String(v || '')) ? String(v) : '',
     codeTaskKey: (u,r,id) => 'task:'+u+':'+r+':'+id, codeRepoOk: () => true,
     codeTaskManifestNormalize: v => v && v.objective && Array.isArray(v.allowed_paths) && v.allowed_paths.length ? { version:1, objective:v.objective, base_ref:'main', allowed_paths:[...v.allowed_paths].sort(), expected_outputs:v.expected_outputs, exit_checks:v.exit_checks } : null,
@@ -132,7 +132,7 @@ test('TASK-MANIFEST-07: failed manifest persistence has a stable rejection reaso
 
 test('TASK-MANIFEST-08: same task retry forks a new attempt after a failed attempt', () => {
   const start = worker.indexOf('async function codeChatEntry(');
-  const end = worker.indexOf('\\n// 前端带 stream:true', start);
+  const end = worker.indexOf('\n// 前端带 stream:true', start);
   const body = worker.slice(start,end);
   assert.match(body, /priorStatus.*failed.*failure.*completed.*discarded.*cancelled/s);
   assert.match(body, /parentTaskId = parentTaskId \|\| taskId/);
