@@ -2010,7 +2010,7 @@ function createDispatchReceiptUI(m) {
   const taskId = String(receipt.task_id);
   const chat = chats.find(item => Array.isArray(item.msgs) && item.msgs.includes(m));
   let timer = 0, stopped = false, missingAttempts = 0;
-  const taskRepo = String(receipt.repo || "").trim();
+  const taskRepo = () => String(receipt.repo || "").trim();
   window.__omActiveTaskId = taskId;
   window.__omActiveTaskStatus = String(receipt.status || "queued");
   if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(window.__omActiveTaskStatus);
@@ -2037,7 +2037,7 @@ function createDispatchReceiptUI(m) {
   openButton.textContent = "查看实时终端日志 · Diff · SHA · 审批";
   openButton.addEventListener("click", function () {
     if (window.omStudio && typeof window.omStudio.openTerminal === "function") {
-      window.omStudio.openTerminal(taskId, taskRepo);
+      window.omStudio.openTerminal(taskId, taskRepo());
     } else if (typeof toast === "function") toast("终端正在初始化，请稍后再试");
   });
   root.appendChild(openButton);
@@ -2124,8 +2124,8 @@ function createDispatchReceiptUI(m) {
         if (missingAttempts >= 20) { receipt.statusLabel = "暂未找到任务记录"; stopped = true; refresh(); return; }
       } else {
         missingAttempts = 0;
-        if (taskRepo) {
-          const detailResponse = await authFetch(GATEWAY + "/api/code/tasks?repo=" + encodeURIComponent(taskRepo) + "&task_id=" + encodeURIComponent(taskId), { cache: "no-store" });
+        if (taskRepo()) {
+          const detailResponse = await authFetch(GATEWAY + "/api/code/tasks?repo=" + encodeURIComponent(taskRepo()) + "&task_id=" + encodeURIComponent(taskId), { cache: "no-store" });
           const detailData = await detailResponse.json().catch(() => ({}));
           if (detailResponse.ok && detailData.ok && detailData.task && String(detailData.task.task_id || "") === taskId) {
             data.stage = detailData.task.stage || data.stage || "";
