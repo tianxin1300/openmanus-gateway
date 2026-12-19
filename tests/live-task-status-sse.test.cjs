@@ -110,12 +110,12 @@ test('LIVE-TASK-006: named task SSE events and OpenAI deltas are parsed from the
 
 test('LIVE-TASK-007: retry attempt identity is announced and adopted before later status events', () => {
   const codeProjectStart = worker.indexOf('async function codeProject(');
-  const codeProjectEnd = worker.indexOf('\\nasync function codeConfirm(', codeProjectStart);
+  const codeProjectEnd = worker.indexOf('\nasync function codeConfirm(', codeProjectStart);
   const codeProject = worker.slice(codeProjectStart, codeProjectEnd);
   assert.match(codeProject, /attempt, event: \{ type: "created"[\s\S]*attempt/);
   assert.match(codeProject, /createdTaskRecord[\s\S]*onTaskAttempt\(\{ task_id: taskId, parent_task_id: parentTaskId, attempt \}\)/);
   const chatStart = worker.indexOf('async function codeChatEntry(');
-  const chatEnd = worker.indexOf('\\n// 前端带 stream:true', chatStart);
+  const chatEnd = worker.indexOf('\n// 前端带 stream:true', chatStart);
   const chat = worker.slice(chatStart, chatEnd);
   assert.match(chat, /priorTask\.attempt[\s\S]*taskId = codeNewTaskId\(\)/);
   assert.match(chat, /codeProject\(env, user, proj, req, history, !!o\.ui, taskId, parentTaskId, attempt, o\.onTaskAttempt\)/);
