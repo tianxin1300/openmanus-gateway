@@ -180,7 +180,7 @@ test("Runner SSE preflight explicitly permits the authenticated Last-Event-ID he
 });
 
 
-test("dispatch receipt replaces raw JSON replies and retains both raw sources only in expandable details", () => {
+test("dispatch receipt keeps raw JSON out of the plain chat reply without a details panel", () => {
   const start = index.indexOf("function dispatchReceiptHumanReply(");
   const end = index.indexOf("\nasync function requestReply(", start);
   assert.ok(start >= 0 && end > start, "dispatch receipt helpers exist");
@@ -199,7 +199,7 @@ test("dispatch receipt replaces raw JSON replies and retains both raw sources on
   assert.equal(sandbox.rawDetails(replyContainingJson, step), rawJson + "\n\n" + replyContainingJson,
     "reply containing JSON and dispatchStep raw text are both retained only in details");
   assert.equal(sandbox.humanReply(replyContainingJson, { ok: false, text: rawJson }),
-    "调度未受理，具体原因请展开下方原始详情。");
+    "调度未受理。");
   assert.ok(!sandbox.humanReply(replyContainingJson, step).includes(rawJson));
   assert.equal(sandbox.rawDetails(rawJson, { ok: true, text: "" }), rawJson,
     "raw reply is retained when dispatchStep.text is empty");
