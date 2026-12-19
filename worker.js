@@ -527,7 +527,7 @@ function codeVerifyPreview(env, runId) {
   return raw.replaceAll("{run_id}", encodeURIComponent(String(runId || "")));
 }
 const codeWorkbenchLocalLockControllers = new Map();
-async function codeGhApi(env, api, options = {}) {
+async function codeGhApi(env, api, options = {}, accessOverride = null) {
   let target;
   try { target = new URL(String(api)); } catch { return { ok: false, status: 400, msg: "GitHub API URL 不合法" }; }
   if (target.protocol !== "https:" || target.hostname !== "api.github.com" || target.username || target.password || target.port) {
@@ -562,7 +562,12 @@ async function codeGhApi(env, api, options = {}) {
     msg: "GitHub Contents/Git Data 直写已禁用；写入必须通过受控 GitHub Actions Relay 执行。"
   };
   if (!repoMatch || !codeRepoOk(env, repoMatch[1]) || !user) return { ok: false, status: 403, msg: "GitHub API 请求缺少有效的用户或仓库作用域，Default Deny" };
-  const access = await githubAppAccess(env, user, repoMatch[1]);
+  const scopedAccess = accessOverride || (env && env.__codeGithubAccess) || null;
+  if (scopedAccess && (scopedAccess.ok !== true || String(scopedAccess.user || "") !== user ||
+      String(scopedAccess.repo || "").toLowerCase() !== String(repoMatch[1]).toLowerCase() || !scopedAccess.token)) {
+    return { ok: false, status: 403, msg: "GitHub API scoped Installation access does not match this user/repository" };
+  }
+  const access = scopedAccess || await githubAppAccess(env, user, repoMatch[1]);
   if (!access.ok || !access.token) return { ok: false, status: access.status || 503, msg: access.msg || "GitHub App Installation Token 不可用" };
   const lockController = codeWorkbenchLocalLockControllers.get("workbench:" + repoMatch[1].toLowerCase());
   if (lockController && lockController.signal.aborted) return { ok: false, status: 409, msg: "工作台锁已失效，已阻止后续 GitHub 请求" };
@@ -629,7 +634,7 @@ async function codeCreateTempBranch(env, repo, project, base = "main", options =
   const scopeRepo = String(repo || "").trim().toLowerCase();
   const safeBase = codeVerifyRef(base);
   if (!safeBase) return { ok: false, msg: "基线分支名不合法" };
-  const got = await codeGhApi(env, codeGitRefUrl(scopeRepo, "heads/" + safeBase));
+  const got = await codeGhApi(env, codeGitRefUrl(scopeRepo, "heads/" + safeBase), {}, options.access || null);
   const sha = String(got.data && got.data.object && got.data.object.sha || "");
   if (!got.ok || !/^[0-9a-f]{40}$/i.test(sha)) return { ok: false, msg: "读取 " + scopeRepo + "@" + safeBase + " 基线失败：" + (got.msg || "没有返回有效 commit SHA") };
   let branch = codeTempBranch(project);
@@ -654,7 +659,7 @@ async function codeCreateTempBranch(env, repo, project, base = "main", options =
       branch = String(priorInputs.branch);
     } else if (priorTask && priorTask.checkpoint && priorTask.checkpoint.branch && priorTask.checkpoint.base_ref === safeBase &&
         priorTask.checkpoint.base_sha === sha && priorTask.stage === "branch_created") {
-      const existingRef = await codeGhApi(env, codeGitRefUrl(scopeRepo, "heads/" + priorTask.checkpoint.branch));
+      const existingRef = await codeGhApi(env, codeGitRefUrl(scopeRepo, "heads/" + priorTask.checkpoint.branch), {}, options.access || null);
       const existingSha = String(existingRef.data && existingRef.data.object && existingRef.data.object.sha || "");
       if (existingRef.ok && existingSha === sha) return { ok: true, branch: priorTask.checkpoint.branch, base: safeBase, sha };
     }
@@ -689,7 +694,7 @@ async function codeCreateTempBranch(env, repo, project, base = "main", options =
     let last = null;
     for (let attempt = 0; attempt < 3; attempt++) {
       const dispatched = await codeMcpCall(env, principal, scopeRepo, taskId, "dispatch_workflow", dispatchArgs, {
-        internalWorkbench: true, requestId, reconcile: attempt > 0
+        internalWorkbench: true, requestId, reconcile: attempt > 0, access: options.access || null
       });
       if (!dispatched.ok) {
         await codeTaskRecord(env, principal, scopeRepo, taskId, {
@@ -1073,7 +1078,9 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
   catch { return { ok: false, status: 503, checkpoint_failed: true, msg: "读取当前任务分支授权记录失败，拒绝创建或覆盖分支。" }; }
   if (old != null && (typeof old !== "object" || Array.isArray(old) || !String(old.branch || "").trim() || !codeVerifyRef(String(old.branch || "").trim()) || !/^code\/[A-Za-z0-9._\/-]+$/.test(String(old.branch || "").trim()) || (old.task_id !== undefined && old.task_id !== null && old.task_id !== "" && (typeof old.task_id !== "string" || !codeTaskId(old.task_id))))) return { ok: false, status: 503, checkpoint_failed: true, msg: "当前任务分支授权记录格式或绑定无效，拒绝创建或覆盖分支。" };
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
-  const tree = await codeFileTree(env, repo, base, user);
+  const readAccess = await codeRepoReadAccess(env, user, repo);
+  if (!readAccess.ok) return { ok: false, status: readAccess.status || 503, msg: readAccess.status === 503 ? "仓库读取 ACL 无法验证，已拒绝创建分支。" : "当前用户没有该仓库的读取权限。" };
+  const tree = await codeFileTree(env, repo, base, user, readAccess);
   if (!tree.ok) return { ok: false, status: tree.status || 503, msg: "解析任务范围时读取仓库文件树失败：" + (tree.msg || "unknown") };
   const resolvedScope = codeTaskManifestResolvePaths(objective, tree.files, []);
   if (!resolvedScope.ok) return { ok: false, status: 400, manifest_violation: true, msg: resolvedScope.reply };
@@ -1083,7 +1090,7 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
   const policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.create", user, repo, ref: base, taskId, manifest: taskManifest, paths: allowedPaths, allowUnpersistedTask: true });
   if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝创建任务：" + policy.reason };
   if (old && old.branch) {
-    const ref = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + old.branch));
+    const ref = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + old.branch), {}, readAccess);
     if (ref.ok) {
       if (old.status === "checkpoint_cleanup_required") {
         const removed = await codeDeleteBranch(env, repo, old.branch, user, old.task_id).catch(() => ({ ok: false, msg: "GitHub 清理请求异常" }));
@@ -1116,7 +1123,7 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
       await env.KV.delete(key);
     }
   }
-  const made = await codeCreateTempBranch(env, repo, project, base, { user, taskId, manifest: taskManifest });
+  const made = await codeCreateTempBranch(env, repo, project, base, { user, taskId, manifest: taskManifest, access: readAccess });
   if (!made.ok) return made;
   const previewConfig = typeof codePreviewConfig === "function" ? codePreviewConfig(repo) : null;
   const record = { task_id: taskId, project, repo, branch: made.branch, baseBranch: made.base, baseCommit: made.sha, created_by: String(user), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), status: "active", preview_mode: previewConfig ? previewConfig.mode : "none", preview_supported: !!previewConfig, preview_status: "idle", preview_url: "" };
@@ -3680,14 +3687,14 @@ async function codeGetFile(env, repo, path, ref, user) {   // = MCP get_file
   const bin = atob(j.content.replace(/\n/g, ""));
   return { ok: true, exists: true, sha: j.sha, size: j.size, text: new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))) };
 }
-async function codeFileTree(env, repo, ref, user) {
-  const access = await codeRepoReadAccess(env, user, repo);
+async function codeFileTree(env, repo, ref, user, accessOverride = null) {
+  const access = accessOverride || await codeRepoReadAccess(env, user, repo);
   if (!access.ok) return { ok: false, status: access.status, msg: access.status === 503 ? "仓库读取 ACL 无法验证，已拒绝读取。" : "当前用户没有该仓库的读取权限。" };
   if (!codeVerifyRef(ref || "main")) return { ok: false, msg: "仓库或分支不合法" };
-  const safe = codeVerifyRef(ref || "main"), head = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + safe));
+  const safe = codeVerifyRef(ref || "main"), head = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + safe), {}, access);
   const sha = head.data && head.data.object && head.data.object.sha;
   if (!head.ok || !sha) return { ok: false, msg: "读取分支失败：" + (head.msg || "没有 commit SHA") };
-  const tree = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/git/trees/" + encodeURIComponent(sha) + "?recursive=1");
+  const tree = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/git/trees/" + encodeURIComponent(sha) + "?recursive=1", {}, access);
   if (!tree.ok) return { ok: false, msg: "读取文件树失败：" + tree.msg };
   const blobs = (tree.data && tree.data.tree || []).filter((x) => x.type === "blob" && codePathOk(x.path) && !codePathProtected(x.path));
   const boundedBlobs = blobs.slice(0, 5000);
@@ -13821,9 +13828,14 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   }
   if (!env.MCP_DISPATCH_TOKEN) return { ok: false, status: 503, msg: "Gateway 未配置 MCP_DISPATCH_TOKEN，已拒绝转发。" };
   if (name === "dispatch_workflow" && !env.KV) return { ok: false, status: 503, msg: "MCP task correlation storage is unavailable; dispatch refused." };
-  const access = await githubAppAccess(env, principal, scope);
+  const suppliedAccess = options.access || null;
+  if (suppliedAccess && (suppliedAccess.ok !== true || String(suppliedAccess.user || "") !== principal ||
+      String(suppliedAccess.repo || "").toLowerCase() !== scope || !suppliedAccess.token)) {
+    return { ok: false, status: 403, msg: "Workbench scoped Installation access does not match this user/repository." };
+  }
+  const access = suppliedAccess || await githubAppAccess(env, principal, scope);
   if (!access.ok || !access.token) return { ok: false, status: access.status || 403, msg: access.msg || "当前用户 Installation Token 不可用或未授权此仓库。" };
-  const requestEnv = { ...env, __codeGithubUser: principal, __codeGithubRepos: access.repositories.map(item => String(item.full_name || "").toLowerCase()) };
+  const requestEnv = { ...env, __codeGithubUser: principal, __codeGithubRepos: (access.repositories || []).map(item => String(item.full_name || "").toLowerCase()), __codeGithubAccess: access };
   let task = null;
   try { task = await codeTaskLoad(requestEnv, principal, scope, taskId, { strictRead: true }); }
   catch { return { ok: false, status: 503, msg: "任务 Manifest/检查点读取失败，MCP 调用已拒绝。" }; }
