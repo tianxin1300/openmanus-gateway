@@ -2451,4 +2451,5 @@ test('ACCEPTANCE WORKBENCH-SHA-TRIPLET-02: diff and PR approval compare three ex
   assert.match(approve, /currentExecutionSha !== String\(record\.execution_sha\)/);
   assert.match(approve, /currentPrHeadSha !== String\(record\.pr_head_sha\)/);
   assert.match(approve, /workbench_sha_binding_mismatch/);
+  assert.match(approve, /approval_status: "approved_pending"/);
 });
