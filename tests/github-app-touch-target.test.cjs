@@ -59,20 +59,21 @@ test("the collapsed GitHub repository label toggles the picker open and closed",
   assert.doesNotMatch(studio, /om-github-count-badge/);
 });
 
-test("composer toolbar is a swipeable single row and keeps each control at its full width", () => {
-  assert.match(styles, /#composer-toolbar\.composer-toolbar[\s\S]*?flex-wrap:\s*nowrap !important/);
-  assert.ok(styles.includes("overflow-x: auto !important;"));
-  assert.match(styles, /#composer-toolbar #om-code-bar > \*[\s\S]*?flex:\s*0 0 auto !important/);
-  assert.match(styles, /#composer-toolbar \.intent-router-controls[\s\S]*?display:\s*inline-flex !important/);
-  assert.match(styles, /#composer-toolbar \.om-hint[\s\S]*?display:\s*none !important/);
-  assert.ok(styles.includes("background: var(--om-surface-2) !important;"));
-  assert.ok(styles.includes("background: var(--om-surface-3) !important;"));
-  assert.ok(styles.includes("border: 1px solid var(--om-border-strong) !important;"));
-  assert.ok(styles.includes('button[aria-pressed="true"]'));
-  assert.ok(studio.includes('"管理 GitHub 仓库 · " + selectedCount'));
-  assert.doesNotMatch(studio, /om-github-count-badge/);
+test("composer keeps one live GitHub status row and moves all controls into the plus menu", () => {
+  const index = fs.readFileSync(path.join(root, "frontend/index.html"), "utf8");
+  const visual = fs.readFileSync(path.join(root, "frontend/visual-system.css"), "utf8");
+  const status = index.indexOf('id="composer-github-status"');
+  const menu = index.indexOf('id="composer-tools-menu"');
+  const toolbar = index.indexOf('id="composer-toolbar"');
+  assert.ok(status >= 0 && menu > status && toolbar > menu);
+  assert.ok(index.includes('id="composer-tools-toggle"'));
+  assert.ok(index.includes('id="composer-tools-menu" class="composer-tools-menu" hidden'));
+  assert.ok(index.includes('id="loc-toggle"') && index.indexOf('id="loc-toggle"') > menu);
+  assert.ok(index.includes('id="mic"') && index.indexOf('id="mic"') > menu);
+  assert.ok(visual.includes(".composer-tools-menu[hidden]"));
+  assert.ok(visual.includes(".composer-github-status[data-state=\\"connected\\"] .composer-github-dot"));
+  assert.ok(studio.includes("function initComposerToolsMenu()"));
 });
-
 test("GitHub repository button keeps the 44px touch target without enlarging its visual height", () => {
   assert.match(styles, /#om-github-connect\.om-github-connect-button[\s\S]*?min-height:\s*30px/);
   assert.match(styles, /#om-github-connect\.om-github-connect-button::before[\s\S]*?inset:\s*-7px 0/);
