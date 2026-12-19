@@ -16041,7 +16041,7 @@ async function handle(request, env, ctx) {
         index.target_ref === targetRef
       );
       if (!indexMatches || !/^mcp-[0-9a-f]{48}$/.test(requestId) ||
-          !/^(?:ci\\/[A-Za-z0-9._/-]+|fix\\/p0-[A-Za-z0-9._/-]+)$/.test(targetRef) || targetRef === "main") {
+          !/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+)$/.test(targetRef) || targetRef === "main") {
         return json({ ok: true, found: false, task_id: taskId, repo });
       }
       let requestIndex;
