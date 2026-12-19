@@ -84,7 +84,7 @@ test("DISPATCH-RECEIPT-07: Gateway exposes uploader-confirmed source sequence se
   const route = worker.slice(start, end);
   assert.match(route, /log_sequence: Number\(logSnapshot && logSnapshot\.sequence/);
   assert.match(route, /gateway_received_count: Number\(logSnapshot && logSnapshot\.sequence/);
-  assert.match(route, /last_success_sequence: Number\(logSnapshot && logSnapshot\.last_received_record && logSnapshot\.last_received_record\.source_sequence/);
-  assert.match(route, /uploader_confirmed_count: Number\(logSnapshot && logSnapshot\.last_received_record && logSnapshot\.last_received_record\.source_sequence/);
+  assert.match(route, /last_success_sequence: Number\(logSnapshot && logSnapshot\.uploader_confirmed_count/);
+  assert.match(route, /uploader_confirmed_count: Number\(logSnapshot && logSnapshot\.uploader_confirmed_count/);
   assert.match(route, /stream_complete_received:[\s\S]*?event_type === "stream_complete"/);
 });
