@@ -202,7 +202,7 @@ test("RUNNER-DELIVERY-007: test result and log-delivery failure are reported as 
   assert.match(gate, /test_failure: testConclusion === "failure"/);
   assert.match(gate, /delivery_failure: deliveryConclusion === "failure"/);
   assert.match(gate, /runner_dispatch_identity_immutable/);
-  assert.match(gate, /code:mcp-operation:/);
+  assert.match(worker, /code:mcp-operation:/);
   assert.match(worker, /last_success_sequence: Number\(logSnapshot && logSnapshot\.sequence/);
   assert.match(worker, /stream_complete_received: !!\(logSnapshot && logSnapshot\.last_received_record/);
   assert.match(studio, /item\("测试结论", data\.test_conclusion/);
