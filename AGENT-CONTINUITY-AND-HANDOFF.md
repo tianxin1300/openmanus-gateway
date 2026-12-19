@@ -1,10 +1,14 @@
 # Agent Continuity & Project Handoff
 
-## Current integration and authorization policy (supersedes historical task snapshots)
+## Current integration and authorization policy (2026-12-19; supersedes historical task snapshots)
 
 - Restrictions attached to a historical task apply only to that task and expire when it ends unless the user explicitly renews them.
 - Completed, verified branch/PR work must be recovered and consolidated into the designated working line. Draft/closed/unmerged status does not mean the underlying implementation is absent.
-- Branch consolidation and PR integration remain distinct from mainline merge and production release. For ordinary code PRs, passing all change-relevant tests and applicable negative gates is standing authorization for merge and corresponding deployment; only HEAD drift or a failed applicable negative gate pauses execution.
+- PR CI runs only base-to-head change-relevant tests; pure Markdown changes are DOCS_ONLY. Unknown code changes fail safe to the relevant full suite. Full-suite verification runs after merge on main and does not block PR merge.
+- L4 runs only for frontend/UI changes. OIDC validation runs only for Runner-chain changes. Other inapplicable checks are SKIPPED/NOT_REQUIRED and are not outstanding work. Task-bound Runner log delivery remains a runtime behavior, not a blanket PR OIDC validation.
+- For ordinary code PRs, passing all change-relevant tests and applicable negative gates is standing authorization for merge and corresponding deployment; do not ask each iteration. Re-check exact PR head/base and main before acting. Pause only for HEAD drift or a failed applicable negative gate; ordinary test success cannot override a negative-gate failure.
+- Reports contain outcomes, exact SHAs, applicable test/Actions evidence and actual blockers only; do not narrate retrieval or investigation steps.
+- Secret/credential changes, destructive resource operations, live payment/funds movement and irreversible core-architecture changes remain subject to their dedicated safety gates.
 
 
 **Snapshot:** 2026-12-16  
@@ -30,14 +34,14 @@ Build a global, USD-first, English-first, BYOA multi-agent platform whose local-
 - PR #407 (docs/dependency-isolation-policy-20261204) is an existing documentation workstream, but it is 24 commits behind current main and diverged (126 ahead / 24 behind at the 2026-12-06 check). Do not append new work to that stale branch without first reconciling its history and conflicts.
 - The current product-architecture documentation work is isolated on docs/global-product-architecture-20261206, based on main SHA 3cd5adc96314b7090d05c47539213338ee278361.
 - The Workbench automatic-repair Manifest reverse-authorization test work was explicitly paused on 2026-12-06. It is not accepted or complete.
-- This architecture decision covers architecture only. Production deployment, production configuration changes, Secrets changes, and live payment integration each require separate explicit authorization.
+- This architecture decision covers architecture only. Ordinary code PR deployment follows the standing preauthorization above; production configuration changes, Secrets changes and live payment integration remain subject to dedicated safety gates.
 - Do not trigger installation-dependent CI while the repository-wide installation freeze remains in force. Documentation checks and independent local/static work may continue.
 
 ## Required acceptance discipline
 
 The new GPA-01–GPA-10 gates are separate from existing Workbench, AgentOS, UEAP, and security acceptance namespaces. They begin as PLANNED / NOT YET ACCEPTED. A document update is not implementation; local/mock tests are not live vendor acceptance; live payment acceptance must never charge real users without explicit authorization.
 
-Before the next implementation slice: refresh main and open PR state, inspect the relevant code and existing tests, select one genuine gap, implement on an isolated branch, add positive/negative/security tests, inspect failures, record exact SHA and evidence, and update this handoff. Merging to main and production deployment each require explicit user authorization; validated branch work and recovery of completed成果 should continue without waiting for either gate.
+Before the next implementation slice: refresh main and open PR state, inspect the relevant code and existing tests, select one genuine gap, implement on an isolated branch, add positive/negative/security tests, inspect failures, record exact SHA and evidence, and update this handoff. Ordinary code PR merge and corresponding deployment follow the standing preauthorization above; validated branch work and recovery of completed成果 should continue without unnecessary approval loops.
 
 
 ## Payment and Credits decision pointer
