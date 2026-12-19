@@ -177,7 +177,7 @@ test("RUNNER-DELIVERY-006: direct dispatch returns human text and keeps raw JSON
   assert.ok(!chat.includes("raw.textContent = String(receipt.rawDetails)"));
   assert.ok(chat.includes("dispatch-receipt-id"));
   assert.ok(chat.includes("dispatch-receipt-phase"));
-  assert.ok(chat.includes("查看实时终端日志"));
+  assert.ok(chat.includes('openButton.textContent = "打开终端"'));
   assert.ok(!chat.includes("打开开发台任务与 Runner 终端"));
 });
 
