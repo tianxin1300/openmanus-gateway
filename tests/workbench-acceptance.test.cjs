@@ -1931,7 +1931,7 @@ test('ACCEPTANCE RENAME-REJECT-MERGE-01: real rename rejection restores the sour
             else if (row.base != null && row.branch == null) remaining.push({ filename: path, status: 'removed' });
             else if (row.base !== row.branch) remaining.push({ filename: path, status: 'modified' });
           }
-          return { ok: true, data: { base_commit: { sha: baseSha }, head_commit: { sha: branchHeadSha }, files: remaining } };
+          return { ok: true, data: { base_commit: { sha: baseSha }, commits: [{ sha: branchHeadSha }], files: remaining } };
         }
         if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: baseSha } } };
         if (url.endsWith('/heads/code/rename-regression')) return { ok: true, data: { object: { sha: branchHeadSha } } };
