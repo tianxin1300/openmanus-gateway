@@ -217,8 +217,8 @@ test("dispatch receipt replaces raw JSON replies and retains both raw sources on
 });
 
 test("Runner terminal folds job/step prefixes and colors each line by semantic severity", () => {
-  assert.match(studio, /group\\.dataset\\.groupKey = prefix/);
-  assert.match(studio, /lineNode\\.dataset\\.level = level/);
+  assert.ok(studio.includes("group.dataset.groupKey = prefix"));
+  assert.ok(studio.includes("lineNode.dataset.level = level"));
   assert.match(studio, /runner-log-lines/);
   assert.match(index, /id="wb-terminal-output" role="log"/);
   assert.match(index, /dispatch-receipt-target/);
