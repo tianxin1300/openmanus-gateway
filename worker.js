@@ -2906,10 +2906,10 @@ function codeTaskManifestNormalize(value) {
 function codeTaskManifestResolvePaths(objective, allPaths, defaultPaths = []) {
   const req = String(objective || "");
   const available = (Array.isArray(allPaths) ? allPaths : []).filter(path => !codePathProtected(path));
-  const mentioned = [...new Set(req.match(/[A-Za-z0-9_.-]+(?:\\/[A-Za-z0-9_.-]+)*\\.[A-Za-z0-9_.-]+/g) || [])];
-  const newFileIntent = /(?:新建|新增|创建|建立)\\s*(?:一个|一份|新的|新)?\\s*(?:docs?\\s*)?(?:文档|文件)/i.test(req) ||
-    /(?:create|add)\\s+(?:(?:a|an|the)\\s+)?(?:new\\s+)?(?:docs?\\s+)?(?:file|document)\\b/i.test(req) ||
-    /(?:新建|新增|创建|建立)\\s*docs?\\//i.test(req);
+  const mentioned = [...new Set(req.match(/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.[A-Za-z0-9_.-]+/g) || [])];
+  const newFileIntent = /(?:新建|新增|创建|建立)\s*(?:一个|一份|新的|新)?\s*(?:docs?\s*)?(?:文档|文件)/i.test(req) ||
+    /(?:create|add)\s+(?:(?:a|an|the)\s+)?(?:new\s+)?(?:docs?\s+)?(?:file|document)\b/i.test(req) ||
+    /(?:新建|新增|创建|建立)\s*docs?\//i.test(req);
   const fail = reply => ({ ok: false, reply });
   if (newFileIntent && !mentioned.length) return fail("请给出新文件的完整仓库路径（例如 docs/agent-acceptance.md）。本轮不会回退读取 worker.js 或其他默认文件。");
   const targets = [], newPaths = [];
@@ -2919,8 +2919,8 @@ function codeTaskManifestResolvePaths(objective, allPaths, defaultPaths = []) {
       if (newFileIntent) return fail("❌ 新建目标「" + wanted + "」已经存在；为避免覆盖现有文件，本轮停止。请提供一个不存在的 docs/ 路径，或明确改为修改现有文件。");
       targets.push(matches[0]);
     } else if (matches.length > 1) {
-      return fail("⚠️ 文件名「" + wanted + "」在仓库里有多个匹配，请提供完整路径：\\n" + matches.slice(0, 12).join("\\n"));
-    } else if (newFileIntent && /^docs\\/[A-Za-z0-9_.-]+(?:\\/[A-Za-z0-9_.-]+)*\\.(?:md|txt)$/i.test(wanted) && codePathOk(wanted) && !codePathProtected(wanted)) {
+      return fail("⚠️ 文件名「" + wanted + "」在仓库里有多个匹配，请提供完整路径：\n" + matches.slice(0, 12).join("\n"));
+    } else if (newFileIntent && /^docs\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.(?:md|txt)$/i.test(wanted) && codePathOk(wanted) && !codePathProtected(wanted)) {
       newPaths.push(wanted);
     } else {
       return fail("❌ 指定路径「" + wanted + "」在仓库中不存在；如果要新建文件，请明确说明“新建”并使用 docs/ 下的 .md 或 .txt 完整路径。本轮不会改读默认文件。");
