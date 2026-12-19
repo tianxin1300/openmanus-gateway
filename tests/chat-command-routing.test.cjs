@@ -425,3 +425,28 @@ test('CHAT-ROUTE-006: provider diagnostics correlate request IDs, retain safe er
   vm.runInNewContext(worker.slice(start, end) + String.fromCharCode(10) + 'globalThis.safeModelLogText = safeModelLogText;', sandbox);
   assert.equal(sandbox.safeModelLogText('Bearer abc123 sk-or-v1-abcdefghijklmnop AIza12345678901234567890'), 'Bearer [redacted] [redacted] [redacted]');
 });
+
+
+test('CHAT-ROUTE-007: code-mode keeps the outer task_id and emits failure before closing its early-return stream', () => {
+  const routeStart = worker.indexOf('const cr = await codeChatEntry');
+  const routeEnd = worker.indexOf('// v94', routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart, 'code-mode route exists');
+  const route = worker.slice(routeStart, routeEnd);
+  assert.ok(route.includes('task_id: apiTaskId'), 'outer chat task id is passed into codeChatEntry');
+  assert.ok(route.includes('apiOutcome = codeResult.ok === true ? "completed" : "failed"'));
+  assert.ok(route.includes('emitTaskEvent("task_failed"'));
+  assert.ok(route.includes('conclusion: "failure"'));
+  assert.ok(route.includes('delivery_conclusion: "not_delivered"'));
+  assert.ok(route.includes('emitTaskEvent("task_awaiting_approval"'));
+  assert.ok(route.indexOf('emitTaskEvent("task_failed"') < route.indexOf('data: [DONE]'),
+    'failed code task terminal event is emitted before SSE closes');
+  const entryStart = worker.indexOf('async function codeChatEntry(');
+  const entryEnd = worker.indexOf('// 前端带 stream:true', entryStart);
+  const entry = worker.slice(entryStart, entryEnd);
+  assert.ok(entry.includes('const result = await codeProject('));
+  assert.ok(entry.includes('status: "failure", conclusion: "failure"'));
+  assert.ok(entry.includes('event: { type: "task_failed"'));
+  assert.ok(frontend.includes('type === "task_awaiting_approval"'));
+  assert.ok(frontend.includes('taskState = "awaiting_approval"'));
+  assert.ok(frontend.includes('taskStatus.conclusion = null'));
+});
