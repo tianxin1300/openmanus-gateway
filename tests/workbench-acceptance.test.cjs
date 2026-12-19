@@ -1051,6 +1051,7 @@ test('ACCEPTANCE WORKBENCH-CONCURRENCY-01: simultaneous branch operations are se
   };
   const create = runFunction(helper + '\n' + wrapper, 'codeWorkbenchBranchCreate', {
     codeWorkbenchLockCall: async (_env, _repo, action, body) => codeClaimCall(_env, 'owner', action, body),
+    codeRepoReadAccess: async (_env, _user, repository) => ({ ok: true, owner: true, repo: repository, token: 'test-installation-token', repositories: [], repository: { full_name: repository } }),
     codeWorkbenchBranchCreateUnlocked: async () => { entered++; await wait; return { ok: true, branch: 'code/once' }; }
   });
   const merge = runFunction(helper + '\n' + mergeWrapper, 'codeWorkbenchBranchMerge', {
@@ -1420,8 +1421,9 @@ test('ACCEPTANCE MERGE-RECORD-CLEANUP-01: KV record deletion failure does not re
 
 
 test('ACCEPTANCE IDEMPOTENCY-CONCURRENT-CREATE-01: simultaneous duplicate creates produce one branch and retry reuses it', async () => {
-  let held = false, createCalls = 0, record = null, finishCreate;
+  let held = false, createCalls = 0, record = null, finishCreate, markCreateStarted;
   const wait = new Promise(resolve => { finishCreate = resolve; });
+  const createStarted = new Promise(resolve => { markCreateStarted = resolve; });
   const helper = sourceOf('async function codeWorkbenchLockCall(', 'async function codeWorkbenchBranchCurrent(');
   const createBlock = sourceOf('async function codeWorkbenchBranchCreateUnlocked(', 'async function codeWorkbenchBranchDiff(');
   const lockStub = { fetch: async (url, init) => {
@@ -1434,8 +1436,9 @@ test('ACCEPTANCE IDEMPOTENCY-CONCURRENT-CREATE-01: simultaneous duplicate create
   } };
   const create = runFunction(helper + '\n' + createBlock, 'codeWorkbenchBranchCreate', {
     codeVerifyRef: x => x, codeRepoOk: () => true, codePushGuard: () => '',
+    codeRepoReadAccess: async (_env, _user, repository) => ({ ok: true, owner: true, repo: repository, token: 'test-installation-token', repositories: [], repository: { full_name: repository } }),
     codeWorkbenchBranchKey: () => 'branch-key', codeTempPreview: () => '',
-    codeCreateTempBranch: async () => { createCalls++; await wait; return { ok: true, branch: 'code/p-once', base: 'main', sha: 'base-sha' }; },
+    codeCreateTempBranch: async () => { createCalls++; markCreateStarted(); await wait; return { ok: true, branch: 'code/p-once', base: 'main', sha: 'base-sha' }; },
     codeGitRefUrl: (_repo, ref) => 'https://api.github.com/heads/' + ref,
     codeGhApi: async () => ({ ok: true, data: { object: { sha: 'a'.repeat(40) } } })
   });
@@ -1447,7 +1450,7 @@ test('ACCEPTANCE IDEMPOTENCY-CONCURRENT-CREATE-01: simultaneous duplicate create
   const taskId = 'task-concurrent-create-0001';
   const taskInput = { repo: 'owner/repo', project: 'p', task_id: taskId, task_objective: 'concurrent manual task for src/concurrent.js', allowed_paths: ['src/concurrent.js'] };
   const first = create(env, 'owner', taskInput);
-  await Promise.resolve();
+  await createStarted;
   const concurrent = await create(env, 'owner', taskInput);
   assert.equal(concurrent.ok, false);
   assert.equal(concurrent.busy, true);

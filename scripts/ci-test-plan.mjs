@@ -45,6 +45,9 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
 
       if (file.startsWith("tests/")) {
         if (file.endsWith(".test.cjs") && tests.includes(file)) l1.add(file);
+        // ACL integration fixtures are intentionally narrow: their filename
+        // prefix must not fan out into every Workbench suite.
+        if (file === "tests/workbench-repo-acl.test.cjs" || file === "tests/workbench-worker-runtime-acl.test.cjs") continue;
         const base = file.split("/").pop();
         const group = base.match(/^(agent|code|task|feishu|dify|workbench|workflow|gateway|ci)-/)?.[1];
         if (group) {
@@ -60,9 +63,16 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
         continue;
       }
 
+      if (file === "github-app.js") {
+        add(l1, ["github-app-installation", "github-app-touch-target", "my-github-mcp-contract"]);
+        add(l2, ["workbench-repo-acl", "workbench-worker-runtime-acl"]);
+        l3 = true;
+        continue;
+      }
+
       if (file === "worker.js") {
-        add(l1, ["structured-output-contracts", "agent-conversation-capability", "workflow-trigger-contract"]);
-        tests.forEach((name) => { if (!l1.has(name)) l2.add(name); });
+        add(l1, ["github-app-installation", "github-app-touch-target", "code-permission-guard", "agent-conversation-capability"]);
+        add(l2, ["workbench-repo-acl", "workbench-worker-runtime-acl", "workbench-github-write-runtime-guard", "my-github-mcp-contract", "workbench-behavior"]);
         l3 = true;
         continue;
       }

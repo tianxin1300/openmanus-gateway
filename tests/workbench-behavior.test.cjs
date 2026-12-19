@@ -55,6 +55,10 @@ function loadFunction(name, deps = {}) {
     codeDeliveryEvidenceNormalize: value => value,
 
     codeWorkbenchPolicyEvaluate: () => ({ ok: true }), workbenchPolicyDecision: () => ({ ok: true }),
+    codeRepoReadAccess: scopedDeps.codeRepoReadAccess || (async (_env, _user, repository) => ({
+      ok: true, owner: true, repo: repository, token: "test-installation-token",
+      repositories: [], repository: { full_name: repository }
+    })),
     ...scopedDeps,
     codeFileTree: scopedDeps.codeFileTree || (async () => ({ ok: true, files: ["src/workbench.js", "src/allowed.js", "a.js", "src/next.js", "src/cleanup.js", "src/concurrent.js", "src/checkpoint.js", "worker.js"] })),
     codeMcpRequestId: scopedDeps.codeMcpRequestId || (async () => "mcp-" + "c".repeat(48)),

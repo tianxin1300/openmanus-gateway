@@ -5,6 +5,8 @@ const RELAY_WORKFLOW_PATH = ".github/workflows/" + RELAY_WORKFLOW;
 const TARGET_WORKFLOW = "verify-project.yml";
 const INSTALLATION_TTL = 31536000;
 const STATE_TTL = 600;
+const INSTALLATION_TOKEN_CACHE_MARGIN_SECONDS = 60;
+const installationTokenCache = new Map();
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" }
@@ -93,17 +95,35 @@ async function githubRequest(path, token, options = {}) {
   return { status: response.status, data };
 }
 async function installationToken(env, installationId) {
-  // Installation tokens are opaque credentials: pass the complete string through unchanged.
-  // Do not inspect JWT segments, impose a length limit, or persist the short-lived token.
-  const jwt = await appJwt(env);
-  // Use only permissions already granted to this App Installation.
-  // This does not alter the GitHub App's configured permissions.
-  const created = await githubRequest("/app/installations/" + encodeURIComponent(installationId) + "/access_tokens", jwt, {
-    method: "POST"
-  });
-  const token = String(created.data.token || "");
-  if (!token) throw new Error("GitHub did not return an installation access token");
-  return token;
+  // Keep opaque Installation credentials only in the isolate memory cache; never persist them.
+  const config = appConfig(env);
+  if (!config.ok) throw new Error(config.msg);
+  const cacheKey = config.appId + ":" + String(installationId);
+  const now = Math.floor(Date.now() / 1000);
+  const cached = installationTokenCache.get(cacheKey);
+  if (cached && cached.expiresAt > now + INSTALLATION_TOKEN_CACHE_MARGIN_SECONDS) return cached.token;
+  if (cached && cached.pending) return cached.pending;
+  const pending = (async () => {
+    const jwt = await appJwt(env);
+    const created = await githubRequest("/app/installations/" + encodeURIComponent(installationId) + "/access_tokens", jwt, {
+      method: "POST"
+    });
+    const token = String(created.data.token || "");
+    if (!token) throw new Error("GitHub did not return an installation access token");
+    const expiresAt = Math.floor(Date.parse(String(created.data.expires_at || "")) / 1000);
+    if (Number.isFinite(expiresAt) && expiresAt > Math.floor(Date.now() / 1000) + INSTALLATION_TOKEN_CACHE_MARGIN_SECONDS) {
+      installationTokenCache.set(cacheKey, { token, expiresAt, permissions: created.data.permissions || null });
+    } else {
+      installationTokenCache.delete(cacheKey);
+    }
+    return token;
+  })();
+  installationTokenCache.set(cacheKey, { pending, expiresAt: 0 });
+  try { return await pending; }
+  catch (error) {
+    if (installationTokenCache.get(cacheKey)?.pending === pending) installationTokenCache.delete(cacheKey);
+    throw error;
+  }
 }
 async function listInstallationRepositories(token) {
   const all = [];
@@ -136,7 +156,9 @@ export async function githubAppAccess(env, user, repositoryFullName = "") {
   const principal = String(user || "").trim();
   if (!principal) return { ok: false, status: 401, msg: "GitHub App access requires an authenticated product user" };
   try {
-    const live = await getLiveConnection(env, principal);
+    const live = repositoryFullName
+      ? await getLiveRepositoryConnection(env, principal, repositoryFullName)
+      : await getLiveConnection(env, principal);
     if (!live.record) return { ok: false, status: 403, reason: "user_installation_binding_missing", msg: "当前聚合体登录用户没有 GitHub App Installation 绑定记录" };
     const selected = new Set(live.record.selected_repository_ids.map(String));
     const repositories = live.repositories.filter(repo =>
@@ -153,12 +175,96 @@ export async function githubAppAccess(env, user, repositoryFullName = "") {
       if (!selected.has(String(liveRepository.id))) {
         return { ok: false, status: 403, reason: "repository_not_selected", msg: "目标仓库存在于 Installation，但未包含在当前用户保存的 selected_repository_ids 中" };
       }
-      return { ok: true, token: live.token, installation_id: String(live.record.installation_id), account: { login: live.record.account_login, id: live.record.account_id }, repository: liveRepository, repositories };
+      return { ok: true, user: principal, repo: String(liveRepository.full_name || "").toLowerCase(), token: live.token, installation_id: String(live.record.installation_id), account: { login: live.record.account_login, id: live.record.account_id }, repository: liveRepository, repositories };
     }
-    return { ok: true, token: live.token, installation_id: String(live.record.installation_id), account: { login: live.record.account_login, id: live.record.account_id }, repositories };
+    return { ok: true, user: principal, token: live.token, installation_id: String(live.record.installation_id), account: { login: live.record.account_login, id: live.record.account_id }, repositories };
   } catch (error) {
     return { ok: false, status: error.status || 503, reason: error.reason || "installation_validation_failed", github_http_status: Number(error.status || 0) || null, msg: "GitHub App Installation 无法实时验证，已拒绝访问：" + String(error.message || "request failed").slice(0, 180) };
   }
+}
+async function getLiveRepositoryConnection(env, user, repositoryFullName) {
+  const record = await loadInstallation(env, user);
+  if (!record) return { record: null, repositories: [], token: "" };
+  const fullName = String(repositoryFullName || "").trim();
+  const match = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(fullName);
+  if (!match) {
+    const error = new Error("GitHub repository name is invalid");
+    error.status = 403;
+    error.reason = "repository_not_in_live_installation";
+    throw error;
+  }
+  const token = await installationToken(env, record.installation_id);
+  const config = appConfig(env);
+  const tokenEntry = config.ok ? installationTokenCache.get(config.appId + ":" + String(record.installation_id)) : null;
+  const permissions = tokenEntry && tokenEntry.permissions;
+  if (!permissions || permissions.contents !== "read" || permissions.actions !== "write" || permissions.metadata !== "read") {
+    const error = new Error("GitHub App Installation Token lacks required contents:read, actions:write, metadata:read permissions");
+    error.status = 403;
+    error.reason = "installation_permissions_insufficient";
+    throw error;
+  }
+  let result;
+  try {
+    result = await githubRequest("/repos/" + encodeURIComponent(match[1]) + "/" + encodeURIComponent(match[2]), token);
+  } catch (error) {
+    if (error.status === 404) {
+      error.status = 403;
+      error.reason = "repository_not_in_live_installation";
+    }
+    throw error;
+  }
+  const repo = result.data || {};
+  const owner = repo.owner || {};
+  const id = String(repo.id || "");
+  if (!/^\d+$/.test(id) || String(repo.full_name || "").toLowerCase() !== fullName.toLowerCase()) {
+    const error = new Error("GitHub returned a repository identity mismatch");
+    error.status = 403;
+    error.reason = "repository_not_in_live_installation";
+    throw error;
+  }
+  if (String(owner.id || "") !== String(record.account_id || "") ||
+      String(owner.login || "").toLowerCase() !== String(record.account_login || "").toLowerCase()) {
+    const error = new Error("Repository owner does not match the bound GitHub App Installation account");
+    error.status = 403;
+    error.reason = "repository_owner_mismatch";
+    throw error;
+  }
+  const selected = new Set(record.selected_repository_ids.map(String));
+  let previouslyAuthorizedIds = Array.isArray(record.authorized_repository_ids)
+    ? record.authorized_repository_ids.map(String)
+    : null;
+  if (!previouslyAuthorizedIds) {
+    const previousCount = Number(record.repository_count_at_connect || 0);
+    previouslyAuthorizedIds = previousCount > 0 && record.selected_repository_ids.length === previousCount
+      ? record.selected_repository_ids.map(String)
+      : null;
+  }
+  let changed = false;
+  if (previouslyAuthorizedIds && !previouslyAuthorizedIds.includes(id)) {
+    // Preserve the existing policy: newly installed repositories are auto-selected,
+    // while a repository previously authorized and then deselected stays deselected.
+    previouslyAuthorizedIds.push(id);
+    selected.add(id);
+    record.authorized_repository_ids = previouslyAuthorizedIds;
+    record.selected_repository_ids = [...selected];
+    changed = true;
+  }
+  if (!selected.has(id)) {
+    const error = new Error("Target repository is installed but not selected for this product user");
+    error.status = 403;
+    error.reason = "repository_not_selected";
+    throw error;
+  }
+  if (changed) await env.KV.put(await userKey(user), JSON.stringify(record), { expirationTtl: INSTALLATION_TTL });
+  const repository = {
+    id, full_name: String(repo.full_name), name: String(repo.name || match[2]),
+    owner: String(owner.login || ""), private: !!repo.private,
+    default_branch: String(repo.default_branch || "main"),
+    description: String(repo.description || ""), html_url: String(repo.html_url || ""),
+    stargazers_count: Number(repo.stargazers_count || 0), forks_count: Number(repo.forks_count || 0),
+    language: String(repo.language || ""), license: String(repo.license && repo.license.spdx_id || "")
+  };
+  return { record, repositories: [repository], repository, token, permissions };
 }
 async function getLiveConnection(env, user) {
   const record = await loadInstallation(env, user);

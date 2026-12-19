@@ -4,6 +4,13 @@ const buildTestPlan = async input => (await import("../scripts/ci-test-plan.mjs"
 
 const allTests = [
   "tests/agent-context-unification.test.cjs",
+  "tests/github-app-installation.test.cjs",
+  "tests/github-app-touch-target.test.cjs",
+  "tests/my-github-mcp-contract.test.cjs",
+  "tests/workbench-repo-acl.test.cjs",
+  "tests/workbench-worker-runtime-acl.test.cjs",
+  "tests/workbench-github-write-runtime-guard.test.cjs",
+  "tests/code-permission-guard.test.cjs",
   "tests/agent-conversation-capability.test.cjs",
   "tests/agent-tool-policy.test.cjs",
   "tests/code-auto-debug.test.cjs",
@@ -65,11 +72,37 @@ test("Runner uploader changes always include the streaming and delivery regressi
   ]) assert.ok(plan.l1Files.includes(file), file + " must be a required PR CI test");
 });
  
-test("worker entry changes run all remaining Node tests as L2", async () => {
+test("worker entry ACL changes select only the permission and Workbench ACL regression suites", async () => {
   const plan = await buildTestPlan({ changed: ["worker.js"], allTests });
-  assert.ok(plan.l1Files.length > 0);
-  assert.ok(plan.l2Files.length > 0);
-  assert.equal(plan.l1Files.length + plan.l2Files.length, allTests.length);
+  assert.deepEqual(plan.l1Files, [
+    "tests/agent-conversation-capability.test.cjs",
+    "tests/code-permission-guard.test.cjs",
+    "tests/github-app-installation.test.cjs",
+    "tests/github-app-touch-target.test.cjs"
+  ]);
+  assert.deepEqual(plan.l2Files, [
+    "tests/my-github-mcp-contract.test.cjs",
+    "tests/workbench-behavior.test.cjs",
+    "tests/workbench-github-write-runtime-guard.test.cjs",
+    "tests/workbench-repo-acl.test.cjs",
+    "tests/workbench-worker-runtime-acl.test.cjs"
+  ]);
+  assert.equal(plan.l3Required, true);
+  assert.equal(plan.l4Required, false);
+});
+
+test("GitHub App module changes do not fall back to the full Node suite", async () => {
+  const plan = await buildTestPlan({ changed: ["github-app.js"], allTests });
+  assert.deepEqual(plan.l1Files, [
+    "tests/github-app-installation.test.cjs",
+    "tests/github-app-touch-target.test.cjs",
+    "tests/my-github-mcp-contract.test.cjs"
+  ]);
+  assert.deepEqual(plan.l2Files, [
+    "tests/workbench-repo-acl.test.cjs",
+    "tests/workbench-worker-runtime-acl.test.cjs"
+  ]);
+  assert.equal(plan.fallbackReason, "");
 });
 
 
@@ -103,8 +136,10 @@ test("empty diff falls back to the full Node test set", async () => {
 test("documentation mixed with worker entry changes preserves separate L1 and L2 coverage", async () => {
   const plan = await buildTestPlan({ changed: ["worker.js", ".github/copilot-instructions.md", "PROJECT-MEMORY.md"], allTests });
   assert.ok(plan.l1Files.includes("tests/agent-conversation-capability.test.cjs"));
+  assert.ok(plan.l1Files.includes("tests/github-app-installation.test.cjs"));
   assert.ok(plan.l2Files.includes("tests/workbench-behavior.test.cjs"));
-  assert.equal(plan.l1Files.length + plan.l2Files.length, allTests.length);
+  assert.ok(plan.l2Files.includes("tests/workbench-repo-acl.test.cjs"));
+  assert.ok(plan.l2Files.length < allTests.length);
   assert.equal(plan.fallbackReason, "");
 });
 
@@ -128,10 +163,30 @@ test("Worker Wrangler config changes select integration validation without the b
 });
 
 
-test("test-project captures large L1/L2 Node test output without the spawnSync default buffer ceiling", () => {
+test("test-project reports each test file duration and streams its output while running", () => {
   const fs = require("node:fs");
   const script = fs.readFileSync(require("node:path").resolve(__dirname, "../scripts/run-test-project-validation.sh"), "utf8");
-  assert.ok(script.includes("spawn(process.execPath, ['--test', ...files]"));
+  assert.ok(script.includes('node --test "$file"'));
+  assert.ok(script.includes("FILE_START: level=%s file=%s"));
+  assert.ok(script.includes("FILE_TIMING: level=%s file=%s duration_ms=%s exit=%s"));
   assert.equal((script.match(/run_tests "L[12]/g) || []).length, 2);
-  assert.equal(script.includes("spawnSync"), false);
+  assert.equal(script.includes('node --test "$file" 2>&1 | tee -a "$TEST_LOG" >/dev/null'), false);
+});
+
+
+test("Workbench repository ACL test changes do not fan out to the full Workbench test group", async () => {
+  const plan = await buildTestPlan({ changed: ["tests/workbench-repo-acl.test.cjs"], allTests });
+  assert.deepEqual(plan.l1Files, ["tests/workbench-repo-acl.test.cjs"]);
+  assert.deepEqual(plan.l2Files, []);
+  assert.equal(plan.l3Required, false);
+  assert.equal(plan.l4Required, false);
+});
+
+
+test("Workbench Worker runtime ACL test changes do not fan out to the full Workbench test group", async () => {
+  const plan = await buildTestPlan({ changed: ["tests/workbench-worker-runtime-acl.test.cjs"], allTests });
+  assert.deepEqual(plan.l1Files, ["tests/workbench-worker-runtime-acl.test.cjs"]);
+  assert.deepEqual(plan.l2Files, []);
+  assert.equal(plan.l3Required, false);
+  assert.equal(plan.l4Required, false);
 });

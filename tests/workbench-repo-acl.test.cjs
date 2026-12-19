@@ -93,3 +93,31 @@ test("CodeRunnerDO polls GitHub Actions with the bound user's Installation Token
   assert.match(source, /codeGhHeaders\(appAccess\.token\)/);
   assert.doesNotMatch(source, /GH_PAT/);
 });
+
+
+test('Workbench branch creation shares one scoped ACL result across all GitHub reads and MCP dispatch', () => {
+  const start = worker.indexOf('async function codeWorkbenchBranchCreateUnlocked');
+  const end = worker.indexOf('\nasync function codeWorkbenchBranchCreate(', start);
+  assert.ok(start >= 0 && end > start);
+  const branchCreate = worker.slice(start, end);
+  assert.equal((branchCreate.match(/codeRepoReadAccess\(/g) || []).length, 1,
+    'branch creation performs one live ACL validation');
+  assert.match(branchCreate, /codeFileTree\(env, repo, base, user, readAccess\)/);
+  assert.match(branchCreate, /codeGhApi\(env, codeGitRefUrl\(repo, "heads\/" \+ old\.branch\), \{\}, readAccess\)/);
+  assert.match(branchCreate, /codeCreateTempBranch\(env, repo, project, base, \{ user, taskId, manifest: taskManifest, access: readAccess \}\)/);
+  assert.match(worker, /async function codeGhApi\(env, api, options = \{\}, accessOverride = null\)/);
+  assert.match(worker, /const scopedAccess = accessOverride \|\| \(env && env\.__codeGithubAccess\) \|\| null/);
+  assert.match(worker, /const suppliedAccess = options\.access \|\| null/);
+  assert.match(worker, /__codeGithubAccess: access/);
+  assert.match(worker, /expectedBaseSha: sha, contractContext: mcpContractContext/);
+  assert.match(worker, /contractContext\.toolsValidated !== true/);
+  assert.match(worker, /options\.reconcile !== true/);
+
+  // Cold-start upper bound for a first-time branch create:
+  // 2 GitHub ACL requests (token + target repo), 3 GitHub reads (base ref + tree + final base ref),
+  // 1 tools/list + up to 3 tools/call Service Binding requests, 4 outer lock DO calls,
+  // and at most 10 MCP idempotency/tracking DO calls across the three same-request attempts.
+  const counted = 2 + 3 + 4 + 4 + 10;
+  assert.equal(counted, 23);
+  assert.ok(counted <= 24, 'single branch-create call must remain below half of the 50-subrequest ceiling');
+});

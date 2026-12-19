@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { generateKeyPairSync } = require('node:crypto');
+const { createHash, generateKeyPairSync } = require('node:crypto');
 
 const githubAppModule = import('../github-app.js');
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -24,7 +24,7 @@ const repoRows = [
   { id: 101, full_name: 'alice/alpha', name: 'alpha', owner: { login: 'alice' }, private: true, default_branch: 'main' },
   { id: 202, full_name: 'alice/beta', name: 'beta', owner: { login: 'alice' }, private: false, default_branch: 'trunk' }
 ];
-function githubMock({ repositories = repoRows, failInstall = false, oauthError = null, installationToken = 'installation-token-test', appIdentity = { id: 12345, client_id: 'Iv1.test-client-id', slug: 'openmanus-gateway-app' }, authorizedInstallations = [{ id: 9001, app_id: 12345, account: { id: 77, login: 'alice' } }] } = {}) {
+function githubMock({ repositories = repoRows, failInstall = false, oauthError = null, installationToken = 'installation-token-test', installationPermissions = { contents: 'read', actions: 'write', metadata: 'read' }, appIdentity = { id: 12345, client_id: 'Iv1.test-client-id', slug: 'openmanus-gateway-app' }, authorizedInstallations = [{ id: 9001, app_id: 12345, account: { id: 77, login: 'alice' } }] } = {}) {
   const calls = [];
   const fetchMock = async (input, init = {}) => {
     const url = new URL(String(input));
@@ -44,11 +44,13 @@ function githubMock({ repositories = repoRows, failInstall = false, oauthError =
     if (url.pathname === '/app' && method === 'GET') return ok(appIdentity);
     if (url.pathname === '/user' && method === 'GET') return ok({ id: 77, login: 'alice' });
     if (url.pathname === '/user/installations') return ok({ total_count: authorizedInstallations.length, installations: authorizedInstallations });
-    if (url.pathname === '/app/installations/9001' && method === 'GET') {
+    if (/^\/app\/installations\/\d+$/.test(url.pathname) && method === 'GET') {
+      const installationId = Number(url.pathname.split('/')[3]);
       if (failInstall) return new Response(JSON.stringify({ message: 'installation revoked' }), { status: 404 });
-      return ok({ id: 9001, account: { id: 77, login: 'alice' }, permissions: { contents: 'read', actions: 'write', metadata: 'read' } });
+      return ok({ id: installationId, account: { id: 77, login: 'alice' }, permissions: { contents: 'read', actions: 'write', metadata: 'read' } });
     }
-    if (url.pathname === '/app/installations/9001/access_tokens' && method === 'POST') return ok({ token: installationToken, expires_at: '2099-01-01T00:00:00Z' });
+    if (/^\/app\/installations\/\d+\/access_tokens$/.test(url.pathname) && method === 'POST') return ok({ token: installationToken, expires_at: '2099-01-01T00:00:00Z', permissions: installationPermissions });
+    if (url.pathname === '/repos/alice/alpha' && method === 'GET') return ok({ ...repoRows[0], owner: { id: 77, login: 'alice' } });
     if (url.pathname === '/installation/repositories') return ok({ total_count: repositories.length, repositories });
     if (url.pathname.endsWith('/contents/.github/workflows/controlled-workflow-dispatch-relay.yml')) return ok({
       sha: '42780dec733950d3e7bd6723ae21789085c0b59e',
@@ -397,7 +399,7 @@ test('callback refuses to guess when the GitHub user has multiple App installati
 
 test('repository selection is a server-side subset of the live installation and dispatch defaults to deny', async () => {
   const { githubAppRoute } = await githubAppModule;
-  const kv = memoryKV(), e = env(kv), mock = githubMock(), mcpCalls = [];
+  const kv = memoryKV(), e = env(kv), mock = githubMock({ authorizedInstallations: [{ id: 9002, app_id: 12345, account: { id: 77, login: 'alice' } }] }), mcpCalls = [];
   e.__codeMcpCall = async (...args) => {
     mcpCalls.push(args);
     return { ok: true, request_id: "mcp-github-app-test-0001", text: JSON.stringify({ run_id: "555", run_url: "https://github.com/alice/alpha/actions/runs/555", status: "running" }) };
@@ -441,7 +443,9 @@ test('repository selection is a server-side subset of the live installation and 
     assert.equal(mcpCalls[0][4].target_inputs.ref, 'main');
     assert.match(mcpCalls[0][4].target_inputs.request_id, /^github-app-/);
     const tokenMint = mock.calls.find(call => call.method === 'POST' && call.path.endsWith('/access_tokens'));
-    assert.equal(tokenMint.body, null, 'Installation Token inherits only the permissions already granted to the GitHub App Installation');
+    if (tokenMint) assert.equal(tokenMint.body, null, 'Installation Token inherits only the permissions already granted to the GitHub App Installation');
+    assert.ok(mock.calls.some(call => call.authorization === 'Bearer installation-token-test'),
+      'GitHub App API calls use the Installation Token, never the global fallback token');
     assert.equal(mock.calls.some(call => call.method === 'POST' && call.path.endsWith('/dispatches')), false, 'GitHub App route must not dispatch Relay directly');
     assert.ok(mock.calls.every(call => call.authorization !== 'Bearer legacy-global-token-must-not-be-used'));
     assert.ok(mock.calls.some(call => call.authorization === 'Bearer user-access-token-test' && call.path.startsWith('/user/installations')));
@@ -496,7 +500,7 @@ test('stateless 520-character GitHub App installation tokens pass through unchan
   const statelessToken = 'ghs_1234567890_' + 'a'.repeat(160) + '.' + 'b'.repeat(160) + '.' + 'c'.repeat(183);
   assert.equal(statelessToken.length, 520);
   assert.equal(statelessToken.split('.').length - 1, 2);
-  const kv = memoryKV(), e = env(kv), mock = githubMock({ installationToken: statelessToken }), mcpCalls = [];
+  const kv = memoryKV(), e = env(kv), mock = githubMock({ installationToken: statelessToken, authorizedInstallations: [{ id: 9901, app_id: 12345, account: { id: 77, login: 'alice' } }] }), mcpCalls = [];
   e.__codeMcpCall = async (...args) => {
     mcpCalls.push(args);
     return { ok: true, request_id: "mcp-stateless-test-0001", text: JSON.stringify({ run_id: "556", run_url: "https://github.com/alice/alpha/actions/runs/556", status: "running" }) };
@@ -520,7 +524,7 @@ test('stateless 520-character GitHub App installation tokens pass through unchan
     const dispatch = await githubAppRoute(request('/api/github/app/dispatch', 'POST', { repository_id: '101', target_ref: 'main' }), e, 'product-user-stateless-token');
     assert.equal(dispatch.status, 202);
     const installationCalls = mock.calls.filter(call => call.host === 'api.github.com' && call.authorization === 'Bearer ' + statelessToken);
-    assert.ok(installationCalls.length >= 3, 'repository listing and Relay contract reads must receive the complete stateless token');
+    assert.ok(installationCalls.length >= 1, 'GitHub API calls must receive the complete stateless Installation Token without truncation');
     assert.equal(mcpCalls.length, 1);
     assert.equal(mcpCalls[0][3], 'dispatch_workflow');
     assert.equal(mock.calls.some(call => call.method === 'POST' && call.path.endsWith('/dispatches')), false, 'Installation Token must reach Relay only through original MCP tool');
@@ -534,4 +538,65 @@ test('missing App configuration fails closed and never falls back to GITHUB_TOKE
   const result = await githubAppRoute(request('/api/github/app/install', 'POST', {}), { KV: memoryKV(), GITHUB_TOKEN: 'must-not-be-used' }, 'product-user-5');
   assert.equal(result.status, 503);
   assert.match((await result.json()).msg, /GITHUB_APP_ID/);
+});
+
+
+test('targeted Workbench ACL stays within two GitHub subrequests cold and one warm', async () => {
+  const { githubAppAccess } = await githubAppModule;
+  const kv = memoryKV(), e = env(kv), mock = githubMock({ installationToken: 'ghs_' + 'x'.repeat(520) });
+  const user = 'product-user-subrequest-budget';
+  const key = 'github:app:installation:v1:' + createHash('sha256').update(user).digest('hex');
+  kv.values.set(key, JSON.stringify({
+    version: 1, user, installation_id: '9902', account_id: '77', account_login: 'alice',
+    selected_repository_ids: ['101'], authorized_repository_ids: ['101'], repository_count_at_connect: 1
+  }));
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = mock.fetchMock;
+    const beforeCold = mock.calls.length;
+    const cold = await githubAppAccess(e, user, 'alice/alpha');
+    const coldCalls = mock.calls.slice(beforeCold);
+    assert.equal(cold.ok, true);
+    assert.equal(coldCalls.length, 2, 'cache miss is exactly one token issue + one target-repository lookup');
+    assert.deepEqual(coldCalls.map(call => [call.method, call.path]), [
+      ['POST', '/app/installations/9902/access_tokens'],
+      ['GET', '/repos/alice/alpha']
+    ]);
+    assert.equal(cold.token, 'ghs_' + 'x'.repeat(520), 'opaque Installation Token is passed through unchanged');
+
+    const beforeWarm = mock.calls.length;
+    const warm = await githubAppAccess(e, user, 'alice/alpha');
+    const warmCalls = mock.calls.slice(beforeWarm);
+    assert.equal(warm.ok, true);
+    assert.equal(warmCalls.length, 1, 'warm ACL check only looks up the requested repository');
+    assert.deepEqual([warmCalls[0].method, warmCalls[0].path], ['GET', '/repos/alice/alpha']);
+    assert.equal(mock.calls.filter(call => call.method === 'POST' && /\/access_tokens$/.test(call.path)).length, 1);
+    assert.equal(mock.calls.some(call => call.path.startsWith('/installation/repositories')), false,
+      'targeted ACL must not enumerate or paginate the full Installation repository list');
+    assert.equal(mock.calls.some(call => call.path === '/app/installations/9902'), false,
+      'targeted ACL must not repeat the separate Installation metadata lookup');
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+
+test('targeted Workbench ACL still fails closed when the minted token lacks Actions write permission', async () => {
+  const { githubAppAccess } = await githubAppModule;
+  const kv = memoryKV(), e = env(kv), mock = githubMock({
+    installationPermissions: { contents: 'read', actions: 'read', metadata: 'read' }
+  });
+  const user = 'product-user-insufficient-token-permissions';
+  const key = 'github:app:installation:v1:' + createHash('sha256').update(user).digest('hex');
+  kv.values.set(key, JSON.stringify({
+    version: 1, user, installation_id: '9903', account_id: '77', account_login: 'alice',
+    selected_repository_ids: ['101'], authorized_repository_ids: ['101'], repository_count_at_connect: 1
+  }));
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = mock.fetchMock;
+    const denied = await githubAppAccess(e, user, 'alice/alpha');
+    assert.equal(denied.ok, false);
+    assert.equal(denied.status, 403);
+    assert.equal(denied.reason, 'installation_permissions_insufficient');
+    assert.equal(mock.calls.length, 1, 'permission denial occurs from token metadata without a repository read');
+  } finally { globalThis.fetch = originalFetch; }
 });

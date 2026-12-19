@@ -137,7 +137,8 @@ function installGitHub(branchState) {
     const url = String(input), method = String(init.method || 'GET').toUpperCase();
     const target = new URL(url);
     if (target.hostname === 'api.github.com' && target.pathname === '/app/installations/9001' && method === 'GET') return new Response(JSON.stringify({ id: 9001, account: { id: 77, login: 'owner' } }), { status: 200 });
-    if (target.hostname === 'api.github.com' && target.pathname === '/app/installations/9001/access_tokens' && method === 'POST') return new Response(JSON.stringify({ token: 'installation-token-test', expires_at: '2099-01-01T00:00:00Z' }), { status: 200 });
+    if (target.hostname === 'api.github.com' && target.pathname === '/app/installations/9001/access_tokens' && method === 'POST') return new Response(JSON.stringify({ token: 'installation-token-test', expires_at: '2099-01-01T00:00:00Z', permissions: { contents: 'read', actions: 'write', metadata: 'read' } }), { status: 200 });
+    if (target.hostname === 'api.github.com' && target.pathname === '/repos/owner/app' && method === 'GET') return new Response(JSON.stringify({ id: 101, full_name: 'owner/app', name: 'app', owner: { id: 77, login: 'owner' }, private: true, default_branch: 'main' }), { status: 200 });
     if (target.hostname === 'api.github.com' && target.pathname === '/installation/repositories') return new Response(JSON.stringify({ total_count: 1, repositories: [{ id: 101, full_name: 'owner/app', name: 'app', owner: { login: 'owner' }, private: true, default_branch: 'main' }] }), { status: 200 });
     calls.push({ url, method: init.method || 'GET' });
     if (url.endsWith('/git/ref/heads/' + branch)) {

@@ -38,9 +38,9 @@ permissions:
   pull-requests: write
 
 concurrency:
-  # Same complete commit SHA is serialized; different commits never cancel each other.
-  group: test-project-${{ github.workflow }}-${{ github.sha }}
-  cancel-in-progress: false
+  # Newer commits on the same PR/source branch supersede older validation runs.
+  group: test-project-${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   fast-validation:
