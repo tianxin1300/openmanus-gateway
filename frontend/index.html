@@ -2137,8 +2137,6 @@ function createTaskStatusUI(m) {
   const root = document.createElement("div");
   root.className = "task-live";
   root.dataset.state = state.state || "running";
-  root.setAttribute("role", "group");
-  root.setAttribute("aria-label", "任务状态与事件");
   const summary = document.createElement("div");
   summary.className = "task-live-text";
   const eventsHost = document.createElement("div");
@@ -2148,7 +2146,8 @@ function createTaskStatusUI(m) {
   eventsHost.setAttribute("aria-relevant", "additions text");
   const refresh = () => {
     root.dataset.state = state.state || "running";
-    summary.textContent = state.summary || "任务已提交，等待服务器状态…";
+    summary.textContent = String(state.summary || "").trim();
+    summary.hidden = !summary.textContent;
     eventsHost.replaceChildren();
     const events = Array.isArray(state.events) ? state.events : [];
     events.forEach((item, index) => {
@@ -2168,8 +2167,7 @@ function createTaskStatusUI(m) {
       if (metadata) {
         const small = document.createElement("small");
         small.textContent = metadata;
-        detail.appendChild(document.createTextNode(" "));
-        detail.appendChild(small);
+        detail.append(document.createTextNode(" "), small);
       }
       row.append(marker, detail);
       eventsHost.appendChild(row);
@@ -2177,10 +2175,11 @@ function createTaskStatusUI(m) {
     if (state.warning) {
       const warning = document.createElement("div");
       warning.className = "task-live-warning";
-      warning.textContent = "超过 30 秒无进展，任务可能已卡住；仍在等待服务器事件。";
+      warning.textContent = String(state.warning);
       eventsHost.appendChild(warning);
     }
     eventsHost.hidden = eventsHost.childElementCount === 0;
+    root.hidden = summary.hidden && eventsHost.hidden;
   };
   root.append(summary, eventsHost);
   refresh();
