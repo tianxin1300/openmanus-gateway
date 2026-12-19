@@ -743,120 +743,18 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 <link rel="stylesheet" href="/aggregator-workspace.css?v=3c3e011bd233453a96b71f000eb050bec57c4078">
 
 <style id="om-task-bubble-status-style">
-.assistant .bub .task-live{display:block;margin:12px 0 2px;border:1px solid var(--line,#e5e7eb);border-radius:11px;background:var(--panel,#fff);color:var(--ink,#1f2937);font-size:12px;line-height:1.45;overflow:hidden}
-.assistant .bub .task-live-trigger{display:flex;width:100%;min-height:42px;align-items:center;gap:8px;padding:8px 10px;border:0;border-radius:0;background:transparent;color:inherit;text-align:left;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
-.assistant .bub .task-live-trigger:focus-visible{outline:2px solid var(--accent,#3569d4);outline-offset:-2px}
-.assistant .bub .task-live-dot{width:8px;height:8px;flex:0 0 8px;border-radius:50%;background:#16a34a}
-.assistant .bub .task-live[data-state="retry"] .task-live-dot{background:#d69e12;box-shadow:0 0 0 3px #d69e1220}
-.assistant .bub .task-live[data-state="failed"] .task-live-dot{background:#dc2626}
-.assistant .bub .task-live[data-state="warning"]{border-color:#eab308;background:#fffbeb;color:#854d0e}
-.assistant .bub .task-live[data-state="warning"] .task-live-dot{background:#eab308;box-shadow:0 0 0 3px #eab30825}
-.assistant .bub .task-live-text{min-width:0;flex:1;overflow-wrap:anywhere}
-.assistant .bub .task-live-arrow{font-size:15px;opacity:.7}
-.assistant .bub .task-live-panel{max-height:min(42vh,340px);overflow:auto;border-top:1px solid var(--line,#e5e7eb);padding:4px 10px 8px;-webkit-overflow-scrolling:touch}
-.assistant .bub .task-live-panel[hidden]{display:none!important}
-.assistant .bub .task-live-event{display:grid;grid-template-columns:18px 54px minmax(0,1fr);gap:4px 7px;align-items:start;padding:7px 0;border-bottom:1px solid var(--line,#e5e7eb)}
-.assistant .bub .task-live-event:last-child{border-bottom:0}
-.assistant .bub .task-live-check{font-weight:800;color:#16a34a;text-align:center}
+/* Task activity is ordinary conversation text: never a card, panel, or timeline box. */
+.assistant .bub .task-live{display:block;margin:8px 0 2px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible;color:inherit;font-size:12px;line-height:1.5}
+.assistant .bub .task-live[hidden],.assistant .bub .task-live-events[hidden],.assistant .bub .task-live-text[hidden]{display:none!important}
+.assistant .bub .task-live-text{display:block;margin:0 0 3px;padding:0;border:0;background:transparent;font-weight:600;overflow-wrap:anywhere}
+.assistant .bub .task-live-events{display:block;margin:0;padding:0;border:0;background:transparent}
+.assistant .bub .task-live-event{display:block;margin:2px 0;padding:0;border:0;background:transparent;box-shadow:none;overflow-wrap:anywhere}
+.assistant .bub .task-live-check{display:inline;margin-right:6px;font-weight:700;color:#16a34a}
 .assistant .bub .task-live-check.pending{color:#9ca3af}
 .assistant .bub .task-live-check.error{color:#dc2626}
-.assistant .bub .task-live-time{color:var(--muted,#6b7280);font-variant-numeric:tabular-nums}
-.assistant .bub .task-live-detail{min-width:0;overflow-wrap:anywhere}
-.assistant .bub .task-live-detail small{display:block;color:var(--muted,#6b7280);margin-top:2px}
-.assistant .bub .task-live-warning{padding:7px 0;color:#a16207}
-.assistant .bub .dispatch-receipt{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:8px 0 2px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;font-size:12px;line-height:1.45;cursor:pointer;min-width:0}
-.assistant .bub .dispatch-receipt-row{display:inline-flex;align-items:center;gap:4px;min-width:0;white-space:normal}
-.assistant .bub .dispatch-receipt-label{color:var(--muted,#6b7280);flex:0 0 auto}
-.assistant .bub .dispatch-receipt-id{min-width:0;overflow-wrap:anywhere;font-family:ui-monospace,monospace}
-.assistant .bub .dispatch-receipt-status{font-weight:650;overflow-wrap:anywhere}
-.assistant .bub .dispatch-receipt a{color:var(--accent,#3569d4);text-decoration:underline}
-@media(prefers-color-scheme:dark){.assistant .bub .task-live[data-state="warning"]{background:#422006;color:#fde68a;border-color:#a16207}.assistant .bub .task-live[data-state="warning"] .task-live-text{color:#fde68a!important}.assistant .bub .task-live[data-state="warning"] .task-live-detail small{color:#fcd34d}}
-@media(max-width:600px){.assistant .bub .task-live{margin-top:10px}.assistant .bub .task-live-trigger{min-height:44px;padding:9px 10px}.assistant .bub .task-live-panel{max-height:38vh}}
-.assistant .bub .dispatch-receipt{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:8px 0 2px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;font-size:12px;line-height:1.45;cursor:pointer;min-width:0}
-.assistant .bub .dispatch-receipt-row{display:inline-flex;align-items:center;gap:4px;min-width:0;white-space:normal}
-.assistant .bub .dispatch-receipt-row[hidden]{display:none!important}
-.assistant .bub .dispatch-receipt-label{color:var(--muted,#6b7280);flex:0 0 auto}
-.assistant .bub .dispatch-receipt-id{min-width:0;overflow-wrap:anywhere;font-family:ui-monospace,monospace}
-.assistant .bub .dispatch-receipt-status{font-weight:700;overflow-wrap:anywhere}
-.assistant .bub .dispatch-receipt-status[data-state="running"],.assistant .bub .dispatch-receipt-status[data-state="pending"]{color:#d6a53b}
-.assistant .bub .dispatch-receipt-status[data-state="success"]{color:#22c55e}
-.assistant .bub .dispatch-receipt-status[data-state="failure"],.assistant .bub .dispatch-receipt-status[data-state="cancelled"]{color:#ef4444}
-.assistant .bub .dispatch-receipt a{color:var(--accent,#3569d4);text-decoration:underline}
-.assistant .bub .dispatch-receipt-open{display:inline;color:var(--accent,#60a5fa);font-size:12px;font-weight:650;text-decoration:underline}
-.runner-terminal-evidence span{display:inline-flex;max-width:100%;overflow-wrap:anywhere}
-#runner-terminal-approval:empty{display:none}
-#runner-terminal-approval #om-code-panel{display:block!important}
-#runner-terminal-approval #om-code-panel[hidden]{display:none!important}
-@media(max-width:600px){.assistant .bub .dispatch-receipt{gap:4px 8px}.assistant .bub .dispatch-receipt-open{min-height:0;width:auto}}
-
-/* Flat conversation: no message bubbles, panels, or task-detail boxes. */
-#msgs .row .bub,
-#msgs .row.user .bub,
-#msgs .row.assistant .bub,
-#msgs .user .bub,
-#msgs .assistant .bub {
-  box-sizing:border-box!important;
-  width:100%!important;
-  max-width:100%!important;
-  margin:0!important;
-  padding:0!important;
-  border:0!important;
-  border-radius:0!important;
-  background:transparent!important;
-  box-shadow:none!important;
-}
-#msgs .row.user .bub { color:var(--om-ink,#f4f4f5)!important; }
-#msgs .row.assistant .bub { color:var(--om-ink,#f4f4f5)!important; }
-#msgs .row .bub blockquote,
-#msgs .row .bub code:not(pre code) {
-  border:0!important;
-  border-radius:0!important;
-  box-shadow:none!important;
-}
-#msgs .assistant .bub .task-live {
-  margin:8px 0 2px!important;
-  padding:0!important;
-  border:0!important;
-  border-radius:0!important;
-  background:transparent!important;
-  box-shadow:none!important;
-}
-#msgs .assistant .bub .task-live-trigger {
-  min-height:0!important;
-  padding:0!important;
-  border:0!important;
-  border-radius:0!important;
-  background:transparent!important;
-}
-#msgs .assistant .bub .task-live-panel {
-  max-height:38vh!important;
-  padding:4px 0!important;
-  border:0!important;
-  background:transparent!important;
-}
-#msgs .assistant .bub .task-live-event { border:0!important; padding:4px 0!important; }
-html body #runner-terminal-inspector {
-  max-height:34vh!important;
-  border:0!important;
-  background:transparent!important;
-  box-shadow:none!important;
-}
-html body #runner-terminal-inspector>summary { border:0!important; background:transparent!important; box-shadow:none!important; }
-html body #runner-terminal-inspector-body { border:0!important; background:transparent!important; box-shadow:none!important; }
-html body #runner-terminal-inspector-body .runner-terminal-diff {
-  border:0!important; border-radius:0!important; padding:8px 0!important;
-  background:transparent!important; box-shadow:none!important;
-}
-#runner-terminal-inspector>summary { min-height:24px!important; padding:3px 0!important; background:transparent!important; }
-#runner-terminal-inspector-body { padding:4px 0!important; background:transparent!important; }
-#runner-terminal-inspector-body .runner-terminal-diff {
-  border:0!important;
-  border-radius:0!important;
-  padding:8px 0!important;
-  background:transparent!important;
-  box-shadow:none!important;
-}
-
+.assistant .bub .task-live-detail{display:inline;min-width:0;overflow-wrap:anywhere}
+.assistant .bub .task-live-detail small{display:inline;margin-left:6px;color:var(--muted,#9ca3af)}
+.assistant .bub .task-live-warning{margin:3px 0;padding:0;border:0;background:transparent;color:#d69e12}
 </style>
 
 <style id="aggregator-dark-minimal-theme">
@@ -2330,45 +2228,61 @@ function bubble(m) {
   if (m.role === "assistant" && m.text && !m.failed) {
     const tl = document.createElement("div"); tl.className = "tools";
     const mk = (label, fn) => { const x = document.createElement("button"); x.textContent = label; x.onclick = () => fn(x); tl.appendChild(x); };
-    mk("📋 复制", () => copy(m.text));
-    mk("🔊 朗读", x => speak(m.text, x));
-    mk("🌐 翻译", x => translateMsg(m, x));
-    if (typeof fbButtons === "function") fbButtons(m, tl);
-    if (typeof kbSaveBtn === "function") kbSaveBtn(m, tl);
-    const cc = getChat(); if (!busy && cc && cc.msgs[cc.msgs.length - 1] === m) mk("🔁 重新生成", () => retry(m));
-    if (cc && !busy && cc.msgs[cc.msgs.length - 1] === m) { const rs = typeof hardResumeBtn === "function" ? hardResumeBtn(cc) : null; if (rs) mk("▶ 继续写作（第 " + (cc.hard.idx + 1) + " 部分）", rs); }
-    b.appendChild(tl);
-    if (typeof expMsgRow === "function") { const er = expMsgRow(m); if (er) b.appendChild(er); }
-    if (m.trans && m.trans.open) b.appendChild(transBox(m));
-    const hc = getChat();
-    if (m.routes && hc && hc.hard && hc.hard.state === "await_route" && hc.msgs.includes(m)) {
-      const rb = document.createElement("div"); rb.className = "tools route-btns";
-      m.routes.forEach(r => { const x = document.createElement("button"); x.textContent = "选 " + r.k; x.title = r.text; x.onclick = () => chooseRoute(hc, r.k); rb.appendChild(x); });
-      b.appendChild(rb);
+    mk("📋 复制", () => copy(m.text)function createTaskStatusUI(m) {
+  if (!m || m.role !== "assistant" || !m.taskStatus) return null;
+  if (m.dispatchReceipt) return createDispatchReceiptUI(m);
+  const state = m.taskStatus;
+  const root = document.createElement("div");
+  root.className = "task-live";
+  root.dataset.state = state.state || "running";
+  const summary = document.createElement("div");
+  summary.className = "task-live-text";
+  const eventsHost = document.createElement("div");
+  eventsHost.className = "task-live-events";
+  eventsHost.setAttribute("role", "log");
+  eventsHost.setAttribute("aria-live", "polite");
+  eventsHost.setAttribute("aria-relevant", "additions text");
+  const refresh = () => {
+    root.dataset.state = state.state || "running";
+    summary.textContent = String(state.summary || "").trim();
+    summary.hidden = !summary.textContent;
+    eventsHost.replaceChildren();
+    const events = Array.isArray(state.events) ? state.events : [];
+    events.forEach((item, index) => {
+      const row = document.createElement("div");
+      row.className = "task-live-event";
+      if (item.serverTime) row.dataset.serverTime = item.serverTime;
+      const failed = /^(model_error|model_timeout|task_failed)$/.test(item.status || "");
+      const completed = index < events.length - 1 || state.state === "done";
+      const marker = document.createElement("span");
+      marker.className = "task-live-check" + (failed ? " error" : !completed ? " pending" : "");
+      marker.setAttribute("aria-hidden", "true");
+      marker.textContent = failed ? "!" : completed ? "✓" : "·";
+      const detail = document.createElement("span");
+      detail.className = "task-live-detail";
+      detail.textContent = String(item.label || "");
+      const metadata = [item.time, item.provider, item.model, item.status, item.chars ? (item.chars + " 字") : ""].filter(Boolean).join(" · ");
+      if (metadata) {
+        const small = document.createElement("small");
+        small.textContent = metadata;
+        detail.append(document.createTextNode(" "), small);
+      }
+      row.append(marker, detail);
+      eventsHost.appendChild(row);
+    });
+    if (state.warning) {
+      const warning = document.createElement("div");
+      warning.className = "task-live-warning";
+      warning.textContent = String(state.warning);
+      eventsHost.appendChild(warning);
     }
-  }
-  if (m.at) { const tm = document.createElement("div"); tm.className = "msg-time";
-    const d0 = new Date(m.at), now = new Date();
-    tm.textContent = (d0.toDateString() === now.toDateString() ? "" : (d0.getMonth() + 1) + "月" + d0.getDate() + "日 ") + d0.toLocaleTimeString("zh-CN", {hour: "2-digit", minute: "2-digit"});
-    b.appendChild(tm); }
-  return {row, b, taskStatusUI};
-}
-let JUMP = null;
-function jumpToHit(c, box) {
-  const j = JUMP; JUMP = null; if (!j || j.id !== c.id) return false;
-  const i = c.msgs.findIndex(m => [m.text, m.ctx, (m.files || []).map(f => f.name).join(" ")].join(" ").toLocaleLowerCase().includes(j.q)), row = i >= 0 && box.children[i];
-  if (!row) return false;
-  const w = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
-  for (let n = w.nextNode(); n; n = w.nextNode()) {
-    const k = n.nodeValue.toLocaleLowerCase().indexOf(j.q); if (k < 0 || n.parentNode.closest("script,style,button")) continue;
-    const rg = document.createRange(); rg.setStart(n, k); rg.setEnd(n, k + j.q.length); const mk = document.createElement("mark"); mk.className = "hit-mark"; try { rg.surroundContents(mk); } catch (_) {} break;
-  }
-  row.classList.add("hit-row"); row.scrollIntoView({block: "center"}); setTimeout(() => row.classList.remove("hit-row"), 3500);
-  return true;
-}
-let SEL = null;   // v81：null = 普通模式；Set = 多选删除模式（里面是选中的对话 id）
-function selMode(on) { SEL = on ? new Set() : null; renderChatList(); }
-function selDelete() {
+    eventsHost.hidden = eventsHost.childElementCount === 0;
+    root.hidden = summary.hidden && eventsHost.hidden;
+  };
+  root.append(summary, eventsHost);
+  refresh();
+  return {root, refresh};
+}e() {
   if (!SEL || !SEL.size) return; const ids = [...SEL];
   if (!confirm("确定删除选中的 " + ids.length + " 个对话吗？此操作无法撤销。")) return;
   markDeleted(ids); chats = chats.filter(c => !SEL.has(c.id));
