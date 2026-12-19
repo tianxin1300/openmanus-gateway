@@ -4965,8 +4965,10 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   let targets = [], newPaths = [];
   for (const wanted of mentioned) {
     const matches = allPaths.filter((p) => p === wanted || p.endsWith("/" + wanted) || (!wanted.includes("/") && p.split("/").pop() === wanted));
-    if (matches.length === 1) targets.push(matches[0]);
-    else if (matches.length > 1) return { ok: false, reply: "⚠️ 文件名「" + wanted + "」在仓库里有多个匹配，请提供完整路径：\n" + matches.slice(0, 12).join("\n") };
+    if (matches.length === 1) {
+      if (newFileIntent) return { ok: false, task_id: taskId, reply: "❌ 新建目标「" + wanted + "」已经存在；为避免覆盖现有文件，本轮停止。请提供一个不存在的 docs/ 路径，或明确改为修改现有文件。" };
+      targets.push(matches[0]);
+    } else if (matches.length > 1) return { ok: false, reply: "⚠️ 文件名「" + wanted + "」在仓库里有多个匹配，请提供完整路径：\n" + matches.slice(0, 12).join("\n") };
     else if (newFileIntent && /^docs\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.(?:md|txt)$/i.test(wanted) && codePathOk(wanted) && !codePathProtected(wanted)) newPaths.push(wanted);
     else return { ok: false, task_id: taskId, reply: "❌ 指定路径「" + wanted + "」在仓库中不存在；如果要新建文件，请明确说明“新建”并使用 docs/ 下的 .md 或 .txt 完整路径。本轮不会改读默认文件。" };
   }
