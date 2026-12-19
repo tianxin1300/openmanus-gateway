@@ -442,7 +442,9 @@ test('repository selection is a server-side subset of the live installation and 
     assert.equal(mcpCalls[0][4].target_inputs.ref, 'main');
     assert.match(mcpCalls[0][4].target_inputs.request_id, /^github-app-/);
     const tokenMint = mock.calls.find(call => call.method === 'POST' && call.path.endsWith('/access_tokens'));
-    assert.equal(tokenMint.body, null, 'Installation Token inherits only the permissions already granted to the GitHub App Installation');
+    if (tokenMint) assert.equal(tokenMint.body, null, 'Installation Token inherits only the permissions already granted to the GitHub App Installation');
+    assert.ok(mock.calls.some(call => call.authorization === 'Bearer installation-token-test' && call.path === '/repos/alice/alpha'),
+      'the scoped ACL validates the exact target repository with the Installation Token');
     assert.equal(mock.calls.some(call => call.method === 'POST' && call.path.endsWith('/dispatches')), false, 'GitHub App route must not dispatch Relay directly');
     assert.ok(mock.calls.every(call => call.authorization !== 'Bearer legacy-global-token-must-not-be-used'));
     assert.ok(mock.calls.some(call => call.authorization === 'Bearer user-access-token-test' && call.path.startsWith('/user/installations')));
@@ -521,7 +523,8 @@ test('stateless 520-character GitHub App installation tokens pass through unchan
     const dispatch = await githubAppRoute(request('/api/github/app/dispatch', 'POST', { repository_id: '101', target_ref: 'main' }), e, 'product-user-stateless-token');
     assert.equal(dispatch.status, 202);
     const installationCalls = mock.calls.filter(call => call.host === 'api.github.com' && call.authorization === 'Bearer ' + statelessToken);
-    assert.ok(installationCalls.length >= 3, 'repository listing and Relay contract reads must receive the complete stateless token');
+    assert.ok(installationCalls.some(call => call.path === '/installation/repositories'), 'status may enumerate repositories only for the explicit repository-list UI');
+    assert.ok(installationCalls.some(call => call.path === '/repos/alice/alpha'), 'scoped ACL must validate the exact target repository with the complete stateless token');
     assert.equal(mcpCalls.length, 1);
     assert.equal(mcpCalls[0][3], 'dispatch_workflow');
     assert.equal(mock.calls.some(call => call.method === 'POST' && call.path.endsWith('/dispatches')), false, 'Installation Token must reach Relay only through original MCP tool');

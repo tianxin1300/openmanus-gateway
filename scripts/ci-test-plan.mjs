@@ -71,8 +71,8 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
       }
 
       if (file === "worker.js") {
-        add(l1, ["github-app-installation", "code-permission-guard"]);
-        add(l2, ["workbench-repo-acl", "workbench-worker-runtime-acl", "workbench-github-write-runtime-guard", "my-github-mcp-contract"]);
+        add(l1, ["github-app-installation", "github-app-touch-target", "code-permission-guard", "agent-conversation-capability"]);
+        add(l2, ["workbench-repo-acl", "workbench-worker-runtime-acl", "workbench-github-write-runtime-guard", "my-github-mcp-contract", "workbench-behavior"]);
         l3 = true;
         continue;
       }

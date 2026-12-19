@@ -133,8 +133,10 @@ test("empty diff falls back to the full Node test set", async () => {
 test("documentation mixed with worker entry changes preserves separate L1 and L2 coverage", async () => {
   const plan = await buildTestPlan({ changed: ["worker.js", ".github/copilot-instructions.md", "PROJECT-MEMORY.md"], allTests });
   assert.ok(plan.l1Files.includes("tests/agent-conversation-capability.test.cjs"));
+  assert.ok(plan.l1Files.includes("tests/github-app-installation.test.cjs"));
   assert.ok(plan.l2Files.includes("tests/workbench-behavior.test.cjs"));
-  assert.equal(plan.l1Files.length + plan.l2Files.length, allTests.length);
+  assert.ok(plan.l2Files.includes("tests/workbench-repo-acl.test.cjs"));
+  assert.ok(plan.l2Files.length < allTests.length);
   assert.equal(plan.fallbackReason, "");
 });
 
