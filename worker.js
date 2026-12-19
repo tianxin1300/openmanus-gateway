@@ -700,7 +700,7 @@ async function codeCreateTempBranch(env, repo, project, base = "main", options =
     }
     const requestId = priorRequest && priorRequest.request_id || await codeMcpRequestId(principal, taskId, "dispatch_workflow", dispatchArgs);
     const attemptNumber = Math.min(100000, Math.max(1, Math.floor(Number(saved.attempt) || 1)));
-    const attemptDispatchArgs = { ...dispatchArgs, target_inputs: { ...dispatchArgs.target_inputs, request_id: requestId } };
+    const attemptDispatchArgs = { ...dispatchArgs, target_inputs: { ...dispatchArgs.target_inputs, task_id: taskId, request_id: requestId } };
     const attemptRecord = await codeTaskRecord(env, principal, scopeRepo, taskId, {
       status: "running", stage, attempt: attemptNumber,
       mcp_request: { request_id: requestId, attempt: attemptNumber, task_id: taskId, repo: scopeRepo,
@@ -13975,22 +13975,23 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       savedMcpRequest.target_workflow === args.target_workflow && savedMcpRequest.target_ref === args.target_ref &&
       JSON.stringify(withoutCallerRequestId(savedMcpRequest.target_inputs)) === JSON.stringify(withoutCallerRequestId(args.target_inputs))));
   if (options.reconcile === true && !reconcileSaved && !reusedRunnerDispatch) {
-    console.warn("mcp_request_identity_mismatch", {
+    console.warn("mcp_request_reconcile_mismatch", {
       task_id: taskId, repo: scope,
       persisted_request_id: String(savedMcpRequest && savedMcpRequest.request_id || ""),
       dispatch_request_id: requestId,
-      mcp_lookup_request_id: String(claim && claim.runner && claim.runner.request_id || claim && claim.request_id || ""),
+      persisted_task_id: String(savedMcpRequest && savedMcpRequest.task_id || ""),
       persisted_attempt: Number(savedMcpRequest && savedMcpRequest.attempt) || 0,
-      mcp_lookup_status: String(claim && claim.runner && claim.runner.status || "")
+      persisted_target_input_keys: Object.keys(savedMcpRequest && savedMcpRequest.target_inputs || {}).sort(),
+      dispatch_target_input_keys: Object.keys(args && args.target_inputs || {}).sort()
     });
-    return { ok: false, status: 403, msg: "MCP 回查 request_id 与任务中持久化的原始请求不匹配；拒绝重新派发。" };
+    return { ok: false, status: 403, error_code: "mcp_request_reconcile_mismatch", msg: "本地持久化的 MCP 请求与当前派发参数不匹配；尚未发起 MCP 回查或重新派发。" };
   }
   if (options.reconcile === true && reconcileSaved) {
-    console.info("mcp_request_identity_verified", {
+    console.info("mcp_request_reconcile_verified", {
       task_id: taskId, repo: scope,
       persisted_request_id: String(savedMcpRequest.request_id),
       dispatch_request_id: requestId,
-      mcp_lookup_request_id: String(claim && claim.runner && claim.runner.request_id || claim && claim.request_id || ""),
+      persisted_task_id: String(savedMcpRequest.task_id || ""),
       persisted_attempt: Number(savedMcpRequest.attempt) || 0
     });
   }
