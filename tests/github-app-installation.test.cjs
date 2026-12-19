@@ -587,7 +587,7 @@ test('targeted Workbench ACL still fails closed when the minted token lacks Acti
   const user = 'product-user-insufficient-token-permissions';
   const key = 'github:app:installation:v1:' + createHash('sha256').update(user).digest('hex');
   kv.values.set(key, JSON.stringify({
-    version: 1, user, installation_id: '9902', account_id: '77', account_login: 'alice',
+    version: 1, user, installation_id: '9903', account_id: '77', account_login: 'alice',
     selected_repository_ids: ['101'], authorized_repository_ids: ['101'], repository_count_at_connect: 1
   }));
   const originalFetch = globalThis.fetch;
