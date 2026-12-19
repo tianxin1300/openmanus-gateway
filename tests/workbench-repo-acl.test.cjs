@@ -115,9 +115,9 @@ test('Workbench branch creation shares one scoped ACL result across all GitHub r
 
   // Cold-start upper bound for a first-time branch create:
   // 2 GitHub ACL requests (token + target repo), 3 GitHub reads (base ref + tree + final base ref),
-  // 1 tools/list + up to 3 tools/call Service Binding requests, 4 outer lock DO calls,
-  // and at most 10 MCP idempotency/tracking DO calls across the three same-request attempts.
-  const counted = 2 + 3 + 4 + 4 + 10;
-  assert.equal(counted, 23);
+  // 1 tools/list + 1 tools/call Service Binding request, 4 outer lock DO calls,
+  // and a conservative retained cap of 10 MCP idempotency/tracking DO calls.
+  const counted = 2 + 3 + 2 + 4 + 10;
+  assert.equal(counted, 21);
   assert.ok(counted <= 24, 'single branch-create call must remain below half of the 50-subrequest ceiling');
 });
