@@ -140,6 +140,15 @@ test('TASK-MANIFEST-08: same task retry forks a new attempt after a failed attem
   assert.match(body, /task_id_active_conflict/);
 });
 
+test('TASK-MANIFEST-10: every failed Code Mode attempt is persisted as terminal before returning', () => {
+  const start = worker.indexOf('async function codeChatEntry(');
+  const end = worker.indexOf('\\n// 前端带 stream:true', start);
+  const body = worker.slice(start, end);
+  assert.match(body, /const result = await codeProject/);
+  assert.match(body, /if \(!result \|\| result\.ok !== true\)/);
+  assert.match(body, /status: "failed", stage: reason, error_code: reason/);
+  assert.match(body, /type: "task_failed"/);
+});
 test('TASK-MANIFEST-09: streaming Code Mode failure emits a failed terminal instead of task_done', () => {
   const start = worker.indexOf('if (codeForced || codeIn || codeKind) {');
   const end = worker.indexOf('// v94：口令', start);
