@@ -2313,7 +2313,7 @@ test('Workbench CREATE blocks add an explicitly requested new file without searc
     String, Object, Array, RegExp, Set,
     codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') &&
       !value.split('/').some(part => !part || part === '.' || part === '..') && !/[\\0\\\\]/.test(value),
-    codePathProtected: value => /(^|\\/)(?:\\.git|\\.env)(?:\\/|$)|(?:_token_|_secret)/i.test(String(value || '')),
+    codePathProtected: value => /(^|\/)(?:\.git|\.env)(?:\/|$)|(?:_token_|_secret)/i.test(String(value || '')),
     codeLineAt: (value, position) => String(value).slice(0, position).split('\n').length
   };
   vm.runInNewContext(
