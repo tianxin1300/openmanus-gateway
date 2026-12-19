@@ -77,3 +77,25 @@ test('S2-WEBCHAT-RUNTIME-02: Worker.fetch rejects before invoking the model when
     'request_received', 'intent_declared', 'authorization_decided'
   ]);
 });
+
+test('S2-WEBCHAT-RUNTIME-03: a failed Agent tool makes the overall task red and keeps conclusion separate', async () => {
+  const source = (await import('node:fs')).readFileSync(require('node:path').join(process.cwd(), 'worker.js'), 'utf8');
+  const start = source.indexOf('function codeChatTerminalOutcome(');
+  const end = source.indexOf('function codeChannelExecutionContext(', start);
+  assert.ok(start >= 0 && end > start);
+  const vm = require('node:vm');
+  const sandbox = { String, Array };
+  vm.runInNewContext(source.slice(start, end) + '\nglobalThis.outcome = codeChatTerminalOutcome;', sandbox);
+  const failed = sandbox.outcome({ steps: [{ tool: 'get_file', ok: false, text: '403 denied' }] });
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.conclusion, 'failure');
+  assert.equal(failed.event_type, 'execution_failed');
+  assert.equal(failed.failed_tool_count, 1);
+  const success = sandbox.outcome({ steps: [{ tool: 'get_file', ok: true }] });
+  assert.equal(success.status, 'completed');
+  assert.equal(success.conclusion, 'success');
+  const awaiting = sandbox.outcome({ awaiting: true, steps: [{ tool: 'write_file', ok: true, held: true }] });
+  assert.equal(awaiting.status, 'awaiting_approval');
+  assert.equal(awaiting.conclusion, null);
+  assert.match(source, /terminal\.status !== "failed"/);
+});
