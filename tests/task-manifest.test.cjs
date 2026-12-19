@@ -18,7 +18,7 @@ function run(source, globals) { const box = { Date, Set, JSON, Object, Array, St
 test('TASK-MANIFEST-01: schema rejects empty, protected, duplicate and malformed scope', () => {
   const decl = worker.match(/^const codePathOk = .*;$/m)[0];
   const helpers = functionSource('codeTaskManifestNormalize', 'function codeTaskMatches(');
-  const box = run(decl + '\n' + helpers + '\nglobalThis.norm=codeTaskManifestNormalize; globalThis.allow=codeTaskManifestAllowsPath;', {
+  const box = run(decl + '\n' + helpers + '\nglobalThis.norm=codeTaskManifestNormalize; globalThis.resolve=codeTaskManifestResolvePaths; globalThis.build=codeTaskManifestBuild; globalThis.allow=codeTaskManifestAllowsPath;', {
     codeVerifyRef: v => v === 'main' ? 'main' : '', codePathProtected: p => p === '.env'
   });
   assert.equal(box.norm(manifest).allowed_paths.length, 2);
@@ -174,7 +174,10 @@ test('TASK-MANIFEST-11: the exact live Workbench request survives Markdown escap
     "4\\. 终端必须展示真实 Runner 日志和执行结果。\\",
     "5\\. 生成真实 Diff，核对 Diff HEAD SHA 与 Runner execution SHA 完全一致。\\",
     "6\\. 展示任务详情恢复结果、分支、commit SHA、Diff base/head SHA、execution SHA、PR HEAD SHA。\\",
-    "7\\. 创建或进入待审批状态，最终停在 awaiting_approval。"
+    "7\\. 创建或进入待审批状态，最终停在 awaiting_approval。",
+    "\\",
+    "禁止批准、禁止合并 PR、禁止部署、禁止自行清理本次任务证据。",
+    "任何 task_id 或 SHA 不一致，立即停止并报告具体断点。"
   ].join("\n");
   const decl = worker.match(/^const codePathOk = .*;$/m)[0];
   const helpers = functionSource('codeTaskManifestNormalize', 'function codeTaskMatches(');
@@ -183,16 +186,43 @@ test('TASK-MANIFEST-11: the exact live Workbench request survives Markdown escap
     codePathProtected: value => value === '.env'
   });
   const normalizedObjective = livePrompt.replace(/\s+/g, ' ').trim();
-  assert.equal(normalizedObjective.length, 506, 'fixture preserves the exact Markdown-escaped user request');
-  const result = box.norm({
-    version: 1,
-    objective: livePrompt,
-    base_ref: 'main',
-    allowed_paths: ['docs/acceptance/task-sha-live-trial.md'],
-    expected_outputs: ['仅修改任务允许路径内的文件，并在临时分支生成可审查改动'],
-    exit_checks: ['所有修改路径均属于 allowed_paths', '每个 SEARCH 原文必须精确匹配基线文件', '临时分支文件检查点必须先于写入持久化', '自动验证工作流必须针对本任务临时分支运行']
-  });
-  assert.ok(result, 'exact live request must produce a valid immutable manifest');
-  assert.equal(result.objective.length, 506);
+  assert.equal(normalizedObjective.length, 574, 'fixture preserves the complete original Markdown-escaped user request, including the final safety constraints');
+  const scope = box.resolve(livePrompt, []);
+  assert.ok(scope.ok, 'a new docs path may be authorized without already existing in the repository tree');
+  assert.deepEqual(Array.from(scope.allowed_paths), ['docs/acceptance/task-sha-live-trial.md']);
+  assert.deepEqual(Array.from(scope.new_paths), ['docs/acceptance/task-sha-live-trial.md']);
+  const result = box.build(livePrompt, 'main', scope.allowed_paths);
+  assert.ok(result, 'exact complete live request must produce a valid immutable manifest');
+  assert.equal(result.objective.length, 574);
   assert.deepEqual(Array.from(result.allowed_paths), ['docs/acceptance/task-sha-live-trial.md']);
+  assert.equal(Object.prototype.hasOwnProperty.call(result, 'task_id'), false, 'task_id is bound separately and is not a Manifest field');
+});
+
+test('TASK-MANIFEST-12: Workbench and Code Mode derive the same immutable scope from the task instruction, never the editor file', () => {
+  const decl = worker.match(/^const codePathOk = .*;$/m)[0];
+  const helpers = functionSource('codeTaskManifestNormalize', 'function codeTaskMatches(');
+  const box = run(decl + '\\n' + helpers + '\\nglobalThis.resolve=codeTaskManifestResolvePaths; globalThis.build=codeTaskManifestBuild;', {
+    codeVerifyRef: value => value === 'main' ? 'main' : '',
+    codePathProtected: value => value === '.env'
+  });
+  const objective = '新增文件 docs/acceptance/task-sha-live-trial.md';
+  const scope = box.resolve(objective, []);
+  assert.ok(scope.ok);
+  const fromWorkbench = box.build(objective, 'main', scope.allowed_paths);
+  const fromCodeMode = box.build(objective, 'main', scope.allowed_paths);
+  assert.deepEqual(JSON.parse(JSON.stringify(fromWorkbench)), JSON.parse(JSON.stringify(fromCodeMode)));
+  const frontend = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'index.html'), 'utf8');
+  const start = frontend.indexOf('async function ensureWorkbenchBranch()');
+  const end = frontend.indexOf('function workbenchLanguage(', start);
+  assert.ok(start >= 0 && end > start, 'Workbench branch helper exists');
+  const ensure = frontend.slice(start, end);
+  assert.doesNotMatch(ensure, /allowed_paths:\\s*\\[FILE\\]/);
+  assert.match(ensure, /task_id: taskId/);
+  assert.doesNotMatch(ensure, /currentChatTaskId\\(\\)\\s*\\|\\|\\s*newTaskId/);
+  const branchCreate = worker.slice(worker.indexOf('async function codeWorkbenchBranchCreateUnlocked('), worker.indexOf('async function codeWorkbenchBranchCreate(', worker.indexOf('async function codeWorkbenchBranchCreateUnlocked(')));
+  assert.match(branchCreate, /codeTaskManifestResolvePaths\\(objective, tree\\.files, \\[\\]\\)/);
+  assert.match(branchCreate, /codeTaskManifestBuild\\(objective, base, allowedPaths\\)/);
+  const codeProject = worker.slice(worker.indexOf('async function codeProject('), worker.indexOf('\\nasync function codeChatEntry', worker.indexOf('async function codeProject(')));
+  assert.match(codeProject, /codeTaskManifestResolvePaths\\(req, allPaths, proj\\.files\\)/);
+  assert.match(codeProject, /codeTaskManifestBuild\\(req, branch, Object\\.keys\\(files\\)\\.sort\\(\\)\\)/);
 });
