@@ -68,6 +68,9 @@ test("DISPATCH-CLOSURE-03: status lookup is task_id-first and returns Relay, Tar
   assert.ok(runnerStatus.includes("runner_dispatches"));
   assert.ok(runnerStatus.includes("log_sequence"));
   assert.ok(runnerStatus.includes("last_received_record"));
+  assert.ok(runnerStatus.includes('target_status: runner.github_status || ""'));
+  assert.ok(runnerStatus.includes("target_conclusion: runner.github_conclusion || null"));
+  assert.ok(!runnerStatus.includes("target_status: runner.github_status || runner.status"));
   assert.ok(!runnerStatus.includes("saved.target_workflow"));
   assert.ok(!runnerStatus.includes("saved.target_ref"));
   assert.ok(!runnerStatus.includes("mcp_request: {"), "terminal status persistence must not overwrite the latest task operation pointer");
@@ -79,11 +82,14 @@ test("DISPATCH-CLOSURE-04: chat dispatch receipt replaces the generic task timel
   assert.match(chat, /createTaskStatusUI\(am\)/);
   assert.match(chat, /\/api\/code\/mcp\/status\?task_id=/);
   assert.match(chat, /window\.location\.origin \+ "\/\?task_id="/);
-  assert.match(chat, /conclusion=/);
+  assert.match(chat, /receipt\.conclusion/);
   const receiptStart = chat.indexOf("function createDispatchReceiptUI(m)");
   const receiptEnd = chat.indexOf("function createTaskStatusUI(m)", receiptStart);
   const receipt = chat.slice(receiptStart, receiptEnd);
-  assert.doesNotMatch(receipt, /relay_run_id|target_run_id|Relay Run|Target Run/);
+  assert.match(receipt, /test_conclusion/);
+  assert.match(receipt, /delivery_conclusion/);
+  assert.match(receipt, /target_run_url/);
+  assert.match(receipt, /appendDispatchCompletionReceipt/);
 });
 
 test("DISPATCH-CLOSURE-05: developer workbench resolves task_id from URL, opens task/terminal view and subscribes to SSE", () => {
@@ -175,4 +181,35 @@ test("test-project status monitoring always reaches a terminal conclusion", () =
   assert.match(runner, /record\.conclusion = "target_run_monitor_timeout"/);
   assert.match(runner, /record\.evidence_error = "target_run_not_terminal_after_120_polls"/);
   assert.match(runner, /record\.watch_attempts >= 40/);
+});
+test("DISPATCH-CLOSURE-10: service-authenticated task status is read-only and does not require a browser session", () => {
+  const start = worker.indexOf('if (path === "/api/internal/mcp/task-status" && request.method === "POST")');
+  const end = worker.indexOf('if (path === "/api/code/mcp/status" && request.method === "GET")', start);
+  assert.ok(start >= 0 && end > start, "service-only task status route exists before the session route");
+  const route = worker.slice(start, end);
+  for (const token of [
+    "codeMcpVerifyTaskStatusContext(request, env)",
+    "code:mcp-task-repo:",
+    "code:mcp-task:",
+    "code:mcp-runner:",
+    'codeRunnerCall(env, user, requestId, "state"',
+    'codeRunnerCall(env, user, requestId, "events"',
+    "gateway_received_count",
+    "uploader_confirmed_count",
+    "last_success_sequence",
+    "stream_complete_received"
+  ]) assert.ok(route.includes(token), "service status route must verify " + token);
+  assert.doesNotMatch(route, /userFromReq|session|cookie/i, "service status must not depend on browser authentication");
+  assert.ok(route.includes('const user = String(env.AGENT_USER || "").trim()'), "owner is derived from existing server-side AGENT_USER");
+  assert.ok(route.includes('code: "TASK_STATUS_OWNER_UNCONFIGURED"'), "missing service owner fails closed");
+  assert.ok(route.includes("last_received_record: lastReceivedRecord"));
+  const authStart = worker.indexOf("async function codeMcpVerifyTaskStatusContext");
+  const authEnd = worker.indexOf("\nasync function codeRunnerUpdate", authStart);
+  assert.ok(authStart >= 0 && authEnd > authStart, "service authentication verifier exists");
+  const auth = worker.slice(authStart, authEnd);
+  for (const token of ['context.iss !== "my-github-mcp"', 'context.aud !== "openmanus-gateway-task-status"',
+    'context.scope !== "task.status.read"', 'context.method !== "POST"', 'context.path !== "/api/internal/mcp/task-status"',
+    "context.exp < now", "context.iat > now + 10", "context.repo !=="]) {
+    assert.ok(auth.includes(token), "service auth must enforce " + token);
+  }
 });

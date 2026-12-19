@@ -2263,6 +2263,33 @@ async function codeRunnerCall(env, user, requestId, action, payload) {
   const r = await ns.get(id).fetch("https://runner/" + action, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload || {}) });
   return await r.json().catch(() => null);
 }
+async function codeMcpVerifyTaskStatusContext(request, env) {
+  const secret = String(env && env.MCP_DISPATCH_TOKEN || "");
+  if (!secret || request.method !== "POST" || request.headers.get("Authorization") !== "Bearer " + secret) return null;
+  const payload = request.headers.get("X-Openmanus-Context") || "";
+  const signature = request.headers.get("X-Openmanus-Signature") || "";
+  if (!payload || payload.length > 8192 || !signature || signature.length > 512) return null;
+  try {
+    const decode = value => {
+      const normalized = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+      const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+      return Uint8Array.from(atob(padded), char => char.charCodeAt(0));
+    };
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    if (!await crypto.subtle.verify("HMAC", key, decode(signature), new TextEncoder().encode(payload))) return null;
+    const context = JSON.parse(new TextDecoder().decode(decode(payload)));
+    const now = Math.floor(Date.now() / 1000);
+    if (!context || context.iss !== "my-github-mcp" || context.aud !== "openmanus-gateway-task-status" ||
+        context.scope !== "task.status.read" || context.method !== "POST" ||
+        context.path !== "/api/internal/mcp/task-status" ||
+        !Number.isInteger(context.iat) || context.iat > now + 10 || now - context.iat > 90 ||
+        !Number.isInteger(context.exp) || context.exp < now || context.exp > now + 90 ||
+        context.repo !== "tianxin1300/openmanus-gateway" || !codeTaskId(context.task_id) ||
+        typeof context.nonce !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(context.nonce)) return null;
+    return context;
+  } catch { return null; }
+}
 async function codeRunnerUpdate(env, user, record) {
   if (!record || !record.request_id) return { ok: false, msg: "runner record missing request_id" };
   const result = await codeRunnerCall(env, user, record.request_id, "update", { ...record, owner_user: String(user || "") });
@@ -15957,12 +15984,15 @@ async function handle(request, env, ctx) {
                 target_run_id: current.target_run_id || "", target_run_url: current.target_run_url || "",
                 head_sha: current.head_sha || "", jobs: current.jobs || [], artifacts: current.artifacts || [],
                 log_sequence: snapshot.sequence || cursor,
+                gateway_received_count: Number(snapshot.sequence || cursor),
+                uploader_confirmed_count: Number(snapshot.uploader_confirmed_count || snapshot.last_received_record && snapshot.last_received_record.uploader_confirmed_count || 0),
+                last_success_sequence: Number(snapshot.uploader_confirmed_count || snapshot.last_received_record && snapshot.last_received_record.uploader_confirmed_count || 0),
                 last_received_record: snapshot.last_received_record || null,
                 last_pushed_sequence: Number(snapshot.last_pushed_sequence || 0),
                 log_delivery_complete: snapshot.log_delivery_complete === true
               });
               if (status !== lastStatus) { lastStatus = status; send("status", JSON.parse(status)); }
-              if (["completed", "failed", "cancelled"].includes(String(current.status || "").toLowerCase())) {
+              if (["success", "completed", "failure", "failed", "cancelled", "canceled", "timed_out", "action_required"].includes(String(current.status || "").toLowerCase())) {
                 send("done", JSON.parse(status));
                 break;
               }
@@ -15982,6 +16012,92 @@ async function handle(request, env, ctx) {
           "Cache-Control": "no-store, no-transform", "Connection": "keep-alive",
           "X-Accel-Buffering": "no"
         }
+      });
+    }
+    if (path === "/api/internal/mcp/task-status" && request.method === "POST") {
+      const service = await codeMcpVerifyTaskStatusContext(request, env);
+      if (!service) return json({ ok: false, code: "SERVICE_AUTH_REQUIRED", msg: "Authenticated MCP service identity required." }, 401);
+      const body = await request.json().catch(() => ({}));
+      const taskId = codeTaskId(body.task_id);
+      if (!taskId || taskId !== service.task_id) return json({ ok: false, code: "TASK_ID_MISMATCH", msg: "Signed task_id does not match request body." }, 400);
+      if (!env.KV || !codeRunnerNamespace(env)) return json({ ok: false, code: "TASK_STATUS_STORAGE_UNAVAILABLE", msg: "Task status storage is unavailable." }, 503);
+      const user = String(env.AGENT_USER || "").trim(), repo = service.repo;
+      if (!user) return json({ ok: false, code: "TASK_STATUS_OWNER_UNCONFIGURED", msg: "Configured task-status owner is unavailable." }, 503);
+      let repoIndex, userIndex;
+      try {
+        repoIndex = await env.KV.get("code:mcp-task-repo:" + encodeURIComponent(repo) + ":" + taskId, "json");
+        userIndex = await env.KV.get("code:mcp-task:" + encodeURIComponent(user) + ":" + taskId, "json");
+      } catch {
+        return json({ ok: false, code: "TASK_INDEX_READ_FAILED", msg: "Persisted task index read failed." }, 503);
+      }
+      if (!repoIndex || !userIndex) return json({ ok: true, found: false, task_id: taskId, repo });
+      const targetRef = String(repoIndex.target_ref || "");
+      const requestId = String(repoIndex.request_id || "");
+      const indexedTargetRequestIds = [repoIndex.target_request_id, userIndex.target_request_id]
+        .filter(Boolean).map(value => String(value));
+      const indexMatches = [repoIndex, userIndex].every(index =>
+        index && index.owner_user === user && index.repo === repo && index.task_id === taskId &&
+        index.request_id === requestId && index.target_workflow === "test-project.yml" &&
+        index.target_ref === targetRef
+      );
+      if (!indexMatches || !/^mcp-[0-9a-f]{48}$/.test(requestId) ||
+          !/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+)$/.test(targetRef) || targetRef === "main") {
+        return json({ ok: true, found: false, task_id: taskId, repo });
+      }
+      let requestIndex;
+      try { requestIndex = await env.KV.get("code:mcp-runner:" + requestId, "json"); }
+      catch { return json({ ok: false, code: "RUNNER_INDEX_READ_FAILED", msg: "Immutable Runner request index read failed." }, 503); }
+      const targetRequestId = String(repoIndex.target_request_id || userIndex.target_request_id ||
+        (requestIndex && requestIndex.target_request_id) || "");
+      if (!requestIndex || !targetRequestId || indexedTargetRequestIds.some(value => value !== targetRequestId) ||
+          requestIndex.owner_user !== user || requestIndex.repo !== repo ||
+          requestIndex.task_id !== taskId || requestIndex.request_id !== requestId ||
+          requestIndex.target_workflow !== "test-project.yml" || requestIndex.target_ref !== targetRef ||
+          requestIndex.target_request_id !== targetRequestId) {
+        return json({ ok: true, found: false, task_id: taskId, repo });
+      }
+      const snapshot = await codeRunnerCall(env, user, requestId, "state", {}).catch(() => null);
+      const logSnapshot = await codeRunnerCall(env, user, requestId, "events", { after: 0 }).catch(() => null);
+      const runner = snapshot && snapshot.ok === true ? snapshot.runner : null;
+      if (!runner || !logSnapshot || logSnapshot.ok !== true ||
+          runner.owner_user !== user || runner.repo !== repo || runner.task_id !== taskId ||
+          runner.request_id !== requestId || runner.target_workflow !== "test-project.yml" ||
+          runner.target_ref !== targetRef || String(runner.target_request_id || "") !== targetRequestId) {
+        return json({ ok: false, code: "RUNNER_STATUS_UNAVAILABLE", msg: "Runner status or log receipt evidence is unavailable or mismatched." }, 503);
+      }
+      const received = logSnapshot.last_received_record && typeof logSnapshot.last_received_record === "object"
+        ? logSnapshot.last_received_record : null;
+      const lastReceivedRecord = received ? {
+        event_type: String(received.event_type || ""),
+        sequence: Number(received.sequence || 0),
+        source_sequence: Number(received.source_sequence || 0),
+        uploader_confirmed_count: Number(received.uploader_confirmed_count || 0),
+        received_at: String(received.received_at || received.created_at || "")
+      } : null;
+      const gatewayReceivedCount = Number(logSnapshot.sequence || runner.log_sequence || 0);
+      const uploaderConfirmedCount = Number(logSnapshot.uploader_confirmed_count ||
+        (lastReceivedRecord && lastReceivedRecord.uploader_confirmed_count) || 0);
+      const lastPushedSequence = Number(logSnapshot.last_pushed_sequence || 0);
+      const logDeliveryComplete = logSnapshot.log_delivery_complete === true;
+      return json({
+        ok: true, found: true, task_id: taskId, repo, request_id: requestId,
+        workflow: "test-project.yml", ref: targetRef, target_request_id: targetRequestId,
+        status: runner.status || "queued", conclusion: runner.conclusion || null,
+        relay_run_id: runner.relay_run_id || "", relay_run_url: runner.relay_run_url || "",
+        relay_status: runner.relay_status || "", relay_conclusion: runner.relay_conclusion || null,
+        target_run_id: runner.target_run_id || "", target_run_url: runner.target_run_url || "",
+        target_status: runner.github_status || "", target_conclusion: runner.github_conclusion || null,
+        head_sha: runner.head_sha || "", updated_at: runner.updated_at || requestIndex.created_at || "",
+        test_conclusion: runner.test_conclusion || null,
+        delivery_conclusion: runner.delivery_conclusion || null,
+        outcome_attribution: runner.outcome_attribution || null,
+        log_sequence: gatewayReceivedCount, gateway_received_count: gatewayReceivedCount,
+        uploader_confirmed_count: uploaderConfirmedCount, last_success_sequence: uploaderConfirmedCount,
+        last_received_record: lastReceivedRecord, last_pushed_sequence: lastPushedSequence,
+        stream_complete_received: !!(lastReceivedRecord && lastReceivedRecord.event_type === "stream_complete"),
+        log_delivery_complete: logDeliveryComplete,
+        log_delivery_state: !gatewayReceivedCount ? "not_received" : !logDeliveryComplete ? "partial" :
+          lastPushedSequence < gatewayReceivedCount ? "persisted_not_pushed" : "delivered"
       });
     }
     if (path === "/api/code/mcp/status" && request.method === "GET") {
@@ -16037,7 +16153,7 @@ async function handle(request, env, ctx) {
             (targetRequestId && String(runner.target_request_id || "") !== targetRequestId)) {
           return json({ ok: false, msg: "Runner 任务状态暂不可用或关联不匹配。" }, 503);
         }
-        const terminal = ["completed", "failed", "cancelled"].includes(String(runner.status || "").toLowerCase());
+        const terminal = ["success", "completed", "failure", "failed", "cancelled", "canceled", "timed_out", "action_required"].includes(String(runner.status || "").toLowerCase());
         if (terminal) {
           const runnerDispatches = task.runner_dispatches && typeof task.runner_dispatches === "object"
             ? { ...task.runner_dispatches } : {};
@@ -16068,13 +16184,15 @@ async function handle(request, env, ctx) {
           relay_run_id: runner.relay_run_id || "", relay_run_url: runner.relay_run_url || "",
           relay_status: runner.relay_status || "", relay_conclusion: runner.relay_conclusion || null,
           target_run_id: runner.target_run_id || "", target_run_url: runner.target_run_url || "",
-          target_status: runner.github_status || runner.status || "", target_conclusion: runner.github_conclusion || runner.conclusion || null,
+          target_status: runner.github_status || "", target_conclusion: runner.github_conclusion || null,
           head_sha: runner.head_sha || "", updated_at: runner.updated_at || requestIndex.updated_at || "",
           test_conclusion: runner.test_conclusion || null,
           delivery_conclusion: runner.delivery_conclusion || null,
           outcome_attribution: runner.outcome_attribution || null,
           log_sequence: Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0),
-          last_success_sequence: Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0),
+          gateway_received_count: Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0),
+          uploader_confirmed_count: Number(logSnapshot && logSnapshot.uploader_confirmed_count || logSnapshot && logSnapshot.last_received_record && logSnapshot.last_received_record.uploader_confirmed_count || 0),
+          last_success_sequence: Number(logSnapshot && logSnapshot.uploader_confirmed_count || logSnapshot && logSnapshot.last_received_record && logSnapshot.last_received_record.uploader_confirmed_count || 0),
           last_received_record: logSnapshot && logSnapshot.last_received_record || null,
           last_pushed_sequence: Number(logSnapshot && logSnapshot.last_pushed_sequence || 0),
           stream_complete_received: !!(logSnapshot && logSnapshot.last_received_record && logSnapshot.last_received_record.event_type === "stream_complete"),
@@ -17408,11 +17526,13 @@ export class CodeRunnerDO {
             String(current.head_sha || "") !== String(body.sha || "")) return { ok: false, msg: "runner_log_identity_mismatch" };
         const jobId = String(body.job_id || "").slice(0, 160);
         const sourceSequence = Number(body.source_sequence);
+        const uploaderConfirmedInput = Number(body.uploader_confirmed_count === undefined ? sourceSequence : body.uploader_confirmed_count);
         const sourceAttempt = Number(body.source_attempt || 1);
         const eventType = String(body.event_type || "log");
         const line = String(body.line || "").slice(0, 8000);
         if (!jobId || !["log", "stream_complete"].includes(eventType) ||
             !Number.isSafeInteger(sourceSequence) || sourceSequence < 1 ||
+            !Number.isSafeInteger(uploaderConfirmedInput) || uploaderConfirmedInput < 0 || uploaderConfirmedInput > sourceSequence ||
             !Number.isSafeInteger(sourceAttempt) || sourceAttempt < 1 || sourceAttempt > 1000 || !line) {
           return { ok: false, msg: "runner_log_entry_invalid" };
         }
@@ -17435,9 +17555,17 @@ export class CodeRunnerDO {
         await txn.put("logs", logs);
         await txn.put("log_sources", sources);
         await txn.put("log_sequence", sequence);
+        // Keep the uploader's successfully accepted source count independent from
+        // the Gateway's monotonically increasing receive sequence.
+        const uploaderConfirmedCount = Math.max(
+          Number(await txn.get("uploader_confirmed_count") || 0),
+          uploaderConfirmedInput
+        );
+        await txn.put("uploader_confirmed_count", uploaderConfirmedCount);
         await txn.put("last_received_record", {
-          sequence, source_sequence: sourceSequence, run_id: String(body.run_id),
-          job_id: jobId, source_attempt: sourceAttempt, event_type: eventType, received_at: entry.at
+          sequence, source_sequence: sourceSequence, uploader_confirmed_count: uploaderConfirmedCount,
+          run_id: String(body.run_id), job_id: jobId, source_attempt: sourceAttempt,
+          event_type: eventType, received_at: entry.at
         });
         await txn.put("runner", {
           ...current, log_sequence: sequence,
@@ -17456,8 +17584,10 @@ export class CodeRunnerDO {
       const logs = allLogs.filter(entry => Number(entry.sequence || 0) > after).slice(0, 250);
       const sequence = Number(await this.storage.get("log_sequence") || 0);
       const lastReceivedRecord = await this.storage.get("last_received_record") || null;
+      const uploaderConfirmedCount = Number(await this.storage.get("uploader_confirmed_count") || 0);
       const lastPushedSequence = Number(await this.storage.get("last_pushed_sequence") || 0);
       return this.response({ ok: true, runner, logs, sequence, oldest_sequence: oldestSequence,
+        uploader_confirmed_count: uploaderConfirmedCount,
         last_received_record: lastReceivedRecord, last_pushed_sequence: lastPushedSequence,
         log_delivery_complete: !!(runner && runner.log_delivery_complete),
         gap: oldestSequence > 0 && after < oldestSequence - 1 });
@@ -17504,7 +17634,7 @@ export class CodeRunnerDO {
       });
       if (current && current.ok === false) return this.response(current, current.status || 409);
       if ((current.kind === "both" && current.state !== "success" && current.state !== "failure") ||
-          (current.kind === "mcp" && !!current.target_workflow && (!["completed", "failed", "cancelled"].includes(String(current.status || "").toLowerCase()) ||
+          (current.kind === "mcp" && !!current.target_workflow && (!["success", "completed", "failure", "failed", "cancelled", "canceled", "timed_out", "action_required"].includes(String(current.status || "").toLowerCase()) ||
             (/^[0-9a-f]{40}$/.test(String(current.commit_sha || "")) && !current.diff)))) await this.scheduleWatch();
       return this.response({ ok: true, runner: current });
     }

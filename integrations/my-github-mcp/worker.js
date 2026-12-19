@@ -1,6 +1,7 @@
 const REPO = "tianxin1300/openmanus-gateway";
 const RELAY = "controlled-workflow-dispatch-relay.yml";
 const API = "https://api.github.com";
+const GATEWAY_TASK_STATUS_URL = "https://openmanus-gateway.tianxinyuan881.workers.dev/api/internal/mcp/task-status";
 const enc = new TextEncoder();
 const out = (id, result) => new Response(JSON.stringify({ jsonrpc: "2.0", id, result }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
 const err = (id, code, message) => new Response(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
@@ -21,6 +22,7 @@ const encodeB64 = bytes => {
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
 };
+const encodeB64url = bytes => encodeB64(bytes).split("+").join("-").split("/").join("_").replace(/=+$/g, "");
 const validRef = s => typeof s === "string" && s.length > 0 && s.length <= 255 && !s.startsWith("-") && !s.includes("..") && !s.includes("//") && /^[A-Za-z0-9._/-]+$/.test(s);
 const validPath = p => typeof p === "string" && p.length > 0 && p.length <= 500 && !p.startsWith("/") && !p.split("/").some(x => !x || x === "." || x === "..") &&
   !/(^|\/)\.git(\/|$)|(^|\/)\.env($|[./])|(^|\/)(?:secrets?|credentials?|private|certs?|keys?|tokens?)(\/|$)|\.(?:pem|p12|pfx|key|keystore|jks)$/i.test(p);
@@ -419,14 +421,48 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
     evidence_error: evidenceError
   };
 }
-async function callTool(name, args, context) {
-  const token = context.installation_token;
+async function callTool(name, args, context, env) {
+  const token = context && context.installation_token;
   if (name === "dispatch_workflow") {
     const result = await dispatchThroughRelay(context, args.target_workflow, args.target_ref, args.target_inputs);
     return { content: [
       { type: "text", text: JSON.stringify({ accepted: result.accepted, repository: result.repository, workflow: result.workflow, dispatch_ref: result.dispatch_ref, target_ref: result.target_ref, run_id: result.run_id, run_url: result.run_url, relay_run_id: result.relay_run_id, target_run_id: result.target_run_id, target_run_url: result.target_run_url, target_run_pending: result.target_run_pending, status: result.status, conclusion: result.conclusion, commit_sha: result.commit_sha, head_sha: result.head_sha, jobs: result.jobs || [], jobs_available: result.jobs_available, evidence_valid: result.evidence_valid, evidence_error: result.evidence_error }) },
       ...(result.artifact_log ? [{ type: "text", text: "Run logs (tail):\n" + result.artifact_log }] : [])
     ] };
+  }
+  if (name === "get_task_status") {
+    const taskId = String(args.task_id || "").trim();
+    if (!/^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(taskId)) throw new Error("invalid_task_id");
+    if (!env || !env.MCP_DISPATCH_TOKEN) throw new Error("task_status_service_auth_unavailable");
+    const now = Math.floor(Date.now() / 1000);
+    const serviceContext = {
+      iss: "my-github-mcp", aud: "openmanus-gateway-task-status", scope: "task.status.read",
+      method: "POST", path: "/api/internal/mcp/task-status",
+      iat: now, exp: now + 60, repo: REPO, task_id: taskId,
+      nonce: crypto.randomUUID()
+    };
+    const payload = encodeB64url(enc.encode(JSON.stringify(serviceContext)));
+    const key = await crypto.subtle.importKey("raw", enc.encode(env.MCP_DISPATCH_TOKEN),
+      { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const signature = encodeB64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(payload))));
+    const response = await fetch(GATEWAY_TASK_STATUS_URL, {
+      method: "POST", redirect: "error", cache: "no-store",
+      headers: {
+        Authorization: "Bearer " + env.MCP_DISPATCH_TOKEN,
+        "X-Openmanus-Context": payload,
+        "X-Openmanus-Signature": signature,
+        "Content-Type": "application/json",
+        Accept: "application/json"
+      },
+      body: JSON.stringify({ task_id: taskId })
+    });
+    const raw = await response.text();
+    let data = null;
+    try { data = raw ? JSON.parse(raw) : null; } catch {}
+    if (!response.ok || !data || data.ok !== true) {
+      throw new Error(String(data && data.code || "task_status_read_failed_http_" + response.status).slice(0, 120));
+    }
+    return { content: [{ type: "text", text: JSON.stringify(data) }] };
   }
   if (name === "get_file") {
     if (args.repo !== REPO || !validPath(args.path)) throw new Error("repository_or_path_not_allowed");
@@ -479,6 +515,7 @@ async function callTool(name, args, context) {
 }
 const TOOLS = [
   { name: "dispatch_workflow", description: "Dispatch only controlled-workflow-dispatch-relay.yml in tianxin1300/openmanus-gateway.", inputSchema: { type: "object", properties: { target_workflow: { type: "string" }, target_ref: { type: "string" }, target_inputs: { type: "object" } }, required: ["target_workflow", "target_ref", "target_inputs"], additionalProperties: false } },
+  { name: "get_task_status", description: "Read persisted Runner status and log-delivery evidence for the Gateway's configured AGENT_USER in the allowlisted repository; read-only and service-authenticated.", inputSchema: { type: "object", properties: { task_id: { type: "string", pattern: "^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$" } }, required: ["task_id"], additionalProperties: false } },
   { name: "get_file", description: "Read a file from the allowlisted repository.", inputSchema: { type: "object", properties: { repo: { type: "string", enum: [REPO] }, path: { type: "string" }, branch: { type: "string" } }, required: ["repo", "path"], additionalProperties: false } },
   { name: "update_file", description: "Update a file in the allowlisted repository.", inputSchema: { type: "object", properties: { repo: { type: "string", enum: [REPO] }, path: { type: "string" }, branch: { type: "string" }, content: { type: "string" }, message: { type: "string" } }, required: ["repo", "path", "content"], additionalProperties: false } }
 ];
@@ -497,17 +534,21 @@ export default {
     try { body = await request.json(); } catch { return new Response("Invalid JSON", { status: 400 }); }
     if (!body || body.jsonrpc !== "2.0" || typeof body.method !== "string") return err(body?.id ?? null, -32600, "Invalid Request");
     const id = body.id ?? null;
-    if (body.method === "initialize") return out(id, { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "my-github-mcp", version: "2.1.0" } });
+    if (body.method === "initialize") return out(id, { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "my-github-mcp", version: "2.2.0" } });
     if (body.method === "notifications/initialized") return new Response(null, { status: 202, headers: { "Cache-Control": "no-store" } });
     if (body.method === "tools/list") return out(id, { tools: TOOLS });
     if (body.method !== "tools/call") return err(id, -32601, "Method not allowed");
     const params = body.params || {}, name = params.name, args = params.arguments || {};
     if (!args || typeof args !== "object" || Array.isArray(args)) return err(id, -32602, "Invalid arguments");
     let context;
-    try { context = await verifyContext(request, env); }
-    catch (error) { return err(id, -32001, "Gateway authorization context required"); }
+    if (name === "get_task_status") {
+      context = {};
+    } else {
+      try { context = await verifyContext(request, env); }
+      catch (error) { return err(id, -32001, "Gateway authorization context required"); }
+    }
     try {
-      const result = await callTool(name, args, context);
+      const result = await callTool(name, args, context, env);
       return out(id, result);
     } catch (error) {
       return err(id, -32000, String(error?.message || "Tool execution failed").slice(0, 300));

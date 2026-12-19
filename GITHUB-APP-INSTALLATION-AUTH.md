@@ -187,3 +187,12 @@ GitHub 官方流程依据：GitHub App 可使用 OAuth web application flow 取�
 - 本实现不需要添加 token 正则；避免引入不必要的格式依赖。若未来确有外部边界必须做格式识别，应使用 GitHub 更新后的匹配规则并保持不透明处理，不得解析 JWT 内容。
 - 临时 X-GitHub-Stateless-S2S-Token 头已于 GitHub 公告的 2026-11-30 弃用日期之后，不再使用；生产请求不发送该头。当前验证以 GitHub 默认签发格式为准。
 - 刷新状态是独立的前端责任：frontend/studio.js 在 mountGitHubApp() 初始化时调用 ghAppResumeAfterInstall()，后者每次主动执行 GET /api/github/app/status，不依赖 github_app=connected query marker。对应静态回归测试确保该启动调用不被移除。
+
+## 7. MCP 只读任务状态工具（2026-12-19，源码待合并与独立部署）
+
+- **工具：** 现有 `my-github-mcp` 增加 `get_task_status(task_id)`，只读查询 Gateway 持久化的 Runner 状态和日志投递证据。工具固定作用域为 `tianxin1300/openmanus-gateway`；任务 owner 由 Gateway 从现有服务端 `AGENT_USER` 配置派生，不接受调用者传入 owner/repo 来扩大权限。
+- **服务认证：** 复用 Gateway 与 `my-github-mcp` 已有的 `MCP_DISPATCH_TOKEN`，对 Gateway 的 `POST /api/internal/mcp/task-status` 请求使用 HMAC 签名。签名上下文包含 `iss=my-github-mcp`、独立 audience、`scope=task.status.read`、HTTP method/path、短时效 `iat/exp`、nonce、固定 repo 和 task_id。Gateway 验证 Bearer、签名、有效期、scope 与 repo，并从既有 `AGENT_USER` 服务端配置派生 owner；不接受调用者自报 owner，也不接受浏览器 Cookie 或用户会话。
+- **数据授权：** Gateway 按 task_id 读取 repo-task 索引、owner-task 索引、不可变 Runner request 索引和 Durable Object 状态；逐项校验由 `AGENT_USER` 派生的 owner、repo、task_id、request_id、workflow、ref 与 target_request_id。索引不匹配或任务不属于该服务 owner 时按未找到处理；若 `AGENT_USER` 未配置则 fail closed。
+- **返回字段：** 分开返回整体 `status/conclusion` 与 Target Run `target_status/target_conclusion`；分别返回 Gateway `log_sequence/gateway_received_count` 和上传器 `uploader_confirmed_count/last_success_sequence`，并返回 stream_complete 接收标记、Run URL、SHA、测试/投递结论及脱敏的最后接收记录元数据。不返回原始日志行、Token 或凭据。
+- **写权限边界：** `dispatch_workflow`、`get_file`、`update_file` 保持原有 Gateway 签名上下文门禁；仅新增只读状态工具可使用此服务身份路径。不得把只读身份扩展为文件写入、工作流 dispatch、合并或部署权限。
+- **凭据与部署：** 不新增 PAT、不输出或记录现有 secret 值。此 PR 只提交 Gateway 与 MCP Worker 源码及测试；`my-github-mcp` 生产 Worker 不在本次 CI 中部署，合并后仍需单独授权部署并验证工具发现/调用。
