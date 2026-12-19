@@ -27,7 +27,7 @@ test("Runner terminal is a dedicated full-screen page with a file/code entry and
   assert.match(index, /id="runner-terminal-page"[^>]*role="dialog"/);
   assert.match(index, /id="runner-terminal-toolbar"/);
   assert.match(index, /id="runner-terminal-task-id"/);
-  assert.match(index, /id="runner-terminal-run-id"/);
+  assert.match(index, /id="runner-terminal-run-id"/);\n  assert.match(index, /id="runner-terminal-stage"/);
   assert.match(index, /id="runner-terminal-branch"/);
   assert.match(index, /id="wb-terminal-status"/);
   assert.match(index, /id="runner-terminal-stop"/);
@@ -42,7 +42,7 @@ test("Runner terminal is a dedicated full-screen page with a file/code entry and
   assert.match(index, /id="wb-terminal-output" role="log" aria-live="polite"/);
   assert.match(studio, /function mountRunnerTerminalPage\(\)/);
   assert.match(studio, /mount\.appendChild\(terminal\)/);
-  assert.match(studio, /function openRunnerTerminalPage\(taskId\)/);
+  assert.match(studio, /function openRunnerTerminalPage\\(taskId, repo\\)/);
   assert.match(studio, /function closeRunnerTerminalPage\(\)/);
   assert.doesNotMatch(studio, /document\.getElementById\("wb-open-logs"\);\s*if \(logsButton\) logsButton\.click\(\);/);
 });
@@ -229,4 +229,32 @@ test("Runner terminal folds job/step prefixes and colors each line by semantic s
   assert.match(index, /row\("目标结论"/);
   assert.match(index, /row\("测试结论"/);
   assert.match(index, /row\("投递结论"/);
+});
+
+
+
+test("terminal page does not apply the inline status class to body and preserves a scrollable log viewport", () => {
+  assert.doesNotMatch(index, /\.runner-terminal-open\s*\{\s*display\s*:\s*inline-flex/);
+  assert.match(index, /body\.runner-terminal-open\s*\{\s*overflow:hidden/);
+  assert.match(index, /#runner-terminal-page #wb-terminal\s*\{[^}]*flex-direction:column/);
+  assert.match(index, /#runner-terminal-page #wb-terminal-output\s*\{[^}]*overflow-y:auto/);
+  assert.match(studio, /function runnerTerminalNotice\(message\)/);
+  assert.match(studio, /requestAnimationFrame\(scrollToLatest\)/);
+  assert.match(studio, /runnerTerminalNotice\(message\)/);
+  assert.match(index, /#runner-terminal-task-details\s*\{[^}]*max-height:24vh/);
+});
+
+test("chat task card is compact, updates phase and opens the same-page terminal", () => {
+  const start = index.indexOf("function createDispatchReceiptUI(m)");
+  const end = index.indexOf("\\nfunction ", start);
+  assert.ok(start >= 0 && end > start);
+  const card = index.slice(start, end);
+  assert.match(card, /当前阶段|阶段/);
+  assert.match(card, /api\\/code\\/tasks/);
+  assert.match(card, /window\\.omStudio\\.openTerminal\\(taskId, taskRepo\\)/);
+  assert.doesNotMatch(card, /dispatch-receipt-conclusion|HEAD SHA|dispatch-receipt-details/);
+  assert.doesNotMatch(card, /appendDispatchCompletionReceipt/);
+  assert.match(studio, /openTerminal: openRunnerTerminalPage/);
+  assert.match(studio, /closeRunnerTerminalPage/);
+  assert.doesNotMatch(studio.slice(studio.indexOf("function openRunnerTerminalPage"), studio.indexOf("function closeRunnerTerminalPage")), /wb-open/);
 });
