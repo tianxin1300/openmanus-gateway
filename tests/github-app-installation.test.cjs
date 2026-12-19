@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { generateKeyPairSync } = require('node:crypto');
+const { createHash, generateKeyPairSync } = require('node:crypto');
 
 const githubAppModule = import('../github-app.js');
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -48,7 +48,8 @@ function githubMock({ repositories = repoRows, failInstall = false, oauthError =
       if (failInstall) return new Response(JSON.stringify({ message: 'installation revoked' }), { status: 404 });
       return ok({ id: 9001, account: { id: 77, login: 'alice' }, permissions: { contents: 'read', actions: 'write', metadata: 'read' } });
     }
-    if (url.pathname === '/app/installations/9001/access_tokens' && method === 'POST') return ok({ token: installationToken, expires_at: '2099-01-01T00:00:00Z' });
+    if (/^\/app\/installations\/\d+\/access_tokens$/.test(url.pathname) && method === 'POST') return ok({ token: installationToken, expires_at: '2099-01-01T00:00:00Z' });
+    if (url.pathname === '/repos/alice/alpha' && method === 'GET') return ok({ ...repoRows[0], owner: { id: 77, login: 'alice' } });
     if (url.pathname === '/installation/repositories') return ok({ total_count: repositories.length, repositories });
     if (url.pathname.endsWith('/contents/.github/workflows/controlled-workflow-dispatch-relay.yml')) return ok({
       sha: '42780dec733950d3e7bd6723ae21789085c0b59e',
@@ -534,4 +535,42 @@ test('missing App configuration fails closed and never falls back to GITHUB_TOKE
   const result = await githubAppRoute(request('/api/github/app/install', 'POST', {}), { KV: memoryKV(), GITHUB_TOKEN: 'must-not-be-used' }, 'product-user-5');
   assert.equal(result.status, 503);
   assert.match((await result.json()).msg, /GITHUB_APP_ID/);
+});
+
+
+test('targeted Workbench ACL stays within two GitHub subrequests cold and one warm', async () => {
+  const { githubAppAccess } = await githubAppModule;
+  const kv = memoryKV(), e = env(kv), mock = githubMock({ installationToken: 'ghs_' + 'x'.repeat(520) });
+  const user = 'product-user-subrequest-budget';
+  const key = 'github:app:installation:v1:' + createHash('sha256').update(user).digest('hex');
+  kv.values.set(key, JSON.stringify({
+    version: 1, user, installation_id: '9901', account_id: '77', account_login: 'alice',
+    selected_repository_ids: ['101'], authorized_repository_ids: ['101'], repository_count_at_connect: 1
+  }));
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = mock.fetchMock;
+    const beforeCold = mock.calls.length;
+    const cold = await githubAppAccess(e, user, 'alice/alpha');
+    const coldCalls = mock.calls.slice(beforeCold);
+    assert.equal(cold.ok, true);
+    assert.equal(coldCalls.length, 2, 'cache miss is exactly one token issue + one target-repository lookup');
+    assert.deepEqual(coldCalls.map(call => [call.method, call.path]), [
+      ['POST', '/app/installations/9901/access_tokens'],
+      ['GET', '/repos/alice/alpha']
+    ]);
+    assert.equal(cold.token, 'ghs_' + 'x'.repeat(520), 'opaque Installation Token is passed through unchanged');
+
+    const beforeWarm = mock.calls.length;
+    const warm = await githubAppAccess(e, user, 'alice/alpha');
+    const warmCalls = mock.calls.slice(beforeWarm);
+    assert.equal(warm.ok, true);
+    assert.equal(warmCalls.length, 1, 'warm ACL check only looks up the requested repository');
+    assert.deepEqual([warmCalls[0].method, warmCalls[0].path], ['GET', '/repos/alice/alpha']);
+    assert.equal(mock.calls.filter(call => call.method === 'POST' && /\/access_tokens$/.test(call.path)).length, 1);
+    assert.equal(mock.calls.some(call => call.path.startsWith('/installation/repositories')), false,
+      'targeted ACL must not enumerate or paginate the full Installation repository list');
+    assert.equal(mock.calls.some(call => call.path === '/app/installations/9901'), false,
+      'targeted ACL must not repeat the separate Installation metadata lookup');
+  } finally { globalThis.fetch = originalFetch; }
 });
