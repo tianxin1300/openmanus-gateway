@@ -79,22 +79,20 @@ test("DISPATCH-CLOSURE-03: status lookup is task_id-first and returns Relay, Tar
   assert.ok(!runnerStatus.includes("mcp_request: {"), "terminal status persistence must not overwrite the latest task operation pointer");
 });
 
-test("DISPATCH-CLOSURE-04: chat dispatch receipt replaces the generic task timeline and polls the same task id", () => {
-  assert.match(chat, /function createDispatchReceiptUI\(m\)/);
-  assert.match(chat, /dispatchIntent = commandMode/);
-  assert.match(chat, /createTaskStatusUI\(am\)/);
-  assert.match(chat, /\/api\/code\/mcp\/status\?task_id=/);
-  assert.match(chat, /window\.location\.origin \+ "\/\?task_id="/);
-  assert.match(chat, /receipt\.conclusion/);
-  const receiptStart = chat.indexOf("function createDispatchReceiptUI(m)");
-  const receiptEnd = chat.indexOf("function createTaskStatusUI(m)", receiptStart);
-  const receipt = chat.slice(receiptStart, receiptEnd);
-  assert.match(receipt, /test_conclusion/);
-  assert.match(receipt, /delivery_conclusion/);
-  assert.match(receipt, /target_run_url/);
-  assert.match(receipt, /appendDispatchCompletionReceipt/);
+test("DISPATCH-CLOSURE-04: chat task card replaces the generic timeline and polls the same task", () => {
+  assert.ok(chat.includes("function createDispatchReceiptUI(m)"));
+  assert.ok(chat.includes("dispatchIntent = commandMode"));
+  assert.ok(chat.includes("createTaskStatusUI(am)"));
+  assert.ok(chat.includes('GATEWAY + "/api/code/mcp/status" + query'));
+  const start = chat.indexOf("function createDispatchReceiptUI(m)");
+  const end = chat.indexOf("\nfunction ", start);
+  const card = chat.slice(start, end);
+  for (const token of ["dispatch-receipt-status", "dispatch-receipt-id", "dispatch-receipt-phase", "dispatch-receipt-run", "openTerminal(taskId, taskRepo())"]) {
+    assert.ok(card.includes(token), "chat task card contains " + token);
+  }
+  assert.ok(!card.includes("dispatch-receipt-conclusion"));
+  assert.ok(!card.includes("appendDispatchCompletionReceipt"));
 });
-
 test("DISPATCH-CLOSURE-05: developer workbench resolves task_id from URL, opens task/terminal view and subscribes to SSE", () => {
   assert.match(studio, /new URLSearchParams\(window\.location\.search/);
   assert.match(studio, /requestedTaskId/);
@@ -224,17 +222,19 @@ test("DISPATCH-CLOSURE-12: AI Workbench edit and target dispatch preserve one se
   assert.match(worker, /runner\.task_id !== taskId/);
 });
 
-test("DISPATCH-CLOSURE-11: Workbench task detail is restored from the owner-scoped persisted task record", () => {
-  assert.match(worker, /path === "\/api\/code\/tasks" && request\.method === "GET"/);
-  assert.match(worker, /codeTaskLoad\(env, user, repo, taskId, \{ strictRead: true \}\)/);
-  assert.match(studio, /function refreshPersistedTaskDetail\(taskId, repo\)/);
-  assert.match(studio, /api\("\/api\/code\/tasks" \+ query/);
-  for (const field of ["diff_head_sha", "execution_sha", "pr_head_sha", "approval_status", "task.events"]) {
-    assert.ok(studio.includes(field), "task detail restores " + field);
-  }
+test("DISPATCH-CLOSURE-11: task evidence is compact and restored into the terminal inspector", () => {
+  assert.ok(worker.includes('path === "/api/code/tasks" && request.method === "GET"'));
+  assert.ok(worker.includes("codeTaskLoad(env, user, repo, taskId, { strictRead: true })"));
+  assert.ok(studio.includes("function refreshPersistedTaskDetail(taskId, repo)"));
+  assert.ok(studio.includes('api("/api/code/tasks" + query'));
+  assert.ok(studio.includes('add("Diff SHA", task.diff_head_sha)'));
+  assert.ok(studio.includes('add("执行 SHA", task.execution_sha)'));
+  assert.ok(studio.includes('add("PR HEAD", task.pr_head_sha)'));
+  assert.ok(studio.includes("openTaskApproval"));
+  assert.ok(chat.includes('id="runner-terminal-inspector"'));
+  assert.ok(chat.includes('id="runner-terminal-approval"'));
+  assert.ok(!chat.includes('id="runner-terminal-task-details"'));
 });
-
-
 test("DISPATCH-CLOSURE-13: repeated MCP reconciliation does not append duplicate events and exposes Runner execution stage", () => {
   const routeStart = worker.indexOf('if (path === "/api/code/mcp/status" && request.method === "GET")', worker.indexOf('if (path === "/api/code/mcp/status" && request.method === "GET")') + 1);
   const routeEnd = worker.indexOf("// ---- v105", routeStart);
