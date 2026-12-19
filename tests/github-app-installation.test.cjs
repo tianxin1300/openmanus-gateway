@@ -547,7 +547,7 @@ test('targeted Workbench ACL stays within two GitHub subrequests cold and one wa
   const user = 'product-user-subrequest-budget';
   const key = 'github:app:installation:v1:' + createHash('sha256').update(user).digest('hex');
   kv.values.set(key, JSON.stringify({
-    version: 1, user, installation_id: '9901', account_id: '77', account_login: 'alice',
+    version: 1, user, installation_id: '9902', account_id: '77', account_login: 'alice',
     selected_repository_ids: ['101'], authorized_repository_ids: ['101'], repository_count_at_connect: 1
   }));
   const originalFetch = globalThis.fetch;
@@ -559,7 +559,7 @@ test('targeted Workbench ACL stays within two GitHub subrequests cold and one wa
     assert.equal(cold.ok, true);
     assert.equal(coldCalls.length, 2, 'cache miss is exactly one token issue + one target-repository lookup');
     assert.deepEqual(coldCalls.map(call => [call.method, call.path]), [
-      ['POST', '/app/installations/9901/access_tokens'],
+      ['POST', '/app/installations/9902/access_tokens'],
       ['GET', '/repos/alice/alpha']
     ]);
     assert.equal(cold.token, 'ghs_' + 'x'.repeat(520), 'opaque Installation Token is passed through unchanged');
@@ -573,7 +573,7 @@ test('targeted Workbench ACL stays within two GitHub subrequests cold and one wa
     assert.equal(mock.calls.filter(call => call.method === 'POST' && /\/access_tokens$/.test(call.path)).length, 1);
     assert.equal(mock.calls.some(call => call.path.startsWith('/installation/repositories')), false,
       'targeted ACL must not enumerate or paginate the full Installation repository list');
-    assert.equal(mock.calls.some(call => call.path === '/app/installations/9901'), false,
+    assert.equal(mock.calls.some(call => call.path === '/app/installations/9902'), false,
       'targeted ACL must not repeat the separate Installation metadata lookup');
   } finally { globalThis.fetch = originalFetch; }
 });
