@@ -155,6 +155,7 @@ const workbenchWriteWorkflow = fs.readFileSync(
 test("Relay accepts Workbench request_id only when it matches the Gateway-generated ID", () => {
   const requestId = "mcp-" + "a".repeat(48);
   const inputs = {
+    task_id: "task-12345678-1234-4234-9234-123456789abc",
     operation: "create_branch",
     repo: "tianxin1300/openmanus-gateway",
     branch: "code/relay-request-id-test",
