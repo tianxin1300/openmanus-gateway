@@ -175,7 +175,7 @@ test('TASK-LINEAGE-13: terminal retry persists a new attempt and dispatches with
   const validTaskId = value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '';
   const createTempBranch = loadIsolatedFunction(
     'async function codeCreateTempBranch(',
-    '\\nasync function codeDeleteBranch(',
+    '\nasync function codeDeleteBranch(',
     'codeCreateTempBranch',
     {
       codeTaskId: validTaskId,
