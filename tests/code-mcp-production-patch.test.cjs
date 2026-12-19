@@ -267,6 +267,7 @@ test("Gateway Workbench branch creation persists Manifest/checkpoint before prot
   assert.doesNotMatch(body, /for \(let attempt = 0; attempt < 3; attempt\+\+\)/, "an accepted pending Relay request must not be redispatched");
   assert.match(body, /target_inputs: \{ \.\.\.dispatchArgs\.target_inputs, task_id: taskId, request_id: requestId \}/, "Relay inputs must carry the authenticated task_id and attempt request_id");
   assert.match(body, /const attemptRecord = await codeTaskRecord[\s\S]*mcp_request: \{ request_id: requestId, attempt: attemptNumber[\s\S]*target_inputs: attemptDispatchArgs.target_inputs/);
+  assert.match(body, /attemptRecord\.mcp_request\.target_inputs[\s\S]*task_id[\s\S]*request_id/, "read-back must verify both persisted Relay correlation ids");
   const dispatchCall = body.indexOf('codeMcpCall(env, principal, scopeRepo, taskId, "dispatch_workflow", attemptDispatchArgs');
   assert.ok(body.indexOf("const attemptRecord = await codeTaskRecord") < dispatchCall, "attempt and request_id must be persisted together before MCP dispatch");
   assert.match(body, /priorRequest && priorInputs && priorInputs.operation === "create_branch"/);
