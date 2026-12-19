@@ -79,7 +79,7 @@ test("DISPATCH-CLOSURE-04: chat dispatch receipt replaces the generic task timel
   assert.match(chat, /createTaskStatusUI\(am\)/);
   assert.match(chat, /\/api\/code\/mcp\/status\?task_id=/);
   assert.match(chat, /window\.location\.origin \+ "\/\?task_id="/);
-  assert.match(chat, /conclusion=/);
+  assert.match(chat, /receipt\\.conclusion/);
   const receiptStart = chat.indexOf("function createDispatchReceiptUI(m)");
   const receiptEnd = chat.indexOf("function createTaskStatusUI(m)", receiptStart);
   const receipt = chat.slice(receiptStart, receiptEnd);
