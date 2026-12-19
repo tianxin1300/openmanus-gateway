@@ -77,3 +77,17 @@ test('Code Mode failure and awaiting approval remain distinct terminal states in
   assert.match(handler, /task_awaiting_approval"\) \{ taskState = "awaiting_approval"; am\.awaitingConfirmation = true; \}/);
   assert.match(handler, /task_done" \|\| type === "task_awaiting_approval"/);
 });
+
+test('Code Mode propagates safe rejection codes and authentication failures into task terminals', () => {
+  const entryStart = worker.indexOf('async function codeChatEntry(');
+  const entryEnd = worker.indexOf('// 前端带 stream:true', entryStart);
+  const entry = worker.slice(entryStart, entryEnd);
+  assert.match(entry, /reason: appRepos\.reason \|\| "github_app_installation_denied"/);
+  const routeStart = worker.indexOf('if (codeForced || codeIn || codeKind) {');
+  const routeEnd = worker.indexOf('// v94', routeStart);
+  const route = worker.slice(routeStart, routeEnd);
+  assert.match(route, /apiFailureCode = "authentication_required"/);
+  assert.match(route, /apiFailureCode = String\(cr\.error_code \|\| cr\.reason \|\| "code_task_failed"\)/);
+  assert.match(worker, /error_code: apiFailureCode \|\| undefined/);
+  assert.match(frontend, /e\.error_code \|\| e\.error \|\| "执行未完成"/);
+});
