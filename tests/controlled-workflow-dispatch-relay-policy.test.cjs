@@ -96,6 +96,8 @@ test("Relay allows code/* only when the matching Workbench task_id is present", 
   const missingTask = validate(branch, { ref: branch, authorize_l4: "no" });
   assert.notEqual(missingTask.status, 0);
   assert.match(missingTask.stderr, /matching ci\/\*, fix\/p0-\* or task-bound code\/\* refs/i);
+  const traversal = validate("code/../main", { ref: "code/../main", authorize_l4: "no", task_id: taskId });
+  assert.notEqual(traversal.status, 0, "task-bound code refs must not contain traversal segments");
 });
 
 test("Relay forwards a well-formed task_id for task-correlated test-project dispatch", () => {
