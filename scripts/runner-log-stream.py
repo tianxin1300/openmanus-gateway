@@ -228,8 +228,8 @@ def post_line(endpoint, token, payload, last_success_sequence=0, source_sequence
         elif error.code == 403 and response_body_kind == "non_json" and (
             str(response_metadata.get("server", "")).lower() == "cloudflare" or response_metadata.get("cf_ray")
         ):
-            code_source = "cloudflare_edge_response"
-            refusal_code = "cloudflare_edge_403_non_json"
+            code_source = "cloudflare_response_metadata"
+            refusal_code = "cloudflare_http_403_non_json"
         elif error.code == 403 and response_body_kind == "non_json":
             code_source = "non_json_403_classification"
             refusal_code = "gateway_http_403_non_json"
