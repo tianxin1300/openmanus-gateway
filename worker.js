@@ -4986,15 +4986,17 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   const preferencePrompt = cognitive.systemPrompt;
   const allPaths = tree.files.filter((p) => !codePathProtected(p));
   const mentioned = [...new Set(String(req).match(/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.[A-Za-z0-9_.-]+/g) || [])];
-  let targets = [];
+  const explicitCreate = /新建|创建|新增|新文件|create(?: a)? file|add(?: a)? file/i.test(String(req));
+  let targets = [], newPaths = [];
   for (const wanted of mentioned) {
     const matches = allPaths.filter((p) => p === wanted || p.endsWith("/" + wanted) || (!wanted.includes("/") && p.split("/").pop() === wanted));
     if (matches.length === 1) targets.push(matches[0]);
     else if (matches.length > 1) return { ok: false, reply: "⚠️ 文件名「" + wanted + "」在仓库里有多个匹配，请提供完整路径：\n" + matches.slice(0, 12).join("\n") };
+    else if (explicitCreate && codePathOk(wanted) && !codePathProtected(wanted)) newPaths.push(wanted);
   }
-  if (!targets.length) targets = proj.files.filter((p) => allPaths.includes(p));
+  if (!targets.length && !newPaths.length) targets = proj.files.filter((p) => allPaths.includes(p));
   targets = [...new Set(targets)].filter((p) => !codePathProtected(p));
-  if (!targets.length) return { ok: false, reply: "❌ 没有定位到可修改文件。请给出仓库内的完整文件路径；受保护文件不能修改。" };
+  newPaths = [...new Set(newPaths)].filter((p) => !allPaths.includes(p) && !codePathProtected(p));
   const files = {}, baseSha = {};
   for (const p of targets) {
     const bad = codePushGuard(env, user, proj.repo, p);
@@ -5003,10 +5005,12 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     if (!g.ok) return { ok: false, reply: "❌ 读 " + proj.repo + " 的 " + p + " 失败：" + g.msg };
     if (g.exists) { files[p] = g.text; baseSha[p] = g.sha || ""; }
   }
-  if (!Object.keys(files).length) return { ok: false, reply: "❌ 在 " + proj.repo + "@main 里没找到目标文件：" + targets.join(" / ") };
-  const taskManifest = { version: 1, objective: req, base_ref: branch, allowed_paths: Object.keys(files).sort(),
-    expected_outputs: ["仅修改任务允许路径内的文件，并在临时分支生成可审查改动"],
-    exit_checks: ["所有修改路径均属于 allowed_paths", "每个 SEARCH 原文必须精确匹配基线文件", "临时分支文件检查点必须先于写入持久化", "自动验证工作流必须针对本任务临时分支运行"] };
+  if (!Object.keys(files).length && !newPaths.length) return { ok: false, reply: "❌ 没有定位到可读取的目标文件或可创建的新文件：" + targets.join(" / ") };
+  const allowedPaths = [...new Set([...Object.keys(files), ...newPaths])].sort();
+  const taskManifest = { version: 1, objective: req, base_ref: branch, allowed_paths: allowedPaths,
+    expected_outputs: ["仅修改或创建任务允许路径内的文件，并在临时分支生成可审查改动"],
+    exit_checks: ["所有修改/新增路径均属于 allowed_paths", "每个 SEARCH 原文必须精确匹配基线文件，CREATE 只能用于基线不存在的路径", "临时分支文件检查点必须先于写入持久化", "自动验证工作流必须针对本任务临时分支运行"] };
+
   const manifestSaved = await codeTaskRecord(env, user, scopeRepo, taskId, { execution_mode: "ai_code", task_manifest: taskManifest, status: "running", stage: "manifest_locked", event: { type: "task_manifest_locked", allowed_paths: taskManifest.allowed_paths, base_ref: branch } }).catch(() => null);
   if (!manifestSaved || !manifestSaved.task_manifest) return { ok: false, task_id: taskId, reply: "❌ 任务范围清单未能持久化或已与既有清单冲突，已停止模型调用。" };
   const createPolicy = codeWorkbenchPolicyEvaluate({
@@ -5018,7 +5022,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   while (turns.length && turns[turns.length - 1].role === "user") turns.pop();   // 末尾的用户话就是当前这句（req 里已有）
   const prior = turns.slice(-6), kwText = [req.slice(0, 300), ...prior.filter((m) => m.role === "user").slice(-2).map((m) => m.content.slice(0, 150))].join(" ");
   const bg = prior.length ? "【之前的对话（背景；你上一轮如果问过问题，我最新这句就是回答）】\n" + prior.map((m) => (m.role === "user" ? "用户：" : "你：") + m.content).join("\n") + "\n\n" : "";
-  const sys = codeEditRules(proj) + preferencePrompt + "\n\n【只读联网检索工具】需要最新外部资料时，只输出一行 NEED_SEARCH: 搜索问题。系统只调用现有只读 Search Pool，最多两次；不接受指定连接器或 URL。来源必须是 HTTPS 且可读取原文，证据只保存在当前用户/项目/任务隔离的私有 KV 中。收到结果后再继续分析；最终修改说明必须引用实际使用的来源 URL。", buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【项目全景文件：" + overview.path + "】\n" + overview.content + "\n\n【相关片段】\n" + Object.keys(files).map((p) => codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
+  const sys = codeEditRules(proj) + preferencePrompt + "\n\n【只读联网检索工具】需要最新外部资料时，只输出一行 NEED_SEARCH: 搜索问题。系统只调用现有只读 Search Pool，最多两次；不接受指定连接器或 URL。来源必须是 HTTPS 且可读取原文，证据只保存在当前用户/项目/任务隔离的私有 KV 中。收到结果后再继续分析；最终修改说明必须引用实际使用的来源 URL。", buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【项目全景文件：" + overview.path + "】\n" + overview.content + (newPaths.length ? "\n\n【明确允许创建的新文件】\n" + newPaths.join("\n") + "\n对这些路径只使用 CREATE 块，不要为了寻找插入点而读取其他默认源码文件。" : "") + "\n\n【相关片段】\n" + Object.keys(files).map((p) => codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
   let extra = [], msgs = [{ role: "system", content: sys }, { role: "user", content: buildUser(extra) }], good = [], last = null, model = "", more = 0, fixes = 0, nudges = 0, searchCount = 0, searchEntries = [], searchCitations = "", res = { done: [], errs: [], out: files };
   for (let call = 0; call < 7; call++) {
     const r = await codeLLM(env, msgs, deadline - Date.now());
@@ -5094,7 +5098,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "manifest_path_violation", event: { type: "manifest_path_violation", paths: final.done.map(item => item.path).filter(path => !manifestPaths.has(String(path || ""))) } }).catch(() => null);
     return { ok: false, task_id: taskId, reply: "❌ 模型修改超出不可变任务范围，已拒绝创建临时分支或写入。" };
   }
-  const warn = [...new Set(final.done.map((d) => d.path))].flatMap((p) => codeBalanceWarn(files[p], final.out[p]).map((w) => p + " 的 " + w + " 数量和原来不一致"));
+  const warn = [...new Set(final.done.map((d) => d.path))].flatMap((p) => codeBalanceWarn(String(files[p] || ""), final.out[p]).map((w) => p + " 的 " + w + " 数量和原来不一致"));
   const checkpointFiles = Object.fromEntries([...new Set(final.done.map((d) => d.path))].map((path) => [path, { base_blob_sha: baseSha[path] || null }]));
   const temp = await codeCreateTempBranch(env, proj.repo, proj.repo.split("/").pop(), branch, {
     user, taskId, manifest: taskManifest, checkpointFiles, stage: "chat_branch_creation_pending"
@@ -5125,13 +5129,14 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       return { ok: false, task_id: taskId, manifest_violation: true, reply: "❌ 统一策略拒绝写入临时分支：" + writePolicy.reason + "；临时分支已清理。" };
     }
     const current = await codeGetFile(env, proj.repo, path, temp.branch, user);
-    if (!current.ok || !current.exists) {
+    const expectedBlob = checkpointFiles[path] && checkpointFiles[path].base_blob_sha;
+    const isNewFile = expectedBlob == null && current.ok && !current.exists;
+    if (!current.ok || (!current.exists && !isNewFile)) {
       await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId);
       await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "checkpoint_file_missing", event: { type: "checkpoint_file_missing", path } }).catch(() => null);
       return { ok: false, task_id: taskId, reply: "❌ 临时分支暂存失败，无法读取 " + path + "；临时分支已清理。" };
     }
-    const expectedBlob = checkpointFiles[path] && checkpointFiles[path].base_blob_sha;
-    if (!expectedBlob || current.sha !== expectedBlob) {
+    if (isNewFile ? current.exists : (!expectedBlob || current.sha !== expectedBlob)) {
       await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId);
       await codeTaskRecord(env, user, scopeRepo, taskId, {
         status: "failure", stage: "checkpoint_conflict",
@@ -5140,12 +5145,12 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       return { ok: false, task_id: taskId, conflict: true, reply: "❌ 仓库文件在任务分析后发生变化（" + path + "），与不可变检查点不一致；已清理临时分支，避免覆盖新改动。" };
     }
     if (proj.repo !== "tianxin1300/openmanus-gateway") {
-      const staged = await codeUpdateFile(env, proj.repo, path, final.out[path], "OpenManus preview: " + summary, temp.branch, current.sha, user, taskId);
+      const staged = await codeUpdateFile(env, proj.repo, path, final.out[path], "OpenManus preview: " + summary, temp.branch, current.exists ? current.sha : undefined, user, taskId);
       if (!staged.ok) { await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId); return { ok: false, reply: "❌ 临时分支暂存失败：" + path + "：" + staged.msg + "；临时分支已清理。" }; }
       continue;
     }
     if (!current.exists || !String(current.text || "").endsWith("\n") || /\r/.test(String(current.text || ""))) {
-      const staged = await codeUpdateFile(env, proj.repo, path, final.out[path], "OpenManus preview: " + summary, temp.branch, current.sha, user, taskId);
+      const staged = await codeUpdateFile(env, proj.repo, path, final.out[path], "OpenManus preview: " + summary, temp.branch, current.exists ? current.sha : undefined, user, taskId);
       if (!staged.ok && staged.pending) {
         return { ok: true, pending: true, task_id: taskId, request_id: staged.request_id, branch: temp.branch,
           reply: "该文件需要通过受控 update_file Relay 创建或规范化，目标 Job 仍在运行；当前没有报告提交成功。" };
