@@ -235,7 +235,7 @@ test("chat task card is compact, updates phase and opens the same-page terminal"
   assert.ok(card.includes("dispatch-receipt-phase"));
   assert.ok(card.includes("dispatch-receipt-run"));
   assert.ok(card.includes("/api/code/tasks"));
-  assert.ok(card.includes("window.omStudio.openTerminal(taskId, taskRepo)"));
+  assert.ok(card.includes("window.omStudio.openTerminal(taskId, taskRepo())"));
   assert.ok(!card.includes("dispatch-receipt-conclusion") && !card.includes("HEAD SHA") && !card.includes("rawDetails"));
   assert.ok(!card.includes("appendDispatchCompletionReceipt"));
   assert.ok(studio.includes("openTerminal: openRunnerTerminalPage"));
