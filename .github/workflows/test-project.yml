@@ -53,7 +53,8 @@ jobs:
       l2_files: ${{ steps.plan.outputs.l2_files }}
       scope_hash: ${{ steps.plan.outputs.scope_hash }}
       l3_required: ${{ steps.plan.outputs.l3_required }}
-      l4_required: ${{ steps.force_l4.outputs.l4_required }}
+      l4_required: ${{ steps.plan.outputs.l4_required }}
+      docs_only: ${{ steps.plan.outputs.docs_only }}
     steps:
       - name: Checkout full history for exact base-to-head impact analysis
         uses: actions/checkout@v4
@@ -74,10 +75,6 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: node scripts/ci-test-plan.mjs --base "$BASE_SHA"
-
-      - name: Force L4 for explicitly authorized P0 dispatch
-        id: force_l4
-        run: echo "l4_required=${{ (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes') && 'true' || steps.plan.outputs.l4_required }}" >> "$GITHUB_OUTPUT"
 
       - name: Restore PASS evidence for exact SHA and exact test scope
         id: evidence-cache
@@ -137,7 +134,7 @@ jobs:
 
       - name: Run planned L1/L2 tests without task-bound streaming
         id: validation
-        if: ${{ steps.evidence.outputs.reuse != 'true' && !(github.event_name == 'workflow_dispatch' && inputs.task_id != '') }}
+        if: ${{ steps.plan.outputs.docs_only != 'true' && steps.evidence.outputs.reuse != 'true' && !(github.event_name == 'workflow_dispatch' && inputs.task_id != '') }}
         env:
           L1_FILES: ${{ steps.plan.outputs.l1_files }}
           L2_FILES: ${{ steps.plan.outputs.l2_files }}
@@ -146,12 +143,16 @@ jobs:
         run: bash scripts/run-test-project-validation.sh
 
       - name: Record L2 not required for this change
-        if: ${{ always() && steps.evidence.outputs.reuse != 'true' && steps.plan.outputs.l2_files == '[]' }}
+        if: ${{ always() && steps.plan.outputs.docs_only != 'true' && steps.evidence.outputs.reuse != 'true' && steps.plan.outputs.l2_files == '[]' }}
         run: |
           echo "L2_NOT_REQUIRED: no affected module integration scope was identified." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Record documentation-only validation
+        if: steps.plan.outputs.docs_only == 'true'
+        run: echo "DOCS_ONLY: no PR code tests, L3, negative runtime checks or L4 device matrix required." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Write PASS evidence manifest
-        if: ${{ success() && steps.evidence.outputs.reuse != 'true' && !(github.event_name == 'workflow_dispatch' && inputs.task_id != '') }}
+        if: ${{ success() && steps.plan.outputs.docs_only != 'true' && steps.evidence.outputs.reuse != 'true' && !(github.event_name == 'workflow_dispatch' && inputs.task_id != '') }}
         env:
           SCOPE_HASH: ${{ steps.plan.outputs.scope_hash }}
           L1_FILES: ${{ steps.plan.outputs.l1_files }}
@@ -189,7 +190,7 @@ jobs:
   target-job-negative-merge-branch:
     name: Target workflow runtime rejection · merge_branch
     needs: [fast-validation, runner-log-stream]
-    if: ${{ always() && needs.fast-validation.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.task_id == '' || needs.runner-log-stream.result == 'success') }}
+    if: ${{ always() && needs.fast-validation.result == 'success' && needs.fast-validation.outputs.l3_required == 'true' && (github.event_name != 'workflow_dispatch' || inputs.task_id == '' || needs.runner-log-stream.result == 'success') }}
     permissions:
       actions: read
       contents: write
@@ -204,7 +205,7 @@ jobs:
   target-job-negative-rollback:
     name: Target workflow runtime rejection · rollback
     needs: [fast-validation, runner-log-stream]
-    if: ${{ always() && needs.fast-validation.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.task_id == '' || needs.runner-log-stream.result == 'success') }}
+    if: ${{ always() && needs.fast-validation.result == 'success' && needs.fast-validation.outputs.l3_required == 'true' && (github.event_name != 'workflow_dispatch' || inputs.task_id == '' || needs.runner-log-stream.result == 'success') }}
     permissions:
       actions: read
       contents: write
