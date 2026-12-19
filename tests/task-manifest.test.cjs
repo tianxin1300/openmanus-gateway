@@ -155,7 +155,7 @@ test('TASK-MANIFEST-09: streaming Code Mode failure emits a failed terminal inst
   const end = worker.indexOf('// v94：口令', start);
   const body = worker.slice(start,end);
   assert.match(body, /task_id: apiTaskId/);
-  assert.match(body, /if \(cr\.ok === false\) apiOutcome = "failed"/);
+  assert.match(body, /if \(cr\.ok === false\) \{ apiOutcome = "failed"; apiFailureCode = String\(cr\.error_code/);
   const terminal = worker.slice(worker.indexOf('const terminalType = apiOutcome'), worker.indexOf('await writer.close()', worker.indexOf('const terminalType = apiOutcome')));
   assert.match(terminal, /apiOutcome === "completed".*task_done/s);
   assert.match(terminal, /task_failed/);
