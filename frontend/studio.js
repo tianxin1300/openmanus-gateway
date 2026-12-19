@@ -735,6 +735,8 @@
     if (!output || !entry) return;
     var sequence = Number(entry.sequence || eventId || 0);
     if (!Number.isSafeInteger(sequence) || sequence <= runnerLastSeq) return;
+    var notice = document.getElementById("runner-terminal-stream-notice");
+    if (notice) notice.remove();
     runnerLastSeq = sequence;
     var prefix = [entry.job_id, entry.step].filter(Boolean).join(" / ") || "Runner";
     var line = String(entry.line || "");
@@ -767,6 +769,22 @@
     while (output.textContent.length > 60000 && lineHost.firstElementChild && lineHost.firstElementChild !== lineNode) {
       lineHost.firstElementChild.remove();
     }
+    var scrollToLatest = function () { output.scrollTop = output.scrollHeight; };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(scrollToLatest);
+    else scrollToLatest();
+  }
+  function runnerTerminalNotice(message) {
+    var output = document.getElementById("wb-terminal-output");
+    if (!output) return;
+    var notice = document.getElementById("runner-terminal-stream-notice");
+    if (!notice) {
+      notice = document.createElement("div");
+      notice.id = "runner-terminal-stream-notice";
+      notice.className = "runner-terminal-stream-notice";
+      notice.setAttribute("role", "status");
+      output.prepend(notice);
+    }
+    notice.textContent = String(message || "");
     output.scrollTop = output.scrollHeight;
   }
   function applyRunnerTerminalEvent(type, data, eventId) {
@@ -785,7 +803,9 @@
     } else if (type === "error") {
       var statusCode = Number(data.http_status || 0);
       var category = String(data.category || data.message || "stream_error").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 96);
-      runnerTerminalStatus("日志读取异常" + (statusCode ? " · HTTP " + statusCode : "") + " · " + (category || "stream_error"));
+      var message = "日志读取异常" + (statusCode ? " · HTTP " + statusCode : "") + " · " + (category || "stream_error");
+      runnerTerminalStatus(message);
+      runnerTerminalNotice(message);
     }
   }
   function parseRunnerSseBlock(block) {
@@ -810,7 +830,8 @@
     closeRunnerTerminal();
     runnerEventKey = key;
     runnerLastSeq = 0;
-    output.textContent = "";
+    output.replaceChildren();
+    runnerTerminalNotice("正在连接 Gateway Runner 日志流，等待首条真实日志…");
     runnerTerminalStatus("OIDC 认证 · 等待 Runner 事件");
     var controller = new AbortController();
     runnerEventController = controller;
@@ -850,7 +871,9 @@
           var httpMatch = message.match(/HTTP\s+(\d{3})/i);
           var httpStatus = httpMatch ? Number(httpMatch[1]) : 0;
           var category = httpStatus ? "http_error" : /network|fetch|load failed|failed to fetch/i.test(message) ? "network_error" : "stream_read_error";
-          runnerTerminalStatus("日志连接异常" + (httpStatus ? " · HTTP " + httpStatus : "") + " · " + category + "；按 sequence 重试");
+          var message = "日志连接异常" + (httpStatus ? " · HTTP " + httpStatus : "") + " · " + category + "；按 sequence 重试";
+          runnerTerminalStatus(message);
+          runnerTerminalNotice(message);
         }
         if (!controller.signal.aborted) await new Promise(function (resolve) { setTimeout(resolve, 800); });
       }
@@ -952,7 +975,7 @@
     var bodyNode = document.getElementById("runner-terminal-task-details-body");
     if (!bodyNode) return;
     bodyNode.replaceChildren();
-    bodyNode.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:7px;padding:8px 12px";
+    bodyNode.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px;padding:6px 10px;max-height:calc(22vh - 30px);overflow:auto";
     function item(label, value) {
       var box = document.createElement("div");
       box.style.cssText = "min-width:0;padding:7px 9px;border:1px solid #354052;border-radius:7px;background:#1a2230";

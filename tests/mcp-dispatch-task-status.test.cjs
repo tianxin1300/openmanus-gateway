@@ -29,15 +29,16 @@ test("DISPATCH-CLOSURE-01: test-project dispatch allows ci/fix-p0 and task-bound
 
 test("DISPATCH-CLOSURE-02: each tracked dispatch writes one owner/task/request/workflow/ref correlation record", () => {
   const start = worker.indexOf('const runnerWorkflow = name === "dispatch_workflow"');
-  const end = worker.indexOf("\n  if (name !== " + '"get_file"' + ")", start);
-  assert.ok(start >= 0 && end > start, "runner task correlation block exists");
-  const block = worker.slice(start, end);
-  assert.match(block, /runnerWorkflow === "test-project\.yml"/);
-  assert.match(block, /test-project\.yml/);
+  const trackedStart = worker.indexOf("if (runnerTracked)", start);
+  const end = worker.indexOf("\n  if (name !== " + '"get_file"' + ")", trackedStart);
+  assert.ok(start >= 0 && trackedStart > start && end > trackedStart, "runner task correlation block exists");
+  const setup = worker.slice(start, trackedStart);
+  const block = worker.slice(trackedStart, end);
+  assert.match(setup, /const runnerTracked = runnerWorkflow === "test-project\.yml"/);
   assert.doesNotMatch(block, /workbench-github-write\.yml/);
   assert.match(worker, /saved\.tool === "update_file"/);
   assert.match(worker, /saved\.target_workflow === "workbench-github-write\.yml"/);
-  assert.match(worker, /const targetRequestId = runnerTracked\s*\?\s*String\(runInfo\.target_request_id \|\| runInfo\.request_id \|\| requestId \|\| ""\)/);
+  assert.match(worker, /const targetRequestId = runnerTracked\s*\?\s*String\(runInfo\.target_request_id \|\| runInfo\.request_id \|\| requestId \|\| ""\)\s*:\s*workbenchLogTracked \? requestId : ""/);
   assert.match(block, /code:mcp-runner:/);
   assert.match(block, /code:mcp-task:/);
   assert.match(block, /code:mcp-task-repo:/);
@@ -231,4 +232,15 @@ test("DISPATCH-CLOSURE-11: Workbench task detail is restored from the owner-scop
   for (const field of ["diff_head_sha", "execution_sha", "pr_head_sha", "approval_status", "task.events"]) {
     assert.ok(studio.includes(field), "task detail restores " + field);
   }
+});
+
+
+test("DISPATCH-CLOSURE-13: repeated MCP reconciliation does not append duplicate events and exposes Runner execution stage", () => {
+  const routeStart = worker.indexOf('if (path === "/api/code/mcp/status" && request.method === "GET")', worker.indexOf('if (path === "/api/code/mcp/status" && request.method === "GET")') + 1);
+  const routeEnd = worker.indexOf("// ---- v105", routeStart);
+  const route = worker.slice(routeStart, routeEnd);
+  assert.match(route, /const reconciliationChanged =/);
+  assert.match(route, /if \(reconciliationChanged\)\s*\{[\s\S]*?mcp_request_reconciled/);
+  assert.match(route, /nextTargetRunId \? "runner_executing" : nextRelayRunId \? "relay_running" : "mcp_request_pending"/);
+  assert.match(route, /String\(saved\.target_run_id \|\| ""\) !== nextTargetRunId/);
 });
