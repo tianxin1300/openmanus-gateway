@@ -103,6 +103,27 @@ test("DISPATCH-CLOSURE-04: inline chat task status replaces cards and polls the 
   assert.ok(!card.includes("dispatch-receipt-conclusion"));
   assert.ok(!card.includes("appendDispatchCompletionReceipt"));
 });
+test("CHAT-FLAT-01: chat messages and task events render as unboxed native conversation content", () => {
+  const start = chat.indexOf("function createTaskStatusUI(m) {");
+  const end = chat.indexOf("\\nfunction bubble(m) {", start);
+  assert.ok(start >= 0 && end > start, "task status renderer exists");
+  const renderer = chat.slice(start, end);
+  assert.match(renderer, /document\\.createElement\\("div"\\)/);
+  assert.match(renderer, /className = "task-live-events"/);
+  assert.match(renderer, /events\\.forEach/);
+  assert.match(renderer, /eventsHost\\.appendChild\\(row\\)/);
+  assert.match(renderer, /eventsHost\\.hidden = eventsHost\\.childElementCount === 0/);
+  assert.doesNotMatch(renderer, /document\\.createElement\\("button"\\)/);
+  assert.doesNotMatch(renderer, /task-live-panel|aria-expanded|state\\.expanded/);
+  assert.match(renderer, /role", "log"/);
+  const flat = chat.indexOf('<style id="om-flat-chat-no-boxes">');
+  assert.ok(flat > chat.indexOf('href="/studio-components.css'), "flat overrides load after shared stylesheets");
+  const css = chat.slice(flat, chat.indexOf("</style>", flat));
+  for (const token of ["#msgs .row .bub", "border:0!important", "padding:0!important", "background:transparent!important", "#runner-terminal-inspector", ".task-live-event"]) {
+    assert.ok(css.includes(token), "final flat style enforces " + token);
+  }
+  assert.ok(!css.includes("border-bottom:1px solid"), "no event timeline separators");
+});
 test("DISPATCH-CLOSURE-05: developer workbench resolves task_id from URL, opens task/terminal view and subscribes to SSE", () => {
   assert.match(studio, /new URLSearchParams\(window\.location\.search/);
   assert.match(studio, /requestedTaskId/);
