@@ -142,7 +142,7 @@ test('TASK-MANIFEST-08: same task retry forks a new attempt after a failed attem
 
 test('TASK-MANIFEST-10: every failed Code Mode attempt is persisted as terminal before returning', () => {
   const start = worker.indexOf('async function codeChatEntry(');
-  const end = worker.indexOf('\\n// 前端带 stream:true', start);
+  const end = worker.indexOf('\n// 前端带 stream:true', start);
   const body = worker.slice(start, end);
   assert.match(body, /const result = await codeProject/);
   assert.match(body, /if \(!result \|\| result\.ok !== true\)/);
