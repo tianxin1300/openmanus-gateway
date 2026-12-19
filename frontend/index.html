@@ -2988,7 +2988,7 @@ function dispatchReceiptHumanReply(reply, dispatchStep) {
   if (!dispatchStep) return String(reply || "");
   return dispatchStep.ok
     ? "已受理，正在等待 Runner 执行。"
-    : "调度未受理，具体原因请展开下方原始详情。";
+    : "调度未受理。";
 }
 function dispatchReceiptRawDetails(reply, dispatchStep) {
   const values = [dispatchStep && dispatchStep.text, reply]
