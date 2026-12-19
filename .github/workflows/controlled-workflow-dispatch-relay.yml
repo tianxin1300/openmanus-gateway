@@ -239,7 +239,7 @@ jobs:
                   raise SystemExit("Preview mode must not include a deletion confirmation")
 
           if lower == "workbench-github-write.yml":
-              required = {"request_id", "operation", "repo", "branch", "base_ref", "expected_head_sha", "allowed_paths_json"}
+              required = {"request_id", "task_id", "operation", "repo", "branch", "base_ref", "expected_head_sha", "allowed_paths_json"}
               allowed = required | {"path", "content_b64", "patch_b64", "message", "expected_blob_sha", "expected_branch_sha", "commit_sha", "confirm_main_write"}
               if ref != "main" or not required.issubset(inputs) or set(inputs) - allowed:
                   raise SystemExit("Workbench write requires main relay ref and the exact approved input schema")
