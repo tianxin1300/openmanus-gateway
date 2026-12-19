@@ -47,6 +47,6 @@ test('Kaggle is not invoked by any chat or model-rotation path', () => {
 
 test('the public chat path does not alter credentials, task ID generation, or deployment configuration', () => {
   assert.match(handler, /canonicalRotation: !writingRotation/);
-  assert.match(worker, /const apiTaskId =/);
+  assert.match(worker, /let apiTaskId =/);
   assert.doesNotMatch(handler, /GROQ_API_KEY\s*=|GEMINI_API_KEY\s*=|OPENROUTER_API_KEY\s*=/);
 });
