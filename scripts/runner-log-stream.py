@@ -161,10 +161,10 @@ def safe_response_excerpt(raw, secrets=None):
     for secret in secrets or []:
         if secret:
             value = value.replace(secret, "[REDACTED]")
-    value = re.sub(r"(?i)bearer\\s+[^\\s\"'<>]+", "Bearer [REDACTED]", value)
-    value = re.sub(r"\\beyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\b", "[REDACTED_JWT]", value)
-    value = re.sub(r"(?i)(token|secret|password|authorization)([\"']?\\s*[:=]\\s*[\"']?)[^\"'\\s<,}]+", r"\\1\\2[REDACTED]", value)
-    return re.sub(r"\\s+", " ", value).strip()[:512]
+    value = re.sub(r"(?i)bearer\s+[^\s\"'<>]+", "Bearer [REDACTED]", value)
+    value = re.sub(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b", "[REDACTED_JWT]", value)
+    value = re.sub(r"(?i)(token|secret|password|authorization)([\"']?\s*[:=]\s*[\"']?)[^\"'\s<,}]+", r"\1\2[REDACTED]", value)
+    return re.sub(r"\s+", " ", value).strip()[:512]
 
 
 def post_line(endpoint, token, payload, last_success_sequence=0, source_sequence=0, secrets=None):
