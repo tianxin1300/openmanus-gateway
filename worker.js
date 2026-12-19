@@ -3272,7 +3272,7 @@ async function codeWorkflowContext(env, user, body = {}, operation = "workbench.
 }
 const codeTaskKey = (user, repo, taskId) => "code:task:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160) + ":" + String(taskId || "").slice(0, 120);
 async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}, diagnostics = null) {
-  const reject = reason => { if (diagnostics && typeof diagnostics === "object") diagnostics.reason = String(reason || "task_record_rejected"); return reject("task_record_rejected"); };
+  const reject = reason => { if (diagnostics && typeof diagnostics === "object") diagnostics.reason = String(reason || "task_record_rejected"); return null; };
   const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
   if (!env.KV || !taskId || !scope || !codeRepoOk(env, scope)) return reject("task_record_scope_invalid");
   const key = codeTaskKey(user, scope, taskId);
