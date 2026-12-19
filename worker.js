@@ -17413,11 +17413,13 @@ export class CodeRunnerDO {
             String(current.head_sha || "") !== String(body.sha || "")) return { ok: false, msg: "runner_log_identity_mismatch" };
         const jobId = String(body.job_id || "").slice(0, 160);
         const sourceSequence = Number(body.source_sequence);
+        const uploaderConfirmedInput = Number(body.uploader_confirmed_count === undefined ? sourceSequence : body.uploader_confirmed_count);
         const sourceAttempt = Number(body.source_attempt || 1);
         const eventType = String(body.event_type || "log");
         const line = String(body.line || "").slice(0, 8000);
         if (!jobId || !["log", "stream_complete"].includes(eventType) ||
             !Number.isSafeInteger(sourceSequence) || sourceSequence < 1 ||
+            !Number.isSafeInteger(uploaderConfirmedInput) || uploaderConfirmedInput < 0 || uploaderConfirmedInput > sourceSequence ||
             !Number.isSafeInteger(sourceAttempt) || sourceAttempt < 1 || sourceAttempt > 1000 || !line) {
           return { ok: false, msg: "runner_log_entry_invalid" };
         }
@@ -17444,7 +17446,7 @@ export class CodeRunnerDO {
         // the Gateway's monotonically increasing receive sequence.
         const uploaderConfirmedCount = Math.max(
           Number(await txn.get("uploader_confirmed_count") || 0),
-          sourceSequence
+          uploaderConfirmedInput
         );
         await txn.put("uploader_confirmed_count", uploaderConfirmedCount);
         await txn.put("last_received_record", {
