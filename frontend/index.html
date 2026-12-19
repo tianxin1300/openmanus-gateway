@@ -1018,7 +1018,16 @@ async function loadCloudHistory() {
     const r = await authFetch(GATEWAY + "/api/history", {cache: "no-store"}), d = await r.json().catch(() => ({}));
     if (!r.ok || !Array.isArray(d.history)) return;
     const gone = deletedIds(), stamp = c => (c.msgs || []).reduce((n, m) => Math.max(n, m.at || 0), c.updated || 0), byId = new Map();
-    [...d.history, ...chats].forEach(c => { if (!c || !c.id || gone.has(c.id)) return; const o = byId.get(c.id); if (!o || stamp(c) >= stamp(o)) byId.set(c.id, c); });
+    [...d.history, ...chats].forEach(c => {
+      if (!c || !c.id || gone.has(c.id)) return;
+      const existing = byId.get(c.id);
+      if (!existing) byId.set(c.id, c);
+      else {
+        const preferred = stamp(c) >= stamp(existing) ? c : existing;
+        const other = preferred === c ? existing : c;
+        byId.set(c.id, mergeDispatchReceiptChatSnapshots(preferred, other));
+      }
+    });
     chats = [...byId.values()].sort((a, b) => stamp(b) - stamp(a));
     if (!chats.some(c => c.id === cur)) cur = chats[0]?.id || null;
     cloudReady = true; save(false); if (!busy) render();
@@ -1873,6 +1882,66 @@ function syncRunnerTerminalDots(status) {
   const value = String(status || "idle").toLowerCase();
   document.querySelectorAll("[data-terminal-status-dot]").forEach(node => { node.dataset.state = value; });
 }
+function dispatchReceiptStatusRank(value) {
+  const status = String(value || "").toLowerCase();
+  if (["success", "completed", "failure", "failed", "cancelled", "canceled", "timed_out", "action_required"].includes(status)) return 3;
+  if (["running", "in_progress", "cancelling", "canceling"].includes(status)) return 2;
+  if (["queued", "submitting", "pending"].includes(status)) return 1;
+  return 0;
+}
+function dispatchReceiptIsTerminal(value) { return dispatchReceiptStatusRank(value) === 3; }
+function mergeDispatchReceiptValues(current, incoming) {
+  const before = current && typeof current === "object" ? current : {};
+  const next = incoming && typeof incoming === "object" ? incoming : {};
+  const oldStatus = String(before.status || "queued").toLowerCase();
+  const newStatus = String(next.status || next.target_status || oldStatus || "queued").toLowerCase();
+  const oldRank = dispatchReceiptStatusRank(oldStatus), newRank = dispatchReceiptStatusRank(newStatus);
+  const oldAt = Date.parse(before.updated_at || before.status_updated_at || "") || 0;
+  const newAt = Date.parse(next.updated_at || next.status_updated_at || "") || 0;
+  const acceptState = newRank > oldRank || (newRank === oldRank && newAt >= oldAt);
+  const merged = { ...before, ...next };
+  merged.status = acceptState ? newStatus : oldStatus;
+  merged.status_updated_at = acceptState ? (next.updated_at || next.status_updated_at || before.status_updated_at || "") : (before.status_updated_at || before.updated_at || "");
+  merged.updated_at = Math.max(oldAt, newAt) ? new Date(Math.max(oldAt, newAt)).toISOString() : (before.updated_at || next.updated_at || "");
+  if (!acceptState) {
+    for (const key of ["statusLabel", "conclusion", "test_conclusion", "delivery_conclusion", "target_conclusion", "target_status", "target_run_id", "target_run_url", "head_sha", "request_id"]) {
+      if (before[key] !== undefined) merged[key] = before[key];
+    }
+  }
+  return merged;
+}
+function mergeDispatchReceiptChatSnapshots(preferred, other) {
+  const result = { ...preferred, msgs: [...(preferred.msgs || [])] };
+  for (const incoming of (other.msgs || [])) {
+    if (incoming && incoming.dispatchReceipt && incoming.dispatchReceipt.task_id) {
+      const taskId = String(incoming.dispatchReceipt.task_id);
+      const index = result.msgs.findIndex(item => item && item.dispatchReceipt && String(item.dispatchReceipt.task_id) === taskId);
+      if (index >= 0) result.msgs[index] = { ...result.msgs[index], dispatchReceipt: mergeDispatchReceiptValues(result.msgs[index].dispatchReceipt, incoming.dispatchReceipt) };
+      else result.msgs.push(incoming);
+    } else if (incoming && incoming.dispatchCompletionReceiptId && !result.msgs.some(item => item && item.dispatchCompletionReceiptId === incoming.dispatchCompletionReceiptId)) {
+      result.msgs.push(incoming);
+    }
+  }
+  return result;
+}
+function appendDispatchCompletionReceipt(receipt) {
+  const taskId = String(receipt && receipt.task_id || "");
+  if (!taskId) return false;
+  const requestId = String(receipt.request_id || "unknown");
+  const eventId = taskId + ":" + requestId + ":terminal";
+  const ownerChat = chats.find(chat => (chat.msgs || []).some(message => message && message.dispatchReceipt && String(message.dispatchReceipt.task_id) === taskId));
+  if (!ownerChat || (ownerChat.msgs || []).some(message => message && message.dispatchCompletionReceiptId === eventId)) return false;
+  receipt.completion_receipt_id = eventId;
+  const overall = String(receipt.conclusion || receipt.status || "unknown");
+  const lines = ["任务完成 · " + overall, "task_id: " + taskId, "整体结论：" + overall, "测试结论：" + String(receipt.test_conclusion || "unknown"), "投递结论：" + String(receipt.delivery_conclusion || "unknown")];
+  if (receipt.target_run_url) lines.push("Target Run: " + receipt.target_run_url);
+  else if (receipt.target_run_id) lines.push("Target Run ID: " + receipt.target_run_id);
+  if (receipt.head_sha) lines.push("HEAD SHA: " + receipt.head_sha);
+  ownerChat.msgs.push({ role: "assistant", at: Date.now(), text: lines.join("\\n"), task_id: taskId, dispatchCompletionReceiptId: eventId });
+  save(false);
+  if (ownerChat.id === cur && !busy) render();
+  return true;
+}
 function createDispatchReceiptUI(m) {
   const receipt = m.dispatchReceipt;
   if (!receipt || !receipt.task_id) return null;
@@ -1885,15 +1954,21 @@ function createDispatchReceiptUI(m) {
   const taskValue = document.createElement("code"); taskValue.className = "dispatch-receipt-id"; taskValue.textContent = receipt.task_id;
   taskRow.append(taskLabel, taskValue);
   const statusRow = document.createElement("div"); statusRow.className = "dispatch-receipt-row";
-  const statusLabel = document.createElement("span"); statusLabel.className = "dispatch-receipt-label"; statusLabel.textContent = "状态";
-  const statusValue = document.createElement("span"); statusValue.className = "dispatch-receipt-status"; statusValue.textContent = receipt.statusLabel || "正在提交调度…";
+  const statusLabel = document.createElement("span"); statusLabel.className = "dispatch-receipt-label"; statusLabel.textContent = "整体状态";
+  const statusValue = document.createElement("span"); statusValue.className = "dispatch-receipt-status";
   statusRow.append(statusLabel, statusValue);
+  const outcomeBox = document.createElement("div"); outcomeBox.className = "dispatch-receipt-outcomes";
+  const testRow = document.createElement("div"); testRow.className = "dispatch-receipt-row";
+  const testValue = document.createElement("span"); testValue.className = "dispatch-receipt-test";
+  const deliveryRow = document.createElement("div"); deliveryRow.className = "dispatch-receipt-row";
+  const deliveryValue = document.createElement("span"); deliveryValue.className = "dispatch-receipt-delivery";
+  const targetRow = document.createElement("div"); targetRow.className = "dispatch-receipt-row";
+  const targetLink = document.createElement("a"); targetLink.textContent = "打开 Target Run"; targetLink.target = "_blank"; targetLink.rel = "noopener noreferrer";
   const linkRow = document.createElement("div"); linkRow.className = "dispatch-receipt-row";
   const link = document.createElement("a"); link.textContent = "打开开发台任务与 Runner 终端";
   link.href = window.location.origin + "/?task_id=" + encodeURIComponent(receipt.task_id) + "&panel=terminal";
-  link.target = "_blank"; link.rel = "noopener noreferrer";
-  linkRow.appendChild(link);
-  root.append(taskRow, statusRow, linkRow);
+  link.target = "_blank"; link.rel = "noopener noreferrer"; linkRow.appendChild(link);
+  root.append(taskRow, statusRow, outcomeBox, targetRow, linkRow);
   if (receipt.rawDetails) {
     const details = document.createElement("details"); details.className = "dispatch-receipt-details";
     const summary = document.createElement("summary"); summary.textContent = "调度原始详情";
@@ -1901,53 +1976,53 @@ function createDispatchReceiptUI(m) {
     details.append(summary, raw); root.appendChild(details);
   }
   let timer = 0, stopped = false, missingAttempts = 0;
-  const terminal = new Set(["completed", "failed", "cancelled"]);
   const refresh = () => {
-    if (receipt.status === "failed" && receipt.accepted === false) {
-      statusValue.textContent = receipt.statusLabel || "调度未受理";
-      stopped = true;
-      return;
-    }
-    if (stopped) return;
-    statusValue.textContent = receipt.statusLabel || "等待 Gateway 任务记录…";
+    const status = String(receipt.status || "queued").toLowerCase();
+    const terminal = dispatchReceiptIsTerminal(status);
+    root.dataset.state = status;
+    statusValue.textContent = terminal ? ("终态 · " + String(receipt.conclusion || status)) : receipt.statusLabel || (status === "running" ? "running · Runner 执行中" : status === "queued" ? "queued · 等待 Runner" : "正在提交调度…");
+    outcomeBox.replaceChildren();
+    const addOutcome = (label, value, className) => { const row = document.createElement("div"); row.className = "dispatch-receipt-row " + className; const name = document.createElement("span"); name.className = "dispatch-receipt-label"; name.textContent = label; const val = document.createElement("span"); val.textContent = String(value || "unknown"); row.append(name, val); outcomeBox.appendChild(row); };
+    addOutcome("测试结论", receipt.test_conclusion, "dispatch-receipt-test");
+    addOutcome("投递结论", receipt.delivery_conclusion, "dispatch-receipt-delivery");
+    targetRow.replaceChildren();
+    if (receipt.target_run_url && /^https:\\/\\//i.test(String(receipt.target_run_url))) { targetLink.href = receipt.target_run_url; targetLink.textContent = receipt.target_run_id ? ("Target Run #" + receipt.target_run_id) : "打开 Target Run"; targetRow.appendChild(targetLink); }
+    else if (receipt.target_run_id) { const id = document.createElement("code"); id.textContent = "Target Run #" + receipt.target_run_id; targetRow.appendChild(id); }
+    window.__omActiveTaskStatus = status;
+    if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(status);
   };
   const poll = async () => {
     if (stopped) return;
+    const cachedTerminal = dispatchReceiptIsTerminal(receipt.status);
     try {
       const response = await authFetch(GATEWAY + "/api/code/mcp/status?task_id=" + encodeURIComponent(receipt.task_id), { cache: "no-store" });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.ok) throw new Error(data.msg || ("HTTP " + response.status));
-      if (!data.found) {
-        missingAttempts++;
-        if (missingAttempts >= 20) {
-          receipt.statusLabel = "未获取到调度记录，请在开发台检查";
-          stopped = true; refresh(); return;
-        }
-      } else {
+      if (!data.found) { missingAttempts++; }
+      else {
         missingAttempts = 0;
-        receipt.status = String(data.status || "queued").toLowerCase();
-        receipt.conclusion = data.conclusion || data.target_conclusion || null;
-        window.__omActiveTaskId = String(receipt.task_id);
-        window.__omActiveTaskStatus = receipt.status;
-        if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(receipt.status);
-        if (terminal.has(receipt.status)) {
-          receipt.statusLabel = "conclusion=" + String(receipt.conclusion || receipt.status);
-          stopped = true; refresh(); return;
-        }
-        receipt.statusLabel = receipt.status === "queued" ? "queued · 等待 Runner" : receipt.status === "cancelling" ? "cancelling · 正在请求停止" : "running · Runner 执行中";
-        refresh();
+        const merged = mergeDispatchReceiptValues(receipt, data);
+        const changed = JSON.stringify(merged) !== JSON.stringify(receipt);
+        Object.assign(receipt, merged);
+        if (changed) save(false);
       }
-    } catch (error) {
-      missingAttempts++;
-      if (missingAttempts >= 20) {
-        receipt.statusLabel = "状态读取失败，请在开发台检查";
-        stopped = true; refresh(); return;
-      }
+    } catch (error) { missingAttempts++; }
+    refresh();
+    if (dispatchReceiptIsTerminal(receipt.status)) {
+      stopped = true; clearTimeout(timer);
+      appendDispatchCompletionReceipt(receipt);
+      return;
     }
-    if (!stopped) timer = setTimeout(poll, 2500);
+    if (cachedTerminal || missingAttempts >= 20) {
+      stopped = true; clearTimeout(timer);
+      if (!cachedTerminal) receipt.statusLabel = "状态读取失败，请在开发台检查";
+      refresh(); save(false); return;
+    }
+    timer = setTimeout(poll, 2500);
   };
   refresh();
-  if (receipt.accepted !== false) timer = setTimeout(poll, 500);
+  if (receipt.accepted !== false) timer = setTimeout(poll, 250);
+  else stopped = true;
   return { root, refresh, stop: () => { stopped = true; clearTimeout(timer); } };
 }
 function createTaskStatusUI(m) {
