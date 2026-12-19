@@ -50,7 +50,14 @@ test('TASK-LINEAGE-05: browser creates task_id before chat request and forwards 
   assert.match(frontend, /const chatTaskId = taskMessage\.task_id \|\| \(taskMessage\.task_id = newTaskId\(\)\)/);
   assert.match(frontend, /location_context: requestLocation, task_id: chatTaskId/);
   assert.match(frontend, /task_id: activeBranchRecord\.task_id \|\| ""/);
-  assert.match(frontend, /task_id: currentChatTaskId\(\) \|\| newTaskId\(\)/);
+  const ensureStart = frontend.indexOf('async function ensureWorkbenchBranch()');
+  const ensureEnd = frontend.indexOf('function workbenchLanguage(', ensureStart);
+  const ensure = frontend.slice(ensureStart, ensureEnd);
+  assert.match(ensure, /const taskId = currentChatTaskId\(\)/);
+  assert.match(ensure, /task_id: taskId/);
+  assert.match(ensure, /current\.active && String\(current\.task_id \|\| ""\) !== taskId/);
+  assert.doesNotMatch(ensure, /currentChatTaskId\(\)\s*\|\|\s*newTaskId/);
+  assert.match(ensure, /缺少原始 task_id 或任务指令/);
   assert.match(frontend, /function workbenchTaskId\(\)/);
   assert.match(frontend, /任务 ID · /);
 });

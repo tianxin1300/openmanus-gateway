@@ -488,6 +488,7 @@ async function callTool(name, args, context, env) {
     const contentBytes = enc.encode(args.content);
     const targetInputs = {
       operation: "update_file",
+      task_id: context.task_id,
       repo: REPO,
       branch: context.branch,
       base_ref: context.base_ref || "main",

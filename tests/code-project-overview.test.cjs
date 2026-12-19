@@ -282,18 +282,25 @@ test('P2-OVERVIEW-011: creating a docs file never falls back to default worker.j
   const start = worker.indexOf('async function codeProject(');
   const end = worker.indexOf('async function codeConfirm(', start);
   const project = worker.slice(start, end);
-  assert.match(project, /newFileIntent/);
-  assert.match(project, /newFileIntent && !mentioned\.length[\s\S]{0,260}不会回退读取 worker\.js/);
-  assert.match(project, /newPaths\.push\(wanted\)/);
+  const resolverStart = worker.indexOf('function codeTaskManifestResolvePaths(');
+  const resolverEnd = worker.indexOf('function codeTaskManifestBuild(', resolverStart);
+  const resolver = worker.slice(resolverStart, resolverEnd);
+  assert.match(project, /const manifestObjective = lockedManifest \? lockedManifest\.objective : req/);
+  assert.match(project, /codeTaskManifestResolvePaths\(manifestObjective, allPaths, proj\.files\)/);
+  assert.match(resolver, /newFileIntent/);
+  assert.match(resolver, /newFileIntent && !mentioned\.length[\s\S]{0,260}不会回退读取 worker\.js/);
+  assert.match(resolver, /newPaths\.push\(wanted\)/);
   assert.match(project, /CODE_NEW_FILE_SENTINEL/);
   assert.match(project, /const isNewFile = newPaths\.includes\(path\)/);
   assert.match(project, /codeUpdateFile\(env, proj\.repo, path, final\.out\[path\]/);
 });
 
 test('P2-OVERVIEW-012: explicit missing non-create path fails instead of reading default project files', () => {
-  const start = worker.indexOf('async function codeProject(');
-  const end = worker.indexOf('async function codeConfirm(', start);
-  const project = worker.slice(start, end);
-  assert.match(project, /指定路径「" \+ wanted \+ "」在仓库中不存在/);
-  assert.match(project, /if \(!targets\.length && !newPaths\.length && !newFileIntent\) targets = proj\.files/);
+  const resolverStart = worker.indexOf('function codeTaskManifestResolvePaths(');
+  const resolverEnd = worker.indexOf('function codeTaskManifestBuild(', resolverStart);
+  const resolver = worker.slice(resolverStart, resolverEnd);
+  assert.match(resolver, /指定路径「" \+ wanted \+ "」在仓库中不存在/);
+  assert.match(resolver, /defaultPaths/);
+  assert.match(resolver, /if \(!resolved\.length && !newFileIntent\)/);
 });
+

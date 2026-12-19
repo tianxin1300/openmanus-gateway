@@ -3,11 +3,15 @@ const { createHash } = require("node:crypto");
 
 const REPO = "tianxin1300/openmanus-gateway";
 const BRANCH = "code/playwright-ui-fixture";
+const TASK_ID = "task-playwright-ui-fixture-20261219";
+const TASK_OBJECTIVE = "Workbench UI regression fixture: verify branch-scoped file review, save, verification, merge and discard controls. This fixture targets no repository files.";
 const MCP_URL = "https://my-github-mcp.tianxinyuan881.workers.dev/mcp";
 
 function fixtures() {
   return {
     active: false,
+    taskId: TASK_ID,
+    branchCreatePayload: null,
     changes: [
       { path: "frontend/studio.js", status: "modified", additions: 3, deletions: 1, patch: "@@ -1 +1 @@\n-old\n+new" },
       { path: "README.md", status: "modified", additions: 2, deletions: 0, patch: "@@ -1 +1 @@\n-old\n+new" }
@@ -208,13 +212,15 @@ async function installApiFixtures(page, state) {
     }
     if (path.endsWith("/branch/current")) {
       return json(state.active || state.discardRecovery
-        ? { ok: true, active: true, repo: REPO, branch: state.previewBranch || BRANCH, baseBranch: "main", baseCommit: "base-sha", project: "openmanus-gateway", status: state.discardRecovery ? "discard_history_failed" : state.branchStatus, discard_recovery: state.discardRecovery, branch_deleted: state.discardRecovery }
+        ? { ok: true, active: true, repo: REPO, branch: state.previewBranch || BRANCH, baseBranch: "main", baseCommit: "base-sha", project: "openmanus-gateway", task_id: state.taskId, status: state.discardRecovery ? "discard_history_failed" : state.branchStatus, discard_recovery: state.discardRecovery, branch_deleted: state.discardRecovery }
         : { ok: true, active: false });
     }
     if (path.endsWith("/branch/create") && method === "POST") {
       state.active = true;
       state.createCount++;
-      return json({ ok: true, active: true, repo: REPO, branch: BRANCH, baseBranch: "main", baseCommit: "base-sha", project: "openmanus-gateway" });
+      state.branchCreatePayload = body;
+      state.taskId = body.task_id;
+      return json({ ok: true, active: true, repo: REPO, branch: BRANCH, baseBranch: "main", baseCommit: "base-sha", project: "openmanus-gateway", task_id: body.task_id });
     }
     if (path.endsWith("/tree")) {
       return json(state.previewTree || {
@@ -340,6 +346,16 @@ async function installApiFixtures(page, state) {
 }
 
 async function openWorkbench(page, expectedBranchText = "code/") {
+  // Branch creation now requires the original chat task identity and objective.
+  // Seed a real-shaped user message before the app reads its persisted chats;
+  // never rely on editor FILE or an implicit placeholder task ID.
+  await page.addInitScript(({ taskId, objective }) => {
+    localStorage.setItem("openmanus_chats_v2", JSON.stringify([{
+      id: "playwright-workbench-ui-fixture",
+      title: "Workbench UI regression fixture",
+      msgs: [{ at: 1766102400000, role: "user", task_id: taskId, text: objective }]
+    }]));
+  }, { taskId: TASK_ID, objective: TASK_OBJECTIVE });
   // The L4 job serves the repository's own Gateway + frontend locally.
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.locator("#wb-open")).toBeAttached();

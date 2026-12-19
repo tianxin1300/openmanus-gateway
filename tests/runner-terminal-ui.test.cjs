@@ -74,6 +74,8 @@ test("terminal keeps a closed stream sentinel after a done event to prevent poll
 
 test("Runner log OIDC is restricted to the task-bound validation job", () => {
   assert.ok(workflow.includes("id-token: write"));
+  assert.match(workflow, /task_id:\s*\n\s+description: Gateway-bound immutable Workbench task id/);
+  assert.ok(workflow.includes("TASK_ID: ${{ inputs.task_id }}"));
   assert.ok(streamScript.includes("ACTIONS_ID_TOKEN_REQUEST_URL"));
   assert.ok(streamScript.includes("openmanus-runner-log-v1"));
   assert.ok(targetWorkflow.includes("task_id:"));

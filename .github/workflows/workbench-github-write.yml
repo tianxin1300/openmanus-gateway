@@ -8,6 +8,10 @@ on:
         description: Server-generated idempotency key
         required: true
         type: string
+      task_id:
+        description: Gateway-bound immutable Workbench task id
+        required: true
+        type: string
       operation:
         description: Authorized Git operation
         required: true
@@ -140,6 +144,7 @@ jobs:
         if: ${{ github.workflow_ref == format('{0}/.github/workflows/workbench-github-write.yml@refs/heads/main', github.repository) }}
         env:
           REQUEST_ID: ${{ inputs.request_id }}
+          TASK_ID: ${{ inputs.task_id }}
           TRIGGER_ACTOR: ${{ github.actor }}
           OPERATION: ${{ inputs.operation }}
           REPOSITORY: ${{ inputs.repo }}
@@ -177,6 +182,7 @@ jobs:
         if: ${{ github.workflow_ref != format('{0}/.github/workflows/workbench-github-write.yml@refs/heads/main', github.repository) && inputs.validation_only == true }}
         env:
           REQUEST_ID: ${{ inputs.request_id }}
+          TASK_ID: task-negative-validation-0001
           TRIGGER_ACTOR: github-actions[bot]
           OPERATION: ${{ inputs.operation }}
           REPOSITORY: ${{ github.repository }}
@@ -258,6 +264,7 @@ jobs:
           CONFIRM_MAIN_WRITE: ${{ inputs.confirm_main_write }}
           ALLOWED_PATHS_JSON: ${{ inputs.allowed_paths_json }}
           REQUEST_ID: ${{ inputs.request_id }}
+          TASK_ID: ${{ inputs.task_id }}
           REPOSITORY: ${{ inputs.repo }}
           GITHUB_TOKEN: ${{ github.token }}
           GATEWAY_RUNNER_LOG_URL: https://openmanus-gateway.tianxinyuan881.workers.dev/api/code/runner/logs

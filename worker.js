@@ -1066,20 +1066,22 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
   const taskId = codeTaskId(body.task_id) || codeNewTaskId();
   const base = codeVerifyRef(body.base || "main");
   if (!env.KV || !codeRepoOk(env, repo) || !base) return { ok: false, msg: "项目仓库、KV 或基线分支不合法" };
-  const objective = String(body.task_objective || "").replace(/\s+/g, " ").trim();
-  const allowedPaths = Array.isArray(body.allowed_paths) ? body.allowed_paths.map(path => String(path || "").trim()) : [];
-  const taskManifest = codeTaskManifestNormalize({ version: 1, objective, base_ref: base, allowed_paths: allowedPaths,
-    expected_outputs: allowedPaths.map(path => "仅在任务范围内完成：" + path),
-    exit_checks: ["所有新增、修改、删除和重命名路径均属于创建时锁定的 allowed_paths", "任务目标与验收条件完成后才允许合并"] });
-  if (!taskManifest) return { ok: false, status: 400, manifest_violation: true, msg: "创建任务必须提供明确目标和至少一个合法、非敏感的允许文件路径；任务范围不能留空。" };
-  const policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.create", user, repo, ref: base, taskId, manifest: taskManifest, paths: allowedPaths, allowUnpersistedTask: true });
-  if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝创建任务：" + policy.reason };
-  const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
+  const objective = String(body.task_objective || "").trim();
   const key = codeWorkbenchBranchKey(user, repo);
   let old;
   try { old = await env.KV.get(key, "json"); }
   catch { return { ok: false, status: 503, checkpoint_failed: true, msg: "读取当前任务分支授权记录失败，拒绝创建或覆盖分支。" }; }
   if (old != null && (typeof old !== "object" || Array.isArray(old) || !String(old.branch || "").trim() || !codeVerifyRef(String(old.branch || "").trim()) || !/^code\/[A-Za-z0-9._\/-]+$/.test(String(old.branch || "").trim()) || (old.task_id !== undefined && old.task_id !== null && old.task_id !== "" && (typeof old.task_id !== "string" || !codeTaskId(old.task_id))))) return { ok: false, status: 503, checkpoint_failed: true, msg: "当前任务分支授权记录格式或绑定无效，拒绝创建或覆盖分支。" };
+  const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
+  const tree = await codeFileTree(env, repo, base, user);
+  if (!tree.ok) return { ok: false, status: tree.status || 503, msg: "解析任务范围时读取仓库文件树失败：" + (tree.msg || "unknown") };
+  const resolvedScope = codeTaskManifestResolvePaths(objective, tree.files, []);
+  if (!resolvedScope.ok) return { ok: false, status: 400, manifest_violation: true, msg: resolvedScope.reply };
+  const allowedPaths = resolvedScope.allowed_paths;
+  const taskManifest = codeTaskManifestBuild(objective, base, allowedPaths);
+  if (!taskManifest) return { ok: false, status: 400, manifest_violation: true, msg: "任务 Manifest 字段校验失败；请检查目标长度、基线分支和允许路径。" };
+  const policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.create", user, repo, ref: base, taskId, manifest: taskManifest, paths: allowedPaths, allowUnpersistedTask: true });
+  if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝创建任务：" + policy.reason };
   if (old && old.branch) {
     const ref = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + old.branch));
     if (ref.ok) {
@@ -2898,8 +2900,48 @@ function codeTaskManifestNormalize(value) {
   const outputs = value.expected_outputs.map(item => item.trim()).filter(Boolean);
   const checks = value.exit_checks.map(item => item.trim()).filter(Boolean);
   const baseRef = codeVerifyRef(value.base_ref);
-  if (!objective || objective.length > 500 || !baseRef || !allowed.length || allowed.length > 80 || new Set(allowed).size !== allowed.length || allowed.some(path => !codePathOk(path) || codePathProtected(path)) || !outputs.length || outputs.length > 20 || outputs.some(item => item.length > 300) || !checks.length || checks.length > 20 || checks.some(item => item.length > 300)) return null;
+  if (!objective || objective.length > 2000 || !baseRef || !allowed.length || allowed.length > 80 || new Set(allowed).size !== allowed.length || allowed.some(path => !codePathOk(path) || codePathProtected(path)) || !outputs.length || outputs.length > 20 || outputs.some(item => item.length > 300) || !checks.length || checks.length > 20 || checks.some(item => item.length > 300)) return null;
   return { version: 1, objective, base_ref: baseRef, allowed_paths: [...allowed].sort(), expected_outputs: outputs, exit_checks: checks };
+}
+function codeTaskManifestResolvePaths(objective, allPaths, defaultPaths = []) {
+  const req = String(objective || "");
+  const available = (Array.isArray(allPaths) ? allPaths : []).filter(path => !codePathProtected(path));
+  const mentioned = [...new Set(req.match(/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.[A-Za-z0-9_.-]+/g) || [])];
+  const newFileIntent = /(?:新建|新增|创建|建立)\s*(?:一个|一份|新的|新)?\s*(?:docs?\s*)?(?:文档|文件)/i.test(req) ||
+    /(?:create|add)\s+(?:(?:a|an|the)\s+)?(?:new\s+)?(?:docs?\s+)?(?:file|document)\b/i.test(req) ||
+    /(?:新建|新增|创建|建立)\s*docs?\//i.test(req);
+  const fail = reply => ({ ok: false, reply });
+  if (newFileIntent && !mentioned.length) return fail("请给出新文件的完整仓库路径（例如 docs/agent-acceptance.md）。本轮不会回退读取 worker.js 或其他默认文件。");
+  const targets = [], newPaths = [];
+  for (const wanted of mentioned) {
+    const matches = available.filter(path => path === wanted || path.endsWith("/" + wanted) || (!wanted.includes("/") && path.split("/").pop() === wanted));
+    if (matches.length === 1) {
+      if (newFileIntent) return fail("❌ 新建目标「" + wanted + "」已经存在；为避免覆盖现有文件，本轮停止。请提供一个不存在的 docs/ 路径，或明确改为修改现有文件。");
+      targets.push(matches[0]);
+    } else if (matches.length > 1) {
+      return fail("⚠️ 文件名「" + wanted + "」在仓库里有多个匹配，请提供完整路径：\n" + matches.slice(0, 12).join("\n"));
+    } else if (newFileIntent && /^docs\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.(?:md|txt)$/i.test(wanted) && codePathOk(wanted) && !codePathProtected(wanted)) {
+      newPaths.push(wanted);
+    } else {
+      return fail("❌ 指定路径「" + wanted + "」在仓库中不存在；如果要新建文件，请明确说明“新建”并使用 docs/ 下的 .md 或 .txt 完整路径。本轮不会改读默认文件。");
+    }
+  }
+  let resolved = [...new Set([...targets, ...newPaths])].filter(path => !codePathProtected(path));
+  if (!resolved.length && !newFileIntent) resolved = (Array.isArray(defaultPaths) ? defaultPaths : []).filter(path => available.includes(path));
+  if (!resolved.length) return fail("❌ 没有定位到可修改文件。请给出仓库内的完整文件路径；新建文档请给出 docs/ 下的 .md 或 .txt 完整路径。");
+  return { ok: true, targets: resolved, new_paths: newPaths, allowed_paths: [...resolved].sort() };
+}
+function codeTaskManifestBuild(objective, baseRef, allowedPaths) {
+  return codeTaskManifestNormalize({
+    version: 1, objective, base_ref: baseRef, allowed_paths: allowedPaths,
+    expected_outputs: ["仅修改任务允许路径内的文件，并在临时分支生成可审查改动"],
+    exit_checks: [
+      "所有修改路径均属于 allowed_paths",
+      "每个 SEARCH 原文必须精确匹配基线文件",
+      "临时分支文件检查点必须先于写入持久化",
+      "自动验证工作流必须针对本任务临时分支运行"
+    ]
+  });
 }
 function codeVerificationResultNormalize(value) {
   if (!value || typeof value !== "object" || Array.isArray(value) || value.version !== 1) return null;
@@ -4969,26 +5011,15 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   });
   const preferencePrompt = cognitive.systemPrompt;
   const allPaths = tree.files.filter((p) => !codePathProtected(p));
-  const mentioned = [...new Set(String(req).match(/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.[A-Za-z0-9_.-]+/g) || [])];
-  const newFileIntent = /(?:新建|新增|创建|建立)\s*(?:一个|一份|新的|新)?\s*(?:docs?\s*)?(?:文档|文件)/i.test(req) ||
-    /(?:create|add)\s+(?:(?:a|an|the)\s+)?(?:new\s+)?(?:docs?\s+)?(?:file|document)\b/i.test(req) ||
-    /(?:新建|新增|创建|建立)\s*docs?\//i.test(req);
-  if (newFileIntent && !mentioned.length) {
-    return { ok: false, task_id: taskId, reply: "请给出新文件的完整仓库路径（例如 docs/agent-acceptance.md）。本轮不会回退读取 worker.js 或其他默认文件。" };
+  const lockedManifest = codeTaskManifestNormalize(createdTaskRecord.task_manifest);
+  const manifestObjective = lockedManifest ? lockedManifest.objective : req;
+  const resolvedScope = codeTaskManifestResolvePaths(manifestObjective, allPaths, proj.files);
+  if (!resolvedScope.ok) return { ok: false, task_id: taskId, reply: resolvedScope.reply };
+  const targets = lockedManifest ? [...lockedManifest.allowed_paths] : resolvedScope.targets;
+  const newPaths = resolvedScope.new_paths.filter(path => targets.includes(path));
+  if (lockedManifest && (lockedManifest.base_ref !== branch || JSON.stringify([...resolvedScope.allowed_paths].sort()) !== JSON.stringify([...lockedManifest.allowed_paths].sort()))) {
+    return { ok: false, status: 409, task_id: taskId, error_code: "manifest_conflict", reply: "❌ 当前 task_id 已锁定另一份任务范围清单；拒绝重建或替换 allowed_paths。" };
   }
-  let targets = [], newPaths = [];
-  for (const wanted of mentioned) {
-    const matches = allPaths.filter((p) => p === wanted || p.endsWith("/" + wanted) || (!wanted.includes("/") && p.split("/").pop() === wanted));
-    if (matches.length === 1) {
-      if (newFileIntent) return { ok: false, task_id: taskId, reply: "❌ 新建目标「" + wanted + "」已经存在；为避免覆盖现有文件，本轮停止。请提供一个不存在的 docs/ 路径，或明确改为修改现有文件。" };
-      targets.push(matches[0]);
-    } else if (matches.length > 1) return { ok: false, reply: "⚠️ 文件名「" + wanted + "」在仓库里有多个匹配，请提供完整路径：\n" + matches.slice(0, 12).join("\n") };
-    else if (newFileIntent && /^docs\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.(?:md|txt)$/i.test(wanted) && codePathOk(wanted) && !codePathProtected(wanted)) newPaths.push(wanted);
-    else return { ok: false, task_id: taskId, reply: "❌ 指定路径「" + wanted + "」在仓库中不存在；如果要新建文件，请明确说明“新建”并使用 docs/ 下的 .md 或 .txt 完整路径。本轮不会改读默认文件。" };
-  }
-  if (!targets.length && !newPaths.length && !newFileIntent) targets = proj.files.filter((p) => allPaths.includes(p));
-  targets = [...new Set([...targets, ...newPaths])].filter((p) => !codePathProtected(p));
-  if (!targets.length) return { ok: false, task_id: taskId, reply: "❌ 没有定位到可修改文件。请给出仓库内的完整文件路径；新建文档请给出 docs/ 下的 .md 或 .txt 完整路径。" };
   const files = {}, baseSha = {};
   for (const p of targets) {
     const bad = codePushGuard(env, user, proj.repo, p);
@@ -5000,9 +5031,9 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     else return { ok: false, task_id: taskId, reply: "❌ 目标文件「" + p + "」不存在；本轮不会回退读取 worker.js 或其他默认文件。" };
   }
   if (!Object.keys(files).length) return { ok: false, reply: "❌ 在 " + proj.repo + "@main 里没找到目标文件：" + targets.join(" / ") };
-  const taskManifest = { version: 1, objective: req, base_ref: branch, allowed_paths: Object.keys(files).sort(),
-    expected_outputs: ["仅修改任务允许路径内的文件，并在临时分支生成可审查改动"],
-    exit_checks: ["所有修改路径均属于 allowed_paths", "每个 SEARCH 原文必须精确匹配基线文件", "临时分支文件检查点必须先于写入持久化", "自动验证工作流必须针对本任务临时分支运行"] };
+  const taskManifest = lockedManifest || codeTaskManifestBuild(req, branch, Object.keys(files).sort());
+  if (!taskManifest) return { ok: false, task_id: taskId, error_code: "manifest_invalid", reply: "❌ 任务 Manifest 字段校验失败；请检查目标长度、基线分支和允许路径。" };
+  if (JSON.stringify([...taskManifest.allowed_paths].sort()) !== JSON.stringify(Object.keys(files).sort())) return { ok: false, status: 409, task_id: taskId, error_code: "manifest_conflict", reply: "❌ 实际读取文件与 task_id 已锁定的 allowed_paths 不一致，已停止模型调用。" };
   const manifestDiagnostic = {};
   const manifestSaved = await codeTaskRecord(env, user, scopeRepo, taskId, { execution_mode: "ai_code", task_manifest: taskManifest, status: "running", stage: "manifest_locked", event: { type: "task_manifest_locked", allowed_paths: taskManifest.allowed_paths, base_ref: branch } }, manifestDiagnostic).catch(() => null);
   if (!manifestSaved || !manifestSaved.task_manifest) {
@@ -16750,25 +16781,49 @@ async function handle(request, env, ctx) {
           apiTaskMode = codeForced || codeIn || codeKind ? "code" : (b.writing_rotation === true || b.task_mode === "writing" ? "writing" : "chat");
           console.info("[chat_route]", JSON.stringify({ task_id: apiTaskId, request_id: apiRequestId, task_mode: apiTaskMode, execution_mode: String(b.execution_mode || "direct"), code_mode: !!(codeForced || codeIn || codeKind), writing_rotation: b.writing_rotation === true, provider: String(b.provider || ""), requested_model: String(b.model || "") }));
           if (codeForced || codeIn || codeKind) {
-            let handled = false;
+            let handled = false, codeResult = null;
             try {
               const cu = await userFromReq(request, env, url, String(b.token || ""));
-              if (!cu) { if (codeForced || codeIn || codeKind === "edit") { apiOutcome = "failed"; apiFailureCode = "authentication_required"; await emit("❌ 请先登录后再用代码助手。"); handled = true; } }
-              else {
+              if (!cu) {
+                if (codeForced || codeIn || codeKind === "edit") {
+                  apiOutcome = "failed"; apiFailureCode = "authentication_required";
+                  await emit("❌ 请先登录后再用代码助手。"); handled = true;
+                }
+              } else {
                 env = { ...env, __codeGithubUser: String(cu), __codeTaskId: apiTaskId };
-                const cr = await codeChatEntry(env, cu, (codeForced || codeKind) ? rawMsg : lastText, msgs, { inCode: codeIn || codeForced, forced: codeForced, project: String(b.code_project || ""), ui: codeForced, task_id: apiTaskId, parent_task_id: b.parent_task_id, budgetMs: Math.min(420000, Math.max(15000, Number(b.code_budget_ms) || 110000)) });
-                if (cr) {
-                  if (cr.task_id) { apiTaskId = cr.task_id; env = { ...env, __codeTaskId: apiTaskId }; }
-                  if (cr.ok === false) { apiOutcome = "failed"; apiFailureCode = String(cr.error_code || cr.reason || "code_task_failed").slice(0, 100); }
-                  else if (cr.ok === true && (cr.awaiting_approval === true || cr.status === "awaiting_approval" || cr.pending_id)) apiOutcome = "awaiting_approval";
-                  else if (cr.ok === true && cr.pending === true) apiOutcome = "running";
-                  await emit(cr.reply);
+                codeResult = await codeChatEntry(env, cu, (codeForced || codeKind) ? rawMsg : lastText, msgs, {
+                  inCode: codeIn || codeForced, forced: codeForced, project: String(b.code_project || ""),
+                  ui: codeForced, task_id: apiTaskId, parent_task_id: codeTaskId(b.parent_task_id) || "",
+                  budgetMs: Math.min(420000, Math.max(15000, Number(b.code_budget_ms) || 110000))
+                });
+                if (codeResult) {
+                  if (codeResult.task_id) { apiTaskId = codeResult.task_id; env = { ...env, __codeTaskId: apiTaskId }; }
+                  apiOutcome = codeResult.ok === true ? "completed" : "failed";
+                  if (codeResult.ok === true && (codeResult.awaiting_approval === true || codeResult.status === "awaiting_approval" || codeResult.pending_id)) apiOutcome = "awaiting_approval";
+                  else if (codeResult.ok === true && codeResult.pending === true) apiOutcome = "running";
+                  if (codeResult.ok !== true) apiFailureCode = String(codeResult.error_code || codeResult.reason || "code_task_failed").slice(0, 100);
+                  await emit(codeResult.reply);
                   handled = true;
                 }
               }
-            } catch (e) { apiOutcome = "failed"; apiFailureCode = "code_mode_exception"; await emit("❌ 代码助手出错：" + String(e && e.message || e).slice(0, 200)); handled = true; }
+            } catch (e) {
+              apiOutcome = "failed"; apiFailureCode = "code_mode_exception";
+              await emit("❌ 代码助手出错：" + String(e && e.message || e).slice(0, 200));
+              handled = true;
+            }
             if (handled) {
-              if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
+              if (wantStream) {
+                if (apiOutcome === "failed") {
+                  await emitTaskEvent("task_failed", { task_id: apiTaskId, status: "failed", conclusion: "failure", tool_conclusion: "failure", delivery_conclusion: "not_delivered", error_code: apiFailureCode || "code_task_failed", error: "代码工具执行失败" });
+                } else if (apiOutcome === "awaiting_approval") {
+                  await emitTaskEvent("task_awaiting_approval", { task_id: apiTaskId, status: "awaiting_approval", conclusion: null, tool_conclusion: "success", delivery_conclusion: "awaiting_approval" });
+                } else if (apiOutcome === "running") {
+                  await emitTaskEvent("task_continue", { task_id: apiTaskId, status: "running", conclusion: null, delivery_conclusion: "in_progress" });
+                } else {
+                  await emitTaskEvent("task_done", { task_id: apiTaskId, status: "completed", conclusion: "success", tool_conclusion: "success", delivery_conclusion: "completed" });
+                }
+                await write("data: [DONE]\\n\\n");
+              } else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
               clearInterval(ping); return;
             }
           }

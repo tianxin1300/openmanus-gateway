@@ -40,7 +40,7 @@ function validateWorkbench(inputs, requestId, suppliedRequestId = requestId) {
         CURRENT_REPOSITORY: "tianxin1300/openmanus-gateway",
         MANUAL_WORKFLOW: "workbench-github-write.yml",
         MANUAL_REF: "main",
-        MANUAL_INPUTS: JSON.stringify({ ...inputs, request_id: suppliedRequestId }),
+        MANUAL_INPUTS: JSON.stringify({ ...inputs, task_id: "task-12345678-1234-4123-8123-123456789abc", request_id: suppliedRequestId }),
         MANUAL_REQUEST_ID: requestId,
         TRIGGER_ACTOR: "openmanus-gateway-app[bot]",
         GITHUB_RUN_ID: "50250000002",
@@ -155,6 +155,7 @@ const workbenchWriteWorkflow = fs.readFileSync(
 test("Relay accepts Workbench request_id only when it matches the Gateway-generated ID", () => {
   const requestId = "mcp-" + "a".repeat(48);
   const inputs = {
+    task_id: "task-12345678-1234-4234-9234-123456789abc",
     operation: "create_branch",
     repo: "tianxin1300/openmanus-gateway",
     branch: "code/relay-request-id-test",

@@ -62,27 +62,22 @@ test('task_failed SSE terminal is not overwritten by the post-stream success fal
 });
 
 test('Code Mode failure and awaiting approval remain distinct terminal states in the chat UI', () => {
-  const routeStart = worker.indexOf('const cr = await codeChatEntry');
+  const routeStart = worker.indexOf('codeResult = await codeChatEntry');
   const routeEnd = worker.indexOf('// v94', routeStart);
   const route = worker.slice(routeStart, routeEnd);
-  assert.match(route, /cr\.pending_id\)\) apiOutcome = "awaiting_approval"/);
-  assert.match(route, /cr\.pending === true\) apiOutcome = "running"/);
-  assert.doesNotMatch(route, /cr\.pending === true \|\| cr\.pending_id/);
+  assert.match(route, /codeResult\.pending_id\)\) apiOutcome = "awaiting_approval"/);
+  assert.match(route, /codeResult\.pending === true\) apiOutcome = "running"/);
   assert.match(route, /apiFailureCode = "code_mode_exception"/);
-  const terminalStart = worker.indexOf('const terminalType = apiOutcome');
-  const terminalEnd = worker.indexOf('await writer.close()', terminalStart);
-  const terminal = worker.slice(terminalStart, terminalEnd);
-  assert.match(terminal, /apiOutcome === "awaiting_approval"[\s\S]*task_awaiting_approval/);
-  assert.match(terminal, /apiOutcome === "running"[\s\S]*task_continue/);
-  assert.match(terminal, /conclusion: "failure", delivery_conclusion: "not_delivered"/);
+  assert.match(route, /emitTaskEvent\("task_failed"/);
+  assert.match(route, /emitTaskEvent\("task_awaiting_approval"/);
+  assert.match(route, /conclusion: "failure", tool_conclusion: "failure", delivery_conclusion: "not_delivered"/);
   const handlerStart = frontend.indexOf('const onTaskEvent =');
   const handlerEnd = frontend.indexOf('window.__omTaskStatusEvent = onTaskEvent', handlerStart);
   const handler = frontend.slice(handlerStart, handlerEnd);
-  assert.match(handler, /task_failed"\) \{ taskState = "failed"; am\.failed = true; \}/);
-  assert.match(handler, /task_awaiting_approval"\) \{ taskState = "awaiting_approval"; am\.awaitingConfirmation = true; \}/);
+  assert.match(handler, /task_failed"\) \{ taskState = "failed"; am\.failed = true; taskStatus\.conclusion = "failure"; \}/);
+  assert.match(handler, /task_awaiting_approval"\) \{ taskState = "awaiting_approval"; am\.awaitingConfirmation = true; taskStatus\.conclusion = null; taskStatus\.delivery_conclusion = "awaiting_approval"; \}/);
   assert.match(handler, /task_done" \|\| type === "task_awaiting_approval"/);
 });
-
 test('Code Mode propagates safe rejection codes and authentication failures into task terminals', () => {
   const entryStart = worker.indexOf('async function codeChatEntry(');
   const entryEnd = worker.indexOf('// 前端带 stream:true', entryStart);
@@ -92,7 +87,7 @@ test('Code Mode propagates safe rejection codes and authentication failures into
   const routeEnd = worker.indexOf('// v94', routeStart);
   const route = worker.slice(routeStart, routeEnd);
   assert.match(route, /apiFailureCode = "authentication_required"/);
-  assert.match(route, /apiFailureCode = String\(cr\.error_code \|\| cr\.reason \|\| "code_task_failed"\)/);
-  assert.match(worker, /error_code: apiFailureCode \|\| undefined/);
+  assert.match(route, /apiFailureCode = String\(codeResult\.error_code \|\| codeResult\.reason \|\| "code_task_failed"\)/);
+  assert.match(route, /error_code: apiFailureCode \|\| "code_task_failed"/);
   assert.match(frontend, /e\.error_code \|\| e\.error \|\| "执行未完成"/);
 });

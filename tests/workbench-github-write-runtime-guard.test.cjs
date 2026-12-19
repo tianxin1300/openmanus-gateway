@@ -20,6 +20,7 @@ function envFor(operation) {
     CURRENT_REPOSITORY: "tianxin1300/openmanus-gateway",
     TRIGGER_ACTOR: "github-actions[bot]",
     REQUEST_ID: "mcp-" + "a".repeat(48),
+    TASK_ID: "task-12345678-1234-4234-9234-123456789abc",
     OPERATION: operation,
     BRANCH: "code/runtime-guard",
     BASE_REF: "main",
@@ -61,6 +62,12 @@ test("shared validator rejects merge_branch before any Git write", () => {
   const result = execute("merge_branch");
   assert.notEqual(result.status, 0);
   assert.match(result.stderr + result.stdout, /Direct main mutation via merge_branch\/rollback is forbidden/);
+});
+
+test("shared validator rejects missing task identity before any Git write", () => {
+  const result = execute("update_file", { TASK_ID: "" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr + result.stdout, /Gateway-bound task_id/);
 });
 
 test("shared validator rejects rollback before any Git write", () => {

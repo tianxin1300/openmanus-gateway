@@ -6,6 +6,8 @@ if v["TRIGGER_ACTOR"] != "github-actions[bot]":
     raise SystemExit("Workbench writes must be dispatched by the Gateway Actions bot")
 if not re.fullmatch(r"mcp-[0-9a-f]{48}", v["REQUEST_ID"]):
     raise SystemExit("Workbench writes require a Gateway-generated MCP request_id")
+if not re.fullmatch(r"task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}", v.get("TASK_ID", "")):
+    raise SystemExit("Workbench writes require the Gateway-bound task_id")
 if not re.fullmatch(r"[A-Za-z0-9._:-]{8,160}", v["REQUEST_ID"]):
     raise SystemExit("Invalid request_id")
 if v["OPERATION"] not in {"create_branch", "update_file", "patch_file", "delete_file", "delete_branch", "create_pr", "merge_pr", "merge_branch", "rollback"}:

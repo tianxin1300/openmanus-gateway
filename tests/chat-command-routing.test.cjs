@@ -410,6 +410,30 @@ test('CHAT-ROUTE-005: route and actual model attempts are logged with task_id bu
   assert.doesNotMatch(worker, /console\.info\("\[chat_route\]", JSON\.stringify\(\{[^}]*text:/);
 });
 
+test('CHAT-ROUTE-007: code-mode emits terminal failure and awaiting-approval outcomes before closing its stream', () => {
+  const routeStart = worker.indexOf('codeResult = await codeChatEntry');
+  const routeEnd = worker.indexOf('// v94', routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart, 'code-mode route exists');
+  const route = worker.slice(routeStart, routeEnd);
+  assert.ok(route.includes('task_id: apiTaskId'), 'outer chat task id is passed into codeChatEntry');
+  assert.ok(route.includes('apiOutcome = codeResult.ok === true ? "completed" : "failed"'));
+  assert.ok(route.includes('emitTaskEvent("task_failed"'));
+  assert.ok(route.includes('conclusion: "failure"'));
+  assert.ok(route.includes('delivery_conclusion: "not_delivered"'));
+  assert.ok(route.includes('emitTaskEvent("task_awaiting_approval"'));
+  assert.ok(route.indexOf('emitTaskEvent("task_failed"') < route.indexOf('data: [DONE]'),
+    'failed code task terminal event is emitted before SSE closes');
+  const entryStart = worker.indexOf('async function codeChatEntry(');
+  const entryEnd = worker.indexOf('// 前端带 stream:true', entryStart);
+  const entry = worker.slice(entryStart, entryEnd);
+  assert.ok(entry.includes('const result = await codeProject('));
+  assert.ok(entry.includes('status: "failed", stage: reason, error_code: reason'));
+  assert.ok(entry.includes('event: { type: "task_failed", reason }'));
+  assert.ok(frontend.includes('type === "task_awaiting_approval"'));
+  assert.ok(frontend.includes('taskState = "awaiting_approval"'));
+  assert.ok(frontend.includes('taskStatus.delivery_conclusion = "awaiting_approval"'));
+});
+
 test('CHAT-ROUTE-006: provider diagnostics correlate request IDs, retain safe error detail, and use bodyless CORS 204', () => {
   assert.match(worker, /const safeModelLogText = value =>/);
   assert.match(worker, /request_id: apiRequestId/);

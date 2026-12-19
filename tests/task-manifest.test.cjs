@@ -155,8 +155,99 @@ test('TASK-MANIFEST-09: streaming Code Mode failure emits a failed terminal inst
   const end = worker.indexOf('// v94：口令', start);
   const body = worker.slice(start,end);
   assert.match(body, /task_id: apiTaskId/);
-  assert.match(body, /if \(cr\.ok === false\) \{ apiOutcome = "failed"; apiFailureCode = String\(cr\.error_code/);
+  assert.match(body, /if \(codeResult\.ok !== true\) apiFailureCode = String\(codeResult\.error_code/);
+  assert.match(body, /emitTaskEvent\("task_failed"/);
+  assert.ok(body.indexOf('emitTaskEvent("task_failed"') < body.indexOf('data: [DONE]'));
   const terminal = worker.slice(worker.indexOf('const terminalType = apiOutcome'), worker.indexOf('await writer.close()', worker.indexOf('const terminalType = apiOutcome')));
   assert.match(terminal, /apiOutcome === "completed".*task_done/s);
   assert.match(terminal, /task_failed/);
+});
+
+
+test('TASK-MANIFEST-11: exact unescaped live Workbench request builds a field-valid manifest', () => {
+  const livePrompt = `执行一次真实 Workbench 端到端验收。
+
+1. 创建本次任务唯一 task_id，并在 AI 修改文件、Workbench dispatch、Runner 执行、终端日志、Diff、SHA 校验和任务详情中保持同一个 task_id。
+2. 在独立 code/* 任务分支中新增文件：
+   docs/acceptance/task-sha-live-trial.md
+   文件内容写明本次真实验收目标、task_id 和各阶段证据字段。
+3. 使用正式 Workbench dispatch 流程执行仓库验证，不使用模拟日志或伪造 Runner 结果。
+4. 终端必须展示真实 Runner 日志和执行结果。
+5. 生成真实 Diff，核对 Diff HEAD SHA 与 Runner execution SHA 完全一致。
+6. 展示任务详情恢复结果、分支、commit SHA、Diff base/head SHA、execution SHA、PR HEAD SHA。
+7. 创建或进入待审批状态，最终停在 awaiting_approval。
+
+禁止批准、禁止合并 PR、禁止部署、禁止自行清理本次任务证据。
+任何 task_id 或 SHA 不一致，立即停止并报告具体断点。`;
+  const decl = worker.match(/^const codePathOk = .*;$/m)[0];
+  const helpers = functionSource('codeTaskManifestNormalize', 'function codeTaskMatches(');
+  const box = run(decl + '\n' + helpers + '\nglobalThis.norm=codeTaskManifestNormalize; globalThis.resolve=codeTaskManifestResolvePaths; globalThis.build=codeTaskManifestBuild;', {
+    codeVerifyRef: value => value === 'main' ? 'main' : '',
+    codePathProtected: value => value === '.env'
+  });
+  const normalizedObjective = livePrompt.replace(/\s+/g, ' ').trim();
+  assert.equal(livePrompt.length, 548, 'fixture preserves the exact original unescaped prompt including indentation and line breaks');
+  assert.equal(normalizedObjective.length, 540, 'objective length uses the same whitespace-normalized JavaScript string as Manifest normalization');
+
+  const mentioned = [...new Set(livePrompt.match(/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.[A-Za-z0-9_.-]+/g) || [])];
+  assert.deepEqual(mentioned, ['docs/acceptance/task-sha-live-trial.md'], 'code/* branch notation must not be misclassified as a file target');
+  const scope = box.resolve(livePrompt, []);
+  assert.equal(scope.ok, true, scope.reply || 'new docs path should be accepted while absent from the repository tree');
+  assert.deepEqual(Array.from(scope.allowed_paths), ['docs/acceptance/task-sha-live-trial.md']);
+  assert.deepEqual(Array.from(scope.new_paths), ['docs/acceptance/task-sha-live-trial.md']);
+
+  const result = box.build(livePrompt, 'main', scope.allowed_paths);
+  assert.ok(result, 'exact complete live request must produce a valid manifest');
+  assert.equal(result.version, 1, 'version field');
+  assert.equal(typeof result.objective, 'string', 'objective field type');
+  assert.equal(result.objective, normalizedObjective, 'objective field value');
+  assert.equal(result.base_ref, 'main', 'base_ref field');
+  assert.deepEqual(Array.from(result.allowed_paths), ['docs/acceptance/task-sha-live-trial.md'], 'allowed_paths field');
+  assert.ok(result.expected_outputs.length > 0 && result.expected_outputs.every(item => typeof item === 'string' && item.trim()), 'expected_outputs field');
+  assert.ok(result.exit_checks.length > 0 && result.exit_checks.every(item => typeof item === 'string' && item.trim()), 'exit_checks field');
+  assert.equal(Object.prototype.hasOwnProperty.call(result, 'task_id'), false, 'task_id is bound separately and is not a Manifest field');
+
+  const validTaskId = 'task-8d51c3f4-4e19-4a27-8e12-3f4f9c9c2210';
+  assert.match(validTaskId, /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/, 'task_id is validated separately');
+  for (const [field, invalid] of [
+    ['version', { ...result, version: 2 }],
+    ['objective', { ...result, objective: '' }],
+    ['base_ref', { ...result, base_ref: '' }],
+    ['allowed_paths', { ...result, allowed_paths: [] }],
+    ['expected_outputs', { ...result, expected_outputs: [] }],
+    ['exit_checks', { ...result, exit_checks: [] }]
+  ]) assert.equal(box.norm(invalid), null, field + ' must independently fail when invalid');
+});
+test('TASK-MANIFEST-12: Workbench and Code Mode reuse one persisted manifest for the same task_id', () => {
+  const frontend = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'index.html'), 'utf8');
+  const ensureStart = frontend.indexOf('async function ensureWorkbenchBranch()');
+  const ensureEnd = frontend.indexOf('function workbenchLanguage(', ensureStart);
+  assert.ok(ensureStart >= 0 && ensureEnd > ensureStart, 'Workbench branch helper exists');
+  const ensure = frontend.slice(ensureStart, ensureEnd);
+  assert.doesNotMatch(ensure, /allowed_paths:\s*\[FILE\]/, 'editor FILE must never define the task scope');
+  assert.match(ensure, /const taskId = currentChatTaskId\(\)/);
+  assert.match(ensure, /const objective = currentChatTaskObjective\(\)/);
+  assert.match(ensure, /task_id: taskId/);
+  assert.match(ensure, /task_objective: objective/);
+  assert.doesNotMatch(ensure, /currentChatTaskId\(\)\s*\|\|\s*newTaskId/);
+
+  const branchStart = worker.indexOf('async function codeWorkbenchBranchCreateUnlocked(');
+  const branchEnd = worker.indexOf('async function codeWorkbenchBranchCreate(', branchStart);
+  const branchCreate = worker.slice(branchStart, branchEnd);
+  assert.match(branchCreate, /codeTaskManifestResolvePaths\(objective, tree\.files, \[\]\)/);
+  assert.match(branchCreate, /codeTaskManifestBuild\(objective, base, allowedPaths\)/);
+  assert.match(branchCreate, /task_manifest: taskManifest/);
+  assert.match(branchCreate, /codeTaskRecord\(env, user, repo, taskId,/);
+
+  const projectStart = worker.indexOf('async function codeProject(');
+  const projectEnd = worker.indexOf('\nasync function codeChatEntry', projectStart);
+  const project = worker.slice(projectStart, projectEnd);
+  assert.match(project, /const lockedManifest = codeTaskManifestNormalize\(createdTaskRecord\.task_manifest\)/);
+  assert.match(project, /const manifestObjective = lockedManifest \? lockedManifest\.objective : req/);
+  assert.match(project, /const targets = lockedManifest \? \[\.\.\.lockedManifest\.allowed_paths\] : resolvedScope\.targets/);
+  assert.match(project, /const taskManifest = lockedManifest \|\| codeTaskManifestBuild\(req, branch, Object\.keys\(files\)\.sort\(\)\)/);
+  assert.match(project, /manifest_conflict/);
+  assert.match(project, /codeTaskRecord\(env, user, scopeRepo, taskId, \{ execution_mode: "ai_code", task_manifest: taskManifest/);
+  assert.match(project, /if \(lockedManifest && \(lockedManifest\.base_ref !== branch/);
+  assert.match(project, /const targets = lockedManifest \? \[\.\.\.lockedManifest\.allowed_paths\] : resolvedScope\.targets/);
 });
