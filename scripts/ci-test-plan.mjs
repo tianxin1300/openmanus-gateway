@@ -46,7 +46,7 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
       if (file.startsWith("tests/")) {
         if (file.endsWith(".test.cjs") && tests.includes(file)) l1.add(file);
         const base = file.split("/").pop();
-        const group = base.match(/^(agent|code|task|feishu|dify|workbench|workflow|gateway)-/)?.[1];
+        const group = base.match(/^(agent|code|task|feishu|dify|workbench|workflow|gateway|ci)-/)?.[1];
         if (group) {
           tests.filter((name) => name.split("/").pop().startsWith(group + "-") && name !== file).forEach((name) => l2.add(name));
         }
