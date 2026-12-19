@@ -1062,7 +1062,7 @@
       bodyNode.appendChild(diffOutput);
     }
     var approvalStatus = String(task.approval_status || task.status || "");
-    if (approvalStatus === "awaiting_approval" || task.pr_url) {
+    if (approvalStatus === "awaiting_approval") {
       var approvalButton = document.createElement("button");
       approvalButton.type = "button";
       approvalButton.textContent = "打开审批操作";
@@ -1139,7 +1139,7 @@
         refreshPersistedTaskDetail(taskId, j.repo || requestedTaskRepo || state.project);
         var terminalPage = document.getElementById("runner-terminal-page");
         if (j.request_id && (j.repo || state.project) && terminalPage && !terminalPage.hidden) connectRunnerTerminal(j.request_id, taskId, j.repo || state.project);
-        if (["queued", "running", "in_progress", "cancelling"].includes(String(j.status || "").toLowerCase())) {
+        if (["queued", "pending", "submitting", "requested", "waiting", "running", "in_progress", "cancelling"].includes(String(j.status || "").toLowerCase())) {
           if (!mcpPollTimer) mcpPollTimer = setTimeout(function () { mcpPollTimer = 0; refreshMcpStatus(); }, 2500);
           return j;
         }
@@ -1291,6 +1291,7 @@
           var host = document.getElementById("runner-terminal-approval");
           if (!host) return false;
           host.appendChild(panel); panel.hidden = false;
+          var inspector = document.getElementById("runner-terminal-inspector"); if (inspector) inspector.open = true;
           return true;
         });
       },
