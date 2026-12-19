@@ -106,3 +106,28 @@ test('LIVE-TASK-006: named task SSE events and OpenAI deltas are parsed from the
   assert.equal(events[0].event.task_id, 'task-live-123');
   assert.equal(events[1].event.chars_written, 200);
 });
+
+
+test('LIVE-TASK-007: retry attempt identity is announced and adopted before later status events', () => {
+  const codeProjectStart = worker.indexOf('async function codeProject(');
+  const codeProjectEnd = worker.indexOf('\\nasync function codeConfirm(', codeProjectStart);
+  const codeProject = worker.slice(codeProjectStart, codeProjectEnd);
+  assert.match(codeProject, /attempt, event: \{ type: "created"[\s\S]*attempt/);
+  assert.match(codeProject, /createdTaskRecord[\s\S]*onTaskAttempt\(\{ task_id: taskId, parent_task_id: parentTaskId, attempt \}\)/);
+  const chatStart = worker.indexOf('async function codeChatEntry(');
+  const chatEnd = worker.indexOf('\\n// 前端带 stream:true', chatStart);
+  const chat = worker.slice(chatStart, chatEnd);
+  assert.match(chat, /priorTask\.attempt[\s\S]*taskId = codeNewTaskId\(\)/);
+  assert.match(chat, /codeProject\(env, user, proj, req, history, !!o\.ui, taskId, parentTaskId, attempt, o\.onTaskAttempt\)/);
+  const routeStart = worker.indexOf('codeResult = await codeChatEntry');
+  const routeEnd = worker.indexOf('if (codeResult)', routeStart);
+  const route = worker.slice(routeStart, routeEnd);
+  assert.match(route, /onTaskAttempt: async attemptInfo[\s\S]*emitTaskEvent\("task_attempt"/);
+  const handlerStart = frontend.indexOf('const onTaskEvent =');
+  const handlerEnd = frontend.indexOf('window.__omTaskStatusEvent = onTaskEvent', handlerStart);
+  const handler = frontend.slice(handlerStart, handlerEnd);
+  assert.match(frontend, /let chatTaskId = taskMessage\.task_id/);
+  assert.match(handler, /type === "task_attempt"[\s\S]*e\.parent_task_id[\s\S]*chatTaskId/);
+  assert.match(handler, /taskMessage\.task_id = nextTaskId/);
+  assert.match(handler, /window\.__omActiveTaskId = nextTaskId/);
+});
