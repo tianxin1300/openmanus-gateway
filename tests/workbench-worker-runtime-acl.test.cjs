@@ -2,6 +2,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { generateKeyPairSync, createHash } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const workerSource = fs.readFileSync(path.resolve(__dirname, '..', 'worker.js'), 'utf8');
+const githubAppSource = fs.readFileSync(path.resolve(__dirname, '..', 'github-app.js'), 'utf8');
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const appPrivateKey = privateKey.export({ type: 'pkcs8', format: 'pem' });
 
@@ -24,12 +28,12 @@ function appEnv(env, kv, user = 'owner') {
     GITHUB_APP_PRIVATE_KEY: appPrivateKey
   });
 }
-function withAppFetch(fallback) {
+function withAppFetch(fallback, permissions = { contents: 'read', actions: 'write' }) {
   return async (input, init = {}) => {
     const url = new URL(String(input));
     const method = String(init.method || 'GET').toUpperCase();
     if (url.hostname === 'api.github.com' && url.pathname === '/app/installations/9001' && method === 'GET') {
-      return new Response(JSON.stringify({ id: 9001, account: { id: 77, login: 'owner' } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ id: 9001, account: { id: 77, login: 'owner' }, permissions }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
     if (url.hostname === 'api.github.com' && url.pathname === '/app/installations/9001/access_tokens' && method === 'POST') {
       return new Response(JSON.stringify({ token: 'installation-token-test', expires_at: '2099-01-01T00:00:00Z' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -414,4 +418,51 @@ test('TSP-073: actual Worker reject-file reports partial completion when task au
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+
+test('TSP-ACL-051: missing GitHub App Contents read permission is distinguished from repository selection', async () => {
+  const { default: worker } = await import('../worker.js');
+  const data = new Map([
+    ['token:owner-token', 'owner']
+  ]);
+  const kv = {
+    async get(key, type) {
+      const value = data.get(String(key));
+      if (value == null) return null;
+      return type === 'json' ? JSON.parse(String(value)) : value;
+    },
+    async put(key, value) { data.set(String(key), String(value)); },
+    async delete(key) { data.delete(String(key)); },
+    async list({ prefix = '' } = {}) { return { keys: [...data.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })) }; }
+  };
+  const env = appEnv({ KV: kv, CODE_REPOS: 'legacy/not-authoritative' }, kv);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = withAppFetch(async () =>
+    new Response(JSON.stringify({ message: 'unexpected GitHub request' }), { status: 404, headers: { 'Content-Type': 'application/json' } }),
+  { actions: 'write' });
+  try {
+    const response = await worker.fetch(new Request('https://worker.test/api/code/file?repo=owner%2Fapp&path=README.md&ref=main', {
+      headers: { Authorization: 'Bearer owner-token' }
+    }), env, {});
+    assert.equal(response.status, 403);
+    const body = await response.json();
+    assert.equal(body.reason, 'contents_permission_missing');
+    assert.equal(body.diagnostic.repository_present, true);
+    assert.equal(body.diagnostic.repository_selected, true);
+    assert.equal(body.diagnostic.owner_matches_account, true);
+    assert.equal(body.diagnostic.contents_read_allowed, false);
+    assert.equal(body.diagnostic.contents_permission, '');
+    assert.doesNotMatch(JSON.stringify(body), /installation-token-test|private_key|client_secret/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('TSP-ACL-052: GitHub App ACL exposes separate installation, selected-repository and owner-match refusal codes', () => {
+  assert.match(githubAppSource, /reason: "installation_record_missing"/);
+  assert.match(githubAppSource, /reason: "repository_not_in_installation"/);
+  assert.match(githubAppSource, /reason: "repository_not_selected"/);
+  assert.match(githubAppSource, /reason: "repository_owner_mismatch"/);
+  assert.match(githubAppSource, /owner_matches_account: ownerMatches/);
 });
