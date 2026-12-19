@@ -175,7 +175,7 @@ def post_line(endpoint, token, payload, last_success_sequence=0, source_sequence
             "Authorization": "Bearer " + token,
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "openmanus-gateway-runner-log/1.0"
+            "User-Agent": "openmanus-runner-log-stream"
         }
     )
     try:
