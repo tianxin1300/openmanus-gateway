@@ -1005,6 +1005,34 @@
     var inspector = document.getElementById("runner-terminal-inspector");
     var bodyNode = document.getElementById("runner-terminal-inspector-body");
     if (!page || !inspector || !bodyNode) return;
+    var stageNode = document.getElementById("runner-terminal-stage");
+    var stageValue = String(task.stage || "");
+    if (stageNode) {
+      stageNode.textContent = stageValue;
+      var stageMeta = stageNode.closest(".runner-terminal-meta");
+      if (stageMeta) stageMeta.hidden = !stageValue;
+    }
+    var runNode = document.getElementById("runner-terminal-run-id");
+    if (runNode) {
+      var runId = String(task.target_run_id || task.execution_run_id || "");
+      var runUrl = String(task.target_run_url || "");
+      if (runUrl && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/[0-9]+$/.test(runUrl)) {
+        runNode.href = runUrl; runNode.textContent = runId ? "#" + runId : "打开 Actions";
+        runNode.hidden = false;
+      } else { runNode.removeAttribute("href"); runNode.textContent = ""; runNode.hidden = true; }
+    }
+    var branchNode = document.getElementById("runner-terminal-branch");
+    if (branchNode) {
+      var branch = String(task.branch || task.checkpoint && task.checkpoint.branch || "");
+      branchNode.textContent = branch;
+      var branchMeta = branchNode.closest(".runner-terminal-meta");
+      if (branchMeta) branchMeta.hidden = !branch;
+    }
+    var signature = [task.updated_at || "", task.stage || "", task.branch || "", task.diff_head_sha || "",
+      task.execution_sha || "", task.commit_sha || "", task.pr_head_sha || "", task.pr_url || "",
+      task.approval_status || "", task.status || ""].join("|");
+    if (inspector.dataset.snapshot === signature) return;
+    inspector.dataset.snapshot = signature;
     var evidence = document.createElement("div");
     evidence.className = "runner-terminal-evidence";
     function add(label, value) {
@@ -1075,24 +1103,6 @@
     }
     inspector.hidden = !(evidence.childNodes.length || prUrl || !diffButton.disabled || approvalStatus === "awaiting_approval");
     if (inspector.hidden) inspector.open = false;
-    var stageNode = document.getElementById("runner-terminal-stage");
-    if (stageNode) stageNode.textContent = String(task.stage || "—");
-    var runNode = document.getElementById("runner-terminal-run-id");
-    if (runNode) {
-      var runId = String(task.target_run_id || task.execution_run_id || "");
-      var runUrl = String(task.target_run_url || "");
-      if (runUrl && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/[0-9]+$/.test(runUrl)) {
-        runNode.href = runUrl; runNode.textContent = runId ? "#" + runId : "打开 Actions";
-        runNode.hidden = false;
-      } else { runNode.removeAttribute("href"); runNode.textContent = ""; runNode.hidden = true; }
-    }
-    var branchNode = document.getElementById("runner-terminal-branch");
-    if (branchNode) {
-      var branch = String(task.branch || task.checkpoint && task.checkpoint.branch || "");
-      branchNode.textContent = branch;
-      var meta = branchNode.closest(".runner-terminal-meta");
-      if (meta) meta.hidden = !branch;
-    }
   }
 
   function refreshPersistedTaskDetail(taskId, repo) {
