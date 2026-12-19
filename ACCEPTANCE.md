@@ -1,5 +1,14 @@
 # 🚨 永久协作规则：GitHub Connector 与受控 Workflow Relay（必须遵守）
 
+## 2026-12-19 当前 CI、合并部署与汇报规则（覆盖旧的通用授权措辞）
+
+- PR CI 仅运行 base-to-head 变更相关测试；纯 Markdown 文档变更为 DOCS_ONLY。未知代码变更 fail-safe 运行相关完整测试。全量测试在合并后 main 验证运行，不阻塞 PR 合并。
+- L4 仅前端/UI 变更运行；OIDC 验证仅 Runner 链路变更运行。其他不适用项直接 SKIPPED/NOT_REQUIRED，不列为断点。task-bound Runner 日志投递属于运行时契约，不等同于 PR OIDC 验证。
+- 相关测试及适用负向门禁通过，即预授权常规代码 PR 合并及相应生产部署，不逐轮请示。执行前核对精确 PR head/base 与 main；HEAD 漂移或负向门禁失败时暂停。负向门禁失败不能被普通测试通过覆盖。
+- 汇报只报结果、精确 SHA、适用测试/Actions 证据和实际断点，不汇报检索过程。
+- Secret/凭据、破坏性资源操作、真实支付/资金动作及核心架构不可逆变更，仍遵守各自专项安全门禁。
+
+
 ## 名称、位置与职责边界（不要混淆）
 
 ### 1. ChatGPT GitHub Connector
@@ -31,7 +40,7 @@
 - 先记录目标 workflow、目标 ref 与解析后的完整 head SHA，并从 main 读取 Relay 当前 allowlist/schema 和目标 workflow active 状态。
 - 直接调度时，记录 Relay Run ID、event、workflow ref、inputs；检查 Relay Job 日志中的校验结果和 HTTP 200（含 workflow_run_id）或历史 HTTP 204；随后确认目标 workflow Run 的 event、ref、head SHA 与预期完全一致。
 - 评论 fallback 时额外记录 comment ID、回读评论，并确认 Relay 的 `issue_comment` Run。不得把评论创建成功、Relay 成功或旧 SHA 的历史成功单独说成目标任务 PASS。
-- 结果必须区分 PASS、FAIL、SKIPPED、BLOCKED、QUEUED、IN_PROGRESS、NOT_RUN、NOT_REQUIRED。生产部署/生产配置变更仍须本次单独明确授权；Relay 技术 allowlist 不构成用户授权。
+- 结果必须区分 PASS、FAIL、SKIPPED、BLOCKED、QUEUED、IN_PROGRESS、NOT_RUN、NOT_REQUIRED。常规代码 PR 的相应生产部署按持续预授权规则执行；HEAD 漂移或负向门禁失败暂停。生产配置/资源变更及 Secret/凭据操作仍遵守专项安全门禁；Relay 技术 allowlist 本身不构成用户授权。
 - `DISPATCH_TOKEN` 只允许在 Actions 运行时从 GitHub Secret 读取；不得读取、请求、评论、提交或输出 Secret 明文。
 
 ---
@@ -1091,7 +1100,7 @@ npm test
 3. 先处理依赖链底层和可独立验证的功能；不得仅凭旧交接记录中的“已覆盖”标签跳过当前代码核验。
 4. 每次功能整合必须对应代码提交和真实验证；Node、Build、Preview、Playwright、Cloudflare Runtime 分开记录，skipped 不算通过。
 5. 第10项不重复造轮子，但其 PR 素材仍参与全局查重和功能补缺；只有发现 main 缺失的独有功能，或出现可复现缺陷，才作针对性修改。
-6. 生产部署须取得用户另行明确授权；该授权门禁不影响工作分支成果回收、整合和验证。
+6. 常规代码 PR 的相应生产部署按 2026-12-19 持续预授权规则执行；该规则不覆盖生产配置/资源变更、Secret/凭据或破坏性操作的专项安全门禁。
 
 ### 当前工作状态
 - 本次完成的是事实源校准与规则纠偏，尚未提交任何 PR #175 的新代码增量，也未声称 21 个 PR 已完成审计或整合。
