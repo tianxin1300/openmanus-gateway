@@ -2420,6 +2420,15 @@ test('ACCEPTANCE WORKBENCH-SHA-TRIPLET-01: execution evidence is immutable and b
   assert.equal(mismatch.code, 'workbench_execution_binding_mismatch');
 });
 
+test('ACCEPTANCE WORKBENCH-SHA-TRIPLET-03: approval is blocked when the Runner execution SHA drifts', async () => {
+  const h = makeMergeHarness({ globals: { executionSha: 'c'.repeat(40) } });
+  const result = await h.merge(h.env, 'owner', { repo: 'tianxin1300/openmanus-gateway' });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 409);
+  assert.equal(result.code, 'workbench_sha_binding_mismatch');
+  assert.equal(h.state.mergeCalls, 0, 'no merge request may be dispatched on SHA mismatch');
+});
+
 test('ACCEPTANCE WORKBENCH-SHA-TRIPLET-02: diff and PR approval compare three exact commit SHAs', () => {
   const diff = sourceOf('async function codeWorkbenchBranchDiff(', 'async function codeWorkbenchBranchRejectFileUnlocked(');
   const create = sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeWorkbenchBranchMerge(');
