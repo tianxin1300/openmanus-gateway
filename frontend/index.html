@@ -2236,35 +2236,56 @@ function createTaskStatusUI(m) {
   if (!m || m.role !== "assistant" || !m.taskStatus) return null;
   if (m.dispatchReceipt) return createDispatchReceiptUI(m);
   const state = m.taskStatus;
-  const root = document.createElement("section"); root.className = "task-live"; root.dataset.state = state.state || "running"; root.setAttribute("aria-label", "此回答的任务状态");
-  const trigger = document.createElement("button"); trigger.type = "button"; trigger.className = "task-live-trigger"; trigger.setAttribute("aria-expanded", String(!!state.expanded));
-  const dot = document.createElement("span"); dot.className = "task-live-dot"; dot.setAttribute("aria-hidden", "true");
-  const summary = document.createElement("span"); summary.className = "task-live-text"; summary.textContent = state.summary || "任务已提交，等待服务器状态…";
-  const arrow = document.createElement("span"); arrow.className = "task-live-arrow"; arrow.setAttribute("aria-hidden", "true"); arrow.textContent = state.expanded ? "⌄" : "⌃";
-  trigger.append(dot, summary, arrow);
-  const panel = document.createElement("div"); panel.className = "task-live-panel"; panel.hidden = !state.expanded; panel.setAttribute("aria-label", "此回答的任务时间线");
+  const root = document.createElement("div");
+  root.className = "task-live";
+  root.dataset.state = state.state || "running";
+  root.setAttribute("role", "group");
+  root.setAttribute("aria-label", "任务状态与事件");
+  const summary = document.createElement("div");
+  summary.className = "task-live-text";
+  const eventsHost = document.createElement("div");
+  eventsHost.className = "task-live-events";
+  eventsHost.setAttribute("role", "log");
+  eventsHost.setAttribute("aria-live", "polite");
+  eventsHost.setAttribute("aria-relevant", "additions text");
   const refresh = () => {
-    root.dataset.state = state.state || "running"; summary.textContent = state.summary || "任务已提交，等待服务器状态…";
-    panel.hidden = !state.expanded; trigger.setAttribute("aria-expanded", String(!!state.expanded)); arrow.textContent = state.expanded ? "⌄" : "⌃";
-    panel.replaceChildren();
+    root.dataset.state = state.state || "running";
+    summary.textContent = state.summary || "任务已提交，等待服务器状态…";
+    eventsHost.replaceChildren();
     const events = Array.isArray(state.events) ? state.events : [];
     events.forEach((item, index) => {
-      const row = document.createElement("div"); row.className = "task-live-event";
+      const row = document.createElement("div");
+      row.className = "task-live-event";
       if (item.serverTime) row.dataset.serverTime = item.serverTime;
-      const check = document.createElement("span"); check.className = "task-live-check";
       const failed = /^(model_error|model_timeout|task_failed)$/.test(item.status || "");
       const completed = index < events.length - 1 || state.state === "done";
-      check.classList.toggle("error", failed); check.classList.toggle("pending", !failed && !completed); check.textContent = failed ? "!" : completed ? "✓" : "·";
-      const tm = document.createElement("span"); tm.className = "task-live-time"; tm.textContent = item.time || "";
-      const detail = document.createElement("div"); detail.className = "task-live-detail"; detail.textContent = item.label || "";
-      const small = document.createElement("small"); small.textContent = [item.provider, item.model, item.status, item.chars ? (item.chars + " 字") : ""].filter(Boolean).join(" · ");
-      detail.appendChild(small); row.append(check, tm, detail); panel.appendChild(row);
+      const marker = document.createElement("span");
+      marker.className = "task-live-check" + (failed ? " error" : !completed ? " pending" : "");
+      marker.setAttribute("aria-hidden", "true");
+      marker.textContent = failed ? "!" : completed ? "✓" : "·";
+      const detail = document.createElement("span");
+      detail.className = "task-live-detail";
+      detail.textContent = String(item.label || "");
+      const metadata = [item.time, item.provider, item.model, item.status, item.chars ? (item.chars + " 字") : ""].filter(Boolean).join(" · ");
+      if (metadata) {
+        const small = document.createElement("small");
+        small.textContent = metadata;
+        detail.appendChild(document.createTextNode(" "));
+        detail.appendChild(small);
+      }
+      row.append(marker, detail);
+      eventsHost.appendChild(row);
     });
-    if (state.warning) { const warning = document.createElement("div"); warning.className = "task-live-warning"; warning.textContent = "超过 30 秒无进展，任务可能已卡住；仍在等待服务器事件。"; panel.appendChild(warning); }
-    if (state.expanded) requestAnimationFrame(() => { panel.scrollTop = panel.scrollHeight; });
+    if (state.warning) {
+      const warning = document.createElement("div");
+      warning.className = "task-live-warning";
+      warning.textContent = "超过 30 秒无进展，任务可能已卡住；仍在等待服务器事件。";
+      eventsHost.appendChild(warning);
+    }
+    eventsHost.hidden = eventsHost.childElementCount === 0;
   };
-  trigger.addEventListener("click", () => { state.expanded = !state.expanded; refresh(); });
-  root.append(trigger, panel); refresh();
+  root.append(summary, eventsHost);
+  refresh();
   return {root, refresh};
 }
 function bubble(m) {
@@ -9394,4 +9415,109 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 <link rel="stylesheet" href="/aggregator-studio.css?v=4500f6e2470459b181d81bfc0f55c2a1ca7439fd">
 <link rel="stylesheet" href="/visual-system.css?v=071afdfcec8827ad724afb459542439008ffc770">
 <link rel="stylesheet" href="/studio-components.css?v=7a1d3ba5871737f764e7c576113aa61764ef1cc6">
+
+<style id="om-flat-chat-no-boxes">
+/* Final override: loaded after every page and shared stylesheet. Keep content/events; remove decorative containers. */
+#msgs .row .bub,
+#msgs .row.user .bub,
+#msgs .row.assistant .bub,
+#msgs .user .bub,
+#msgs .assistant .bub {
+  display:block!important;
+  box-sizing:border-box!important;
+  width:100%!important;
+  max-width:100%!important;
+  min-width:0!important;
+  margin:0!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  outline:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+#msgs .row.user .bub,
+#msgs .row.assistant .bub { color:var(--om-ink,#f4f4f5)!important; }
+#msgs .row .bub blockquote,
+#msgs .row .bub code:not(pre code),
+#msgs .row .bub pre {
+  border:0!important;
+  border-radius:0!important;
+  outline:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+#msgs .row .bub blockquote { padding:0 0 0 10px!important; }
+#msgs .row .bub code:not(pre code) { padding:0!important; }
+#msgs .row .bub pre { padding:0!important; }
+#msgs .assistant .bub .task-live {
+  display:block!important;
+  margin:8px 0 2px!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  overflow:visible!important;
+  font-size:12px!important;
+  line-height:1.5!important;
+}
+#msgs .assistant .bub .task-live-text {
+  display:block!important;
+  margin:0 0 3px!important;
+  padding:0!important;
+  border:0!important;
+  background:transparent!important;
+  font-weight:600!important;
+}
+#msgs .assistant .bub .task-live-events { display:block!important; margin:0!important; padding:0!important; }
+#msgs .assistant .bub .task-live-events[hidden] { display:none!important; }
+#msgs .assistant .bub .task-live-event {
+  display:block!important;
+  margin:2px 0!important;
+  padding:0!important;
+  border:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  overflow-wrap:anywhere!important;
+}
+#msgs .assistant .bub .task-live-check { display:inline!important; margin-right:6px!important; }
+#msgs .assistant .bub .task-live-detail { display:inline!important; min-width:0!important; }
+#msgs .assistant .bub .task-live-detail small { display:inline!important; margin:0 0 0 6px!important; color:var(--om-muted,#a1a1aa)!important; }
+#msgs .assistant .bub .task-live-warning { margin:3px 0!important; padding:0!important; border:0!important; background:transparent!important; }
+#msgs .assistant .bub .dispatch-receipt {
+  display:flex!important;
+  flex-direction:row!important;
+  flex-wrap:wrap!important;
+  align-items:baseline!important;
+  gap:4px 10px!important;
+  margin:8px 0 2px!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+#msgs .assistant .bub .dispatch-receipt-row { display:inline-flex!important; align-items:baseline!important; gap:4px!important; min-width:0!important; }
+#msgs .assistant .bub .dispatch-receipt-row[hidden] { display:none!important; }
+#msgs .assistant .bub .dispatch-receipt-open { display:inline!important; min-height:0!important; width:auto!important; padding:0!important; border:0!important; border-radius:0!important; background:transparent!important; box-shadow:none!important; }
+#runner-terminal-toolbar { border:0!important; border-bottom:0!important; background:transparent!important; box-shadow:none!important; }
+#runner-terminal-toolbar button { border:0!important; border-radius:0!important; background:transparent!important; box-shadow:none!important; padding-left:0!important; padding-right:8px!important; }
+#runner-terminal-inspector,
+#runner-terminal-inspector[open],
+#runner-terminal-inspector>summary,
+#runner-terminal-inspector-body,
+#runner-terminal-inspector-body .runner-terminal-diff,
+#runner-terminal-approval {
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+#runner-terminal-inspector { max-height:none!important; overflow:visible!important; }
+#runner-terminal-inspector>summary { min-height:0!important; padding:4px 0!important; }
+#runner-terminal-inspector-body { max-height:30vh!important; padding:4px 0!important; }
+#runner-terminal-inspector-body .runner-terminal-diff { max-height:22vh!important; padding:4px 0!important; }
+.runner-terminal-stream-notice { margin:0 0 6px!important; padding:0!important; border:0!important; background:transparent!important; }
+</style>
 </body></html>
