@@ -219,7 +219,7 @@ test('ACCEPTANCE REVIEW-01: rejected file is absent from the created PR diff', a
     codeTaskLoad: async () => taskRecord,
     codeTaskManifestAllowsPath: (manifest, target) => manifest.allowed_paths.includes(target),
     codeGhApi: async (_env, url) => {
-      if (url.includes('/compare/')) return { ok: true, data: { files: Object.keys(branch).filter(k => branch[k] !== main[k]).map(filename => ({ filename })) } };
+      if (url.includes('/compare/')) return { ok: true, data: { base_commit: { sha: 'a'.repeat(40) }, head_commit: { sha: 'b'.repeat(40) }, files: Object.keys(branch).filter(k => branch[k] !== main[k]).map(filename => ({ filename })) } };
       if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'a'.repeat(40) } } };
       if (url.includes('/heads/code/')) return { ok: true, data: { object: { sha: 'b'.repeat(40) } } };
       if (url.includes('/pulls/1')) return { ok: true, data: { state: 'open', merged: false, head: { ref: record.branch, sha: 'b'.repeat(40) }, base: { ref: 'main' }, html_url: 'https://github.com/tianxin1300/openmanus-gateway/pull/1' } };
@@ -631,7 +631,7 @@ test('ACCEPTANCE PERMISSION-01: unauthorized identities cannot create, save, rev
     codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
     codeTaskCheckpointSnapshot: async (_e, _u, _r, _id, paths) => ({ ...mergeCheckpoint, files: Object.fromEntries(paths.map(file => [file, mergeCheckpoint.files[file]])) }),
     codeGhApi: async (_env, url) => {
-      if (url.includes('/compare/')) return { ok: true, data: { files: [{ filename: 'a.js' }] } };
+      if (url.includes('/compare/')) return { ok: true, data: { base_commit: { sha: 'a'.repeat(40) }, head_commit: { sha: 'b'.repeat(40) }, files: [{ filename: 'a.js' }] } };
       if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'a'.repeat(40) } } };
       if (url.includes('/heads/code/')) return { ok: true, data: { object: { sha: 'b'.repeat(40) } } };
       if (url.includes('/pulls/1')) return { ok: true, data: { state: 'open', merged: false, head: { ref: 'code/p', sha: 'b'.repeat(40) }, base: { ref: 'main' }, html_url: 'https://github.com/tianxin1300/openmanus-gateway/pull/1' } };
@@ -786,7 +786,10 @@ test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and exc
   const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeMemoryAppend('), 'codeWorkbenchBranchMerge', {
     codeRepoOk: () => true, codePushGuard: () => '', codeWorkbenchBranchKey: () => 'key',
     codeGhApi: async (_env, url) => {
-      if (url.includes('/compare/')) return { ok: true, data: { files: compareCount++ === 0 ? changes : [{ filename: 'keep.js' }, { filename: 'add.js' }] } };
+      if (url.includes('/compare/')) {
+        const compareHeadSha = compareCount++ === 0 ? 'b'.repeat(40) : 'c'.repeat(40);
+        return { ok: true, data: { base_commit: { sha: 'a'.repeat(40) }, head_commit: { sha: compareHeadSha }, files: compareHeadSha === 'b'.repeat(40) ? changes : [{ filename: 'keep.js' }, { filename: 'add.js' }] } };
+      }
       if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'a'.repeat(40) } } };
       if (url.endsWith('/heads/code/mixed')) return { ok: true, data: { object: { sha: 'c'.repeat(40) } } };
       if (url.includes('/pulls/1')) return { ok: true, data: { state: 'open', merged: false, head: { ref: 'code/mixed', sha: 'c'.repeat(40) }, base: { ref: 'main' }, html_url: 'https://github.com/tianxin1300/openmanus-gateway/pull/1' } };
@@ -795,6 +798,7 @@ test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and exc
     codeWorkbenchBranchRejectFileUnlocked: async (_e, _u, body) => { rejected.push(body); return { ok: true }; },
     codeTaskLoad: async () => task,
     codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
+    codeWorkbenchExecutionEvidence: async () => ({ ok: true, execution_sha: 'c'.repeat(40), run_id: '8801' }),
     codeMcpRequestId: async () => 'mcp-' + 'f'.repeat(48),
     codeMcpCall: async (_e, _u, _r, _id, _name, args) => ({ ok: true, text: JSON.stringify({
       status: 'completed', conclusion: 'success', commit_sha: args.target_inputs.expected_head_sha,
@@ -1909,10 +1913,11 @@ test('ACCEPTANCE RENAME-REJECT-MERGE-01: real rename rejection restores the sour
       codeWorkbenchBranchRejectFileUnlocked: reject,
       codeTaskLoad: async () => task,
       codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
+      codeWorkbenchExecutionEvidence: async () => ({ ok: true, execution_sha: branchHeadSha, run_id: '8801' }),
       codeGhApi: async (_env, url) => {
         if (url.includes('/compare/')) {
           compareCalls++;
-          if (compareCalls === 1) return { ok: true, data: { files: [
+          if (compareCalls === 1) return { ok: true, data: { base_commit: { sha: baseSha }, head_commit: { sha: initialBranchSha }, files: [
             { filename: 'keep.js', status: 'modified' },
             { filename: 'new-name.js', previous_filename: 'old-name.js', status: 'renamed' }
           ] } };
@@ -1923,7 +1928,7 @@ test('ACCEPTANCE RENAME-REJECT-MERGE-01: real rename rejection restores the sour
             else if (row.base != null && row.branch == null) remaining.push({ filename: path, status: 'removed' });
             else if (row.base !== row.branch) remaining.push({ filename: path, status: 'modified' });
           }
-          return { ok: true, data: { files: remaining } };
+          return { ok: true, data: { base_commit: { sha: baseSha }, head_commit: { sha: branchHeadSha }, files: remaining } };
         }
         if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: baseSha } } };
         if (url.endsWith('/heads/code/rename-regression')) return { ok: true, data: { object: { sha: branchHeadSha } } };
