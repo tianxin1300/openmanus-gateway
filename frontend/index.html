@@ -7674,15 +7674,15 @@ function renderWorkbenchChanges() {
     const diffTitle = document.createElement("summary"); diffTitle.textContent = "查看文件差异"; diff.appendChild(diffTitle);
     const patch = document.createElement("pre");
     const patchText = file.patch ? String(file.patch).slice(0, 12000) : "GitHub 未提供该文件的文本差异；可从文件树打开文件查看当前内容。";
-    const patchLines = patchText.split(/\\r?\\n/);
+    const patchLines = patchText.split(/\r?\n/);
     patchLines.forEach((text, index) => {
       const line = document.createElement("span");
       line.className = text.startsWith("+") && !text.startsWith("+++") ? "wb-diff-add" :
         text.startsWith("-") && !text.startsWith("---") ? "wb-diff-del" :
-        /^(?:@@|diff --git|index |\\\\ )/.test(text) ? "wb-diff-meta" : "wb-diff-context";
+        /^(?:@@|diff --git|index )/.test(text) ? "wb-diff-meta" : "wb-diff-context";
       line.textContent = text;
       patch.appendChild(line);
-      if (index < patchLines.length - 1) patch.appendChild(document.createTextNode("\\n"));
+      if (index < patchLines.length - 1) patch.appendChild(document.createTextNode("\n"));
     });
     diff.appendChild(patch); row.appendChild(diff);
     const actions = document.createElement("div"); actions.className = "wb-change-actions";
