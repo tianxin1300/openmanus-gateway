@@ -13728,7 +13728,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     const inputs = args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : {};
     const taskBoundWorkbenchRef = /^code\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(targetRef) && String(inputs.task_id || "") === taskId;
     if (scope !== "tianxin1300/openmanus-gateway" ||
-        !codeVerifyRef(targetRef) || !(/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+|code\/[A-Za-z0-9._/-]+)$/.test(targetRef) || taskBoundWorkbenchRef) ||
+        !codeVerifyRef(targetRef) || !(/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+)$/.test(targetRef) || taskBoundWorkbenchRef) ||
         targetRef === "main" || String(inputs.ref || "") !== targetRef ||
         String(inputs.authorize_l4 || "") !== "no" ||
         (inputs.task_id && String(inputs.task_id) !== taskId)) {
