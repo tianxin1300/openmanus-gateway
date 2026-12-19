@@ -179,3 +179,60 @@ test("test-project status monitoring always reaches a terminal conclusion", () =
   assert.match(runner, /record\.evidence_error = "target_run_not_terminal_after_120_polls"/);
   assert.match(runner, /record\.watch_attempts >= 40/);
 });
+
+
+test("DISPATCH-CLOSURE-10: receipt state normalization recognizes success and all terminal variants", () => {
+  assert.match(chat, /function normalizeDispatchReceiptStatus\(status, conclusion\)/);
+  assert.match(chat, /\["success", "completed", "failure", "failed", "cancelled", "canceled", "timed_out", "action_required"\]/);
+  assert.match(chat, /normalizeDispatchReceiptStatus\("completed", conclusion\)/);
+});
+
+test("DISPATCH-CLOSURE-11: server target_status is considered and stale status cannot move terminal state backwards", () => {
+  const start = chat.indexOf("const applyServerState = data =>");
+  const end = chat.indexOf("const appendCompletionReceipt", start);
+  const block = chat.slice(start, end);
+  assert.match(block, /\[data\.status, data\.target_status\]/);
+  assert.match(block, /terminal\.has\(currentStatus\) && !terminal\.has\(nextStatus\)/);
+  assert.match(block, /incomingVersion/);
+  assert.match(block, /incomingAt/);
+});
+
+test("DISPATCH-CLOSURE-12: server state is persisted into chat history after a real state change", () => {
+  assert.match(chat, /const persist = \(\) => \{[\s\S]*?chat\.updated = Date\.now\(\)[\s\S]*?save\(false\)/);
+  assert.match(chat, /receipt\.serverStatusConfirmed = true/);
+});
+
+test("DISPATCH-CLOSURE-13: refresh does not render a stale local queued snapshot as authoritative", () => {
+  const start = chat.indexOf("const refresh = () =>", chat.indexOf("function createDispatchReceiptUI(m)"));
+  const end = chat.indexOf("const poll = async", start);
+  const block = chat.slice(start, end);
+  assert.match(block, /正在从服务端恢复任务状态/);
+  assert.match(block, /receipt\.serverStatusConfirmed/);
+});
+
+test("DISPATCH-CLOSURE-14: terminal completion receipt is appended once per task_id and survives re-render", () => {
+  const start = chat.indexOf("const appendCompletionReceipt =");
+  const end = chat.indexOf("const refresh =", start);
+  const block = chat.slice(start, end);
+  assert.match(block, /dispatchCompletionForTaskId === taskId/);
+  assert.match(block, /chat\.msgs\.push/);
+  assert.match(block, /receipt\.completionReceiptAppended = true/);
+});
+
+test("DISPATCH-CLOSURE-15: completion receipt and card expose overall, test, delivery, Target Run and SHA separately", () => {
+  const start = chat.indexOf("const appendCompletionReceipt =");
+  const end = chat.indexOf("const refresh =", start);
+  const block = chat.slice(start, end);
+  for (const field of ["整体结论:", "测试结论:", "投递结论:", "Target Run:", "HEAD SHA:"]) assert.ok(block.includes(field));
+  assert.match(chat, /testValue = row\("测试结论"/);
+  assert.match(chat, /deliveryValue = row\("投递结论"/);
+});
+
+test("DISPATCH-CLOSURE-16: terminal receipt stops polling immediately and refresh remains terminal", () => {
+  const start = chat.indexOf("const poll = async", chat.indexOf("function createDispatchReceiptUI(m)"));
+  const end = chat.indexOf("function createTaskStatusUI(m)", start);
+  const block = chat.slice(start, end);
+  assert.match(block, /terminal\.has\(String\(receipt\.status \|\| ""\)\.toLowerCase\(\)\)/);
+  assert.match(block, /stopped = true; clearTimeout\(timer\); return/);
+  assert.match(chat, /appendCompletionReceipt\(\); stopped = true/);
+});
