@@ -102,3 +102,12 @@ test("DISPATCH-RECEIPT-07: Gateway exposes uploader-confirmed source sequence se
   assert.match(route, /uploader_confirmed_count: Number\(logSnapshot && logSnapshot\.uploader_confirmed_count/);
   assert.match(route, /stream_complete_received:[\s\S]*?event_type === "stream_complete"/);
 });
+test("DISPATCH-RECEIPT-08: a cached terminal receipt still performs a server read on mount", () => {
+  const mount = chat.indexOf("function createDispatchReceiptUI(m)");
+  const poll = chat.indexOf("const poll = async () =>", mount);
+  const end = chat.indexOf("\nfunction createTaskStatusUI", poll);
+  const source = chat.slice(mount, end);
+  assert.match(source, /if \(receipt\.accepted !== false\) timer = setTimeout\(poll, 0\)/);
+  assert.doesNotMatch(source, /if \(dispatchReceiptIsTerminal\(receipt\.status\) && \(receipt\.serverStatusConfirmed \|\| receipt\.persistedServerState\)\)\s*\{\s*appendCompletionReceipt\(\); stopped = true;/);
+  assert.match(source, /if \(dispatchReceiptIsTerminal\(receipt\.status\)\)\s*\{\s*appendCompletionReceipt\(\); stopped = true; clearTimeout\(timer\); return;/);
+});
