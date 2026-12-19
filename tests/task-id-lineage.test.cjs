@@ -19,7 +19,7 @@ test('TASK-LINEAGE-01: task_id is generated/validated before AI code execution',
   assert.equal(sandbox.__task.codeTaskId('request-12345678'), '');
   assert.equal(sandbox.__task.codeNewTaskId(), 'task-12345678-1234-4234-9234-123456789abc');
   const entry = worker.slice(worker.indexOf('async function codeChatEntry'), worker.indexOf('// 前端带 stream:true'));
-  assert.ok(entry.indexOf('const taskId = codeTaskId(o.task_id) || codeNewTaskId()') < entry.indexOf('return await codeProject('), 'task id exists before codeProject/model calls');
+  assert.ok(entry.indexOf('const taskId = codeTaskId(o.task_id) || codeNewTaskId()') < entry.indexOf('const result = await codeProject('), 'task id exists before codeProject/model calls');
 });
 
 test('TASK-LINEAGE-02: AI pending, confirmation and commit history preserve one task_id', () => {
