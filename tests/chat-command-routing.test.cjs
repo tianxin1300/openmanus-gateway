@@ -428,7 +428,7 @@ test('CHAT-ROUTE-006: provider diagnostics correlate request IDs, retain safe er
 
 
 test('CHAT-ROUTE-007: code-mode keeps the outer task_id and emits failure before closing its early-return stream', () => {
-  const routeStart = worker.indexOf('const cr = await codeChatEntry');
+  const routeStart = worker.indexOf('codeResult = await codeChatEntry');
   const routeEnd = worker.indexOf('// v94', routeStart);
   assert.ok(routeStart >= 0 && routeEnd > routeStart, 'code-mode route exists');
   const route = worker.slice(routeStart, routeEnd);
