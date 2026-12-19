@@ -148,6 +148,7 @@ test('TASK-MANIFEST-10: every failed Code Mode attempt is persisted as terminal 
   assert.match(body, /if \(!result \|\| result\.ok !== true\)/);
   assert.match(body, /status: "failed", stage: reason, error_code: reason/);
   assert.match(body, /type: "task_failed"/);
+  assert.match(body, /task_id: codeTaskId\(result\.task_id\) \|\| taskId/);
 });
 test('TASK-MANIFEST-09: streaming Code Mode failure emits a failed terminal instead of task_done', () => {
   const start = worker.indexOf('if (codeForced || codeIn || codeKind) {');
