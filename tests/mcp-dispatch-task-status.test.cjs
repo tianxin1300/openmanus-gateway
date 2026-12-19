@@ -68,6 +68,9 @@ test("DISPATCH-CLOSURE-03: status lookup is task_id-first and returns Relay, Tar
   assert.ok(runnerStatus.includes("runner_dispatches"));
   assert.ok(runnerStatus.includes("log_sequence"));
   assert.ok(runnerStatus.includes("last_received_record"));
+  assert.match(runnerStatus, /target_status: runner\\.github_status \\|\\| ""/);
+  assert.match(runnerStatus, /target_conclusion: runner\\.github_conclusion \\|\\| null/);
+  assert.doesNotMatch(runnerStatus, /target_status: runner\\.github_status \\|\\| runner\\.status/);
   assert.ok(!runnerStatus.includes("saved.target_workflow"));
   assert.ok(!runnerStatus.includes("saved.target_ref"));
   assert.ok(!runnerStatus.includes("mcp_request: {"), "terminal status persistence must not overwrite the latest task operation pointer");
@@ -179,5 +182,32 @@ test("test-project status monitoring always reaches a terminal conclusion", () =
   assert.match(runner, /record\.evidence_error = "target_run_not_terminal_after_120_polls"/);
   assert.match(runner, /record\.watch_attempts >= 40/);
 });
-
-
+test("DISPATCH-CLOSURE-10: service-authenticated task status is read-only and does not require a browser session", () => {
+  const start = worker.indexOf('if (path === "/api/internal/mcp/task-status" && request.method === "POST")');
+  const end = worker.indexOf('if (path === "/api/code/mcp/status" && request.method === "GET")', start);
+  assert.ok(start >= 0 && end > start, "service-only task status route exists before the session route");
+  const route = worker.slice(start, end);
+  for (const token of [
+    "codeMcpVerifyTaskStatusContext(request, env)",
+    "code:mcp-task-repo:",
+    "code:mcp-task:",
+    "code:mcp-runner:",
+    'codeRunnerCall(env, user, requestId, "state"',
+    'codeRunnerCall(env, user, requestId, "events"',
+    "gateway_received_count",
+    "uploader_confirmed_count",
+    "last_success_sequence",
+    "stream_complete_received"
+  ]) assert.ok(route.includes(token), "service status route must verify " + token);
+  assert.doesNotMatch(route, /userFromReq|session|cookie/i, "service status must not depend on browser authentication");
+  assert.doesNotMatch(route, /last_received_record:\\s*received/, "service status must return sanitized receipt metadata, not raw log content");
+  const authStart = worker.indexOf("async function codeMcpVerifyTaskStatusContext");
+  const authEnd = worker.indexOf("\\nasync function codeRunnerUpdate", authStart);
+  assert.ok(authStart >= 0 && authEnd > authStart, "service authentication verifier exists");
+  const auth = worker.slice(authStart, authEnd);
+  for (const token of ['context.iss !== "my-github-mcp"', 'context.aud !== "openmanus-gateway-task-status"',
+    'context.scope !== "task.status.read"', 'context.method !== "POST"', 'context.path !== "/api/internal/mcp/task-status"',
+    "context.exp < now", "context.iat > now + 10", "context.user", "context.repo !=="]) {
+    assert.ok(auth.includes(token), "service auth must enforce " + token);
+  }
+});
