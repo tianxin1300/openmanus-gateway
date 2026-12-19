@@ -287,7 +287,10 @@ def main():
 
     offset = 0
     source_sequence = 0
+    # last_success_sequence is the uploader-confirmed source count;
+    # gateway_received_sequence is the independent sequence returned by Gateway.
     last_success_sequence = 0
+    gateway_received_sequence = 0
     pending = ""
     token = ""
     token_refresh_at = 0.0
@@ -324,15 +327,17 @@ def main():
                 "request_id": request_id, "task_id": task_id, "repo": repo,
                 "workflow": workflow, "run_id": run_id, "sha": sha, "job_id": job_id,
                 "source_attempt": int(run_attempt), "step": step,
-                "source_sequence": source_sequence, "line": line[:8000]
+                "source_sequence": source_sequence, "uploader_confirmed_count": source_sequence,
+                "line": line[:8000]
             }
             delivered = False
             last_error = None
             for attempt in range(5):
                 try:
-                    last_success_sequence = post_line(
+                    gateway_received_sequence = post_line(
                         endpoint, token, payload, last_success_sequence, source_sequence, secrets=secrets
                     )
+                    last_success_sequence = source_sequence
                     delivered = True
                     break
                 except RunnerLogError as error:
@@ -367,9 +372,16 @@ def main():
         "step": step, "source_sequence": source_sequence, "event_type": "stream_complete",
         "line": "Runner log stream completed"
     }
-    last_success_sequence = post_line(
+    marker["uploader_confirmed_count"] = source_sequence
+    gateway_received_sequence = post_line(
         endpoint, token, marker, last_success_sequence, source_sequence, secrets=secrets
     )
+    last_success_sequence = source_sequence
+    print(json.dumps({
+        "event": "runner_log_stream_complete",
+        "uploader_confirmed_count": last_success_sequence,
+        "gateway_received_count": gateway_received_sequence
+    }, separators=(",", ":")))
 
 
 if __name__ == "__main__":
