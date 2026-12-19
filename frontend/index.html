@@ -1939,7 +1939,7 @@ function appendDispatchCompletionReceipt(receipt) {
   if (receipt.target_run_url) lines.push("Target Run: " + receipt.target_run_url);
   else if (receipt.target_run_id) lines.push("Target Run ID: " + receipt.target_run_id);
   if (receipt.head_sha) lines.push("HEAD SHA: " + receipt.head_sha);
-  ownerChat.msgs.push({ role: "assistant", at: Date.now(), text: lines.join("\\n"), task_id: taskId, dispatchCompletionReceiptId: eventId });
+  ownerChat.msgs.push({ role: "assistant", at: Date.now(), text: lines.join("\n"), task_id: taskId, dispatchCompletionReceiptId: eventId });
   save(false);
   if (ownerChat.id === cur && !busy) render();
   return true;
@@ -2041,7 +2041,7 @@ function createDispatchReceiptUI(m) {
   const refresh = () => {
     const status = String(receipt.status || "queued").toLowerCase();
     root.dataset.state = status;
-    statusValue.textContent = receipt.serverStatusConfirmed
+    statusValue.textContent = (receipt.serverStatusConfirmed || receipt.persistedServerState)
       ? (receipt.statusLabel || status)
       : "正在从服务端恢复任务状态…";
     testValue.textContent = String(receipt.test_conclusion || "等待测试结论");
@@ -2079,7 +2079,7 @@ function createDispatchReceiptUI(m) {
     if (!stopped) timer = setTimeout(poll, 2500);
   };
   refresh();
-  if (terminal.has(String(receipt.status || "").toLowerCase())) {
+  if (terminal.has(String(receipt.status || "").toLowerCase()) && (receipt.serverStatusConfirmed || receipt.persistedServerState)) {
     appendCompletionReceipt(); stopped = true;
   } else if (receipt.accepted !== false) timer = setTimeout(poll, 0);
   return { root, refresh, stop: () => { stopped = true; clearTimeout(timer); } };
