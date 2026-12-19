@@ -268,8 +268,7 @@ const workbench = await api('/api/code/branch/create', {
   method: 'POST',
   body: JSON.stringify({
     repo, project: 'workbench-editor-e2e', base: process.env.CODE_BASE_BRANCH,
-    task_objective: 'Verify isolated editor save and verification stay within the authorized file scope.',
-    allowed_paths: [filePath]
+    task_objective: 'Verify isolated editor save and verification stay within the authorized file scope in ' + filePath
   })
 });
 if (!workbench.ok || !workbench.active || !workbench.branch) {
