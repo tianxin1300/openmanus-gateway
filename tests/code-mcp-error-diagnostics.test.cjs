@@ -114,5 +114,5 @@ test("Gateway signs the server-created entrypoint and MCP passes verified contex
   assert.ok(worker.includes("request_id: requestId, operation: name, entrypoint, branch"));
   assert.ok(worker.includes("confirmed: cx.pendUsed === true, entrypoint: cx.channel"));
   assert.ok(mcpServer.includes("return context;"));
-  assert.ok(mcpServer.includes("callTool(name, args, context)"));
+  assert.ok(mcpServer.includes("callTool(name, args, context, env)"));
 });
