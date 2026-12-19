@@ -47,7 +47,7 @@ test('TASK-LINEAGE-04: verify/deploy/parallel runs and run index keep task_id di
 });
 
 test('TASK-LINEAGE-05: browser creates task_id before chat request and forwards it to Workbench mutations', () => {
-  assert.match(frontend, /const chatTaskId = taskMessage\.task_id \|\| \(taskMessage\.task_id = newTaskId\(\)\)/);
+  assert.match(frontend, /let chatTaskId = taskMessage\.task_id \|\| \(taskMessage\.task_id = newTaskId\(\)\)/);
   assert.match(frontend, /location_context: requestLocation, task_id: chatTaskId/);
   assert.match(frontend, /task_id: activeBranchRecord\.task_id \|\| ""/);
   const ensureStart = frontend.indexOf('async function ensureWorkbenchBranch()');
@@ -81,7 +81,7 @@ test('TASK-LINEAGE-08: user messages own stable task ids and edits create a new 
   assert.ok(frontend.includes('role: "user", task_id: newTaskId()'), "new user messages get a fresh task_id");
   assert.ok(frontend.includes('parent_task_id: priorTask ? priorTask.task_id : ""'), "new messages retain parent_task_id independent of object field order");
   assert.match(frontend, /um\.task_id = newTaskId\(\)/);
-  assert.match(frontend, /const chatTaskId = taskMessage\.task_id \|\| \(taskMessage\.task_id = newTaskId\(\)\)/);
+  assert.match(frontend, /let chatTaskId = taskMessage\.task_id \|\| \(taskMessage\.task_id = newTaskId\(\)\)/);
   assert.match(frontend, /function currentChatTaskId\(\)/);
 });
 
@@ -209,7 +209,7 @@ test('TASK-LINEAGE-13: terminal retry persists a new attempt and dispatches with
   );
   const entry = loadIsolatedFunction(
     'async function codeChatEntry(',
-    '\\n// 前端带 stream:true',
+    '\n// 前端带 stream:true',
     'codeChatEntry',
     {
       codeTaskId: validTaskId,
