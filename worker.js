@@ -473,12 +473,16 @@ async function codeRepoReadAccess(env, user, repo) {
   if (!access.ok) {
     const reason = String(access.reason || "github_app_installation_denied");
     const status = access.status || 503;
-    const principalHash = await sha256Hex(principal).then(value => String(value).slice(0, 16)).catch(() => "");
-    console.warn("[workbench_github_app_acl_denied]", JSON.stringify({
-      principal_hash: principalHash, repo: scope, reason, status,
-      installation_id_present: !!access.installation_id,
-      github_http_status: access.github_http_status || null
-    }));
+    const principalHash = typeof sha256Hex === "function"
+      ? await sha256Hex(principal).then(value => String(value).slice(0, 16)).catch(() => "")
+      : "";
+    if (typeof console !== "undefined" && typeof console.warn === "function") {
+      console.warn("[workbench_github_app_acl_denied]", JSON.stringify({
+        principal_hash: principalHash, repo: scope, reason, status,
+        installation_id_present: !!access.installation_id,
+        github_http_status: access.github_http_status || null
+      }));
+    }
     return { ok: false, status, reason, msg: (access.msg || "GitHub App Installation 未授权此仓库") + "（拒绝码：" + reason + "）" };
   }
   return { ok: true, owner: true, repo: scope, user: principal, account: access.account, repository: access.repository };
