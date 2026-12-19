@@ -21,11 +21,11 @@ function runFunction(source, name, globals) {
     if (!value || typeof value !== "object" || !String(value.objective || "").trim() || !Array.isArray(value.allowed_paths) || !value.allowed_paths.length || !Array.isArray(value.expected_outputs) || !value.expected_outputs.length || !Array.isArray(value.exit_checks) || !value.exit_checks.length) return null;
     return { version: 1, objective: String(value.objective).trim(), base_ref: value.base_ref || "main", allowed_paths: [...value.allowed_paths].sort(), expected_outputs: value.expected_outputs, exit_checks: value.exit_checks };
   }, codeTaskManifestResolvePaths: (objective, files) => {
-    const mentioned = [...new Set(String(objective || "").match(/[A-Za-z0-9_.-]+(?:\\/[A-Za-z0-9_.-]+)*\\.[A-Za-z0-9_.-]+/g) || [])];
+    const mentioned = [...new Set(String(objective || "").match(/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.[A-Za-z0-9_.-]+/g) || [])];
     const resolved = mentioned.filter(file => Array.isArray(files) && files.includes(file));
     return resolved.length ? { ok: true, targets: resolved, new_paths: [], allowed_paths: [...resolved].sort() } : { ok: false, reply: "task instruction must name an allowed file path" };
   }, codeTaskManifestBuild: (objective, baseRef, allowedPaths) => ({
-    version: 1, objective: String(objective || "").replace(/\\s+/g, " ").trim(), base_ref: baseRef,
+    version: 1, objective: String(objective || "").replace(/\s+/g, " ").trim(), base_ref: baseRef,
     allowed_paths: [...allowedPaths].sort(),
     expected_outputs: ["仅修改任务允许路径内的文件，并在临时分支生成可审查改动"],
     exit_checks: ["所有修改路径均属于 allowed_paths", "每个 SEARCH 原文必须精确匹配基线文件", "临时分支文件检查点必须先于写入持久化", "自动验证工作流必须针对本任务临时分支运行"]
