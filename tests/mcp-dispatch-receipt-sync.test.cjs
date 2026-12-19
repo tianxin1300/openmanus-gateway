@@ -14,7 +14,7 @@ function receiptHelpers(overrides = {}) {
   const end = chat.indexOf("function createDispatchReceiptUI(m)", start);
   assert.ok(start >= 0 && end > start, "dispatch receipt helpers must be defined before the UI");
   const sandbox = { chats: [], cur: "", busy: false, save() {}, render() {}, Date, ...overrides };
-  vm.runInNewContext(chat.slice(start, end) + "\nglobalThis.__helpers = { dispatchReceiptStatusRank, dispatchReceiptIsTerminal, mergeDispatchReceiptValues, mergeDispatchReceiptChatSnapshots, appendDispatchCompletionReceipt };", sandbox);
+  vm.runInNewContext(chat.slice(start, end) + "\nglobalThis.__helpers = { dispatchReceiptStatusRank, dispatchReceiptIsTerminal, dispatchReceiptOverallStatus, mergeDispatchReceiptValues, mergeDispatchReceiptChatSnapshots, appendDispatchCompletionReceipt };", sandbox);
   return sandbox;
 }
 
@@ -53,12 +53,26 @@ test("DISPATCH-RECEIPT-04: success is a terminal state and is not polled as runn
   assert.match(chat, /if \(dispatchReceiptIsTerminal\(receipt\.status\)\)/);
 });
 
-test("DISPATCH-RECEIPT-05: overall status and target_status remain separate fields", () => {
+test("DISPATCH-RECEIPT-05: Target success never overrides a still-running overall task status", () => {
   const h = receiptHelpers().__helpers;
-  const merged = h.mergeDispatchReceiptValues({ status: "running" }, { status: "completed", target_status: "success", conclusion: "success" });
-  assert.equal(merged.status, "completed");
-  assert.equal(merged.target_status, "success");
-  assert.equal(merged.conclusion, "success");
+  const stillRunning = h.mergeDispatchReceiptValues(
+    { status: "running", target_status: "running", updated_at: "2026-12-19T08:00:00.000Z" },
+    { status: "running", target_status: "success", target_conclusion: "success", updated_at: "2026-12-19T08:01:00.000Z" }
+  );
+  assert.equal(stillRunning.status, "running");
+  assert.equal(stillRunning.target_status, "success");
+  assert.equal(stillRunning.target_conclusion, "success");
+  assert.equal(h.dispatchReceiptOverallStatus({
+    status: "running", target_status: "success", target_conclusion: "success", conclusion: null
+  }, "queued"), "running");
+
+  const completed = h.mergeDispatchReceiptValues(
+    { status: "running" },
+    { status: "completed", target_status: "success", conclusion: "success" }
+  );
+  assert.equal(completed.status, "completed");
+  assert.equal(completed.target_status, "success");
+  assert.equal(completed.conclusion, "success");
 });
 
 test("DISPATCH-RECEIPT-06: terminal completion receipt appends once with independent conclusions, Run URL and SHA", () => {
