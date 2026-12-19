@@ -53,7 +53,20 @@ This policy does not authorize deleting historical, user-owned, or otherwise unv
 
 ## 5. Test ownership and evidence reuse
 
+## 2026-12-19 当前 CI、合并部署与汇报规则（最高优先级）
+
+1. **PR CI 只运行变更相关测试。** 使用 base-to-head 变更清单选择 L1/L2；纯 Markdown 文档变更标记为 DOCS_ONLY，不运行代码测试。未知/无法映射的代码变更仍 fail-safe 执行完整相关测试集，不得静默漏测。
+2. **全量测试在合并后 main 验证。** main push 验证负责完整测试；全量测试不作为 PR 合并阻塞项。PR 的变更相关测试与必须适用的负向门禁必须通过。
+3. **条件化验证。** L4 四设备矩阵只对前端/UI 变更运行；非前端变更不强制、不手动覆盖触发。OIDC 验证只针对 Runner 链路变更；普通任务的 task-bound Runner 日志投递仍按其运行时契约执行，不把它误称为 PR OIDC 验证。其他不适用项直接 SKIPPED/NOT_REQUIRED，不列为断点或待办。
+4. **常规代码变更预授权。** 相关测试与适用负向门禁通过，即构成用户对该 PR 合并及相应生产部署的持续预授权，不逐轮请示。执行前必须核对 PR head、base 与当前 main 的精确 SHA；HEAD 漂移或负向门禁失败时暂停，重新核对/修复后再继续。普通测试通过不能覆盖负向门禁失败。
+5. **汇报只报结果。** 只报告实现/提交/合并/部署结果、精确 SHA、适用测试与 Actions 证据、实际断点；不叙述检索、浏览或排查过程。SKIPPED/NOT_REQUIRED 只在确实影响验收判断时说明。
+
+本规则覆盖此前“每次合并和生产部署分别逐次请示”的通用旧条款。涉及 Secret 明文、破坏性资源删除、账户/凭据安全边界或核心架构不可逆变更的操作，仍遵守各自专门安全门禁。
+
+
 - Extend the existing test owner for a contract. Add a new suite only when existing tests cannot express the behavior and that reason is recorded.
+- PR CI runs only the smallest affected test delta selected from the exact base-to-head diff; docs-only changes are DOCS_ONLY. Unknown code changes fail safe to the relevant full suite. Full-suite verification runs after merge on main and does not block PR merge.
+- L4 is required only for frontend/UI changes. OIDC validation is required only for Runner-chain changes; ordinary task-bound Runner log delivery remains a runtime behavior, not a blanket PR OIDC gate.
 - Reuse a PASS only when the full commit SHA, tested paths/scope, runner/runtime, and acceptance target are unchanged. Otherwise run the smallest affected test delta.
 - A test applies only to its tested SHA and environment. A passing subset is not a passing workflow; inspect every job and its conclusion.
 - `SKIPPED`, `CANCELLED`, missing logs, an in-progress run, or unavailable external setup is never PASS.
@@ -96,4 +109,4 @@ Before handing off or reporting completion, update the existing PR body and auth
 - `GPT-START-HERE.md` requires GPT sessions to read this policy before the current project state, PRs, branches, and exact-SHA evidence.
 - `PROJECT-MEMORY.md`, `AGENT-CONTINUITY-AND-HANDOFF.md`, and `ACCEPTANCE.md` remain the project memory, handoff, and acceptance ledgers; none is a competing governance policy.
 
-This policy does not authorize merging `main`, production deployment, or destructive branch deletion. Each retains its separate explicit authorization and repository safety gate.
+For ordinary code PRs, passing all change-relevant tests and applicable negative gates is standing authorization to merge to `main` and perform the corresponding production deployment. Re-check exact PR head/base and current main before acting; pause only for HEAD drift or a failed applicable negative gate. Destructive branch deletion remains separately gated and is not authorized by this clause. Secret/credential changes and irreversible core-architecture changes retain their dedicated safety controls.
