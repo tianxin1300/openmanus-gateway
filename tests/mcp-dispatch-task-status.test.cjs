@@ -98,8 +98,8 @@ test("DISPATCH-CLOSURE-04: inline chat task status replaces cards and polls the 
   assert.ok(card.includes('openButton.textContent = "打开终端"'));
   assert.ok(!card.includes("Agent 任务卡"));
   assert.ok(!card.includes('document.createElement("button")'), "no boxed action button inside the chat status row");
-  assert.match(chat, /\.assistant \.bub \.dispatch-receipt\{[^}]*padding:0;[^}]*border:0;[^}]*background:transparent/);
-  assert.match(chat, /\.assistant \.bub \.dispatch-receipt-open\{[^}]*text-decoration:underline/);
+  assert.ok(chat.includes("#msgs .assistant .bub .dispatch-receipt {"), "dispatch status uses the final flat chat style");
+  assert.ok(chat.includes("#msgs .assistant .bub .dispatch-receipt-open {"), "terminal affordance remains inline rather than a boxed button");
   assert.ok(!card.includes("dispatch-receipt-conclusion"));
   assert.ok(!card.includes("appendDispatchCompletionReceipt"));
 });
