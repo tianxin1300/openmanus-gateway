@@ -240,3 +240,18 @@ print("ok")
   const result = spawnSync("python3", ["-c", harness, path.join(root, "scripts/runner-log-stream.py")], { encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr || result.stdout);
 });
+
+
+test("RUNNER-DELIVERY-008: uploader-confirmed source sequence and Gateway receive sequence are stored and returned independently", () => {
+  const start = worker.indexOf('if (path === "/api/code/mcp/status" && request.method === "GET")');
+  const end = worker.indexOf("// ---- v105", start);
+  const route = worker.slice(start, end);
+  assert.match(route, /gateway_received_count: Number\(logSnapshot && logSnapshot\.sequence/);
+  assert.match(route, /uploader_confirmed_count: Number\(logSnapshot && logSnapshot\.uploader_confirmed_count/);
+  assert.match(route, /last_success_sequence: Number\(logSnapshot && logSnapshot\.uploader_confirmed_count/);
+  const runner = worker.slice(worker.indexOf("export class CodeRunnerDO"), worker.indexOf("export default WORKER_DEFAULT"));
+  assert.match(runner, /txn\.put\("uploader_confirmed_count", uploaderConfirmedCount\)/);
+  assert.match(runner, /sequence, source_sequence: sourceSequence, uploader_confirmed_count: uploaderConfirmedCount/);
+  assert.match(runner, /uploader_confirmed_count: uploaderConfirmedCount/);
+  assert.match(worker, /gateway_received_count: Number\(snapshot\.sequence \|\| cursor\)/);
+});
