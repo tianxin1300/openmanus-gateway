@@ -211,7 +211,7 @@ test("Runner terminal folds job/step prefixes and colors each line by semantic s
   assert.ok(studio.includes("runner-log-lines"));
   assert.ok(index.includes('id="wb-terminal-output" role="log"'));
   assert.ok(index.includes('id="runner-terminal-inspector"'));
-  assert.ok(index.includes("查看实时终端日志"));
+  assert.ok(index.includes('openButton.textContent = "打开终端"'));
   assert.ok(!index.includes('row("目标结论"') && !index.includes('row("测试结论"') && !index.includes('row("投递结论"'));
   assert.ok(studio.includes('add("Diff SHA", task.diff_head_sha)'));
   assert.ok(studio.includes("openTaskApproval"));
