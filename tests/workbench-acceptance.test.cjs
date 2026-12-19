@@ -2405,12 +2405,12 @@ test('ACCEPTANCE WORKBENCH-SHA-TRIPLET-01: execution evidence is immutable and b
     codeRunnerCall: async (_env, user, requestId, action) => {
       assert.equal(action, 'state');
       return { ok: true, runner: { owner_user: user, repo: 'tianxin1300/openmanus-gateway', task_id: 'task-sha-12345678',
-        request_id: requestId, target_workflow: 'test-project.yml', target_ref: 'code/sha-test',
+        request_id: requestId, target_request_id: 'request-task-sha-12345678', target_workflow: 'test-project.yml', target_ref: 'code/sha-test',
         head_sha: 'b'.repeat(40), status: 'completed', conclusion: 'success', target_run_id: '8801' } };
     }
   });
   const index = { owner_user: 'owner', repo: 'tianxin1300/openmanus-gateway', task_id: 'task-sha-12345678',
-    request_id: 'mcp-' + 'a'.repeat(48), target_workflow: 'test-project.yml', target_ref: 'code/sha-test' };
+    request_id: 'mcp-' + 'a'.repeat(48), target_request_id: 'request-task-sha-12345678', target_workflow: 'test-project.yml', target_ref: 'code/sha-test' };
   const env = { KV: { get: async key => key.includes('task-sha-12345678') ? index : null } };
   const valid = await helper(env, 'owner', 'tianxin1300/openmanus-gateway', 'task-sha-12345678', 'code/sha-test');
   assert.equal(valid.ok, true);
