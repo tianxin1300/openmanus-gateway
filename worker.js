@@ -769,9 +769,7 @@ async function codeCreateTempBranch(env, repo, project, base = "main", options =
       event: { type: "branch_creation_failed", request_id: requestId, attempt: attemptNumber, reason: "unrecognized_relay_dispatch_state" }
     }).catch(() => null);
     return { ok: false, status: 502, request_id: requestId, error_code: "mcp_dispatch_unconfirmed",
-      msg: "Relay 返回了无法识别的派发状态；已停止，不会自动重复派发。" };equestId, branch, relay_run_id: last && last.run_id || "", target_run_id: last && last.target_run_id || "" }
-    }).catch(() => null);
-    return { ok: false, pending: true, status: 202, request_id: requestId, branch, base: safeBase, sha, msg: "Relay 已接受临时分支创建；目标 Job 尚未完成，任务检查点已保留，禁止重复创建。" };
+      msg: "Relay 返回了无法识别的派发状态；已停止，不会自动重复派发。" };
   }
   const made = await codeGhApi(env, "https://api.github.com/repos/" + scopeRepo + "/git/refs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ref: "refs/heads/" + branch, sha }) });
   if (!made.ok) return { ok: false, msg: "创建临时分支失败：" + made.msg };
