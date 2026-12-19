@@ -39,6 +39,7 @@ test("Runner terminal is a dedicated full-screen page with a file/code entry and
   assert.doesNotMatch(index, /id="composer-terminal-open"/);
   assert.doesNotMatch(studio, /"composer-terminal-open"/);
   assert.match(index, /aria-label="GitHub Actions Runner 实时日志"/);
+  assert.match(index, /id="wb-terminal-output" role="log" aria-live="polite"/);
   assert.match(studio, /function mountRunnerTerminalPage\(\)/);
   assert.match(studio, /mount\.appendChild\(terminal\)/);
   assert.match(studio, /function openRunnerTerminalPage\(taskId\)/);
@@ -213,4 +214,15 @@ test("dispatch receipt replaces raw JSON replies and retains both raw sources on
   assert.ok(!sandbox.humanReply(replyContainingJson, step).includes(rawJson));
   assert.equal(sandbox.rawDetails(rawJson, { ok: true, text: "" }), rawJson,
     "raw reply is retained when dispatchStep.text is empty");
+});
+
+test("Runner terminal folds job/step prefixes and colors each line by semantic severity", () => {
+  assert.ok(studio.includes("group.dataset.groupKey = prefix"));
+  assert.ok(studio.includes("lineNode.dataset.level = level"));
+  assert.match(studio, /runner-log-lines/);
+  assert.match(index, /id="wb-terminal-output" role="log"/);
+  assert.match(index, /dispatch-receipt-target/);
+  assert.match(index, /row\("目标结论"/);
+  assert.match(index, /row\("测试结论"/);
+  assert.match(index, /row\("投递结论"/);
 });
