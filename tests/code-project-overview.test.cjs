@@ -285,7 +285,8 @@ test('P2-OVERVIEW-011: creating a docs file never falls back to default worker.j
   const resolverStart = worker.indexOf('function codeTaskManifestResolvePaths(');
   const resolverEnd = worker.indexOf('function codeTaskManifestBuild(', resolverStart);
   const resolver = worker.slice(resolverStart, resolverEnd);
-  assert.match(project, /codeTaskManifestResolvePaths\(req, allPaths, proj\.files\)/);
+  assert.match(project, /const manifestObjective = lockedManifest \? lockedManifest\.objective : req/);
+  assert.match(project, /codeTaskManifestResolvePaths\(manifestObjective, allPaths, proj\.files\)/);
   assert.match(resolver, /newFileIntent/);
   assert.match(resolver, /newFileIntent && !mentioned\.length[\s\S]{0,260}不会回退读取 worker\.js/);
   assert.match(resolver, /newPaths\.push\(wanted\)/);
