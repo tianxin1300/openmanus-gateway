@@ -5496,7 +5496,7 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
         if (!saved) console.error("[code_task_terminal]", JSON.stringify({ task_id: taskId, repo: proj.repo, reason: "task_failure_persist_failed" }));
       }
     }
-    return result;
+    return result && typeof result === "object" ? { ...result, task_id: codeTaskId(result.task_id) || taskId } : result;
   }
   return inCode ? await codeAssist(env, user, text, history, o.budgetMs) : null;
 }
