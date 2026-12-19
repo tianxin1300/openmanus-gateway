@@ -105,17 +105,19 @@ test("DISPATCH-CLOSURE-04: inline chat task status replaces cards and polls the 
 });
 test("CHAT-FLAT-01: chat messages and task events render as unboxed native conversation content", () => {
   const start = chat.indexOf("function createTaskStatusUI(m) {");
-  const end = chat.indexOf("\\nfunction bubble(m) {", start);
+  const end = chat.indexOf("\nfunction bubble(m) {", start);
   assert.ok(start >= 0 && end > start, "task status renderer exists");
   const renderer = chat.slice(start, end);
-  assert.match(renderer, /document\\.createElement\\("div"\\)/);
-  assert.match(renderer, /className = "task-live-events"/);
-  assert.match(renderer, /events\\.forEach/);
-  assert.match(renderer, /eventsHost\\.appendChild\\(row\\)/);
-  assert.match(renderer, /eventsHost\\.hidden = eventsHost\\.childElementCount === 0/);
-  assert.doesNotMatch(renderer, /document\\.createElement\\("button"\\)/);
-  assert.doesNotMatch(renderer, /task-live-panel|aria-expanded|state\\.expanded/);
-  assert.match(renderer, /role", "log"/);
+  assert.ok(renderer.includes('document.createElement("div")'));
+  assert.ok(renderer.includes('className = "task-live-events"'));
+  assert.ok(renderer.includes("events.forEach"));
+  assert.ok(renderer.includes("eventsHost.appendChild(row)"));
+  assert.ok(renderer.includes("eventsHost.hidden = eventsHost.childElementCount === 0"));
+  assert.ok(!renderer.includes('document.createElement("button")'));
+  assert.ok(!renderer.includes("task-live-panel"));
+  assert.ok(!renderer.includes("aria-expanded"));
+  assert.ok(!renderer.includes("state.expanded"));
+  assert.ok(renderer.includes('eventsHost.setAttribute("aria-live", "polite")'));
   const flat = chat.indexOf('<style id="om-flat-chat-no-boxes">');
   assert.ok(flat > chat.indexOf('href="/studio-components.css'), "flat overrides load after shared stylesheets");
   const css = chat.slice(flat, chat.indexOf("</style>", flat));
