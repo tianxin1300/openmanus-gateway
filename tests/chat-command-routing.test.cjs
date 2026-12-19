@@ -427,8 +427,8 @@ test('CHAT-ROUTE-007: code-mode emits terminal failure and awaiting-approval out
   const entryEnd = worker.indexOf('// 前端带 stream:true', entryStart);
   const entry = worker.slice(entryStart, entryEnd);
   assert.ok(entry.includes('const result = await codeProject('));
-  assert.ok(entry.includes('status: "failure", conclusion: "failure"'));
-  assert.ok(entry.includes('event: { type: "task_failed"'));
+  assert.ok(entry.includes('status: "failed", stage: reason, error_code: reason'));
+  assert.ok(entry.includes('event: { type: "task_failed", reason }'));
   assert.ok(frontend.includes('type === "task_awaiting_approval"'));
   assert.ok(frontend.includes('taskState = "awaiting_approval"'));
   assert.ok(frontend.includes('taskStatus.delivery_conclusion = "awaiting_approval"'));
