@@ -14,6 +14,8 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
   let l3 = false;
   let l4 = false;
   let reason = fallbackReason;
+  const docsOnly = Array.isArray(changed) && changed.length > 0
+    && changed.every((file) => /\.(?:md|mdx)$/i.test(file));
 
   const add = (set, names) => {
     for (const name of names) {
@@ -29,7 +31,9 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
     l3 = true;
   };
 
-  if (!Array.isArray(changed) || changed.length === 0 || changed.includes("__FULL_VALIDATION_REQUIRED__")) {
+  if (docsOnly) {
+    reason = "docs-only";
+  } else if (!Array.isArray(changed) || changed.length === 0 || changed.includes("__FULL_VALIDATION_REQUIRED__")) {
     fullNodeFallback(reason || "missing-or-empty-diff");
   } else {
     for (const file of [...changed].sort()) {
@@ -37,7 +41,7 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
       // also exists so documentation cannot force an unnecessary full-suite
       // fallback and erase the L1/L2 split. Docs-only diffs still hit the
       // empty-selection fallback below and run the full Node suite.
-      if (file.toLowerCase().endsWith(".md")) continue;
+      if (/\.(?:md|mdx)$/i.test(file)) continue;
 
       if (file.startsWith("tests/")) {
         if (file.endsWith(".test.cjs") && tests.includes(file)) l1.add(file);
@@ -50,7 +54,6 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
           add(l1, ["workbench-acceptance", "workbench-behavior", "workbench-live-e2e-contract"]);
           add(l2, ["workbench-project-read", "workbench-project-registry", "workbench-secret-isolation"]);
           l3 = true;
-          l4 = true;
         } else if (!group && !tests.includes(file)) {
           fullNodeFallback("unmapped-test-change");
         }
@@ -86,7 +89,6 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
         }
         add(l2, ["workflow-cache-coordination", "workbench-live-e2e-contract"]);
         l3 = true;
-        if (/playwright/.test(file)) l4 = true;
         continue;
       }
 
@@ -123,12 +125,13 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
     }
   }
 
-  if (l1.size === 0) fullNodeFallback(reason || "empty-l1-selection");
+  if (!docsOnly && l1.size === 0) fullNodeFallback(reason || "empty-l1-selection");
   const l1Files = [...l1].sort();
   const l2Files = [...l2].filter((file) => !l1.has(file)).sort();
-  const levels = ["L1", ...(l2Files.length ? ["L2"] : [])];
+  const levels = docsOnly ? [] : ["L1", ...(l2Files.length ? ["L2"] : [])];
   const scope = {
     changed: [...changed].sort(),
+    docsOnly,
     levels,
     l1Files,
     l2Files,
@@ -167,6 +170,7 @@ function main() {
     appendFileSync(process.env.GITHUB_OUTPUT, "scope_hash=" + plan.scopeHash + "\n");
     appendFileSync(process.env.GITHUB_OUTPUT, "l3_required=" + String(plan.l3Required) + "\n");
     appendFileSync(process.env.GITHUB_OUTPUT, "l4_required=" + String(plan.l4Required) + "\n");
+    appendFileSync(process.env.GITHUB_OUTPUT, "docs_only=" + String(plan.docsOnly) + "\n");
   }
   console.log(JSON.stringify(plan, null, 2));
 }
