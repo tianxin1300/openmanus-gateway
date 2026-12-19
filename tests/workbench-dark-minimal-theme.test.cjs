@@ -9,6 +9,11 @@ test('production app forces a dark neutral theme independent of device preferenc
   assert.ok(theme, 'dark minimal stylesheet must be present in the deployed app entry');
   assert.ok(theme[1].includes('--om-bg:#09090b!important'));
   assert.ok(theme[1].includes('--om-ok-bg:rgba(34,197,94,.18)!important'));
+  assert.ok(theme[1].includes('--om-warn-bg:rgba(245,158,11,.16)!important'));
+  assert.ok(theme[1].includes('--om-err-bg:rgba(239,68,68,.18)!important'));
+  assert.ok(theme[1].includes('--om-info-bg:rgba(59,130,246,.18)!important'));
+  assert.ok(theme[1].includes('--om-plan-bg:rgba(139,92,246,.18)!important'));
+  assert.ok(theme[1].includes('button:disabled{opacity:1!important;filter:none!important;cursor:not-allowed!important}'));
   assert.match(theme[1], /color-scheme:\s*dark\s*!important/);
   assert.match(theme[1], /--canvas:\s*#09090b\s*!important/);
   assert.match(theme[1], /#auth-card[\s\S]*?background:\s*#18181b\s*!important/);
