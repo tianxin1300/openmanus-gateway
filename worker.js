@@ -3966,17 +3966,30 @@ function codeShow(path, text, pk) {
 }
 const CODE_BLOCK_RE = /(?<!<)<{5,9}(?!<) SEARCH[ \t]*(\S*)[ \t]*\r?\n([\s\S]*?)\r?\n(?<![=])={5,9}(?![=])[ \t]*\r?\n([\s\S]*?)\r?\n?(?<!>)>{5,9}(?!>) REPLACE/g;
 function codeParseEdits(reply) { const out = []; let m; const re = new RegExp(CODE_BLOCK_RE.source, "g"); while ((m = re.exec(String(reply)))) out.push({ path: m[1] || "", old: m[2], new: m[3] }); return out; }
+function codeParseCreates(reply) {
+  const out = []; let match;
+  const re = /(?<!<)<{5,9}(?!<) CREATE[ \t]+(\S+)[ \t]*\r?\n([\s\S]*?)\r?\n?(?<!>)>{5,9}(?!>) CREATE/g;
+  while ((match = re.exec(String(reply)))) out.push({ path: match[1] || "", old: "", new: String(match[2] || "") + "\n", create: true });
+  return out;
+}
 function codeEditProposalNormalize(reply) {
-  const text = String(reply || ""), edits = codeParseEdits(text);
+  const text = String(reply || ""), edits = codeParseEdits(text), creates = codeParseCreates(text);
   const starts = text.match(/^(?<!<)<{5,9}(?!<) SEARCH[ \t]*\S+[ \t]*\r?$/gm) || [];
   const separators = text.match(/^(?<![=])={5,9}(?![=])[ \t]*\r?$/gm) || [];
   const ends = text.match(/^(?<!>)>{5,9}(?!>) REPLACE[ \t]*\r?$/gm) || [];
-  if (!edits.length || starts.length !== edits.length || separators.length !== edits.length || ends.length !== edits.length) return null;
-  const normalized = edits.map(edit => ({ path: String(edit.path || "").replace(/^\.\//, "").trim(), old: String(edit.old || ""), new: String(edit.new == null ? "" : edit.new) }));
-  if (normalized.some(edit => !edit.path || !codePathOk(edit.path) || codePathProtected(edit.path) || !edit.old.trim())) return null;
+  const createStarts = text.match(/^(?<!<)<{5,9}(?!<) CREATE[ \t]+\S+[ \t]*\r?$/gm) || [];
+  const createEnds = text.match(/^(?<!>)>{5,9}(?!>) CREATE[ \t]*\r?$/gm) || [];
+  if (starts.length !== edits.length || separators.length !== edits.length || ends.length !== edits.length ||
+      createStarts.length !== creates.length || createEnds.length !== creates.length || (!edits.length && !creates.length)) return null;
+  const normalized = [
+    ...edits.map(edit => ({ path: String(edit.path || "").replace(/^\.\//, "").trim(), old: String(edit.old || ""), new: String(edit.new == null ? "" : edit.new), create: false })),
+    ...creates.map(edit => ({ path: String(edit.path || "").replace(/^\.\//, "").trim(), old: "", new: String(edit.new == null ? "" : edit.new), create: true }))
+  ];
+  const paths = normalized.map(edit => edit.path.toLowerCase());
+  if (normalized.some(edit => !edit.path || !codePathOk(edit.path) || codePathProtected(edit.path) ||
+      (edit.create ? !edit.new.trim() : !edit.old.trim())) || new Set(paths).size !== paths.length) return null;
   return { schema_version: 1, edits: normalized };
 }
-
 function codePatchDiffOperations(oldLines, newLines) {
   const n = oldLines.length, m = newLines.length, max = n + m, distanceLimit = Math.min(max, 1000);
   let v = new Map([[1, 0]]); const trace = [];
@@ -4062,12 +4075,22 @@ function codeMcpBase64(value) {
   return btoa(binary);
 }
 
-function codeApply(files, edits) {   // 在完整文件上逐块替换；SEARCH 必须找得到且唯一，否则这一块算失败
+function codeApply(files, edits) {   // SEARCH/REPLACE 修改现有文件；CREATE 只创建任务明确指定的新路径
   const out = { ...files }, errs = [], done = [], paths = Object.keys(out);
   edits.forEach((ed, i) => {
+    const want = String(ed.path || "").replace(/^\.\//, "");
+    if (ed.create === true) {
+      if (!want || !codePathOk(want) || codePathProtected(want)) { errs.push({ i, msg: "CREATE 文件路径不合法或受保护" }); return; }
+      if (Object.prototype.hasOwnProperty.call(out, want)) { errs.push({ i, msg: "CREATE 目标文件已存在，拒绝覆盖" }); return; }
+      const content = String(ed.new == null ? "" : ed.new);
+      if (!content.trim()) { errs.push({ i, msg: "CREATE 文件内容不能为空" }); return; }
+      out[want] = content.endsWith("\n") ? content : content + "\n";
+      done.push({ path: want, line: 1, old: "", new: out[want], create: true });
+      return;
+    }
     const old = String(ed.old);
     if (!old.trim()) { errs.push({ i, msg: "SEARCH 是空的" }); return; }
-    const want = String(ed.path || "").replace(/^\.?\//, ""), cand = want ? paths.filter((p) => p === want || p.endsWith("/" + want)) : paths;
+    const cand = want ? paths.filter((p) => p === want || p.endsWith("/" + want)) : paths;
     if (!cand.length) { errs.push({ i, msg: "文件路径 " + ed.path + " 不在这个项目里" }); return; }
     let hit = null, hp = "", multi = false;
     for (const p of cand) {
