@@ -120,7 +120,7 @@ test('chat dispatch task card is compact and task evidence stays inside the full
   assert.match(card, /dispatch-receipt-id/);
   assert.match(card, /dispatch-receipt-phase/);
   assert.match(card, /dispatch-receipt-run/);
-  assert.ok(card.includes("openTerminal(taskId, taskRepo)"));
+  assert.ok(card.includes("openTerminal(taskId, taskRepo())"));
   assert.doesNotMatch(card, /dispatch-receipt-conclusion|dispatch-receipt-sha|rawDetails/);
   assert.match(html, /id="runner-terminal-inspector"/);
   assert.match(html, /id="runner-terminal-approval"/);
