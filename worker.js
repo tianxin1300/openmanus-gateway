@@ -13649,7 +13649,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     ? { ...args, target_inputs: targetInputsBeforeRequestId } : args;
   const suppliedRequestId = /^mcp-[0-9a-f]{48}$/.test(String(options.requestId || "")) ? String(options.requestId) : "";
   let reusedRunnerDispatch = null;
-  if (options.internalWorkbench === true && args && args.target_workflow === "workbench-github-write.yml" && suppliedRequestId && env.KV) {
+  if (options.internalWorkbench === true && args && args.target_workflow === "workbench-github-write.yml" && suppliedRequestId && env.KV && typeof env.KV.get === "function" && typeof env.KV.put === "function") {
     reusedRunnerDispatch = await env.KV.get("code:mcp-runner:" + suppliedRequestId, "json").catch(() => null);
     if (!reusedRunnerDispatch || reusedRunnerDispatch.owner_user !== principal || reusedRunnerDispatch.repo !== scope ||
         reusedRunnerDispatch.task_id !== taskId || reusedRunnerDispatch.request_id !== suppliedRequestId) reusedRunnerDispatch = null;
@@ -13693,7 +13693,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       savedMcpRequest.target_workflow === args.target_workflow && savedMcpRequest.target_ref === args.target_ref &&
       JSON.stringify(withoutCallerRequestId(savedMcpRequest.target_inputs)) === JSON.stringify(withoutCallerRequestId(args.target_inputs))));
   if (options.reconcile === true && !reconcileSaved && !reusedRunnerDispatch) return { ok: false, status: 403, msg: "MCP 回查 request_id 与任务中持久化的原始请求不匹配；拒绝重新派发。" };
-  if (workbenchInputs && env.KV) {
+  if (workbenchInputs && env.KV && typeof env.KV.get === "function" && typeof env.KV.put === "function") {
     const operationKey = "code:mcp-operation:" + requestId;
     const operationRecord = {
       owner_user: principal, repo: scope, task_id: taskId, request_id: requestId,
