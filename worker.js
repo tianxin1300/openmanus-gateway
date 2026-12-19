@@ -2325,13 +2325,21 @@ async function codeWorkbenchExecutionEvidence(env, user, repo, taskIdValue, bran
       runner.task_id !== taskId || runner.request_id !== index.request_id || runner.target_request_id !== index.target_request_id ||
       runner.target_workflow !== "test-project.yml" || runner.target_ref !== branch ||
       !/^\d{1,20}$/.test(String(runner.target_run_id || "")) || !/^[0-9a-f]{40}$/i.test(executionSha)) return { ok: false, status: 409, code: "workbench_execution_evidence_mismatch" };
-  if (String(runner.status || "").toLowerCase() !== "completed" || String(runner.conclusion || "").toLowerCase() !== "success") {
+  const testConclusion = String(runner.test_conclusion || "").toLowerCase();
+  const deliveryConclusion = String(runner.delivery_conclusion || "").toLowerCase();
+  const logSequence = Number(runner.log_sequence || 0);
+  if (String(runner.status || "").toLowerCase() !== "completed" || String(runner.conclusion || "").toLowerCase() !== "success" ||
+      testConclusion !== "success" || deliveryConclusion !== "success" ||
+      runner.log_delivery_complete !== true || !Number.isSafeInteger(logSequence) || logSequence < 1) {
     return { ok: false, status: 409, code: "workbench_execution_not_successful",
-      execution_status: String(runner.status || ""), execution_conclusion: String(runner.conclusion || "") };
+      execution_status: String(runner.status || ""), execution_conclusion: String(runner.conclusion || ""),
+      test_conclusion: testConclusion, delivery_conclusion: deliveryConclusion,
+      log_delivery_complete: runner.log_delivery_complete === true, log_sequence: logSequence };
   }
   return { ok: true, execution_sha: executionSha, request_id: index.request_id,
     run_id: String(runner.target_run_id || ""), run_url: String(runner.target_run_url || ""),
-    test_conclusion: String(runner.test_conclusion || ""), delivery_conclusion: String(runner.delivery_conclusion || "") };
+    test_conclusion: testConclusion, delivery_conclusion: deliveryConclusion,
+    log_delivery_complete: true, log_sequence: logSequence };
 }
 async function codeMcpVerifyTaskStatusContext(request, env) {
   const secret = String(env && env.MCP_DISPATCH_TOKEN || "");
