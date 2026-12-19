@@ -69,6 +69,19 @@ Exceptional states are explicit: `BLOCKED_EXTERNAL_DEPENDENCY`, `BLOCKED_AUTHORI
 
 Agents must hand off with explicit ownership: sender, receiver/role, task ID, correlation ID when implemented, completed work, exact commit SHA, changed paths, tests and run IDs, remaining gaps, authorization boundary and next action. The receiver verifies the handoff against repository evidence before continuing.
 
+## 4.1 Stage deadlines, bounded retries and visible progress
+
+Every execution phase MUST declare and enforce a finite timeout budget before it starts. A task-level deadline must also cap the sum of its phases; restarting a phase or switching providers must not reset the overall task deadline.
+
+Executor checklist:
+1. Define a phase name, `budget_ms`, and an explicit terminal outcome for each phase before dispatch. Include model/provider calls, MCP/tool calls, authorization/preflight, Runner/Actions work, verification, persistence and delivery as applicable.
+2. Bound every attempt by the remaining phase and task budgets. Declare `attempt` and `max_attempts`; retries and backoff waits must be finite and fit inside the remaining budget. On timeout, abort/cancel the in-flight operation where supported, stop retrying when the budget or attempt cap is reached, release owned locks safely, and persist a terminal `FAILED`/specific timeout outcome. Never leave a task indefinitely `running` or retry forever.
+3. Persist and emit phase start/end evidence with server timestamps and at least `task_id`, `attempt`, `stage`, `budget_ms`, `elapsed_ms`, `max_attempts`, `retry_wait_ms`, outcome and a safe error code. Preserve request/attempt correlation across retries. Do not log credentials, tokens or sensitive prompt contents.
+4. The live task UI MUST show the current phase, elapsed time, attempt count (for example `2/3`), and retry wait/countdown while waiting. Refresh these values from task events/status, not a local spinner alone. On phase timeout or terminal failure, show the failed phase and reason; never display an expired phase as indefinitely running.
+5. Add deterministic regressions for phase timeout, total task deadline, attempt-cap exhaustion, bounded backoff, cancellation propagation/lock release, retry success within budget, and UI progress/terminal rendering. Assert that no additional attempt starts after the deadline.
+
+A configured per-request timeout or a finite provider fallback list alone does NOT satisfy this requirement: every independently awaited phase and the complete task need explicit budgets and visible elapsed-time evidence.
+
 ## 5. Engineering and dependency-isolation policy
 
 Follow `ENGINEERING-DEPENDENCY-ISOLATION.md`:
