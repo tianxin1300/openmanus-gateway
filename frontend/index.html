@@ -1894,20 +1894,28 @@ function mergeDispatchReceiptValues(current, incoming) {
   const before = current && typeof current === "object" ? current : {};
   const next = incoming && typeof incoming === "object" ? incoming : {};
   const oldStatus = String(before.status || "queued").toLowerCase();
-  const incomingCandidates = [next.status, next.target_status].filter(Boolean).map(value => String(value).toLowerCase());
-  const newStatus = incomingCandidates.sort((a, b) => dispatchReceiptStatusRank(b) - dispatchReceiptStatusRank(a))[0] || oldStatus;
-  const oldCandidates = [before.status, before.target_status].filter(Boolean).map(value => String(value).toLowerCase());
-  const effectiveOldStatus = oldCandidates.sort((a, b) => dispatchReceiptStatusRank(b) - dispatchReceiptStatusRank(a))[0] || oldStatus;
+  const hasIncomingOverallStatus = typeof next.status === "string" && next.status.trim() !== "";
+  const newStatus = hasIncomingOverallStatus ? String(next.status).toLowerCase() : oldStatus;
+  const effectiveOldStatus = oldStatus;
   const oldRank = dispatchReceiptStatusRank(effectiveOldStatus), newRank = dispatchReceiptStatusRank(newStatus);
   const oldAt = Date.parse(before.updated_at || before.status_updated_at || "") || 0;
   const newAt = Date.parse(next.updated_at || next.status_updated_at || "") || 0;
-  const acceptState = newRank > oldRank || (newRank === oldRank && newAt >= oldAt);
+  const acceptState = hasIncomingOverallStatus && (newRank > oldRank || (newRank === oldRank && newAt >= oldAt));
+  const oldTargetAt = Date.parse(before.target_updated_at || before.updated_at || "") || 0;
+  const newTargetAt = Date.parse(next.target_updated_at || next.updated_at || "") || 0;
+  const acceptTargetState = newTargetAt >= oldTargetAt;
   const merged = { ...before, ...next };
   merged.status = acceptState ? newStatus : effectiveOldStatus;
   merged.status_updated_at = acceptState ? (next.updated_at || next.status_updated_at || before.status_updated_at || "") : (before.status_updated_at || before.updated_at || "");
+  merged.target_updated_at = acceptTargetState ? (next.target_updated_at || next.updated_at || before.target_updated_at || before.updated_at || "") : (before.target_updated_at || before.updated_at || "");
   merged.updated_at = Math.max(oldAt, newAt) ? new Date(Math.max(oldAt, newAt)).toISOString() : (before.updated_at || next.updated_at || "");
   if (!acceptState) {
-    for (const key of ["statusLabel", "conclusion", "test_conclusion", "delivery_conclusion", "target_conclusion", "target_status", "target_run_id", "target_run_url", "head_sha", "request_id"]) {
+    for (const key of ["statusLabel", "conclusion", "test_conclusion", "delivery_conclusion", "request_id"]) {
+      if (before[key] !== undefined) merged[key] = before[key];
+    }
+  }
+  if (!acceptTargetState) {
+    for (const key of ["target_conclusion", "target_status", "target_run_id", "target_run_url", "head_sha"]) {
       if (before[key] !== undefined) merged[key] = before[key];
     }
   }
@@ -1955,6 +1963,12 @@ function normalizeDispatchReceiptStatus(status, conclusion) {
   if (["completed", "running", "in_progress", "cancelling", "cancel_requested", "queued", "pending", "requested", "waiting"].includes(value)) return value === "in_progress" ? "running" : value;
   return "";
 }
+function dispatchReceiptOverallStatus(data, fallback) {
+  const overall = data && data.status;
+  const conclusion = data && data.conclusion;
+  return normalizeDispatchReceiptStatus(overall, conclusion) ||
+    normalizeDispatchReceiptStatus(fallback) || "queued";
+}
 function createDispatchReceiptUI(m) {
   const receipt = m.dispatchReceipt;
   if (!receipt || !receipt.task_id) return null;
@@ -1999,17 +2013,14 @@ function createDispatchReceiptUI(m) {
     save(false);
   };
   const applyServerState = data => {
-    const conclusion = data.conclusion || data.target_conclusion || null;
-    const candidates = [data.status, data.target_status]
-      .map(value => normalizeDispatchReceiptStatus(value, conclusion)).filter(Boolean);
-    let nextStatus = candidates.sort((a, b) => dispatchReceiptStatusRank(b) - dispatchReceiptStatusRank(a))[0] || "queued";
-    if (nextStatus === "completed" && conclusion) nextStatus = normalizeDispatchReceiptStatus("completed", conclusion) || nextStatus;
+    const conclusion = data.conclusion || null;
     const currentStatus = normalizeDispatchReceiptStatus(receipt.status, receipt.conclusion) || "queued";
+    const nextStatus = dispatchReceiptOverallStatus(data, currentStatus);
     const currentRank = dispatchReceiptStatusRank(currentStatus);
     const nextRank = dispatchReceiptStatusRank(nextStatus);
     const incomingVersion = Number(data.status_version || data.version || 0);
     const currentVersion = Number(receipt.statusVersion || 0);
-    const incomingAt = Date.parse(data.updated_at || data.target_updated_at || "");
+    const incomingAt = Date.parse(data.updated_at || "");
     const currentAt = Number(receipt.serverUpdatedAt || 0);
     if (dispatchReceiptIsTerminal(currentStatus) && !dispatchReceiptIsTerminal(nextStatus)) return false;
     if (nextRank < currentRank) return false;
@@ -2019,6 +2030,7 @@ function createDispatchReceiptUI(m) {
       receipt.test_conclusion !== (data.test_conclusion || null) ||
       receipt.delivery_conclusion !== (data.delivery_conclusion || null) ||
       receipt.target_status !== (data.target_status || receipt.target_status || "") ||
+      receipt.target_conclusion !== (data.target_conclusion || receipt.target_conclusion || null) ||
       receipt.target_run_id !== (data.target_run_id || receipt.target_run_id || "") ||
       receipt.target_run_url !== (data.target_run_url || receipt.target_run_url || "") ||
       receipt.head_sha !== (data.head_sha || receipt.head_sha || "") ||
@@ -2034,6 +2046,8 @@ function createDispatchReceiptUI(m) {
     receipt.delivery_conclusion = data.delivery_conclusion || receipt.delivery_conclusion || null;
     receipt.target_run_id = data.target_run_id || receipt.target_run_id || "";
     receipt.target_status = data.target_status || receipt.target_status || "";
+    receipt.target_conclusion = data.target_conclusion || receipt.target_conclusion || null;
+    receipt.target_updated_at = data.target_updated_at || data.updated_at || receipt.target_updated_at || "";
     receipt.request_id = data.request_id || receipt.request_id || "";
     receipt.target_run_url = data.target_run_url || receipt.target_run_url || "";
     receipt.head_sha = data.head_sha || receipt.head_sha || "";
