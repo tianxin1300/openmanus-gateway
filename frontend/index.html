@@ -2146,7 +2146,7 @@ function createTaskStatusUI(m) {
       check.classList.toggle("error", failed); check.classList.toggle("pending", !failed && !completed); check.textContent = failed ? "!" : completed ? "✓" : "·";
       const tm = document.createElement("span"); tm.className = "task-live-time"; tm.textContent = item.time || "";
       const detail = document.createElement("div"); detail.className = "task-live-detail"; detail.textContent = item.label || "";
-      const small = document.createElement("small"); small.textContent = [item.provider, item.model, item.status, item.chars ? (item.chars + " 字") : ""].filter(Boolean).join(" · ");
+      const small = document.createElement("small"); small.textContent = [item.provider, item.model, item.status, item.conclusion ? ("conclusion=" + item.conclusion) : "", item.chars ? (item.chars + " 字") : ""].filter(Boolean).join(" · ");
       detail.appendChild(small); row.append(check, tm, detail); panel.appendChild(row);
     });
     if (state.warning) { const warning = document.createElement("div"); warning.className = "task-live-warning"; warning.textContent = "超过 30 秒无进展，任务可能已卡住；仍在等待服务器事件。"; panel.appendChild(warning); }
@@ -2877,7 +2877,7 @@ async function requestReply(c, am) {
   const dispatchIntent = commandMode && /"target_workflow"\s*:\s*"test-project\.yml"/.test(String(taskMessage.text || "")) &&
     /"authorize_l4"\s*:\s*"no"/.test(String(taskMessage.text || ""));
   if (dispatchIntent) am.dispatchReceipt = { task_id: chatTaskId, status: "submitting", statusLabel: "正在提交调度…" };
-  am.taskStatus = {state:"running",summary:commandMode ? "正在交给 Agent 工具执行…" : "任务已提交，等待服务器状态…",events:[],expanded:false,warning:false,chars:0,provider:commandMode ? "AgentOS" : "",model:commandMode ? "Tool Hub" : ""};
+  am.taskStatus = {state:"running",status:"running",conclusion:"",summary:commandMode ? "正在交给 Agent 工具执行…" : "任务已提交，等待服务器状态…",events:[],expanded:false,warning:false,chars:0,provider:commandMode ? "AgentOS" : "",model:commandMode ? "Tool Hub" : ""};
   const messages = commandMode ? [] : buildMessages(c, am);
   [...ART.seen].forEach(k => { if (k.startsWith(mid(am) + "#")) ART.seen.delete(k); });
   const box = $("msgs");
@@ -2916,8 +2916,8 @@ async function requestReply(c, am) {
     if (type === "task_done") taskStatus.expanded = true;
     const label = taskEventLabel(type, e || {});
     if (type === "model_retry" || type === "model_timeout" || type === "model_error") taskState = "retry";
-    else if (type === "task_failed") taskState = "failed";
-    else if (type === "task_done") taskState = "done";
+    else if (type === "task_failed") { taskState = "failed"; am.failed = true; taskStatus.status = "failed"; taskStatus.conclusion = e && e.conclusion || "failure"; }
+    else if (type === "task_done") { taskState = "done"; taskStatus.status = "completed"; taskStatus.conclusion = e && e.conclusion || "success"; }
     else taskState = "running";
     const serverTime = e && typeof e.server_time === "string" && Number.isFinite(Date.parse(e.server_time)) ? e.server_time : "";
     const stamp = serverTime ? new Date(serverTime) : null;
@@ -2927,7 +2927,7 @@ async function requestReply(c, am) {
     if (type === "model_start") { taskStatus.provider = e.provider || ""; taskStatus.model = e.model || ""; }
     if (chars) taskStatus.chars = chars;
     taskStatus.state = taskState; taskStatus.summary = label;
-    taskStatus.events.push({time:eventTime,serverTime:serverTime || null,label,provider:e.provider||"",model:e.model||"",status:type,chars});
+    taskStatus.events.push({time:eventTime,serverTime:serverTime || null,label,provider:e.provider||"",model:e.model||"",status:type,conclusion:e.conclusion || (type === "task_failed" ? "failure" : type === "task_done" ? "success" : ""),chars});
     if (taskStatus.events.length > 200) taskStatus.events.shift();
     refreshTaskUI();
   };
@@ -3064,7 +3064,7 @@ async function requestReply(c, am) {
   await autoContinuePartial(c, am);
   if (!am.failed && !am.stopped) {
     const finalChars = Array.from(String(am.text || "")).length;
-    taskStatus.state = am.awaitingConfirmation ? "warning" : "done"; taskStatus.warning = false; taskStatus.chars = finalChars;
+    taskStatus.state = am.awaitingConfirmation ? "warning" : "done"; taskStatus.status = am.awaitingConfirmation ? "awaiting_confirmation" : "completed"; taskStatus.conclusion = am.awaitingConfirmation ? "" : "success"; taskStatus.warning = false; taskStatus.chars = finalChars;
     taskStatus.summary = am.awaitingConfirmation ? "等待用户确认后继续" : (commandMode ? "Agent 工具执行完成" : ("任务完成，共 " + finalChars + (targetChars ? " / " + targetChars : "") + " 字"));
     if (!taskStatus.events.some(item => item.status === "task_done")) {
       taskStatus.expanded = true;
@@ -3072,7 +3072,7 @@ async function requestReply(c, am) {
       taskStatus.events.push({time:"服务器完成时间缺失",serverTime:null,label:taskStatus.summary,status:"task_done",chars:finalChars});
     }
   } else {
-    taskStatus.state = "failed"; taskStatus.summary = am.stopped ? "任务已停止，已保留 " + Array.from(String(am.text || "")).length + " 字" : "任务失败：" + String(am.text || "").slice(-100);
+    taskStatus.state = "failed"; taskStatus.status = am.stopped ? "cancelled" : "failed"; taskStatus.conclusion = am.stopped ? "cancelled" : "failure"; taskStatus.summary = am.stopped ? "任务已停止，已保留 " + Array.from(String(am.text || "")).length + " 字" : "任务失败：" + String(am.text || "").slice(-100);
   }
   refreshTaskUI();
   save(); render(); autoOpenArtifacts(am); notifyDone(am);
