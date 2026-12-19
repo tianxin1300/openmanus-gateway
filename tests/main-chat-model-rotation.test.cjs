@@ -87,7 +87,7 @@ test('Code Mode propagates safe rejection codes and authentication failures into
   const routeEnd = worker.indexOf('// v94', routeStart);
   const route = worker.slice(routeStart, routeEnd);
   assert.match(route, /apiFailureCode = "authentication_required"/);
-  assert.match(route, /apiFailureCode = String\(cr\.error_code \|\| cr\.reason \|\| "code_task_failed"\)/);
-  assert.match(worker, /error_code: apiFailureCode \|\| undefined/);
+  assert.match(route, /apiFailureCode = String\(codeResult\.error_code \|\| codeResult\.reason \|\| "code_task_failed"\)/);
+  assert.match(route, /error_code: apiFailureCode \|\| "code_task_failed"/);
   assert.match(frontend, /e\.error_code \|\| e\.error \|\| "执行未完成"/);
 });
