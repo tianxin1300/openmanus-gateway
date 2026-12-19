@@ -717,9 +717,10 @@ async function codeCreateTempBranch(env, repo, project, base = "main", options =
       return { ok: false, status: 503, request_id: requestId, error_code: "mcp_attempt_persist_failed",
         msg: "新 MCP attempt/request_id 未能作为同一任务记录原子持久化；拒绝派发。" };
     }
+    const mcpContractContext = { toolsValidated: false };
     const dispatched = await codeMcpCall(env, principal, scopeRepo, taskId, "dispatch_workflow", attemptDispatchArgs, {
       internalWorkbench: true, requestId, access: options.access || null,
-      expectedBaseSha: sha, contractContext: { toolsValidated: false }
+      expectedBaseSha: sha, contractContext: mcpContractContext
     });
     if (!dispatched.ok) {
       await codeTaskRecord(env, principal, scopeRepo, taskId, {
