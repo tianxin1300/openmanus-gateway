@@ -2016,7 +2016,17 @@ function createDispatchReceiptUI(m) {
     if (incomingAt && currentAt && incomingAt < currentAt && nextRank <= currentRank) return false;
     const changed = receipt.status !== nextStatus || receipt.conclusion !== conclusion ||
       receipt.test_conclusion !== (data.test_conclusion || null) ||
-      receipt.delivery_conclusion !== (data.delivery_conclusion || null);
+      receipt.delivery_conclusion !== (data.delivery_conclusion || null) ||
+      receipt.target_status !== (data.target_status || receipt.target_status || "") ||
+      receipt.target_run_id !== (data.target_run_id || receipt.target_run_id || "") ||
+      receipt.target_run_url !== (data.target_run_url || receipt.target_run_url || "") ||
+      receipt.head_sha !== (data.head_sha || receipt.head_sha || "") ||
+      receipt.log_sequence !== Number(data.log_sequence || 0) ||
+      receipt.last_success_sequence !== Number(data.last_success_sequence || 0) ||
+      receipt.stream_complete_received !== (data.stream_complete_received === true);
+    receipt.overall_status = data.status || receipt.overall_status || "";
+    receipt.target_status = data.target_status || receipt.target_status || "";
+    receipt.updated_at = data.updated_at || receipt.updated_at || ""; 
     receipt.status = nextStatus;
     receipt.conclusion = conclusion || (nextStatus === "success" ? "success" : nextStatus === "failure" ? "failure" : nextStatus === "cancelled" ? "cancelled" : null);
     receipt.test_conclusion = data.test_conclusion || receipt.test_conclusion || null;
