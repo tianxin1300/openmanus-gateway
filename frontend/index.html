@@ -1978,7 +1978,7 @@ function normalizeDispatchReceiptStatus(status, conclusion) {
   if (["failure", "failed", "error", "timed_out"].includes(value) || (value === "completed" && result === "failure")) return "failure";
   if (["cancelled", "canceled"].includes(value) || (value === "completed" && result === "cancelled")) return "cancelled";
   if (["cancel_requested", "canceling"].includes(value)) return "cancelling";
-  if (["completed", "running", "in_progress", "cancelling", "cancel_requested", "queued", "pending", "requested", "waiting"].includes(value)) return value === "in_progress" ? "running" : value;
+  if (["completed", "running", "in_progress", "cancelling", "cancel_requested", "queued", "pending", "requested", "waiting", "mcp_request_pending", "relay_running", "runner_executing"].includes(value)) return ["in_progress", "mcp_request_pending", "relay_running", "runner_executing"].includes(value) ? "running" : value;
   return "";
 }
 function dispatchReceiptOverallStatus(data, fallback) {
@@ -1993,6 +1993,7 @@ function createDispatchReceiptUI(m) {
   const taskId = String(receipt.task_id);
   const chat = chats.find(item => Array.isArray(item.msgs) && item.msgs.includes(m));
   let timer = 0, stopped = false, missingAttempts = 0;
+  const taskRepo = String(receipt.repo || "").trim();
   window.__omActiveTaskId = taskId;
   window.__omActiveTaskStatus = String(receipt.status || "queued");
   if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(window.__omActiveTaskStatus);
@@ -2000,35 +2001,30 @@ function createDispatchReceiptUI(m) {
   const root = document.createElement("section");
   root.className = "dispatch-receipt";
   root.dataset.state = String(receipt.status || "queued");
-  root.setAttribute("aria-label", "Agent dispatch 任务回执");
+  root.setAttribute("aria-label", "Agent 任务卡");
   const row = (label, className) => {
     const node = document.createElement("div"); node.className = "dispatch-receipt-row";
     const key = document.createElement("span"); key.className = "dispatch-receipt-label"; key.textContent = label;
     const value = document.createElement("span"); value.className = className || "dispatch-receipt-value";
-    node.append(key, value); root.appendChild(node); return value;
+    node.append(key, value); root.appendChild(node); return { node, value };
   };
-  const taskValue = row("task_id", "dispatch-receipt-id");
-  taskValue.textContent = taskId;
-  const statusValue = row("任务状态", "dispatch-receipt-status");
-  const targetValue = row("目标结论", "dispatch-receipt-conclusion dispatch-receipt-target");
-  const testValue = row("测试结论", "dispatch-receipt-conclusion dispatch-receipt-test");
-  const deliveryValue = row("投递结论", "dispatch-receipt-conclusion dispatch-receipt-delivery");
-  const shaValue = row("HEAD SHA", "dispatch-receipt-sha");
-  const runValue = row("Target Run", "dispatch-receipt-run");
-  const taskLinkRow = document.createElement("div"); taskLinkRow.className = "dispatch-receipt-row";
-  const taskLink = document.createElement("a");
-  taskLink.textContent = "打开开发台任务与 Runner 终端";
-  const taskRepo = String(receipt.repo || "").trim();
-  const repoQuery = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(taskRepo) ? "&repo=" + encodeURIComponent(taskRepo) : "";
-  taskLink.href = window.location.origin + "/?task_id=" + encodeURIComponent(taskId) + repoQuery + "&panel=terminal";
-  taskLink.target = "_blank"; taskLink.rel = "noopener noreferrer";
-  taskLinkRow.appendChild(taskLink); root.appendChild(taskLinkRow);
-  if (receipt.rawDetails) {
-    const details = document.createElement("details"); details.className = "dispatch-receipt-details";
-    const summary = document.createElement("summary"); summary.textContent = "调度原始详情";
-    const raw = document.createElement("pre"); raw.className = "dispatch-receipt-raw"; raw.textContent = String(receipt.rawDetails);
-    details.append(summary, raw); root.appendChild(details);
-  }
+  const status = row("状态", "dispatch-receipt-status");
+  const task = row("task_id", "dispatch-receipt-id");
+  task.value.textContent = taskId;
+  const phase = row("阶段", "dispatch-receipt-phase");
+  const run = row("Run", "dispatch-receipt-run");
+  run.node.hidden = true;
+  const openButton = document.createElement("button");
+  openButton.type = "button";
+  openButton.className = "dispatch-receipt-open";
+  openButton.textContent = "查看实时终端日志 · Diff · SHA · 审批";
+  openButton.addEventListener("click", function () {
+    if (window.omStudio && typeof window.omStudio.openTerminal === "function") {
+      window.omStudio.openTerminal(taskId, taskRepo);
+    } else if (typeof toast === "function") toast("终端正在初始化，请稍后再试");
+  });
+  root.appendChild(openButton);
+
   const persist = () => {
     if (chat) chat.updated = Date.now();
     save(false);
@@ -2047,98 +2043,85 @@ function createDispatchReceiptUI(m) {
     if (nextRank < currentRank) return false;
     if (incomingVersion && currentVersion && incomingVersion < currentVersion && nextRank <= currentRank) return false;
     if (incomingAt && currentAt && incomingAt < currentAt && nextRank <= currentRank) return false;
+    const nextStage = String(data.stage || data.task_stage || receipt.stage || "");
     const changed = receipt.status !== nextStatus || receipt.conclusion !== conclusion ||
-      receipt.test_conclusion !== (data.test_conclusion || null) ||
-      receipt.delivery_conclusion !== (data.delivery_conclusion || null) ||
-      receipt.target_status !== (data.target_status || receipt.target_status || "") ||
-      receipt.target_conclusion !== (data.target_conclusion || receipt.target_conclusion || null) ||
+      receipt.stage !== nextStage ||
       receipt.target_run_id !== (data.target_run_id || receipt.target_run_id || "") ||
       receipt.target_run_url !== (data.target_run_url || receipt.target_run_url || "") ||
-      receipt.head_sha !== (data.head_sha || receipt.head_sha || "") ||
-      receipt.log_sequence !== Number(data.log_sequence || 0) ||
-      receipt.last_success_sequence !== Number(data.last_success_sequence || 0) ||
-      receipt.stream_complete_received !== (data.stream_complete_received === true);
+      receipt.head_sha !== (data.head_sha || receipt.head_sha || "");
     receipt.overall_status = data.status || receipt.overall_status || "";
     receipt.target_status = data.target_status || receipt.target_status || "";
-    receipt.updated_at = data.updated_at || receipt.updated_at || ""; 
+    receipt.updated_at = data.updated_at || receipt.updated_at || "";
+    receipt.stage = nextStage;
     receipt.status = nextStatus;
     receipt.conclusion = conclusion || (nextStatus === "success" ? "success" : nextStatus === "failure" ? "failure" : nextStatus === "cancelled" ? "cancelled" : null);
-    receipt.test_conclusion = data.test_conclusion || receipt.test_conclusion || null;
-    receipt.delivery_conclusion = data.delivery_conclusion || receipt.delivery_conclusion || null;
     receipt.target_run_id = data.target_run_id || receipt.target_run_id || "";
-    receipt.target_status = data.target_status || receipt.target_status || "";
-    receipt.target_conclusion = data.target_conclusion || receipt.target_conclusion || null;
-    receipt.target_updated_at = data.target_updated_at || data.updated_at || receipt.target_updated_at || "";
-    receipt.request_id = data.request_id || receipt.request_id || "";
     receipt.target_run_url = data.target_run_url || receipt.target_run_url || "";
     receipt.head_sha = data.head_sha || receipt.head_sha || "";
     receipt.statusVersion = Math.max(currentVersion, incomingVersion);
     receipt.serverUpdatedAt = Math.max(currentAt, incomingAt || 0);
     receipt.serverStatusConfirmed = true;
-    receipt.log_sequence = Number(data.log_sequence || 0);
-    receipt.last_success_sequence = Number(data.last_success_sequence || 0);
-    receipt.stream_complete_received = data.stream_complete_received === true;
-    receipt.log_delivery_complete = data.log_delivery_complete === true;
-    receipt.statusLabel = receipt.status === "queued" ? "queued · 等待 Runner" :
-      receipt.status === "cancelling" ? "cancelling · 正在请求停止" :
-      receipt.status === "running" ? "running · Runner 执行中" :
-      receipt.status + (receipt.conclusion ? " · " + receipt.conclusion : "");
+    receipt.statusLabel = receipt.status === "queued" ? "排队中" :
+      receipt.status === "pending" ? "等待执行" :
+      receipt.status === "cancelling" ? "正在请求停止" :
+      receipt.status === "running" ? "执行中" :
+      receipt.status === "success" ? "已完成" :
+      receipt.status === "failure" ? "失败" :
+      receipt.status === "cancelled" ? "已取消" : receipt.status;
     if (changed || !receipt.persistedServerState) { receipt.persistedServerState = true; persist(); }
     return true;
   };
-  const appendCompletionReceipt = () => appendDispatchCompletionReceipt(receipt);
   const refresh = () => {
-    const status = String(receipt.status || "queued").toLowerCase();
-    root.dataset.state = status;
-    statusValue.textContent = (receipt.serverStatusConfirmed || receipt.persistedServerState)
-      ? (receipt.statusLabel || status)
-      : "正在从服务端恢复任务状态…";
-    statusValue.dataset.state = status;
-    targetValue.textContent = String(receipt.target_conclusion || "等待目标结论");
-    targetValue.dataset.state = String(receipt.target_conclusion || "").toLowerCase();
-    testValue.textContent = String(receipt.test_conclusion || "等待测试结论");
-    testValue.dataset.state = String(receipt.test_conclusion || "").toLowerCase();
-    deliveryValue.textContent = String(receipt.delivery_conclusion || "等待投递结论");
-    deliveryValue.dataset.state = String(receipt.delivery_conclusion || "").toLowerCase();
-    shaValue.textContent = String(receipt.head_sha || "等待 SHA");
-    runValue.replaceChildren();
-    if (receipt.target_run_url && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+$/.test(String(receipt.target_run_url))) {
-      const link = document.createElement("a"); link.href = receipt.target_run_url; link.target = "_blank"; link.rel = "noopener noreferrer";
-      link.textContent = receipt.target_run_id ? "#" + receipt.target_run_id : "打开 GitHub Actions"; runValue.appendChild(link);
-    } else runValue.textContent = receipt.target_run_id ? "#" + receipt.target_run_id : "等待 Target Run";
-    window.__omActiveTaskId = taskId; window.__omActiveTaskStatus = status;
-    if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(status);
+    const current = String(receipt.status || "queued").toLowerCase();
+    root.dataset.state = current;
+    status.value.textContent = receipt.serverStatusConfirmed || receipt.persistedServerState
+      ? (receipt.statusLabel || current)
+      : "正在同步服务端状态…";
+    status.value.dataset.state = current;
+    const stage = String(receipt.stage || receipt.stage_label || "");
+    phase.node.hidden = !stage;
+    phase.value.textContent = stage;
+    const runUrl = String(receipt.target_run_url || "");
+    const runId = String(receipt.target_run_id || "");
+    run.node.hidden = !(runUrl || runId);
+    run.value.replaceChildren();
+    if (runUrl && /^https://github.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/d+$/.test(runUrl)) {
+      const link = document.createElement("a");
+      link.href = runUrl; link.target = "_blank"; link.rel = "noopener noreferrer";
+      link.textContent = runId ? "#" + runId : "打开 GitHub Actions";
+      run.value.appendChild(link);
+    } else if (runId) run.value.textContent = "#" + runId;
+    window.__omActiveTaskId = taskId;
+    window.__omActiveTaskStatus = current;
+    if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(current);
   };
   const poll = async () => {
     if (stopped) return;
     try {
-      const response = await authFetch(GATEWAY + "/api/code/mcp/status?task_id=" + encodeURIComponent(taskId), { cache: "no-store" });
+      const query = "?task_id=" + encodeURIComponent(taskId) + (taskRepo ? "&repo=" + encodeURIComponent(taskRepo) : "");
+      const response = await authFetch(GATEWAY + "/api/code/mcp/status" + query, { cache: "no-store" });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.ok) throw new Error(data.msg || ("HTTP " + response.status));
       if (!data.found) {
         missingAttempts++;
-        if (missingAttempts >= 20) { receipt.statusLabel = "未获取到调度记录，请在开发台检查"; stopped = true; refresh(); return; }
+        if (missingAttempts >= 20) { receipt.statusLabel = "暂未找到任务记录"; stopped = true; refresh(); return; }
       } else {
         missingAttempts = 0;
         applyServerState(data);
         refresh();
-        if (dispatchReceiptIsTerminal(receipt.status)) {
-          appendCompletionReceipt(); stopped = true; clearTimeout(timer); return;
-        }
+        if (dispatchReceiptIsTerminal(receipt.status)) { stopped = true; clearTimeout(timer); return; }
       }
     } catch (error) {
       missingAttempts++;
-      if (missingAttempts >= 20) { receipt.statusLabel = "状态读取失败，请在开发台检查"; stopped = true; refresh(); return; }
+      if (missingAttempts >= 20) { receipt.statusLabel = "状态读取失败"; stopped = true; refresh(); return; }
     }
     if (!stopped) timer = setTimeout(poll, 2500);
   };
   refresh();
-  // Always re-read the server on mount, including when a cached receipt is already terminal.
-  // applyServerState keeps the cached terminal state monotonic if the server is stale.
   if (receipt.accepted !== false) timer = setTimeout(poll, 0);
-  else if (dispatchReceiptIsTerminal(receipt.status)) appendCompletionReceipt();
   return { root, refresh, stop: () => { stopped = true; clearTimeout(timer); } };
 }
+
 function createTaskStatusUI(m) {
   if (!m || m.role !== "assistant" || !m.taskStatus) return null;
   if (m.dispatchReceipt) return createDispatchReceiptUI(m);
