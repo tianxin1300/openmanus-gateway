@@ -196,13 +196,19 @@ test("RUNNER-DELIVERY-007: test result and log-delivery failure are reported as 
   assert.match(workflow, /needs\.runner-log-stream\.outputs\.delivery_result == 'failed'/);
   assert.doesNotMatch(workflow, /needs\.runner-log-stream\.outputs\.test_result == 'passed'/);
   const gate = worker.slice(worker.indexOf("const deliveryGate ="), worker.indexOf("} else if (runnerStream", worker.indexOf("const deliveryGate =")));
-  assert.match(gate, /record\.conclusion = "runner_log_delivery_failed"/);
+  assert.match(worker, /record\.conclusion = live\.conclusion \|\| null/);
   assert.match(gate, /record\.test_conclusion = testConclusion/);
   assert.match(gate, /record\.delivery_conclusion = deliveryConclusion/);
   assert.match(gate, /test_failure: testConclusion === "failure"/);
   assert.match(gate, /delivery_failure: deliveryConclusion === "failure"/);
   assert.match(gate, /runner_dispatch_identity_immutable/);
   assert.match(gate, /code:mcp-operation:/);
+  assert.match(worker, /last_success_sequence: Number\(logSnapshot && logSnapshot\.sequence/);
+  assert.match(worker, /stream_complete_received: !!\(logSnapshot && logSnapshot\.last_received_record/);
+  assert.match(studio, /item\("测试结论", data\.test_conclusion/);
+  assert.match(studio, /item\("投递结论", data\.delivery_conclusion/);
+  assert.match(studio, /item\("最后成功 sequence", data\.last_success_sequence/);
+  assert.match(studio, /item\("stream_complete", data\.stream_complete_received/);
 });
 
 
