@@ -17,7 +17,7 @@ function loadOverview() {
   const guardEnd = worker.indexOf('function codePushGuard(', guardStart);
   assert.ok(allowStart >= 0 && allowEnd > allowStart);
   assert.ok(guardStart >= 0 && guardEnd > guardStart);
-  const sandbox = { Set, Map, String, JSON, RegExp, Object, Array, sameStr: (a, b) => String(a).toLowerCase() === String(b).toLowerCase(), githubAppAccess: async (env, user, repo) => user === 'owner' && (env.installationRepositories || []).includes(repo) ? { ok: true, token: 'installation-token-test', account: { login: 'owner' }, repository: { full_name: repo } } : { ok: false, status: 403 }, getKeys: value => String(value || '').split(',').map(item => item.trim()).filter(Boolean) };
+  const sandbox = { Set, Map, String, JSON, RegExp, Object, Array, sameStr: (a, b) => String(a).toLowerCase() === String(b).toLowerCase(), githubAppAccess: async (env, user, repo) => user === 'owner' && (env.installationRepositories || []).includes(repo) ? { ok: true, token: 'installation-token-test', account: { login: 'owner' }, repository: { full_name: repo }, permissions: { contents: 'read' } } : { ok: false, status: 403 }, getKeys: value => String(value || '').split(',').map(item => item.trim()).filter(Boolean) };
   vm.runInNewContext(
     worker.slice(allowStart, allowEnd) +
     worker.slice(guardStart, guardEnd) +
