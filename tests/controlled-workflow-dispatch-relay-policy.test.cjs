@@ -116,7 +116,7 @@ test("Relay rejects malformed task_id values for test-project", () => {
 test("Relay rejects main for test-project even when ref matches", () => {
   const result = validate("main", { ref: "main", authorize_l4: "yes" });
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /matching P0 branch ref/i);
+  assert.match(result.stderr, /matching ci\/\*, fix\/p0-\* or task-bound code\/\* refs/i);
 });
 
 test("Relay rejects a ref input that differs from target_ref", () => {
@@ -125,7 +125,7 @@ test("Relay rejects a ref input that differs from target_ref", () => {
     authorize_l4: "yes"
   });
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /matching P0 branch ref/i);
+  assert.match(result.stderr, /matching ci\/\*, fix\/p0-\* or task-bound code\/\* refs/i);
 });
 
 test("Relay rejects test-project requests without explicit authorize_l4", () => {
