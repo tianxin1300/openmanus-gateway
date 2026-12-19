@@ -230,6 +230,6 @@ test('TASK-MANIFEST-12: Workbench and Code Mode reuse one persisted manifest for
   assert.match(project, /const taskManifest = lockedManifest \|\| codeTaskManifestBuild\(req, branch, Object\.keys\(files\)\.sort\(\)\)/);
   assert.match(project, /manifest_conflict/);
   assert.match(project, /codeTaskRecord\(env, user, scopeRepo, taskId, \{ execution_mode: "ai_code", task_manifest: taskManifest/);
-  assert.doesNotMatch(project, /codeTaskManifestBuild\(req, branch, Object\.keys\(files\)\.sort\(\)\);\s*\n\s*if \(!taskManifest\)/,
-    'an existing Workbench task must not be assigned a second Manifest');
+  assert.match(project, /if \(lockedManifest && \(lockedManifest\.base_ref !== branch/);
+  assert.match(project, /const targets = lockedManifest \? \[\.\.\.lockedManifest\.allowed_paths\] : resolvedScope\.targets/);
 });
