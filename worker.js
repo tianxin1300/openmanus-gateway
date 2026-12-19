@@ -5483,7 +5483,20 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
         }
       }
     }
-    return await codeProject(env, user, proj, req, history, !!o.ui, taskId, parentTaskId);
+    const result = await codeProject(env, user, proj, req, history, !!o.ui, taskId, parentTaskId);
+    if (!result || result.ok !== true) {
+      const prior = await codeTaskLoad(env, user, proj.repo, taskId, { strictRead: true }).catch(() => null);
+      const priorStatus = String(prior && prior.status || "").toLowerCase();
+      if (!["failed", "failure", "completed", "discarded", "cancelled"].includes(priorStatus)) {
+        const reason = String(result && (result.error_code || result.reason || result.stage) || "code_task_failed").slice(0, 80);
+        const saved = await codeTaskRecord(env, user, proj.repo, taskId, {
+          status: "failed", stage: reason, error_code: reason,
+          event: { type: "task_failed", reason }
+        }).catch(() => null);
+        if (!saved) console.error("[code_task_terminal]", JSON.stringify({ task_id: taskId, repo: proj.repo, reason: "task_failure_persist_failed" }));
+      }
+    }
+    return result;
   }
   return inCode ? await codeAssist(env, user, text, history, o.budgetMs) : null;
 }
