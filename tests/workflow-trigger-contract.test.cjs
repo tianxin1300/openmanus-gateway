@@ -102,6 +102,10 @@ test('Workbench Git writes are admitted only through the existing Relay with a r
   assert.ok(relay.includes('inputs.get("operation") not in {"create_branch", "update_file", "patch_file", "delete_file", "delete_branch", "merge_branch", "rollback"}'));
   assert.ok(relay.includes('inputs.get("request_id") != request_id'));
   assert.ok(relay.includes('inputs["request_id"] = request_id'), "Relay must forward its authenticated request id to the target workflow");
+  assert.match(relay, /common = \{"request_id", "task_id",/);
+  assert.match(relay, /Workbench writes require the Gateway-bound task_id/);
+  assert.match(target, /task_id:\s*\n\s+description: Gateway-bound immutable Workbench task id/);
+  assert.match(target, /TASK_ID: \$\{\{ inputs\.task_id \}\}/);
   assert.ok(target.includes('run-name: Workbench Git write'));
   assert.ok(target.includes('contents: write'));
   assert.ok(target.includes('allowed_paths_json'));
