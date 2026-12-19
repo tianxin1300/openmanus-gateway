@@ -541,7 +541,7 @@ test('Workbench Git writes forward the immutable task id to the Runner workflow'
   const start = connector.indexOf('const targetInputs = {', connector.indexOf('if (name === "update_file")'));
   const end = connector.indexOf('};', start);
   assert.ok(start >= 0 && end > start, 'update_file target input object exists');
-  assert.match(connector.slice(start, end), /task_id: context\\.task_id/);
+  assert.match(connector.slice(start, end), /task_id: context\.task_id/);
 });
 
 test('Workbench write workflows reject public PR-comment and direct human dispatch paths', () => {
