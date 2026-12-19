@@ -1783,11 +1783,11 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   record.pr_head_sha = expectedHeadSha;
   record.pr_base_sha = previousSha;
   record.pr_files = files.slice();
-  record.approval_status = "pending";
+  record.approval_status = "awaiting_approval";
   record.pr_created_at = new Date().toISOString();
   record.updated_at = record.pr_created_at;
   try { await codeTaskRecord(env, user, repo, taskId, {
-    status: "awaiting_approval", stage: "awaiting_approval", branch: record.branch,
+    status: "awaiting_approval", stage: "awaiting_approval", approval_status: "awaiting_approval", branch: record.branch,
     pr_number: record.pr_number, pr_url: record.pr_url, diff_base_sha: diffBaseSha, diff_head_sha: diffHeadSha,
     execution_sha: executionEvidence.execution_sha, execution_run_id: executionEvidence.run_id,
     pr_head_sha: expectedHeadSha, pr_base_sha: previousSha, mcp_request: null,
