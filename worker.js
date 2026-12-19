@@ -16033,20 +16033,24 @@ async function handle(request, env, ctx) {
       if (!repoIndex || !userIndex) return json({ ok: true, found: false, task_id: taskId, repo });
       const targetRef = String(repoIndex.target_ref || "");
       const requestId = String(repoIndex.request_id || "");
-      const targetRequestId = String(repoIndex.target_request_id || "");
+      const indexedTargetRequestIds = [repoIndex.target_request_id, userIndex.target_request_id]
+        .filter(Boolean).map(value => String(value));
       const indexMatches = [repoIndex, userIndex].every(index =>
         index && index.owner_user === user && index.repo === repo && index.task_id === taskId &&
         index.request_id === requestId && index.target_workflow === "test-project.yml" &&
-        index.target_ref === targetRef && index.target_request_id === targetRequestId
+        index.target_ref === targetRef
       );
-      if (!indexMatches || !/^mcp-[0-9a-f]{48}$/.test(requestId) || !targetRequestId ||
-          !/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+)$/.test(targetRef) || targetRef === "main") {
+      if (!indexMatches || !/^mcp-[0-9a-f]{48}$/.test(requestId) ||
+          !/^(?:ci\\/[A-Za-z0-9._/-]+|fix\\/p0-[A-Za-z0-9._/-]+)$/.test(targetRef) || targetRef === "main") {
         return json({ ok: true, found: false, task_id: taskId, repo });
       }
       let requestIndex;
       try { requestIndex = await env.KV.get("code:mcp-runner:" + requestId, "json"); }
       catch { return json({ ok: false, code: "RUNNER_INDEX_READ_FAILED", msg: "Immutable Runner request index read failed." }, 503); }
-      if (!requestIndex || requestIndex.owner_user !== user || requestIndex.repo !== repo ||
+      const targetRequestId = String(repoIndex.target_request_id || userIndex.target_request_id ||
+        (requestIndex && requestIndex.target_request_id) || "");
+      if (!requestIndex || !targetRequestId || indexedTargetRequestIds.some(value => value !== targetRequestId) ||
+          requestIndex.owner_user !== user || requestIndex.repo !== repo ||
           requestIndex.task_id !== taskId || requestIndex.request_id !== requestId ||
           requestIndex.target_workflow !== "test-project.yml" || requestIndex.target_ref !== targetRef ||
           requestIndex.target_request_id !== targetRequestId) {
