@@ -574,3 +574,26 @@ test('targeted Workbench ACL stays within two GitHub subrequests cold and one wa
       'targeted ACL must not repeat the separate Installation metadata lookup');
   } finally { globalThis.fetch = originalFetch; }
 });
+
+
+test('targeted Workbench ACL still fails closed when the minted token lacks Actions write permission', async () => {
+  const { githubAppAccess } = await githubAppModule;
+  const kv = memoryKV(), e = env(kv), mock = githubMock({
+    installationPermissions: { contents: 'read', actions: 'read', metadata: 'read' }
+  });
+  const user = 'product-user-insufficient-token-permissions';
+  const key = 'github:app:installation:v1:' + createHash('sha256').update(user).digest('hex');
+  kv.values.set(key, JSON.stringify({
+    version: 1, user, installation_id: '9902', account_id: '77', account_login: 'alice',
+    selected_repository_ids: ['101'], authorized_repository_ids: ['101'], repository_count_at_connect: 1
+  }));
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = mock.fetchMock;
+    const denied = await githubAppAccess(e, user, 'alice/alpha');
+    assert.equal(denied.ok, false);
+    assert.equal(denied.status, 403);
+    assert.equal(denied.reason, 'installation_permissions_insufficient');
+    assert.equal(mock.calls.length, 1, 'permission denial occurs from token metadata without a repository read');
+  } finally { globalThis.fetch = originalFetch; }
+});
