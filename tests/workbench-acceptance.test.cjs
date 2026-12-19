@@ -1435,6 +1435,7 @@ test('ACCEPTANCE IDEMPOTENCY-CONCURRENT-CREATE-01: simultaneous duplicate create
   } };
   const create = runFunction(helper + '\n' + createBlock, 'codeWorkbenchBranchCreate', {
     codeVerifyRef: x => x, codeRepoOk: () => true, codePushGuard: () => '',
+    codeRepoReadAccess: async (_env, _user, repository) => ({ ok: true, owner: true, repo: repository, token: 'test-installation-token', repositories: [], repository: { full_name: repository } }),
     codeWorkbenchBranchKey: () => 'branch-key', codeTempPreview: () => '',
     codeCreateTempBranch: async () => { createCalls++; await wait; return { ok: true, branch: 'code/p-once', base: 'main', sha: 'base-sha' }; },
     codeGitRefUrl: (_repo, ref) => 'https://api.github.com/heads/' + ref,
