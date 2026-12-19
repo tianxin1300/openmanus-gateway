@@ -16760,6 +16760,7 @@ async function handle(request, env, ctx) {
                 if (cr) {
                   if (cr.task_id) { apiTaskId = cr.task_id; env = { ...env, __codeTaskId: apiTaskId }; }
                   if (cr.ok === false) apiOutcome = "failed";
+                  else if (cr.ok === true && (cr.awaiting_approval === true || cr.status === "awaiting_approval" || cr.pending === true || cr.pending_id)) apiOutcome = "awaiting_approval";
                   await emit(cr.reply);
                   handled = true;
                 }
@@ -16940,7 +16941,7 @@ async function handle(request, env, ctx) {
           else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: "❌ " + e.message } }] }));
         } finally {
           clearInterval(ping);
-          const terminalType = apiOutcome === "completed" ? "response_ready" : "handler_failed";
+          const terminalType = apiOutcome === "completed" ? "response_ready" : apiOutcome === "awaiting_approval" ? "awaiting_approval" : "handler_failed";
           const terminal = apiAuditReady && apiExecution
             ? await codeChannelExecutionRecord(env, apiExecution, { type: terminalType }, { status: apiOutcome, stage: terminalType })
             : true;
@@ -16956,6 +16957,7 @@ async function handle(request, env, ctx) {
           } else if (wantStream) {
             if (apiOutcome === "completed" && b.writing_rotation !== true) await emitTaskEvent("task_done", { chars_written: progressChars, total_chars: progressChars, status: "completed" });
             else if (apiOutcome === "completed") await emitTaskEvent("task_continue", { chars_written: progressChars, status: "continuing", reason: "长文模型轮换请求结束，等待前端判断是否续写" });
+            else if (apiOutcome === "awaiting_approval") await emitTaskEvent("task_awaiting_approval", { chars_written: progressChars, status: "awaiting_approval", conclusion: null, delivery_conclusion: "awaiting_approval" });
             else await emitTaskEvent("task_failed", { chars_written: progressChars, status: apiOutcome, error: "执行未能完成" });
             if (streamDoneRequested) await rawWrite("data: [DONE]\n\n");
           } else {
