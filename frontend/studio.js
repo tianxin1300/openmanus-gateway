@@ -733,10 +733,37 @@
     var sequence = Number(entry.sequence || eventId || 0);
     if (!Number.isSafeInteger(sequence) || sequence <= runnerLastSeq) return;
     runnerLastSeq = sequence;
-    var prefix = [entry.job_id, entry.step].filter(Boolean).join(" / ");
-    var line = (prefix ? "[" + prefix + "] " : "") + String(entry.line || "");
-    output.textContent = (output.textContent ? output.textContent + "\n" : "") + line;
-    if (output.textContent.length > 60000) output.textContent = output.textContent.slice(-60000);
+    var prefix = [entry.job_id, entry.step].filter(Boolean).join(" / ") || "Runner";
+    var line = String(entry.line || "");
+    var level = /\\b(error|failed|failure|fatal|exception)\\b|❌|错误|失败/i.test(line) ? "error" :
+      /\\b(warn|warning)\\b|⚠|警告/i.test(line) ? "warn" :
+      /\\b(success|passed|pass|completed)\\b|✓|✔|成功|通过/i.test(line) ? "success" : "info";
+    var group = output.lastElementChild;
+    if (!group || group.tagName !== "DETAILS" || group.dataset.groupKey !== prefix) {
+      group = document.createElement("details");
+      group.className = "runner-log-group";
+      group.dataset.groupKey = prefix;
+      group.open = true;
+      var summary = document.createElement("summary");
+      summary.className = "runner-log-prefix";
+      summary.textContent = prefix;
+      var lines = document.createElement("div");
+      lines.className = "runner-log-lines";
+      group.append(summary, lines);
+      output.appendChild(group);
+    }
+    var lineHost = group.querySelector(".runner-log-lines");
+    var lineNode = document.createElement("div");
+    lineNode.className = "runner-log-line";
+    lineNode.dataset.level = level;
+    lineNode.textContent = line;
+    lineHost.appendChild(lineNode);
+    while (output.textContent.length > 60000 && output.firstElementChild && output.firstElementChild !== group) {
+      output.firstElementChild.remove();
+    }
+    while (output.textContent.length > 60000 && lineHost.firstElementChild && lineHost.firstElementChild !== lineNode) {
+      lineHost.firstElementChild.remove();
+    }
     output.scrollTop = output.scrollHeight;
   }
   function applyRunnerTerminalEvent(type, data, eventId) {
