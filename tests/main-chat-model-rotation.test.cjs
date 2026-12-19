@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
+const frontend = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'index.html'), 'utf8');
 const handlerStart = worker.indexOf('const writingRotation = b.writing_rotation === true;');
 const handlerEnd = worker.indexOf('if (!interrupted)', handlerStart);
 const handler = worker.slice(handlerStart, handlerEnd);
@@ -49,4 +50,13 @@ test('the public chat path does not alter credentials, task ID generation, or de
   assert.match(handler, /canonicalRotation: !writingRotation/);
   assert.match(worker, /let apiTaskId =/);
   assert.doesNotMatch(handler, /GROQ_API_KEY\s*=|GEMINI_API_KEY\s*=|OPENROUTER_API_KEY\s*=/);
+});
+
+test('task_failed SSE terminal is not overwritten by the post-stream success fallback', () => {
+  const start = frontend.indexOf('const onTaskEvent =');
+  const end = frontend.indexOf('window.__omTaskStatusEvent = onTaskEvent', start);
+  const handler = frontend.slice(start, end);
+  assert.match(handler, /type === "task_failed"[\s\S]*am\.failed = true/);
+  const finish = frontend.slice(frontend.indexOf('await autoContinuePartial(c, am)'), frontend.indexOf('hardAfterReply(c, am)'));
+  assert.match(finish, /if \(!am\.failed && !am\.stopped\)/);
 });
