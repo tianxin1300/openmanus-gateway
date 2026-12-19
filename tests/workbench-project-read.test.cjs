@@ -25,7 +25,7 @@ function loadFileReader(fetchImpl) {
     Set, Map, String, TextDecoder, Uint8Array, atob,
     sameStr: (a, b) => String(a).toLowerCase() === String(b).toLowerCase(),
     codeVerifyRef: value => value || null,
-    githubAppAccess: async (env, user, repo) => user === 'owner' && (env.installationRepositories || []).includes(repo) ? { ok: true, token: 'installation-token-test', account: { login: 'owner' }, repository: { full_name: repo } } : { ok: false, status: 403, msg: 'GitHub App Installation 未授权仓库读取权限' },
+    githubAppAccess: async (env, user, repo) => user === 'owner' && (env.installationRepositories || []).includes(repo) ? { ok: true, token: 'installation-token-test', account: { login: 'owner' }, repository: { full_name: repo }, permissions: { contents: 'read' } } : { ok: false, status: 403, msg: 'GitHub App Installation 未授权仓库读取权限' },
     codeGhApi: async (_env, url, options) => {
       const response = await fetchImpl(url, options);
       const data = await response.json().catch(() => null);
