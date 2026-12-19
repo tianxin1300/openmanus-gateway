@@ -88,6 +88,16 @@ test("Relay continues to allow matching legacy fix/p0-* branches", () => {
   assert.equal(result.status, 0, result.stderr || result.stdout);
 });
 
+test("Relay allows code/* only when the matching Workbench task_id is present", () => {
+  const branch = "code/workbench-task-20261219";
+  const taskId = "task-12345678-1234-4234-9234-123456789abc";
+  const allowed = validate(branch, { ref: branch, authorize_l4: "no", task_id: taskId });
+  assert.equal(allowed.status, 0, allowed.stderr || allowed.stdout);
+  const missingTask = validate(branch, { ref: branch, authorize_l4: "no" });
+  assert.notEqual(missingTask.status, 0);
+  assert.match(missingTask.stderr, /matching ci\/\*, fix\/p0-\* or task-bound code\/\* refs/i);
+});
+
 test("Relay forwards a well-formed task_id for task-correlated test-project dispatch", () => {
   const branch = "ci/dispatch-task-terminal-closure-20261218";
   const result = validate(branch, { ref: branch, authorize_l4: "no", task_id: "task-12345678-1234-4234-9234-123456789abc" });
