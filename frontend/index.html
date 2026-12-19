@@ -764,16 +764,16 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 .assistant .bub .task-live-detail{min-width:0;overflow-wrap:anywhere}
 .assistant .bub .task-live-detail small{display:block;color:var(--muted,#6b7280);margin-top:2px}
 .assistant .bub .task-live-warning{padding:7px 0;color:#a16207}
-.assistant .bub .dispatch-receipt{display:flex;flex-direction:column;gap:6px;margin:12px 0 2px;padding:10px 12px;border:1px solid var(--line,#e5e7eb);border-radius:11px;background:var(--panel,#fff);font-size:12px;line-height:1.45}
-.assistant .bub .dispatch-receipt-row{display:flex;align-items:center;gap:8px;min-width:0}
+.assistant .bub .dispatch-receipt{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:8px 0 2px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;font-size:12px;line-height:1.45;cursor:pointer;min-width:0}
+.assistant .bub .dispatch-receipt-row{display:inline-flex;align-items:center;gap:4px;min-width:0;white-space:normal}
 .assistant .bub .dispatch-receipt-label{color:var(--muted,#6b7280);flex:0 0 auto}
 .assistant .bub .dispatch-receipt-id{min-width:0;overflow-wrap:anywhere;font-family:ui-monospace,monospace}
 .assistant .bub .dispatch-receipt-status{font-weight:650;overflow-wrap:anywhere}
 .assistant .bub .dispatch-receipt a{color:var(--accent,#3569d4);text-decoration:underline}
 @media(prefers-color-scheme:dark){.assistant .bub .task-live[data-state="warning"]{background:#422006;color:#fde68a;border-color:#a16207}.assistant .bub .task-live[data-state="warning"] .task-live-text{color:#fde68a!important}.assistant .bub .task-live[data-state="warning"] .task-live-detail small{color:#fcd34d}}
 @media(max-width:600px){.assistant .bub .task-live{margin-top:10px}.assistant .bub .task-live-trigger{min-height:44px;padding:9px 10px}.assistant .bub .task-live-panel{max-height:38vh}}
-.assistant .bub .dispatch-receipt{display:flex;flex-direction:column;gap:5px;margin:10px 0 2px;padding:9px 10px;border:1px solid var(--line,#e5e7eb);border-radius:11px;background:var(--panel,#fff);font-size:12px;line-height:1.4}
-.assistant .bub .dispatch-receipt-row{display:flex;align-items:center;gap:8px;min-width:0}
+.assistant .bub .dispatch-receipt{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:8px 0 2px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;font-size:12px;line-height:1.45;cursor:pointer;min-width:0}
+.assistant .bub .dispatch-receipt-row{display:inline-flex;align-items:center;gap:4px;min-width:0;white-space:normal}
 .assistant .bub .dispatch-receipt-row[hidden]{display:none!important}
 .assistant .bub .dispatch-receipt-label{color:var(--muted,#6b7280);flex:0 0 auto}
 .assistant .bub .dispatch-receipt-id{min-width:0;overflow-wrap:anywhere;font-family:ui-monospace,monospace}
@@ -782,12 +782,12 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 .assistant .bub .dispatch-receipt-status[data-state="success"]{color:#22c55e}
 .assistant .bub .dispatch-receipt-status[data-state="failure"],.assistant .bub .dispatch-receipt-status[data-state="cancelled"]{color:#ef4444}
 .assistant .bub .dispatch-receipt a{color:var(--accent,#3569d4);text-decoration:underline}
-.assistant .bub .dispatch-receipt-open{align-self:flex-start;min-height:34px;margin-top:3px;padding:6px 10px;border:1px solid var(--om-border-strong,#3f3f46);border-radius:8px;background:var(--om-surface-2,#27272a);color:var(--om-ink,#f4f4f5);font-size:12px;font-weight:650;cursor:pointer}
+.assistant .bub .dispatch-receipt-open{display:inline;color:var(--accent,#60a5fa);font-size:12px;font-weight:650;text-decoration:underline}
 .runner-terminal-evidence span{display:inline-flex;max-width:100%;overflow-wrap:anywhere}
 #runner-terminal-approval:empty{display:none}
 #runner-terminal-approval #om-code-panel{display:block!important}
 #runner-terminal-approval #om-code-panel[hidden]{display:none!important}
-@media(max-width:600px){.assistant .bub .dispatch-receipt-open{min-height:42px;width:100%}}
+@media(max-width:600px){.assistant .bub .dispatch-receipt{gap:4px 8px}.assistant .bub .dispatch-receipt-open{min-height:0;width:auto}}
 </style>
 
 <style id="aggregator-dark-minimal-theme">
@@ -2019,12 +2019,24 @@ function createDispatchReceiptUI(m) {
   }
   if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(window.__omActiveTaskStatus);
 
-  const root = document.createElement("section");
+  const root = document.createElement("div");
   root.className = "dispatch-receipt";
   root.dataset.state = String(receipt.status || "queued");
-  root.setAttribute("aria-label", "Agent 任务卡");
+  root.setAttribute("role", "button");
+  root.setAttribute("tabindex", "0");
+  root.setAttribute("aria-label", "任务状态，点击打开实时终端");
+  root.addEventListener("click", function (event) {
+    if (event.target && event.target.closest && event.target.closest("a")) return;
+    if (window.omStudio && typeof window.omStudio.openTerminal === "function") window.omStudio.openTerminal(taskId, taskRepo());
+    else if (typeof toast === "function") toast("终端正在初始化，请稍后再试");
+  });
+  root.addEventListener("keydown", function (event) {
+    if (event.target !== root || (event.key !== "Enter" && event.key !== " ")) return;
+    event.preventDefault();
+    if (window.omStudio && typeof window.omStudio.openTerminal === "function") window.omStudio.openTerminal(taskId, taskRepo());
+  });
   const row = (label, className) => {
-    const node = document.createElement("div"); node.className = "dispatch-receipt-row";
+    const node = document.createElement("span"); node.className = "dispatch-receipt-row";
     const key = document.createElement("span"); key.className = "dispatch-receipt-label"; key.textContent = label;
     const value = document.createElement("span"); value.className = className || "dispatch-receipt-value";
     node.append(key, value); root.appendChild(node); return { node, value };
@@ -2035,15 +2047,10 @@ function createDispatchReceiptUI(m) {
   const phase = row("阶段", "dispatch-receipt-phase");
   const run = row("Run", "dispatch-receipt-run");
   run.node.hidden = true;
-  const openButton = document.createElement("button");
-  openButton.type = "button";
+  const openButton = document.createElement("span");
   openButton.className = "dispatch-receipt-open";
-  openButton.textContent = "查看实时终端日志 · Diff · SHA · 审批";
-  openButton.addEventListener("click", function () {
-    if (window.omStudio && typeof window.omStudio.openTerminal === "function") {
-      window.omStudio.openTerminal(taskId, taskRepo());
-    } else if (typeof toast === "function") toast("终端正在初始化，请稍后再试");
-  });
+  openButton.textContent = "打开终端";
+  openButton.setAttribute("aria-hidden", "true");
   root.appendChild(openButton);
 
   const persist = () => {
@@ -2110,7 +2117,9 @@ function createDispatchReceiptUI(m) {
     if (runUrl && /^https://github.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/d+$/.test(runUrl)) {
       const link = document.createElement("a");
       link.href = runUrl; link.target = "_blank"; link.rel = "noopener noreferrer";
-      link.textContent = runId ? "#" + runId : "打开 GitHub Actions";
+      link.textContent = runId ? "Run #" + runId : "打开 GitHub Actions";
+      link.addEventListener("click", event => event.stopPropagation());
+      link.addEventListener("keydown", event => event.stopPropagation());
       run.value.appendChild(link);
     } else if (runId) run.value.textContent = "#" + runId;
     window.__omActiveTaskId = taskId;
