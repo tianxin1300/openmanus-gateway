@@ -515,7 +515,7 @@ function mergeHarness(options = {}) {
       calls.gh.push(url);
       if (url.includes("/compare/")) {
         const files = compareQueue.length ? compareQueue.shift() : [];
-        return { ok: true, data: { base_commit: { sha: baseSha }, head_commit: { sha: headSha }, files } };
+        return { ok: true, data: { base_commit: { sha: baseSha }, commits: [{ sha: headSha }], files } };
       }
       if (url.includes("/pulls/1")) return { ok: true, data: {
         state: state.merged ? "closed" : "open", merged: state.merged,
