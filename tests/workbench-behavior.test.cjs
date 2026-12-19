@@ -25,7 +25,7 @@ function loadFunction(name, deps = {}) {
   assert.ok(taskIdDeclaration, "production task ID validator exists");
   const pathOkDeclaration = /^const codePathOk = .*;$/m.exec(workerSource);
   assert.ok(pathOkDeclaration, "production path validator exists");
-  const helperNames = ["codeTaskId", "codeTaskMatches", "codeDeleteConfirmation", "codePathProtected", "codeTaskManifestNormalize", "codeMcpHash"]
+  const helperNames = ["codeTaskId", "codeTaskMatches", "codeDeleteConfirmation", "codePathProtected", "codeTaskManifestNormalize", "codeTaskManifestResolvePaths", "codeTaskManifestBuild", "codeMcpHash"]
     .filter(helper => helper !== name);
   const helpers = [taskIdDeclaration[0], pathOkDeclaration[0], ...helperNames.map(sourceFor)].join("\n");
   const reviewTaskId = "task-review-12345678";
@@ -56,6 +56,7 @@ function loadFunction(name, deps = {}) {
 
     codeWorkbenchPolicyEvaluate: () => ({ ok: true }), workbenchPolicyDecision: () => ({ ok: true }),
     ...scopedDeps,
+    codeFileTree: scopedDeps.codeFileTree || (async () => ({ ok: true, files: ["src/workbench.js", "src/allowed.js", "a.js", "src/next.js", "src/cleanup.js", "src/concurrent.js", "src/checkpoint.js", "worker.js"] })),
     codeMcpRequestId: scopedDeps.codeMcpRequestId || (async () => "mcp-" + "c".repeat(48)),
     codeGitRefUrl: scopedDeps.codeGitRefUrl || ((repo, ref) => "https://api.github.com/repos/" + repo + "/git/ref/" + String(ref).split("/").map(encodeURIComponent).join("/")),
     codeMcpCall: scopedDeps.codeMcpCall || (async (env, owner, repository, id, name, args, options = {}) => {
@@ -144,7 +145,7 @@ test("WB-MANIFEST-CREATE-01: manual Workbench creation persists a server-normali
   const kv = makeKV();
   const result = await create({ KV: kv }, user, {
     repo, project: "project", base: "main", task_id: "task-12345678",
-    task_objective: "修复 Workbench 文件保存越界问题",
+    task_objective: "修复 Workbench 文件保存越界问题，目标文件 src/workbench.js",
     allowed_paths: ["src/workbench.js"]
   });
   assert.equal(result.ok, true);
