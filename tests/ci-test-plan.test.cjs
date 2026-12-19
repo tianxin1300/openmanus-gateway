@@ -72,6 +72,21 @@ test("worker entry changes run all remaining Node tests as L2", async () => {
   assert.equal(plan.l1Files.length + plan.l2Files.length, allTests.length);
 });
 
+
+test("test planner changes select their own CI contract test rather than the full suite", async () => {
+  const plan = await buildTestPlan({ changed: ["tests/ci-test-plan.test.cjs"], allTests });
+  assert.ok(plan.l1Files.includes("tests/ci-test-plan.test.cjs"));
+  assert.equal(plan.l1Files.length, 1);
+  assert.deepEqual(plan.l2Files, []);
+  assert.equal(plan.l3Required, false);
+  assert.equal(plan.l4Required, false);
+});
+
+test("Playwright harness changes do not trigger frontend L4", async () => {
+  const plan = await buildTestPlan({ changed: ["scripts/playwright-smoke.mjs"], allTests });
+  assert.equal(plan.l4Required, false);
+});
+
 test("unknown changes fall back to the full Node test set", async () => {
   const plan = await buildTestPlan({ changed: ["unknown/new-runtime-area/file.js"], allTests });
   assert.deepEqual(plan.l1Files, [...allTests].sort());
