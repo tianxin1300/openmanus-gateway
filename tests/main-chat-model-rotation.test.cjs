@@ -74,7 +74,7 @@ test('Code Mode failure and awaiting approval remain distinct terminal states in
   const terminal = worker.slice(terminalStart, terminalEnd);
   assert.match(terminal, /apiOutcome === "awaiting_approval"[\s\S]*task_awaiting_approval/);
   assert.match(terminal, /apiOutcome === "running"[\s\S]*task_continue/);
-  assert.match(terminal, /delivery_conclusion: "not_delivered", conclusion: "failure"/);
+  assert.match(terminal, /conclusion: "failure", delivery_conclusion: "not_delivered"/);
   const handlerStart = frontend.indexOf('const onTaskEvent =');
   const handlerEnd = frontend.indexOf('window.__omTaskStatusEvent = onTaskEvent', handlerStart);
   const handler = frontend.slice(handlerStart, handlerEnd);
