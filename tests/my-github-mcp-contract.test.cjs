@@ -448,13 +448,13 @@ test('Relay rejects unlisted workflow names, unsafe refs, and unexpected workflo
   assert.match(extraInput.stderr, /verify-project requires only ref\/request_id and matching ref/);
 });
 
-test('Relay rejects production dispatch without explicit authorization and exact inputs', () => {
+test('Relay rejects the retired Worker production deployment workflow', () => {
   const result = runRelayValidation({
     MANUAL_WORKFLOW: 'deploy-worker.yml',
     MANUAL_INPUTS: JSON.stringify({ ref: 'main', request_id: 'agentos-main-test-0001' })
   });
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /Production deployment dispatch is restricted to main with exact ref\/request_id\/authorize_deploy inputs/);
+  assert.match(result.stderr, /Workflow filename is outside the test\/preview\/E2E\/verification allowlist/);
 });
 
 test('Relay rejects Workbench writes from human actors and the public PR-comment route', () => {
