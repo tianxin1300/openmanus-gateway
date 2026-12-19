@@ -1706,6 +1706,18 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   if (!branchHead.ok || !/^[0-9a-f]{40}$/i.test(expectedHeadSha)) {
     return { ok: false, msg: "读取临时分支当前版本失败：" + (branchHead.msg || "缺少有效 head SHA") };
   }
+  const diffHeadSha = String(compared.data && compared.data.head_commit && compared.data.head_commit.sha || "");
+  const diffBaseSha = String(compared.data && compared.data.base_commit && compared.data.base_commit.sha || "");
+  if (!/^[0-9a-f]{40}$/i.test(diffHeadSha) || !/^[0-9a-f]{40}$/i.test(diffBaseSha) ||
+      diffHeadSha !== expectedHeadSha || diffBaseSha !== previousSha) {
+    return { ok: false, status: 409, conflict: true, msg: "Diff base/head SHA 与当前基线/分支 HEAD 不一致，拒绝创建 PR。" };
+  }
+  const executionEvidence = await codeWorkbenchExecutionEvidence(env, user, repo, taskId, record.branch);
+  if (!executionEvidence.ok || executionEvidence.execution_sha !== diffHeadSha) {
+    return { ok: false, status: executionEvidence.status || 409, conflict: true, code: executionEvidence.code || "workbench_execution_sha_mismatch",
+      diff_head_sha: diffHeadSha, execution_sha: executionEvidence.execution_sha || "",
+      msg: "同一 task_id 的 Runner 执行 SHA 必须与当前 Diff HEAD 完全一致；拒绝创建 PR。" };
+  }
   const prTitle = String(body.summary || ("Workbench: " + manifest.objective)).trim().slice(0, 200) || ("Workbench: " + record.project);
   const prBody = [
     "## Workbench change",
@@ -1764,6 +1776,10 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   record.status = "awaiting_approval";
   record.pr_number = Number(prInfo.pr_number);
   record.pr_url = String(prData.html_url || prInfo.pr_url);
+  record.diff_base_sha = diffBaseSha;
+  record.diff_head_sha = diffHeadSha;
+  record.execution_sha = executionEvidence.execution_sha;
+  record.execution_run_id = executionEvidence.run_id;
   record.pr_head_sha = expectedHeadSha;
   record.pr_base_sha = previousSha;
   record.pr_files = files.slice();
@@ -1772,9 +1788,11 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   record.updated_at = record.pr_created_at;
   try { await codeTaskRecord(env, user, repo, taskId, {
     status: "awaiting_approval", stage: "awaiting_approval", branch: record.branch,
-    pr_number: record.pr_number, pr_url: record.pr_url, pr_head_sha: expectedHeadSha, pr_base_sha: previousSha,
-    mcp_request: null,
-    event: { type: "pull_request_created", request_id: requestId, pr_number: record.pr_number, pr_url: record.pr_url, head_sha: expectedHeadSha, base_sha: previousSha, files }
+    pr_number: record.pr_number, pr_url: record.pr_url, diff_base_sha: diffBaseSha, diff_head_sha: diffHeadSha,
+    execution_sha: executionEvidence.execution_sha, execution_run_id: executionEvidence.run_id,
+    pr_head_sha: expectedHeadSha, pr_base_sha: previousSha, mcp_request: null,
+    event: { type: "pull_request_created", request_id: requestId, pr_number: record.pr_number, pr_url: record.pr_url,
+      diff_head_sha: diffHeadSha, execution_sha: executionEvidence.execution_sha, pr_head_sha: expectedHeadSha, base_sha: previousSha, files }
   }); } catch { return { ok: false, status: 503, pr_created: true, pr_number: record.pr_number, pr_url: record.pr_url, msg: "PR 已创建，但任务审批状态未能持久化；禁止合并，请重试状态收敛。" }; }
   try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); }
   catch { return { ok: false, status: 503, pr_created: true, pr_number: record.pr_number, pr_url: record.pr_url, msg: "PR 已创建且任务审批状态已持久化，但分支审批记录写入失败；禁止合并。" }; }
@@ -1912,6 +1930,24 @@ async function codeWorkbenchBranchApproveUnlocked(env, user, body = {}) {
   const compare = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/compare/" + encodeURIComponent("main") + "..." + encodeURIComponent(record.branch));
   if (!compare.ok) return { ok: false, status: compare.status || 503, msg: "重新核验 PR 文件范围失败，拒绝合并。" };
   const changes = Array.isArray(compare.data && compare.data.files) ? compare.data.files : [];
+  const currentDiffHeadSha = String(compare.data && compare.data.head_commit && compare.data.head_commit.sha || "");
+  const currentDiffBaseSha = String(compare.data && compare.data.base_commit && compare.data.base_commit.sha || "");
+  const currentExecution = await codeWorkbenchExecutionEvidence(env, user, repo, taskId, record.branch);
+  const currentExecutionSha = String(currentExecution && currentExecution.execution_sha || "");
+  const currentPrHeadSha = String(pr.head && pr.head.sha || "");
+  if (!currentExecution.ok || !/^[0-9a-f]{40}$/i.test(String(record.diff_head_sha || "")) ||
+      !/^[0-9a-f]{40}$/i.test(String(record.execution_sha || "")) ||
+      !/^[0-9a-f]{40}$/i.test(String(record.pr_head_sha || "")) ||
+      currentDiffHeadSha !== String(record.diff_head_sha) ||
+      currentExecutionSha !== String(record.execution_sha) ||
+      currentPrHeadSha !== String(record.pr_head_sha) ||
+      currentDiffHeadSha !== currentExecutionSha || currentExecutionSha !== currentPrHeadSha ||
+      currentDiffBaseSha !== String(record.diff_base_sha || "") ||
+      String(body.expected_head_sha || "") !== currentPrHeadSha) {
+    return { ok: false, status: 409, conflict: true, code: "workbench_sha_binding_mismatch",
+      diff_head_sha: currentDiffHeadSha, execution_sha: currentExecutionSha, pr_head_sha: currentPrHeadSha,
+      msg: "Diff HEAD、Runner 执行 SHA、PR HEAD SHA 或用户批准 SHA 不一致；旧审批失效，必须重新验证。" };
+  }
   const files = changes.map(change => String(change.filename || "")).filter(Boolean);
   for (const change of changes) {
     const path = String(change.filename || "");
