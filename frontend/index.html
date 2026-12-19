@@ -835,11 +835,17 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
   background:transparent!important;
 }
 #msgs .assistant .bub .task-live-event { border:0!important; padding:4px 0!important; }
-#runner-terminal-inspector {
+html body #runner-terminal-inspector {
   max-height:34vh!important;
   border:0!important;
   background:transparent!important;
   box-shadow:none!important;
+}
+html body #runner-terminal-inspector>summary { border:0!important; background:transparent!important; box-shadow:none!important; }
+html body #runner-terminal-inspector-body { border:0!important; background:transparent!important; box-shadow:none!important; }
+html body #runner-terminal-inspector-body .runner-terminal-diff {
+  border:0!important; border-radius:0!important; padding:8px 0!important;
+  background:transparent!important; box-shadow:none!important;
 }
 #runner-terminal-inspector>summary { min-height:24px!important; padding:3px 0!important; background:transparent!important; }
 #runner-terminal-inspector-body { padding:4px 0!important; background:transparent!important; }
@@ -909,7 +915,7 @@ body.runner-terminal-open{overflow:hidden!important}
 #runner-terminal-mount{display:flex;flex:1 1 0;min-width:0;min-height:0;overflow:hidden}
 #runner-terminal-page #wb-terminal{display:flex;flex:1 1 0;flex-direction:column;min-width:0;min-height:0;max-height:none;overflow:hidden;border:0;border-radius:0}
 #runner-terminal-page #wb-terminal-output{display:block;box-sizing:border-box;width:100%;flex:1 1 0;min-width:0;min-height:0;max-height:none;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:14px 16px;font-size:12px;line-height:1.55;white-space:pre-wrap;color:#d8e0ec;background:#171c25}
-.runner-terminal-stream-notice{flex:0 0 auto;padding:9px 10px;margin:0 0 8px;border-left:3px solid #d6a53b;background:#202938;color:#d8e0ec;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.runner-terminal-stream-notice{flex:0 0 auto;padding:5px 0;margin:0 0 8px;border:0;background:transparent;color:#d8e0ec;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 @media(max-width:760px){
 #runner-terminal-toolbar{grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto;align-items:start;gap:8px;padding:8px}
 #runner-terminal-toolbar #runner-terminal-back{grid-column:1;grid-row:1;justify-self:start;width:auto;min-width:0;min-height:32px;padding:4px 8px;white-space:nowrap}
