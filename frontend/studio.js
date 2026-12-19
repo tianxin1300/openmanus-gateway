@@ -154,14 +154,32 @@
     var inp = document.getElementById("inp");
     if (inp) { if (hint0 === null) hint0 = inp.getAttribute("placeholder") || ""; inp.setAttribute("placeholder", state.on ? "代码模式：说想改什么…" : hint0); }
   }
-  var ghAppPanel = null, ghAppStatus = null, ghAppRepos = [], ghAppSelected = [], ghAppConnected = false, ghAppConnectButton = null, ghAppSavedNotice = null, ghAppSavedNoticeTimer = 0, ghAppStatusPromise = null, ghAppStatusValue = null, ghAppStatusAt = 0, ghAppUnauthorizedUntil = 0, ghAppRetryAt = 0, ghAppBackoffMs = 5000;
+  var ghAppPanel = null, ghAppBackdrop = null, ghAppCloseButton = null, ghAppStatus = null, ghAppRepos = [], ghAppSelected = [], ghAppConnected = false, ghAppConnectButton = null, ghAppSavedNotice = null, ghAppSavedNoticeTimer = 0, ghAppStatusPromise = null, ghAppStatusValue = null, ghAppStatusAt = 0, ghAppUnauthorizedUntil = 0, ghAppRetryAt = 0, ghAppBackoffMs = 5000;
+  function ghAppUpdateConnectionStatus() {
+    var status = document.getElementById("composer-github-status");
+    var label = document.getElementById("composer-github-label");
+    if (!status || !label) return;
+    var selected = ghAppRepos.filter(function (repo) { return ghAppSelected.indexOf(String(repo.id)) >= 0; });
+    status.dataset.state = ghAppConnected ? "connected" : (ghAppStatusValue ? "disconnected" : "loading");
+    if (!ghAppStatusValue) label.textContent = "GitHub 状态读取中…";
+    else if (!ghAppConnected) label.textContent = "GitHub 未连接";
+    else if (!selected.length) label.textContent = "GitHub 已连接 · 未选择仓库";
+    else label.textContent = "GitHub 已连接 · " + selected[0].full_name + (selected.length > 1 ? " +" + (selected.length - 1) : "");
+    status.title = ghAppConnected ? selected.map(function (repo) { return repo.full_name; }).join("\n") : "GitHub App 连接状态";
+  }
+  function closeGitHubSheet() {
+    if (ghAppPanel) ghAppPanel.hidden = true;
+    if (ghAppBackdrop) ghAppBackdrop.hidden = true;
+    if (ghAppConnectButton) ghAppConnectButton.setAttribute("aria-expanded", "false");
+  }
   function ghAppUpdateButtonLabel() {
     if (!ghAppConnectButton) return;
     var selectedCount = ghAppSelected.length;
     ghAppConnectButton.replaceChildren(el("span", "om-github-button-text", ghAppConnected ? "GitHub 仓库 " + selectedCount : "连接 GitHub"));
     ghAppConnectButton.setAttribute("aria-label", ghAppConnected
-      ? "GitHub 仓库，已选 " + selectedCount + " 个"
+      ? "管理 GitHub 授权仓库，已选 " + selectedCount + " 个"
       : "连接 GitHub App 并管理授权仓库");
+    ghAppUpdateConnectionStatus();
   }
   function ghAppShowSavedNotice(count) {
     if (!ghAppSavedNotice) return;
@@ -205,8 +223,8 @@
       ghAppSelected = Array.isArray(j.selected_repository_ids) ? j.selected_repository_ids.map(String) : [];
       ghAppStatusValue = j; ghAppStatusAt = Date.now();
       ghAppUnauthorizedUntil = 0; ghAppRetryAt = 0; ghAppBackoffMs = 5000;
+      ghAppUpdateButtonLabel();
       if (updateUi && ghAppConnectButton) {
-        ghAppUpdateButtonLabel();
         ghAppConnectButton.setAttribute("aria-expanded", "true");
       }
       if (updateUi && ghAppPanel) {
@@ -227,8 +245,15 @@
         ghAppRetryAt = Date.now() + ghAppBackoffMs;
         ghAppBackoffMs = Math.min(300000, ghAppBackoffMs * 2);
       }
+      if (!updateUi) {
+        var connectionStatus = document.getElementById("composer-github-status");
+        var connectionLabel = document.getElementById("composer-github-label");
+        if (connectionStatus) connectionStatus.dataset.state = "error";
+        if (connectionLabel) connectionLabel.textContent = "GitHub 状态暂不可用";
+      }
       if (updateUi) {
         if (ghAppPanel) ghAppPanel.hidden = false;
+        if (ghAppBackdrop) ghAppBackdrop.hidden = false;
         ghAppMessage("服务端状态：查询失败 · " + (e && e.message || e));
         if (!quiet) toast("GitHub Installation 状态查询失败");
       }
@@ -242,13 +267,13 @@
   // One shared GitHub App status reader for the main chat, code mode and Workbench.
   // Workbench forces a fresh read without opening or otherwise changing the main-chat panel.
   function ghAppResumeAfterInstall() {
-    // Installation 状态属于服务端持久状态；每次页面初始化/刷新都主动读取，
-    // 不依赖 GitHub 是否把浏览器自动带回并附加 query 参数。
-    return ghAppRefresh(false);
+    // 页面初始化只更新顶部连接状态，不自动弹出仓库面板。
+    return ghAppRefresh(false, false);
   }
   function ghAppRender(data) {
     if (!ghAppPanel) return;
     ghAppPanel.replaceChildren();
+    if (ghAppCloseButton) ghAppPanel.appendChild(ghAppCloseButton);
     if (ghAppStatus) ghAppPanel.appendChild(ghAppStatus);
     ghAppMessage(data.connected && data.account ? "已连接 @" + data.account.login + " · Installation 仓库 " + ghAppRepos.length + " 个" : "尚未连接 GitHub App");
     if (!data.connected) {
@@ -300,7 +325,8 @@
             ghAppUpdateButtonLabel();
             ghAppConnectButton.setAttribute("aria-expanded", "false");
           }
-          if (ghAppPanel) ghAppPanel.hidden = true;
+          closeGitHubSheet();
+          ghAppUpdateConnectionStatus();
           ghAppShowSavedNotice(ghAppSelected.length);
         }).catch(function (error) {
           var detail = error && error.message || String(error);
@@ -310,23 +336,25 @@
     });
     ghAppPanel.appendChild(save);
   }
-  var ghAppLastTouchAt = 0;
-  function activateGitHubConnect(event) {
-    if (event && event.type === "touchend") {
-      if (event.cancelable) event.preventDefault();
-      ghAppLastTouchAt = Date.now();
-    } else if (event && event.type === "click" && Date.now() - ghAppLastTouchAt < 800) {
-      return; // suppress the synthetic click following the touchend activation
-    }
+  function activateGitHubConnect() {
     if (!ghAppConnectButton || ghAppConnectButton.disabled) return;
     if (ghAppConnected) {
+      var toolsMenu = document.getElementById("composer-tools-menu");
+      var toolsToggle = document.getElementById("composer-tools-toggle");
+      if (toolsMenu) toolsMenu.hidden = true;
+      if (toolsToggle) toolsToggle.setAttribute("aria-expanded", "false");
       ghAppPanel.hidden = !ghAppPanel.hidden;
+      if (ghAppBackdrop) ghAppBackdrop.hidden = ghAppPanel.hidden;
       ghAppConnectButton.setAttribute("aria-expanded", ghAppPanel.hidden ? "false" : "true");
       ghAppUpdateButtonLabel();
       ghAppMessage(ghAppPanel.hidden ? "GitHub 仓库面板已收起" : "正在刷新 GitHub 授权仓库…");
       if (!ghAppPanel.hidden) ghAppRefresh(false);
       return;
     }
+    var closedToolsMenu = document.getElementById("composer-tools-menu");
+    var closedToolsToggle = document.getElementById("composer-tools-toggle");
+    if (closedToolsMenu) closedToolsMenu.hidden = true;
+    if (closedToolsToggle) closedToolsToggle.setAttribute("aria-expanded", "false");
     ghAppConnectButton.disabled = true;
     ghAppConnectButton.setAttribute("aria-busy", "true");
     ghAppConnectButton.textContent = "正在连接 GitHub…";
@@ -355,19 +383,24 @@
     ghAppConnectButton.type = "button";
     ghAppConnectButton.setAttribute("aria-label", "连接 GitHub App 并管理授权仓库");
     ghAppConnectButton.setAttribute("aria-expanded", "false");
-    ghAppPanel = el("div", "om-github-app-panel"); ghAppPanel.hidden = true; ghAppPanel.style.cssText = "width:100%;max-height:42vh;overflow:auto;padding:10px;border:1px solid var(--line,#ddd);border-radius:10px;background:var(--panel,#fff)";
+    ghAppPanel = el("div", "om-github-app-panel"); ghAppPanel.hidden = true;
+    ghAppPanel.setAttribute("role", "dialog"); ghAppPanel.setAttribute("aria-modal", "true"); ghAppPanel.setAttribute("aria-label", "GitHub 授权仓库");
+    ghAppBackdrop = el("div", "om-github-app-backdrop"); ghAppBackdrop.hidden = true; ghAppBackdrop.setAttribute("aria-hidden", "true");
+    ghAppCloseButton = el("button", "om-github-sheet-close", "关闭"); ghAppCloseButton.type = "button";
+    ghAppCloseButton.setAttribute("aria-label", "关闭 GitHub 仓库面板"); ghAppCloseButton.addEventListener("click", closeGitHubSheet);
+    ghAppBackdrop.addEventListener("click", closeGitHubSheet);
+    document.addEventListener("keydown", function (event) { if (event.key === "Escape" && ghAppPanel && !ghAppPanel.hidden) { closeGitHubSheet(); if (ghAppConnectButton) ghAppConnectButton.focus(); } });
     ghAppStatus = el("div", "om-meta"); ghAppStatus.setAttribute("role", "status"); ghAppStatus.setAttribute("aria-live", "polite");
     ghAppPanel.appendChild(ghAppStatus);
     ghAppConnectButton.addEventListener("click", activateGitHubConnect);
-    ghAppConnectButton.addEventListener("touchend", activateGitHubConnect, { passive: false });
     ghAppSavedNotice = el("div", "om-meta");
     ghAppSavedNotice.setAttribute("role", "status");
     ghAppSavedNotice.setAttribute("aria-live", "polite");
-    ghAppSavedNotice.style.cssText = "padding:4px 2px";
     ghAppSavedNotice.hidden = true;
     toolbarBar.appendChild(ghAppConnectButton);
     toolbarBar.appendChild(ghAppSavedNotice);
-    toolbarBar.appendChild(ghAppPanel);
+    document.body.appendChild(ghAppBackdrop);
+    document.body.appendChild(ghAppPanel);
     ghAppResumeAfterInstall();
   }
 
@@ -412,8 +445,21 @@
     syncToggle();
   }
 
+  function initComposerToolsMenu() {
+    var toggle = document.getElementById("composer-tools-toggle");
+    var menu = document.getElementById("composer-tools-menu");
+    if (!toggle || !menu || toggle.dataset.bound === "true") return;
+    toggle.dataset.bound = "true";
+    function closeMenu() { menu.hidden = true; toggle.setAttribute("aria-expanded", "false"); }
+    toggle.addEventListener("click", function () { var open = menu.hidden; menu.hidden = !open; toggle.setAttribute("aria-expanded", open ? "true" : "false"); });
+    document.addEventListener("click", function (event) { if (menu.hidden || menu.contains(event.target) || toggle.contains(event.target)) return; closeMenu(); });
+    document.addEventListener("keydown", function (event) { if (event.key === "Escape" && !menu.hidden) { closeMenu(); toggle.focus(); } });
+  }
+
   /* ---------- 主页「同时启动」事件按钮：直接触发 Pages + Worker 后端任务 ---------- */
   var bothPollTimer = 0, bothBusy = false, bothButton = null, bothStatusNode = null;
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initComposerToolsMenu, { once: true });
+  else initComposerToolsMenu();
   function setBothStatus(message, href) {
     if (!bothStatusNode) return;
     while (bothStatusNode.firstChild) bothStatusNode.removeChild(bothStatusNode.firstChild);
@@ -735,6 +781,8 @@
     if (!output || !entry) return;
     var sequence = Number(entry.sequence || eventId || 0);
     if (!Number.isSafeInteger(sequence) || sequence <= runnerLastSeq) return;
+    var notice = document.getElementById("runner-terminal-stream-notice");
+    if (notice) notice.remove();
     runnerLastSeq = sequence;
     var prefix = [entry.job_id, entry.step].filter(Boolean).join(" / ") || "Runner";
     var line = String(entry.line || "");
@@ -767,6 +815,22 @@
     while (output.textContent.length > 60000 && lineHost.firstElementChild && lineHost.firstElementChild !== lineNode) {
       lineHost.firstElementChild.remove();
     }
+    var scrollToLatest = function () { output.scrollTop = output.scrollHeight; };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(scrollToLatest);
+    else scrollToLatest();
+  }
+  function runnerTerminalNotice(message) {
+    var output = document.getElementById("wb-terminal-output");
+    if (!output) return;
+    var notice = document.getElementById("runner-terminal-stream-notice");
+    if (!notice) {
+      notice = document.createElement("div");
+      notice.id = "runner-terminal-stream-notice";
+      notice.className = "runner-terminal-stream-notice";
+      notice.setAttribute("role", "status");
+      output.prepend(notice);
+    }
+    notice.textContent = String(message || "");
     output.scrollTop = output.scrollHeight;
   }
   function applyRunnerTerminalEvent(type, data, eventId) {
@@ -785,7 +849,9 @@
     } else if (type === "error") {
       var statusCode = Number(data.http_status || 0);
       var category = String(data.category || data.message || "stream_error").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 96);
-      runnerTerminalStatus("日志读取异常" + (statusCode ? " · HTTP " + statusCode : "") + " · " + (category || "stream_error"));
+      var message = "日志读取异常" + (statusCode ? " · HTTP " + statusCode : "") + " · " + (category || "stream_error");
+      runnerTerminalStatus(message);
+      runnerTerminalNotice(message);
     }
   }
   function parseRunnerSseBlock(block) {
@@ -810,7 +876,8 @@
     closeRunnerTerminal();
     runnerEventKey = key;
     runnerLastSeq = 0;
-    output.textContent = "";
+    output.replaceChildren();
+    runnerTerminalNotice("正在连接 Gateway Runner 日志流，等待首条真实日志…");
     runnerTerminalStatus("OIDC 认证 · 等待 Runner 事件");
     var controller = new AbortController();
     runnerEventController = controller;
@@ -850,7 +917,9 @@
           var httpMatch = message.match(/HTTP\s+(\d{3})/i);
           var httpStatus = httpMatch ? Number(httpMatch[1]) : 0;
           var category = httpStatus ? "http_error" : /network|fetch|load failed|failed to fetch/i.test(message) ? "network_error" : "stream_read_error";
-          runnerTerminalStatus("日志连接异常" + (httpStatus ? " · HTTP " + httpStatus : "") + " · " + category + "；按 sequence 重试");
+          var message = "日志连接异常" + (httpStatus ? " · HTTP " + httpStatus : "") + " · " + category + "；按 sequence 重试";
+          runnerTerminalStatus(message);
+          runnerTerminalNotice(message);
         }
         if (!controller.signal.aborted) await new Promise(function (resolve) { setTimeout(resolve, 800); });
       }
@@ -933,65 +1002,107 @@
   function renderPersistedTaskDetail(task) {
     if (!task || typeof task !== "object") return;
     var page = document.getElementById("runner-terminal-page");
-    if (!page) return;
-    var details = document.getElementById("runner-terminal-task-details");
-    if (!details) {
-      details = document.createElement("details");
-      details.id = "runner-terminal-task-details";
-      details.className = "runner-terminal-task-details";
-      var summary = document.createElement("summary");
-      summary.textContent = "持久化任务详情 · 点击展开";
-      details.appendChild(summary);
-      var body = document.createElement("div");
-      body.id = "runner-terminal-task-details-body";
-      details.appendChild(body);
-      var toolbar = document.getElementById("runner-terminal-toolbar");
-      if (toolbar && toolbar.parentNode === page) toolbar.insertAdjacentElement("afterend", details);
-      else page.insertBefore(details, page.firstChild);
+    var inspector = document.getElementById("runner-terminal-inspector");
+    var bodyNode = document.getElementById("runner-terminal-inspector-body");
+    if (!page || !inspector || !bodyNode) return;
+    var stageNode = document.getElementById("runner-terminal-stage");
+    var stageValue = String(task.stage || "");
+    if (stageNode) {
+      stageNode.textContent = stageValue;
+      var stageMeta = stageNode.closest(".runner-terminal-meta");
+      if (stageMeta) stageMeta.hidden = !stageValue;
     }
-    var bodyNode = document.getElementById("runner-terminal-task-details-body");
-    if (!bodyNode) return;
+    var runNode = document.getElementById("runner-terminal-run-id");
+    if (runNode) {
+      var runId = String(task.target_run_id || task.execution_run_id || "");
+      var runUrl = String(task.target_run_url || "");
+      if (runUrl && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/[0-9]+$/.test(runUrl)) {
+        runNode.href = runUrl; runNode.textContent = runId ? "#" + runId : "打开 Actions";
+        runNode.hidden = false;
+      } else { runNode.removeAttribute("href"); runNode.textContent = ""; runNode.hidden = true; }
+    }
+    var branchNode = document.getElementById("runner-terminal-branch");
+    if (branchNode) {
+      var branch = String(task.branch || task.checkpoint && task.checkpoint.branch || "");
+      branchNode.textContent = branch;
+      var branchMeta = branchNode.closest(".runner-terminal-meta");
+      if (branchMeta) branchMeta.hidden = !branch;
+    }
+    var signature = [task.updated_at || "", task.stage || "", task.branch || "", task.diff_head_sha || "",
+      task.execution_sha || "", task.commit_sha || "", task.pr_head_sha || "", task.pr_url || "",
+      task.approval_status || "", task.status || ""].join("|");
+    if (inspector.dataset.snapshot === signature) return;
+    inspector.dataset.snapshot = signature;
+    var evidence = document.createElement("div");
+    evidence.className = "runner-terminal-evidence";
+    function add(label, value) {
+      if (value == null || value === "") return;
+      var item = document.createElement("span");
+      item.textContent = label + " · " + String(value);
+      evidence.appendChild(item);
+    }
+    add("分支", task.branch || task.checkpoint && task.checkpoint.branch);
+    add("Diff SHA", task.diff_head_sha);
+    add("执行 SHA", task.execution_sha);
+    add("提交 SHA", task.commit_sha);
+    add("PR HEAD", task.pr_head_sha);
     bodyNode.replaceChildren();
-    bodyNode.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:7px;padding:8px 12px";
-    function item(label, value) {
-      var box = document.createElement("div");
-      box.style.cssText = "min-width:0;padding:7px 9px;border:1px solid #354052;border-radius:7px;background:#1a2230";
-      var name = document.createElement("small"); name.textContent = label;
-      name.style.cssText = "display:block;color:#9eabc0;font-size:10px;margin-bottom:3px";
-      var content = document.createElement("strong"); content.textContent = String(value == null || value === "" ? "—" : value);
-      content.style.cssText = "display:block;color:#e5eaf2;font-size:11px;overflow-wrap:anywhere";
-      box.append(name, content); bodyNode.appendChild(box);
+    if (evidence.childNodes.length) bodyNode.appendChild(evidence);
+    var prUrl = String(task.pr_url || "");
+    if (prUrl && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[1-9][0-9]*$/.test(prUrl)) {
+      var prLink = document.createElement("a");
+      prLink.href = prUrl; prLink.target = "_blank"; prLink.rel = "noopener noreferrer";
+      prLink.textContent = "打开待审 PR";
+      bodyNode.appendChild(prLink);
     }
-    item("task_id", task.task_id);
-    item("任务状态", task.status);
-    item("阶段", task.stage);
-    item("repo", task.repo);
-    item("工作分支", task.branch || task.checkpoint && task.checkpoint.branch);
-    item("提交 SHA", task.commit_sha);
-    item("Diff HEAD SHA", task.diff_head_sha);
-    item("执行 SHA", task.execution_sha);
-    item("Runner Run ID", task.execution_run_id);
-    item("测试结论", task.test_conclusion);
-    item("日志投递结论", task.delivery_conclusion);
-    item("日志完成", task.log_delivery_complete === true ? "true" : task.log_delivery_complete === false ? "false" : "—");
-    item("日志 sequence", task.log_sequence);
-    item("PR HEAD SHA", task.pr_head_sha);
-    item("审批状态", task.approval_status);
-    item("PR 编号", task.pr_number);
-    if (task.pr_url && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[1-9][0-9]*$/.test(String(task.pr_url))) {
-      var link = document.createElement("a"); link.href = task.pr_url; link.target = "_blank"; link.rel = "noopener noreferrer";
-      link.textContent = "打开待审 PR"; link.style.cssText = "grid-column:1/-1;color:#9fc0f5;font-size:12px";
-      bodyNode.appendChild(link);
+    var diffButton = document.createElement("button");
+    diffButton.type = "button";
+    diffButton.textContent = "查看 Diff";
+    diffButton.disabled = !task.repo || !task.task_id || !(task.branch || task.diff_head_sha);
+    var diffOutput = document.createElement("pre");
+    diffOutput.className = "runner-terminal-diff";
+    diffOutput.hidden = true;
+    diffButton.addEventListener("click", async function () {
+      diffButton.disabled = true;
+      diffButton.textContent = "正在读取 Diff…";
+      try {
+        var response = await api("/api/code/branch/preview", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ repo: String(task.repo || state.project), task_id: String(task.task_id || requestedTaskId) })
+        });
+        var result = await response.json().catch(function () { return {}; });
+        if (!response.ok || !result.ok) throw new Error(result.msg || ("HTTP " + response.status));
+        var files = Array.isArray(result.files) ? result.files : [];
+        diffOutput.textContent = files.length ? files.map(function (file) {
+          return [file.path || file.previous_path || "文件", file.patch || ("+" + (file.additions || 0) + " / -" + (file.deletions || 0))].join("\n");
+        }).join("\n\n") : "当前任务没有可显示的文件差异。";
+        diffOutput.hidden = false;
+        diffButton.textContent = "刷新 Diff";
+      } catch (error) {
+        diffOutput.textContent = "Diff 读取失败：" + String(error && error.message || error);
+        diffOutput.hidden = false;
+        diffButton.textContent = "重试读取 Diff";
+      } finally { diffButton.disabled = false; }
+    });
+    if (task.branch || task.diff_head_sha) {
+      bodyNode.appendChild(diffButton);
+      bodyNode.appendChild(diffOutput);
     }
-    var events = Array.isArray(task.events) ? task.events.slice(-8) : [];
-    if (events.length) {
-      var history = document.createElement("pre");
-      history.style.cssText = "grid-column:1/-1;white-space:pre-wrap;overflow-wrap:anywhere;color:#cbd5e1;background:#111720;border:1px solid #354052;border-radius:7px;padding:8px;font:10px/1.5 ui-monospace,monospace";
-      history.textContent = events.map(function (event) {
-        return [event.at || "", event.type || "event", event.branch || "", event.diff_head_sha || event.execution_sha || event.head_sha || ""].filter(Boolean).join(" · ");
-      }).join("\n");
-      bodyNode.appendChild(history);
+    var approvalStatus = String(task.approval_status || task.status || "");
+    if (approvalStatus === "awaiting_approval") {
+      var approvalButton = document.createElement("button");
+      approvalButton.type = "button";
+      approvalButton.textContent = "打开审批操作";
+      approvalButton.addEventListener("click", function () {
+        if (window.omStudio && typeof window.omStudio.openTaskApproval === "function") {
+          window.omStudio.openTaskApproval(String(task.task_id || requestedTaskId), String(task.repo || state.project));
+        }
+      });
+      bodyNode.appendChild(approvalButton);
     }
+    inspector.hidden = !(evidence.childNodes.length || prUrl || !diffButton.disabled || approvalStatus === "awaiting_approval");
+    if (inspector.hidden) inspector.open = false;
   }
 
   function refreshPersistedTaskDetail(taskId, repo) {
@@ -1038,7 +1149,7 @@
         refreshPersistedTaskDetail(taskId, j.repo || requestedTaskRepo || state.project);
         var terminalPage = document.getElementById("runner-terminal-page");
         if (j.request_id && (j.repo || state.project) && terminalPage && !terminalPage.hidden) connectRunnerTerminal(j.request_id, taskId, j.repo || state.project);
-        if (["queued", "running", "in_progress", "cancelling"].includes(String(j.status || "").toLowerCase())) {
+        if (["queued", "pending", "submitting", "requested", "waiting", "running", "in_progress", "cancelling"].includes(String(j.status || "").toLowerCase())) {
           if (!mcpPollTimer) mcpPollTimer = setTimeout(function () { mcpPollTimer = 0; refreshMcpStatus(); }, 2500);
           return j;
         }
@@ -1077,18 +1188,18 @@
     return !!(mount && terminal);
   }
 
-  function openRunnerTerminalPage(taskId) {
+  function openRunnerTerminalPage(taskId, repo) {
     var id = String(taskId || window.__omActiveTaskId || requestedTaskId || "").trim();
     if (!/^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(id)) {
       if (typeof toast === "function") toast("当前对话没有可打开的 Agent 任务终端");
       return false;
     }
     requestedTaskId = id;
+    if (repo && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(repo))) {
+      requestedTaskRepo = String(repo);
+      state.project = requestedTaskRepo;
+    }
     window.__omActiveTaskId = id;
-    var workbenchButton = document.getElementById("wb-open");
-    if (workbenchButton && !document.body.classList.contains("wb-open")) workbenchButton.click();
-    var codeTab = document.querySelector('#wb-studio-tabs button[data-wbpanel="code"]');
-    if (codeTab) codeTab.click();
     mountRunnerTerminalPage();
     var page = document.getElementById("runner-terminal-page");
     if (!page) return false;
@@ -1098,8 +1209,13 @@
     var taskNode = document.getElementById("runner-terminal-task-id");
     if (taskNode) taskNode.textContent = id;
     var output = document.getElementById("wb-terminal-output");
-    if (output && !runnerEventController) output.textContent = "正在读取任务状态并连接真实 GitHub Actions Runner 日志…";
-    refreshPersistedTaskDetail(id, requestedTaskRepo || state.project);
+    if (output && !runnerEventController) output.textContent = "正在读取真实 GitHub Actions Runner 日志…";
+    refreshPersistedTaskDetail(id, requestedTaskRepo || state.project).then(function (task) {
+      if (task && (task.approval_status === "awaiting_approval" || task.status === "awaiting_approval") &&
+          window.omStudio && typeof window.omStudio.openTaskApproval === "function") {
+        window.omStudio.openTaskApproval(id, task.repo || requestedTaskRepo || state.project);
+      }
+    });
     refreshMcpStatus();
     return true;
   }
@@ -1109,10 +1225,7 @@
     if (page) { page.hidden = true; page.setAttribute("aria-hidden", "true"); }
     document.body.classList.remove("runner-terminal-open");
     closeRunnerTerminal();
-    var workbenchButton = document.getElementById("wb-open");
-    if (workbenchButton && !document.body.classList.contains("wb-open")) workbenchButton.click();
-    var codeTab = document.querySelector('#wb-studio-tabs button[data-wbpanel="code"]');
-    if (codeTab) codeTab.click();
+    if (window.omStudio && typeof window.omStudio.closeTaskApproval === "function") window.omStudio.closeTaskApproval();
   }
 
   async function stopCurrentMcpTask() {
@@ -1179,6 +1292,27 @@
         return refreshMcpStatus();
       },
       openTerminal: openRunnerTerminalPage,
+      openTaskApproval: function (taskId, repo) {
+        var id = String(taskId || requestedTaskId || "");
+        if (!id) return Promise.resolve(false);
+        requestedTaskId = id;
+        if (repo) { requestedTaskRepo = String(repo); state.project = requestedTaskRepo; }
+        return refreshPending(true).then(function () {
+          var host = document.getElementById("runner-terminal-approval");
+          if (!currentPending || String(currentPending.task_id || "") !== id || !panel || !host) {
+            if (panel) { panel.hidden = true; if (panel.parentNode !== document.body) document.body.appendChild(panel); }
+            if (reopenBtn) reopenBtn.classList.remove("on");
+            return false;
+          }
+          host.appendChild(panel); panel.hidden = false;
+          var inspector = document.getElementById("runner-terminal-inspector"); if (inspector) inspector.open = true;
+          return true;
+        });
+      },
+      closeTaskApproval: function () {
+        if (panel) { panel.hidden = true; if (panel.parentNode !== document.body) document.body.appendChild(panel); }
+        if (reopenBtn) reopenBtn.classList.remove("on");
+      },
       enable: function () { if (!state.on && box) box.click(); },
       disable: function () { if (state.on && box) box.click(); }
     };

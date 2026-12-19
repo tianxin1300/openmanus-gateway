@@ -764,14 +764,99 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 .assistant .bub .task-live-detail{min-width:0;overflow-wrap:anywhere}
 .assistant .bub .task-live-detail small{display:block;color:var(--muted,#6b7280);margin-top:2px}
 .assistant .bub .task-live-warning{padding:7px 0;color:#a16207}
-.assistant .bub .dispatch-receipt{display:flex;flex-direction:column;gap:6px;margin:12px 0 2px;padding:10px 12px;border:1px solid var(--line,#e5e7eb);border-radius:11px;background:var(--panel,#fff);font-size:12px;line-height:1.45}
-.assistant .bub .dispatch-receipt-row{display:flex;align-items:center;gap:8px;min-width:0}
+.assistant .bub .dispatch-receipt{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:8px 0 2px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;font-size:12px;line-height:1.45;cursor:pointer;min-width:0}
+.assistant .bub .dispatch-receipt-row{display:inline-flex;align-items:center;gap:4px;min-width:0;white-space:normal}
 .assistant .bub .dispatch-receipt-label{color:var(--muted,#6b7280);flex:0 0 auto}
 .assistant .bub .dispatch-receipt-id{min-width:0;overflow-wrap:anywhere;font-family:ui-monospace,monospace}
 .assistant .bub .dispatch-receipt-status{font-weight:650;overflow-wrap:anywhere}
 .assistant .bub .dispatch-receipt a{color:var(--accent,#3569d4);text-decoration:underline}
 @media(prefers-color-scheme:dark){.assistant .bub .task-live[data-state="warning"]{background:#422006;color:#fde68a;border-color:#a16207}.assistant .bub .task-live[data-state="warning"] .task-live-text{color:#fde68a!important}.assistant .bub .task-live[data-state="warning"] .task-live-detail small{color:#fcd34d}}
 @media(max-width:600px){.assistant .bub .task-live{margin-top:10px}.assistant .bub .task-live-trigger{min-height:44px;padding:9px 10px}.assistant .bub .task-live-panel{max-height:38vh}}
+.assistant .bub .dispatch-receipt{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:8px 0 2px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;font-size:12px;line-height:1.45;cursor:pointer;min-width:0}
+.assistant .bub .dispatch-receipt-row{display:inline-flex;align-items:center;gap:4px;min-width:0;white-space:normal}
+.assistant .bub .dispatch-receipt-row[hidden]{display:none!important}
+.assistant .bub .dispatch-receipt-label{color:var(--muted,#6b7280);flex:0 0 auto}
+.assistant .bub .dispatch-receipt-id{min-width:0;overflow-wrap:anywhere;font-family:ui-monospace,monospace}
+.assistant .bub .dispatch-receipt-status{font-weight:700;overflow-wrap:anywhere}
+.assistant .bub .dispatch-receipt-status[data-state="running"],.assistant .bub .dispatch-receipt-status[data-state="pending"]{color:#d6a53b}
+.assistant .bub .dispatch-receipt-status[data-state="success"]{color:#22c55e}
+.assistant .bub .dispatch-receipt-status[data-state="failure"],.assistant .bub .dispatch-receipt-status[data-state="cancelled"]{color:#ef4444}
+.assistant .bub .dispatch-receipt a{color:var(--accent,#3569d4);text-decoration:underline}
+.assistant .bub .dispatch-receipt-open{display:inline;color:var(--accent,#60a5fa);font-size:12px;font-weight:650;text-decoration:underline}
+.runner-terminal-evidence span{display:inline-flex;max-width:100%;overflow-wrap:anywhere}
+#runner-terminal-approval:empty{display:none}
+#runner-terminal-approval #om-code-panel{display:block!important}
+#runner-terminal-approval #om-code-panel[hidden]{display:none!important}
+@media(max-width:600px){.assistant .bub .dispatch-receipt{gap:4px 8px}.assistant .bub .dispatch-receipt-open{min-height:0;width:auto}}
+
+/* Flat conversation: no message bubbles, panels, or task-detail boxes. */
+#msgs .row .bub,
+#msgs .row.user .bub,
+#msgs .row.assistant .bub,
+#msgs .user .bub,
+#msgs .assistant .bub {
+  box-sizing:border-box!important;
+  width:100%!important;
+  max-width:100%!important;
+  margin:0!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+#msgs .row.user .bub { color:var(--om-ink,#f4f4f5)!important; }
+#msgs .row.assistant .bub { color:var(--om-ink,#f4f4f5)!important; }
+#msgs .row .bub blockquote,
+#msgs .row .bub code:not(pre code) {
+  border:0!important;
+  border-radius:0!important;
+  box-shadow:none!important;
+}
+#msgs .assistant .bub .task-live {
+  margin:8px 0 2px!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+#msgs .assistant .bub .task-live-trigger {
+  min-height:0!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+}
+#msgs .assistant .bub .task-live-panel {
+  max-height:38vh!important;
+  padding:4px 0!important;
+  border:0!important;
+  background:transparent!important;
+}
+#msgs .assistant .bub .task-live-event { border:0!important; padding:4px 0!important; }
+html body #runner-terminal-inspector {
+  max-height:34vh!important;
+  border:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+html body #runner-terminal-inspector>summary { border:0!important; background:transparent!important; box-shadow:none!important; }
+html body #runner-terminal-inspector-body { border:0!important; background:transparent!important; box-shadow:none!important; }
+html body #runner-terminal-inspector-body .runner-terminal-diff {
+  border:0!important; border-radius:0!important; padding:8px 0!important;
+  background:transparent!important; box-shadow:none!important;
+}
+#runner-terminal-inspector>summary { min-height:24px!important; padding:3px 0!important; background:transparent!important; }
+#runner-terminal-inspector-body { padding:4px 0!important; background:transparent!important; }
+#runner-terminal-inspector-body .runner-terminal-diff {
+  border:0!important;
+  border-radius:0!important;
+  padding:8px 0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+
 </style>
 
 <style id="aggregator-dark-minimal-theme">
@@ -801,7 +886,6 @@ a,.om-project-dot,.om-current-model{color:#d4d4d8!important}
 *{accent-color:var(--om-link)}
 </style>
 <style id="runner-terminal-page-style">
-.runner-terminal-open{display:inline-flex!important;align-items:center;gap:6px}
 .runner-terminal-dot{display:inline-block;width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#8993a3}
 .runner-terminal-dot[data-state="queued"]{background:#d6a53b}
 .runner-terminal-dot[data-state="running"],.runner-terminal-dot[data-state="in_progress"]{background:#22c55e;box-shadow:0 0 0 3px #22c55e20}
@@ -811,7 +895,7 @@ a,.om-project-dot,.om-current-model{color:#d4d4d8!important}
 #runner-terminal-page[hidden]{display:none!important}
 #runner-terminal-page{position:fixed;inset:0;z-index:20000;display:flex;flex-direction:column;min-width:0;min-height:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);background:#111720;color:#e5eaf2}
 body.runner-terminal-open{overflow:hidden!important}
-#runner-terminal-toolbar{flex:0 0 auto;display:grid;grid-template-columns:auto minmax(120px,1.4fr) minmax(100px,.8fr) minmax(100px,.8fr) minmax(120px,1fr) auto;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #354052;background:#1a2230}
+#runner-terminal-toolbar{flex:0 0 auto;display:grid;grid-template-columns:auto minmax(100px,1.1fr) minmax(90px,.8fr) minmax(100px,.8fr) minmax(100px,.8fr) minmax(120px,1fr) auto;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #354052;background:#1a2230}
 #runner-terminal-toolbar button{min-height:38px;padding:7px 12px;border:1px solid #53627a;border-radius:8px;background:#303b4d;color:#f0f3f8;font-size:12px;font-weight:650}
 #runner-terminal-toolbar button:disabled{opacity:.42}
 #runner-terminal-toolbar .runner-terminal-meta{display:flex;flex-direction:column;gap:3px;min-width:0}
@@ -819,17 +903,28 @@ body.runner-terminal-open{overflow:hidden!important}
 #runner-terminal-toolbar code,#runner-terminal-toolbar a,#runner-terminal-toolbar strong,#wb-terminal-status{min-width:0;overflow-wrap:anywhere;color:#e5eaf2;font:600 12px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 #runner-terminal-toolbar a{text-decoration:underline;color:#9fc0f5}
 #runner-terminal-toolbar #wb-terminal-status{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+#runner-terminal-inspector{flex:0 0 auto;min-width:0;max-height:34vh;overflow:hidden;border-bottom:1px solid #354052;background:#151d29}
+#runner-terminal-inspector>summary{display:flex;align-items:center;min-height:28px;padding:3px 10px;color:#aebbd0;font-size:11px;line-height:1.3;cursor:pointer;list-style:none}
+#runner-terminal-inspector>summary::-webkit-details-marker{display:none}
+#runner-terminal-inspector[open]{max-height:34vh;overflow:hidden}
+#runner-terminal-inspector-body{min-width:0;max-height:calc(32vh - 32px);overflow:auto;padding:6px 10px}
+#runner-terminal-inspector-body .runner-terminal-evidence{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:11px;color:#cbd5e1}
+#runner-terminal-inspector-body .runner-terminal-diff{margin-top:8px;max-height:22vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#0d131c;border:1px solid #354052;border-radius:7px;padding:8px;font:10px/1.5 ui-monospace,monospace}
+#runner-terminal-approval{min-width:0}
+#runner-terminal-approval #om-code-panel{position:static!important;inset:auto!important;transform:none!important;width:100%!important;max-width:none!important;max-height:30vh!important;overflow:auto!important;box-shadow:none!important;border:0!important;border-radius:0!important}
 #runner-terminal-mount{display:flex;flex:1 1 0;min-width:0;min-height:0;overflow:hidden}
-#runner-terminal-page #wb-terminal{display:flex;flex:1 1 0;min-width:0;min-height:0;max-height:none;overflow:hidden;border:0;border-radius:0}
-#runner-terminal-page #wb-terminal-output{flex:1 1 0;min-height:0;max-height:none;overflow:auto;padding:14px 16px;font-size:12px;line-height:1.55}
+#runner-terminal-page #wb-terminal{display:flex;flex:1 1 0;flex-direction:column;min-width:0;min-height:0;max-height:none;overflow:hidden;border:0;border-radius:0}
+#runner-terminal-page #wb-terminal-output{display:block;box-sizing:border-box;width:100%;flex:1 1 0;min-width:0;min-height:0;max-height:none;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:14px 16px;font-size:12px;line-height:1.55;white-space:pre-wrap;color:#d8e0ec;background:#171c25}
+.runner-terminal-stream-notice{flex:0 0 auto;padding:5px 0;margin:0 0 8px;border:0;background:transparent;color:#d8e0ec;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 @media(max-width:760px){
 #runner-terminal-toolbar{grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto;align-items:start;gap:8px;padding:8px}
 #runner-terminal-toolbar #runner-terminal-back{grid-column:1;grid-row:1;justify-self:start;width:auto;min-width:0;min-height:32px;padding:4px 8px;white-space:nowrap}
 #runner-terminal-toolbar #runner-terminal-stop{grid-column:2;grid-row:1;justify-self:end;min-height:32px;padding:4px 10px}
 #runner-terminal-toolbar .runner-terminal-meta:nth-of-type(1){grid-column:1 / -1;grid-row:2}
-#runner-terminal-toolbar .runner-terminal-meta:nth-of-type(3){grid-column:1 / -1;grid-row:3}
-#runner-terminal-toolbar .runner-terminal-meta:nth-of-type(2){grid-column:1 / -1;grid-row:4}
+#runner-terminal-toolbar .runner-terminal-meta:nth-of-type(2){grid-column:1 / -1;grid-row:3}
+#runner-terminal-toolbar .runner-terminal-meta:nth-of-type(3){grid-column:1 / -1;grid-row:4}
 #runner-terminal-toolbar .runner-terminal-meta:nth-of-type(4){grid-column:1 / -1;grid-row:5}
+#runner-terminal-toolbar .runner-terminal-meta:nth-of-type(5){grid-column:1 / -1;grid-row:6}
 #runner-terminal-toolbar button{min-height:32px}
 }
 </style>
@@ -892,6 +987,14 @@ body.runner-terminal-open{overflow:hidden!important}
     <div id="comp-pill" role="button" tabindex="0" aria-label="展开输入框"><span id="pill-text">写回复…</span><span class="pill-up" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></span></div>
     <div id="composer-inner">
     <div id="att"></div>
+    <div id="composer-connection-row" class="composer-connection-row">
+      <div id="composer-github-status" class="composer-github-status" data-state="loading" role="status" aria-live="polite">
+        <span class="composer-github-dot" aria-hidden="true"></span>
+        <span id="composer-github-label">GitHub 状态读取中…</span>
+      </div>
+      <button id="composer-tools-toggle" class="composer-tools-toggle" type="button" aria-expanded="false" aria-controls="composer-tools-menu" aria-label="打开工具菜单" title="工具与设置">＋</button>
+    </div>
+    <div id="composer-tools-menu" class="composer-tools-menu" hidden>
     <div id="toolhub-popover" class="toolhub-popover" role="dialog" aria-label="Tool Hub 授权工具集" hidden>
       <div class="toolhub-pop-head">
         <strong id="toolhub-pop-title">Tool Hub · 授权工具与技能</strong>
@@ -919,6 +1022,7 @@ body.runner-terminal-open{overflow:hidden!important}
           <button type="button" class="sec" id="agent-mode-toggle" aria-pressed="false" title="Agent：此对话持续走工具执行；再次点击退出">Agent</button>
         </div>
       </div>
+    </div>
     </div>
     <div id="box" class="composer-box" role="group" aria-label="消息输入区">
       <button id="clip" class="sec composer-attach" type="button" title="添加到对话" aria-label="添加到对话"><span aria-hidden="true">＋</span></button>
@@ -1884,8 +1988,8 @@ function syncRunnerTerminalDots(status) {
 }
 function dispatchReceiptStatusRank(value) {
   const status = String(value || "").toLowerCase();
-  if (["success", "completed", "failure", "failed", "cancelled", "canceled", "timed_out", "action_required"].includes(status)) return 3;
-  if (["running", "in_progress", "cancelling", "canceling"].includes(status)) return 2;
+  if (["success", "failure", "failed", "cancelled", "canceled", "timed_out"].includes(status)) return 3;
+  if (["running", "in_progress", "cancelling", "canceling", "awaiting_approval"].includes(status)) return 2;
   if (["queued", "submitting", "pending"].includes(status)) return 1;
   return 0;
 }
@@ -1956,11 +2060,11 @@ function normalizeDispatchReceiptStatus(status, conclusion) {
   const value = String(status || "").toLowerCase();
   const result = String(conclusion || "").toLowerCase();
   if (["success", "successful"].includes(value) || (value === "completed" && result === "success")) return "success";
-  if (value === "action_required") return "action_required";
+  if (value === "action_required" || value === "awaiting_approval") return "awaiting_approval";
   if (["failure", "failed", "error", "timed_out"].includes(value) || (value === "completed" && result === "failure")) return "failure";
   if (["cancelled", "canceled"].includes(value) || (value === "completed" && result === "cancelled")) return "cancelled";
   if (["cancel_requested", "canceling"].includes(value)) return "cancelling";
-  if (["completed", "running", "in_progress", "cancelling", "cancel_requested", "queued", "pending", "requested", "waiting"].includes(value)) return value === "in_progress" ? "running" : value;
+  if (["running", "in_progress", "cancelling", "cancel_requested", "queued", "pending", "requested", "waiting", "mcp_request_pending", "relay_running", "runner_executing", "awaiting_approval"].includes(value)) return ["in_progress", "mcp_request_pending", "relay_running", "runner_executing"].includes(value) ? "running" : value;
   return "";
 }
 function dispatchReceiptOverallStatus(data, fallback) {
@@ -1975,42 +2079,49 @@ function createDispatchReceiptUI(m) {
   const taskId = String(receipt.task_id);
   const chat = chats.find(item => Array.isArray(item.msgs) && item.msgs.includes(m));
   let timer = 0, stopped = false, missingAttempts = 0;
+  const taskRepo = () => String(receipt.repo || "").trim();
   window.__omActiveTaskId = taskId;
   window.__omActiveTaskStatus = String(receipt.status || "queued");
+  if (String(receipt.status || "").toLowerCase() === "completed" && !receipt.conclusion) {
+    receipt.status = "running";
+    receipt.statusLabel = "等待服务端终态确认";
+  }
   if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(window.__omActiveTaskStatus);
 
-  const root = document.createElement("section");
+  const root = document.createElement("div");
   root.className = "dispatch-receipt";
   root.dataset.state = String(receipt.status || "queued");
-  root.setAttribute("aria-label", "Agent dispatch 任务回执");
+  root.setAttribute("role", "group");
+  root.setAttribute("tabindex", "0");
+  root.setAttribute("aria-label", "任务状态；聚焦后按回车或空格打开实时终端");
+  root.addEventListener("click", function (event) {
+    if (event.target && event.target.closest && event.target.closest("a")) return;
+    if (window.omStudio && typeof window.omStudio.openTerminal === "function") window.omStudio.openTerminal(taskId, taskRepo());
+    else if (typeof toast === "function") toast("终端正在初始化，请稍后再试");
+  });
+  root.addEventListener("keydown", function (event) {
+    if (event.target !== root || (event.key !== "Enter" && event.key !== " ")) return;
+    event.preventDefault();
+    if (window.omStudio && typeof window.omStudio.openTerminal === "function") window.omStudio.openTerminal(taskId, taskRepo());
+  });
   const row = (label, className) => {
-    const node = document.createElement("div"); node.className = "dispatch-receipt-row";
+    const node = document.createElement("span"); node.className = "dispatch-receipt-row";
     const key = document.createElement("span"); key.className = "dispatch-receipt-label"; key.textContent = label;
     const value = document.createElement("span"); value.className = className || "dispatch-receipt-value";
-    node.append(key, value); root.appendChild(node); return value;
+    node.append(key, value); root.appendChild(node); return { node, value };
   };
-  const taskValue = row("task_id", "dispatch-receipt-id");
-  taskValue.textContent = taskId;
-  const statusValue = row("任务状态", "dispatch-receipt-status");
-  const targetValue = row("目标结论", "dispatch-receipt-conclusion dispatch-receipt-target");
-  const testValue = row("测试结论", "dispatch-receipt-conclusion dispatch-receipt-test");
-  const deliveryValue = row("投递结论", "dispatch-receipt-conclusion dispatch-receipt-delivery");
-  const shaValue = row("HEAD SHA", "dispatch-receipt-sha");
-  const runValue = row("Target Run", "dispatch-receipt-run");
-  const taskLinkRow = document.createElement("div"); taskLinkRow.className = "dispatch-receipt-row";
-  const taskLink = document.createElement("a");
-  taskLink.textContent = "打开开发台任务与 Runner 终端";
-  const taskRepo = String(receipt.repo || "").trim();
-  const repoQuery = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(taskRepo) ? "&repo=" + encodeURIComponent(taskRepo) : "";
-  taskLink.href = window.location.origin + "/?task_id=" + encodeURIComponent(taskId) + repoQuery + "&panel=terminal";
-  taskLink.target = "_blank"; taskLink.rel = "noopener noreferrer";
-  taskLinkRow.appendChild(taskLink); root.appendChild(taskLinkRow);
-  if (receipt.rawDetails) {
-    const details = document.createElement("details"); details.className = "dispatch-receipt-details";
-    const summary = document.createElement("summary"); summary.textContent = "调度原始详情";
-    const raw = document.createElement("pre"); raw.className = "dispatch-receipt-raw"; raw.textContent = String(receipt.rawDetails);
-    details.append(summary, raw); root.appendChild(details);
-  }
+  const status = row("状态", "dispatch-receipt-status");
+  const task = row("task_id", "dispatch-receipt-id");
+  task.value.textContent = taskId;
+  const phase = row("阶段", "dispatch-receipt-phase");
+  const run = row("Run", "dispatch-receipt-run");
+  run.node.hidden = true;
+  const openButton = document.createElement("span");
+  openButton.className = "dispatch-receipt-open";
+  openButton.textContent = "打开终端";
+  openButton.setAttribute("aria-hidden", "true");
+  root.appendChild(openButton);
+
   const persist = () => {
     if (chat) chat.updated = Date.now();
     save(false);
@@ -2029,131 +2140,152 @@ function createDispatchReceiptUI(m) {
     if (nextRank < currentRank) return false;
     if (incomingVersion && currentVersion && incomingVersion < currentVersion && nextRank <= currentRank) return false;
     if (incomingAt && currentAt && incomingAt < currentAt && nextRank <= currentRank) return false;
+    const nextStage = String(data.stage || data.task_stage || receipt.stage || "");
     const changed = receipt.status !== nextStatus || receipt.conclusion !== conclusion ||
-      receipt.test_conclusion !== (data.test_conclusion || null) ||
-      receipt.delivery_conclusion !== (data.delivery_conclusion || null) ||
-      receipt.target_status !== (data.target_status || receipt.target_status || "") ||
-      receipt.target_conclusion !== (data.target_conclusion || receipt.target_conclusion || null) ||
+      receipt.stage !== nextStage ||
       receipt.target_run_id !== (data.target_run_id || receipt.target_run_id || "") ||
       receipt.target_run_url !== (data.target_run_url || receipt.target_run_url || "") ||
-      receipt.head_sha !== (data.head_sha || receipt.head_sha || "") ||
-      receipt.log_sequence !== Number(data.log_sequence || 0) ||
-      receipt.last_success_sequence !== Number(data.last_success_sequence || 0) ||
-      receipt.stream_complete_received !== (data.stream_complete_received === true);
+      receipt.head_sha !== (data.head_sha || receipt.head_sha || "");
     receipt.overall_status = data.status || receipt.overall_status || "";
     receipt.target_status = data.target_status || receipt.target_status || "";
-    receipt.updated_at = data.updated_at || receipt.updated_at || ""; 
+    receipt.updated_at = data.updated_at || receipt.updated_at || "";
+    receipt.stage = nextStage;
     receipt.status = nextStatus;
     receipt.conclusion = conclusion || (nextStatus === "success" ? "success" : nextStatus === "failure" ? "failure" : nextStatus === "cancelled" ? "cancelled" : null);
-    receipt.test_conclusion = data.test_conclusion || receipt.test_conclusion || null;
-    receipt.delivery_conclusion = data.delivery_conclusion || receipt.delivery_conclusion || null;
     receipt.target_run_id = data.target_run_id || receipt.target_run_id || "";
-    receipt.target_status = data.target_status || receipt.target_status || "";
-    receipt.target_conclusion = data.target_conclusion || receipt.target_conclusion || null;
-    receipt.target_updated_at = data.target_updated_at || data.updated_at || receipt.target_updated_at || "";
-    receipt.request_id = data.request_id || receipt.request_id || "";
     receipt.target_run_url = data.target_run_url || receipt.target_run_url || "";
     receipt.head_sha = data.head_sha || receipt.head_sha || "";
     receipt.statusVersion = Math.max(currentVersion, incomingVersion);
     receipt.serverUpdatedAt = Math.max(currentAt, incomingAt || 0);
     receipt.serverStatusConfirmed = true;
-    receipt.log_sequence = Number(data.log_sequence || 0);
-    receipt.last_success_sequence = Number(data.last_success_sequence || 0);
-    receipt.stream_complete_received = data.stream_complete_received === true;
-    receipt.log_delivery_complete = data.log_delivery_complete === true;
-    receipt.statusLabel = receipt.status === "queued" ? "queued · 等待 Runner" :
-      receipt.status === "cancelling" ? "cancelling · 正在请求停止" :
-      receipt.status === "running" ? "running · Runner 执行中" :
-      receipt.status + (receipt.conclusion ? " · " + receipt.conclusion : "");
+    receipt.statusLabel = receipt.status === "queued" ? "排队中" :
+      receipt.status === "pending" ? "等待执行" :
+      receipt.status === "awaiting_approval" ? "等待审批" :
+      receipt.status === "cancelling" ? "正在请求停止" :
+      receipt.status === "running" ? "执行中" :
+      receipt.status === "success" ? "已完成" :
+      receipt.status === "failure" ? "失败" :
+      receipt.status === "cancelled" ? "已取消" : receipt.status;
     if (changed || !receipt.persistedServerState) { receipt.persistedServerState = true; persist(); }
     return true;
   };
-  const appendCompletionReceipt = () => appendDispatchCompletionReceipt(receipt);
   const refresh = () => {
-    const status = String(receipt.status || "queued").toLowerCase();
-    root.dataset.state = status;
-    statusValue.textContent = (receipt.serverStatusConfirmed || receipt.persistedServerState)
-      ? (receipt.statusLabel || status)
-      : "正在从服务端恢复任务状态…";
-    statusValue.dataset.state = status;
-    targetValue.textContent = String(receipt.target_conclusion || "等待目标结论");
-    targetValue.dataset.state = String(receipt.target_conclusion || "").toLowerCase();
-    testValue.textContent = String(receipt.test_conclusion || "等待测试结论");
-    testValue.dataset.state = String(receipt.test_conclusion || "").toLowerCase();
-    deliveryValue.textContent = String(receipt.delivery_conclusion || "等待投递结论");
-    deliveryValue.dataset.state = String(receipt.delivery_conclusion || "").toLowerCase();
-    shaValue.textContent = String(receipt.head_sha || "等待 SHA");
-    runValue.replaceChildren();
-    if (receipt.target_run_url && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+$/.test(String(receipt.target_run_url))) {
-      const link = document.createElement("a"); link.href = receipt.target_run_url; link.target = "_blank"; link.rel = "noopener noreferrer";
-      link.textContent = receipt.target_run_id ? "#" + receipt.target_run_id : "打开 GitHub Actions"; runValue.appendChild(link);
-    } else runValue.textContent = receipt.target_run_id ? "#" + receipt.target_run_id : "等待 Target Run";
-    window.__omActiveTaskId = taskId; window.__omActiveTaskStatus = status;
-    if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(status);
+    const current = String(receipt.status || "queued").toLowerCase();
+    root.dataset.state = current;
+    status.value.textContent = receipt.serverStatusConfirmed || receipt.persistedServerState
+      ? (receipt.statusLabel || current)
+      : "正在同步服务端状态…";
+    status.value.dataset.state = current;
+    const stage = String(receipt.stage || receipt.stage_label || "");
+    phase.node.hidden = !stage;
+    phase.value.textContent = stage;
+    const runUrl = String(receipt.target_run_url || "");
+    const runId = String(receipt.target_run_id || "");
+    run.node.hidden = !(runUrl || runId);
+    run.value.replaceChildren();
+    if (runUrl && /^https://github.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/d+$/.test(runUrl)) {
+      const link = document.createElement("a");
+      link.href = runUrl; link.target = "_blank"; link.rel = "noopener noreferrer";
+      link.textContent = runId ? "Run #" + runId : "打开 GitHub Actions";
+      link.addEventListener("click", event => event.stopPropagation());
+      link.addEventListener("keydown", event => event.stopPropagation());
+      run.value.appendChild(link);
+    } else if (runId) run.value.textContent = "#" + runId;
+    window.__omActiveTaskId = taskId;
+    window.__omActiveTaskStatus = current;
+    if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(current);
   };
   const poll = async () => {
     if (stopped) return;
     try {
-      const response = await authFetch(GATEWAY + "/api/code/mcp/status?task_id=" + encodeURIComponent(taskId), { cache: "no-store" });
+      const query = "?task_id=" + encodeURIComponent(taskId) + (taskRepo ? "&repo=" + encodeURIComponent(taskRepo) : "");
+      const response = await authFetch(GATEWAY + "/api/code/mcp/status" + query, { cache: "no-store" });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.ok) throw new Error(data.msg || ("HTTP " + response.status));
       if (!data.found) {
         missingAttempts++;
-        if (missingAttempts >= 20) { receipt.statusLabel = "未获取到调度记录，请在开发台检查"; stopped = true; refresh(); return; }
+        if (missingAttempts >= 20) { receipt.statusLabel = "暂未找到任务记录"; stopped = true; refresh(); return; }
       } else {
         missingAttempts = 0;
+        if (taskRepo()) {
+          const detailResponse = await authFetch(GATEWAY + "/api/code/tasks?repo=" + encodeURIComponent(taskRepo()) + "&task_id=" + encodeURIComponent(taskId), { cache: "no-store" });
+          const detailData = await detailResponse.json().catch(() => ({}));
+          if (detailResponse.ok && detailData.ok && detailData.task && String(detailData.task.task_id || "") === taskId) {
+            data.stage = detailData.task.stage || data.stage || "";
+            data.branch = detailData.task.branch || "";
+            data.diff_head_sha = detailData.task.diff_head_sha || "";
+            data.execution_sha = detailData.task.execution_sha || "";
+          }
+        }
         applyServerState(data);
         refresh();
-        if (dispatchReceiptIsTerminal(receipt.status)) {
-          appendCompletionReceipt(); stopped = true; clearTimeout(timer); return;
-        }
+        if (dispatchReceiptIsTerminal(receipt.status)) { stopped = true; clearTimeout(timer); return; }
       }
     } catch (error) {
       missingAttempts++;
-      if (missingAttempts >= 20) { receipt.statusLabel = "状态读取失败，请在开发台检查"; stopped = true; refresh(); return; }
+      if (missingAttempts >= 20) { receipt.statusLabel = "状态读取失败"; stopped = true; refresh(); return; }
     }
     if (!stopped) timer = setTimeout(poll, 2500);
   };
   refresh();
-  // Always re-read the server on mount, including when a cached receipt is already terminal.
-  // applyServerState keeps the cached terminal state monotonic if the server is stale.
   if (receipt.accepted !== false) timer = setTimeout(poll, 0);
-  else if (dispatchReceiptIsTerminal(receipt.status)) appendCompletionReceipt();
   return { root, refresh, stop: () => { stopped = true; clearTimeout(timer); } };
 }
+
 function createTaskStatusUI(m) {
   if (!m || m.role !== "assistant" || !m.taskStatus) return null;
   if (m.dispatchReceipt) return createDispatchReceiptUI(m);
   const state = m.taskStatus;
-  const root = document.createElement("section"); root.className = "task-live"; root.dataset.state = state.state || "running"; root.setAttribute("aria-label", "此回答的任务状态");
-  const trigger = document.createElement("button"); trigger.type = "button"; trigger.className = "task-live-trigger"; trigger.setAttribute("aria-expanded", String(!!state.expanded));
-  const dot = document.createElement("span"); dot.className = "task-live-dot"; dot.setAttribute("aria-hidden", "true");
-  const summary = document.createElement("span"); summary.className = "task-live-text"; summary.textContent = state.summary || "任务已提交，等待服务器状态…";
-  const arrow = document.createElement("span"); arrow.className = "task-live-arrow"; arrow.setAttribute("aria-hidden", "true"); arrow.textContent = state.expanded ? "⌄" : "⌃";
-  trigger.append(dot, summary, arrow);
-  const panel = document.createElement("div"); panel.className = "task-live-panel"; panel.hidden = !state.expanded; panel.setAttribute("aria-label", "此回答的任务时间线");
+  const root = document.createElement("div");
+  root.className = "task-live";
+  root.dataset.state = state.state || "running";
+  root.setAttribute("role", "group");
+  root.setAttribute("aria-label", "任务状态与事件");
+  const summary = document.createElement("div");
+  summary.className = "task-live-text";
+  const eventsHost = document.createElement("div");
+  eventsHost.className = "task-live-events";
+  eventsHost.setAttribute("role", "log");
+  eventsHost.setAttribute("aria-live", "polite");
+  eventsHost.setAttribute("aria-relevant", "additions text");
   const refresh = () => {
-    root.dataset.state = state.state || "running"; summary.textContent = state.summary || "任务已提交，等待服务器状态…";
-    panel.hidden = !state.expanded; trigger.setAttribute("aria-expanded", String(!!state.expanded)); arrow.textContent = state.expanded ? "⌄" : "⌃";
-    panel.replaceChildren();
+    root.dataset.state = state.state || "running";
+    summary.textContent = state.summary || "任务已提交，等待服务器状态…";
+    eventsHost.replaceChildren();
     const events = Array.isArray(state.events) ? state.events : [];
     events.forEach((item, index) => {
-      const row = document.createElement("div"); row.className = "task-live-event";
+      const row = document.createElement("div");
+      row.className = "task-live-event";
       if (item.serverTime) row.dataset.serverTime = item.serverTime;
-      const check = document.createElement("span"); check.className = "task-live-check";
       const failed = /^(model_error|model_timeout|task_failed)$/.test(item.status || "");
       const completed = index < events.length - 1 || state.state === "done";
-      check.classList.toggle("error", failed); check.classList.toggle("pending", !failed && !completed); check.textContent = failed ? "!" : completed ? "✓" : "·";
-      const tm = document.createElement("span"); tm.className = "task-live-time"; tm.textContent = item.time || "";
-      const detail = document.createElement("div"); detail.className = "task-live-detail"; detail.textContent = item.label || "";
-      const small = document.createElement("small"); small.textContent = [item.provider, item.model, item.status, item.chars ? (item.chars + " 字") : ""].filter(Boolean).join(" · ");
-      detail.appendChild(small); row.append(check, tm, detail); panel.appendChild(row);
+      const marker = document.createElement("span");
+      marker.className = "task-live-check" + (failed ? " error" : !completed ? " pending" : "");
+      marker.setAttribute("aria-hidden", "true");
+      marker.textContent = failed ? "!" : completed ? "✓" : "·";
+      const detail = document.createElement("span");
+      detail.className = "task-live-detail";
+      detail.textContent = String(item.label || "");
+      const metadata = [item.time, item.provider, item.model, item.status, item.chars ? (item.chars + " 字") : ""].filter(Boolean).join(" · ");
+      if (metadata) {
+        const small = document.createElement("small");
+        small.textContent = metadata;
+        detail.appendChild(document.createTextNode(" "));
+        detail.appendChild(small);
+      }
+      row.append(marker, detail);
+      eventsHost.appendChild(row);
     });
-    if (state.warning) { const warning = document.createElement("div"); warning.className = "task-live-warning"; warning.textContent = "超过 30 秒无进展，任务可能已卡住；仍在等待服务器事件。"; panel.appendChild(warning); }
-    if (state.expanded) requestAnimationFrame(() => { panel.scrollTop = panel.scrollHeight; });
+    if (state.warning) {
+      const warning = document.createElement("div");
+      warning.className = "task-live-warning";
+      warning.textContent = "超过 30 秒无进展，任务可能已卡住；仍在等待服务器事件。";
+      eventsHost.appendChild(warning);
+    }
+    eventsHost.hidden = eventsHost.childElementCount === 0;
   };
-  trigger.addEventListener("click", () => { state.expanded = !state.expanded; refresh(); });
-  root.append(trigger, panel); refresh();
+  root.append(summary, eventsHost);
+  refresh();
   return {root, refresh};
 }
 function bubble(m) {
@@ -2856,7 +2988,7 @@ function dispatchReceiptHumanReply(reply, dispatchStep) {
   if (!dispatchStep) return String(reply || "");
   return dispatchStep.ok
     ? "已受理，正在等待 Runner 执行。"
-    : "调度未受理，具体原因请展开下方原始详情。";
+    : "调度未受理。";
 }
 function dispatchReceiptRawDetails(reply, dispatchStep) {
   const values = [dispatchStep && dispatchStep.text, reply]
@@ -7330,9 +7462,10 @@ const bestPlace = (list, q) => {
 <div class="runner-terminal-meta"><small>task_id</small><code id="runner-terminal-task-id">等待任务</code></div>
 <div class="runner-terminal-meta"><small>Run ID</small><a id="runner-terminal-run-id" href="#" target="_blank" rel="noopener noreferrer">等待 Target Run</a></div>
 <div class="runner-terminal-meta"><small>分支</small><code id="runner-terminal-branch">—</code></div>
+<div class="runner-terminal-meta"><small>阶段</small><span id="runner-terminal-stage">等待阶段</span></div>
 <div class="runner-terminal-meta"><small>状态</small><span id="wb-terminal-status" aria-live="polite">等待任务状态</span></div>
 <button id="runner-terminal-stop" type="button" disabled>停止</button>
-</header><div id="runner-terminal-mount"><section id="wb-terminal" role="region" aria-label="GitHub Actions Runner 实时日志">
+</header><details id="runner-terminal-inspector" hidden><summary>Diff · SHA · 审批</summary><div id="runner-terminal-inspector-body"></div><div id="runner-terminal-approval"></div></details><div id="runner-terminal-mount"><section id="wb-terminal" role="region" aria-label="GitHub Actions Runner 实时日志">
         <div class="wb-terminal-head"><strong>GitHub Actions Runner 实时日志</strong></div>
         <div id="wb-terminal-output" role="log" aria-live="polite" aria-relevant="additions text"></div>
       </section></div></section><div id="wb-legacy-runlog-storage" hidden><strong id="wb-runlogs-title">运行日志（历史记录 · Pages · Worker）</strong><section id="wb-task-panel" role="region" aria-label="Agent 任务状态数据" hidden>
@@ -9278,8 +9411,113 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 })();
 })();
 </script>
-<script src="/studio.js?v=daf8ba479c3488e859509bfb8d15bfa1760aeb29"></script>
+<script src="/studio.js?v=acc6dd90a9420007264fe1b34c125af87d5d32d3"></script>
 <link rel="stylesheet" href="/aggregator-studio.css?v=4500f6e2470459b181d81bfc0f55c2a1ca7439fd">
-<link rel="stylesheet" href="/visual-system.css?v=028a7f9b228af412e1646712e89c011e10fdb193">
+<link rel="stylesheet" href="/visual-system.css?v=071afdfcec8827ad724afb459542439008ffc770">
 <link rel="stylesheet" href="/studio-components.css?v=7a1d3ba5871737f764e7c576113aa61764ef1cc6">
+
+<style id="om-flat-chat-no-boxes">
+/* Final override: loaded after every page and shared stylesheet. Keep content/events; remove decorative containers. */
+#msgs .row .bub,
+#msgs .row.user .bub,
+#msgs .row.assistant .bub,
+#msgs .user .bub,
+#msgs .assistant .bub {
+  display:block!important;
+  box-sizing:border-box!important;
+  width:100%!important;
+  max-width:100%!important;
+  min-width:0!important;
+  margin:0!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  outline:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+#msgs .row.user .bub,
+#msgs .row.assistant .bub { color:var(--om-ink,#f4f4f5)!important; }
+#msgs .row .bub blockquote,
+#msgs .row .bub code:not(pre code),
+#msgs .row .bub pre {
+  border:0!important;
+  border-radius:0!important;
+  outline:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+#msgs .row .bub blockquote { padding:0 0 0 10px!important; }
+#msgs .row .bub code:not(pre code) { padding:0!important; }
+#msgs .row .bub pre { padding:0!important; }
+#msgs .assistant .bub .task-live {
+  display:block!important;
+  margin:8px 0 2px!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  overflow:visible!important;
+  font-size:12px!important;
+  line-height:1.5!important;
+}
+#msgs .assistant .bub .task-live-text {
+  display:block!important;
+  margin:0 0 3px!important;
+  padding:0!important;
+  border:0!important;
+  background:transparent!important;
+  font-weight:600!important;
+}
+#msgs .assistant .bub .task-live-events { display:block!important; margin:0!important; padding:0!important; }
+#msgs .assistant .bub .task-live-events[hidden] { display:none!important; }
+#msgs .assistant .bub .task-live-event {
+  display:block!important;
+  margin:2px 0!important;
+  padding:0!important;
+  border:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  overflow-wrap:anywhere!important;
+}
+#msgs .assistant .bub .task-live-check { display:inline!important; margin-right:6px!important; }
+#msgs .assistant .bub .task-live-detail { display:inline!important; min-width:0!important; }
+#msgs .assistant .bub .task-live-detail small { display:inline!important; margin:0 0 0 6px!important; color:var(--om-muted,#a1a1aa)!important; }
+#msgs .assistant .bub .task-live-warning { margin:3px 0!important; padding:0!important; border:0!important; background:transparent!important; }
+#msgs .assistant .bub .dispatch-receipt {
+  display:flex!important;
+  flex-direction:row!important;
+  flex-wrap:wrap!important;
+  align-items:baseline!important;
+  gap:4px 10px!important;
+  margin:8px 0 2px!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+#msgs .assistant .bub .dispatch-receipt-row { display:inline-flex!important; align-items:baseline!important; gap:4px!important; min-width:0!important; }
+#msgs .assistant .bub .dispatch-receipt-row[hidden] { display:none!important; }
+#msgs .assistant .bub .dispatch-receipt-open { display:inline!important; min-height:0!important; width:auto!important; padding:0!important; border:0!important; border-radius:0!important; background:transparent!important; box-shadow:none!important; }
+#runner-terminal-toolbar { border:0!important; border-bottom:0!important; background:transparent!important; box-shadow:none!important; }
+#runner-terminal-toolbar button { border:0!important; border-radius:0!important; background:transparent!important; box-shadow:none!important; padding-left:0!important; padding-right:8px!important; }
+#runner-terminal-inspector,
+#runner-terminal-inspector[open],
+#runner-terminal-inspector>summary,
+#runner-terminal-inspector-body,
+#runner-terminal-inspector-body .runner-terminal-diff,
+#runner-terminal-approval {
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+#runner-terminal-inspector { max-height:none!important; overflow:visible!important; }
+#runner-terminal-inspector>summary { min-height:0!important; padding:4px 0!important; }
+#runner-terminal-inspector-body { max-height:30vh!important; padding:4px 0!important; }
+#runner-terminal-inspector-body .runner-terminal-diff { max-height:22vh!important; padding:4px 0!important; }
+.runner-terminal-stream-notice { margin:0 0 6px!important; padding:0!important; border:0!important; background:transparent!important; }
+</style>
 </body></html>
