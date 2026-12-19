@@ -2107,9 +2107,10 @@ function createDispatchReceiptUI(m) {
     if (!stopped) timer = setTimeout(poll, 2500);
   };
   refresh();
-  if (dispatchReceiptIsTerminal(receipt.status) && (receipt.serverStatusConfirmed || receipt.persistedServerState)) {
-    appendCompletionReceipt(); stopped = true;
-  } else if (receipt.accepted !== false) timer = setTimeout(poll, 0);
+  // Always re-read the server on mount, including when a cached receipt is already terminal.
+  // applyServerState keeps the cached terminal state monotonic if the server is stale.
+  if (receipt.accepted !== false) timer = setTimeout(poll, 0);
+  else if (dispatchReceiptIsTerminal(receipt.status)) appendCompletionReceipt();
   return { root, refresh, stop: () => { stopped = true; clearTimeout(timer); } };
 }
 function createTaskStatusUI(m) {
