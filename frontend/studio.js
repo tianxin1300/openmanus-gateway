@@ -154,14 +154,32 @@
     var inp = document.getElementById("inp");
     if (inp) { if (hint0 === null) hint0 = inp.getAttribute("placeholder") || ""; inp.setAttribute("placeholder", state.on ? "代码模式：说想改什么…" : hint0); }
   }
-  var ghAppPanel = null, ghAppStatus = null, ghAppRepos = [], ghAppSelected = [], ghAppConnected = false, ghAppConnectButton = null, ghAppSavedNotice = null, ghAppSavedNoticeTimer = 0, ghAppStatusPromise = null, ghAppStatusValue = null, ghAppStatusAt = 0, ghAppUnauthorizedUntil = 0, ghAppRetryAt = 0, ghAppBackoffMs = 5000;
+  var ghAppPanel = null, ghAppBackdrop = null, ghAppCloseButton = null, ghAppStatus = null, ghAppRepos = [], ghAppSelected = [], ghAppConnected = false, ghAppConnectButton = null, ghAppSavedNotice = null, ghAppSavedNoticeTimer = 0, ghAppStatusPromise = null, ghAppStatusValue = null, ghAppStatusAt = 0, ghAppUnauthorizedUntil = 0, ghAppRetryAt = 0, ghAppBackoffMs = 5000;
+  function ghAppUpdateConnectionStatus() {
+    var status = document.getElementById("composer-github-status");
+    var label = document.getElementById("composer-github-label");
+    if (!status || !label) return;
+    var selected = ghAppRepos.filter(function (repo) { return ghAppSelected.indexOf(String(repo.id)) >= 0; });
+    status.dataset.state = ghAppConnected ? "connected" : (ghAppStatusValue ? "disconnected" : "loading");
+    if (!ghAppStatusValue) label.textContent = "GitHub 状态读取中…";
+    else if (!ghAppConnected) label.textContent = "GitHub 未连接";
+    else if (!selected.length) label.textContent = "GitHub 已连接 · 未选择仓库";
+    else label.textContent = "GitHub 已连接 · " + selected[0].full_name + (selected.length > 1 ? " +" + (selected.length - 1) : "");
+    status.title = ghAppConnected ? selected.map(function (repo) { return repo.full_name; }).join("\n") : "GitHub App 连接状态";
+  }
   function ghAppUpdateButtonLabel() {
     if (!ghAppConnectButton) return;
     var selectedCount = ghAppSelected.length;
-    ghAppConnectButton.replaceChildren(el("span", "om-github-button-text", ghAppConnected ? "GitHub 仓库 " + selectedCount : "连接 GitHub"));
+    ghAppConnectButton.replaceChildren(el("span", "om-github-button-text", ghAppConnected ? "管理 GitHub 仓库 · " + selectedCount : "连接 GitHub"));
     ghAppConnectButton.setAttribute("aria-label", ghAppConnected
-      ? "GitHub 仓库，已选 " + selectedCount + " 个"
+      ? "管理 GitHub 授权仓库，已选 " + selectedCount + " 个"
       : "连接 GitHub App 并管理授权仓库");
+    ghAppUpdateConnectionStatus();
+  }
+  function closeGitHubSheet() {
+    if (ghAppPanel) ghAppPanel.hidden = true;
+    if (ghAppBackdrop) ghAppBackdrop.hidden = true;
+    if (ghAppConnectButton) ghAppConnectButton.setAttribute("aria-expanded", "false");
   }
   function ghAppShowSavedNotice(count) {
     if (!ghAppSavedNotice) return;
@@ -205,12 +223,13 @@
       ghAppSelected = Array.isArray(j.selected_repository_ids) ? j.selected_repository_ids.map(String) : [];
       ghAppStatusValue = j; ghAppStatusAt = Date.now();
       ghAppUnauthorizedUntil = 0; ghAppRetryAt = 0; ghAppBackoffMs = 5000;
+      ghAppUpdateButtonLabel();
       if (updateUi && ghAppConnectButton) {
-        ghAppUpdateButtonLabel();
         ghAppConnectButton.setAttribute("aria-expanded", "true");
       }
       if (updateUi && ghAppPanel) {
         ghAppPanel.hidden = false;
+        if (ghAppBackdrop) ghAppBackdrop.hidden = false;
         ghAppRender(j);
       }
       if (updateUi) {
@@ -227,8 +246,15 @@
         ghAppRetryAt = Date.now() + ghAppBackoffMs;
         ghAppBackoffMs = Math.min(300000, ghAppBackoffMs * 2);
       }
+      if (!updateUi) {
+        var connectionStatus = document.getElementById("composer-github-status");
+        var connectionLabel = document.getElementById("composer-github-label");
+        if (connectionStatus) connectionStatus.dataset.state = "error";
+        if (connectionLabel) connectionLabel.textContent = "GitHub 状态暂不可用";
+      }
       if (updateUi) {
         if (ghAppPanel) ghAppPanel.hidden = false;
+        if (ghAppBackdrop) ghAppBackdrop.hidden = false;
         ghAppMessage("服务端状态：查询失败 · " + (e && e.message || e));
         if (!quiet) toast("GitHub Installation 状态查询失败");
       }
@@ -242,13 +268,13 @@
   // One shared GitHub App status reader for the main chat, code mode and Workbench.
   // Workbench forces a fresh read without opening or otherwise changing the main-chat panel.
   function ghAppResumeAfterInstall() {
-    // Installation 状态属于服务端持久状态；每次页面初始化/刷新都主动读取，
-    // 不依赖 GitHub 是否把浏览器自动带回并附加 query 参数。
-    return ghAppRefresh(false);
+    // 页面初始化只更新顶部连接状态，不自动弹出仓库面板。
+    return ghAppRefresh(false, false);
   }
   function ghAppRender(data) {
     if (!ghAppPanel) return;
     ghAppPanel.replaceChildren();
+    if (ghAppCloseButton) ghAppPanel.appendChild(ghAppCloseButton);
     if (ghAppStatus) ghAppPanel.appendChild(ghAppStatus);
     ghAppMessage(data.connected && data.account ? "已连接 @" + data.account.login + " · Installation 仓库 " + ghAppRepos.length + " 个" : "尚未连接 GitHub App");
     if (!data.connected) {
@@ -300,7 +326,8 @@
             ghAppUpdateButtonLabel();
             ghAppConnectButton.setAttribute("aria-expanded", "false");
           }
-          if (ghAppPanel) ghAppPanel.hidden = true;
+          closeGitHubSheet();
+          ghAppUpdateConnectionStatus();
           ghAppShowSavedNotice(ghAppSelected.length);
         }).catch(function (error) {
           var detail = error && error.message || String(error);
@@ -310,23 +337,25 @@
     });
     ghAppPanel.appendChild(save);
   }
-  var ghAppLastTouchAt = 0;
-  function activateGitHubConnect(event) {
-    if (event && event.type === "touchend") {
-      if (event.cancelable) event.preventDefault();
-      ghAppLastTouchAt = Date.now();
-    } else if (event && event.type === "click" && Date.now() - ghAppLastTouchAt < 800) {
-      return; // suppress the synthetic click following the touchend activation
-    }
+  function activateGitHubConnect() {
     if (!ghAppConnectButton || ghAppConnectButton.disabled) return;
     if (ghAppConnected) {
+      var toolsMenu = document.getElementById("composer-tools-menu");
+      var toolsToggle = document.getElementById("composer-tools-toggle");
+      if (toolsMenu) toolsMenu.hidden = true;
+      if (toolsToggle) toolsToggle.setAttribute("aria-expanded", "false");
       ghAppPanel.hidden = !ghAppPanel.hidden;
+      if (ghAppBackdrop) ghAppBackdrop.hidden = ghAppPanel.hidden;
       ghAppConnectButton.setAttribute("aria-expanded", ghAppPanel.hidden ? "false" : "true");
       ghAppUpdateButtonLabel();
       ghAppMessage(ghAppPanel.hidden ? "GitHub 仓库面板已收起" : "正在刷新 GitHub 授权仓库…");
       if (!ghAppPanel.hidden) ghAppRefresh(false);
       return;
     }
+    var closedToolsMenu = document.getElementById("composer-tools-menu");
+    var closedToolsToggle = document.getElementById("composer-tools-toggle");
+    if (closedToolsMenu) closedToolsMenu.hidden = true;
+    if (closedToolsToggle) closedToolsToggle.setAttribute("aria-expanded", "false");
     ghAppConnectButton.disabled = true;
     ghAppConnectButton.setAttribute("aria-busy", "true");
     ghAppConnectButton.textContent = "正在连接 GitHub…";
@@ -355,19 +384,35 @@
     ghAppConnectButton.type = "button";
     ghAppConnectButton.setAttribute("aria-label", "连接 GitHub App 并管理授权仓库");
     ghAppConnectButton.setAttribute("aria-expanded", "false");
-    ghAppPanel = el("div", "om-github-app-panel"); ghAppPanel.hidden = true; ghAppPanel.style.cssText = "width:100%;max-height:42vh;overflow:auto;padding:10px;border:1px solid var(--line,#ddd);border-radius:10px;background:var(--panel,#fff)";
+    ghAppPanel = el("div", "om-github-app-panel"); ghAppPanel.hidden = true;
+    ghAppPanel.setAttribute("role", "dialog");
+    ghAppPanel.setAttribute("aria-modal", "true");
+    ghAppPanel.setAttribute("aria-label", "GitHub 授权仓库");
+    ghAppBackdrop = el("div", "om-github-app-backdrop"); ghAppBackdrop.hidden = true;
+    ghAppBackdrop.setAttribute("aria-hidden", "true");
+    ghAppCloseButton = el("button", "om-github-sheet-close", "关闭");
+    ghAppCloseButton.type = "button";
+    ghAppCloseButton.setAttribute("aria-label", "关闭 GitHub 仓库面板");
+    ghAppCloseButton.addEventListener("click", closeGitHubSheet);
+    ghAppBackdrop.addEventListener("click", closeGitHubSheet);
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && ghAppPanel && !ghAppPanel.hidden) {
+        closeGitHubSheet();
+        if (ghAppConnectButton) ghAppConnectButton.focus();
+      }
+    });
     ghAppStatus = el("div", "om-meta"); ghAppStatus.setAttribute("role", "status"); ghAppStatus.setAttribute("aria-live", "polite");
+    ghAppPanel.appendChild(ghAppCloseButton);
     ghAppPanel.appendChild(ghAppStatus);
     ghAppConnectButton.addEventListener("click", activateGitHubConnect);
-    ghAppConnectButton.addEventListener("touchend", activateGitHubConnect, { passive: false });
     ghAppSavedNotice = el("div", "om-meta");
     ghAppSavedNotice.setAttribute("role", "status");
     ghAppSavedNotice.setAttribute("aria-live", "polite");
-    ghAppSavedNotice.style.cssText = "padding:4px 2px";
     ghAppSavedNotice.hidden = true;
     toolbarBar.appendChild(ghAppConnectButton);
     toolbarBar.appendChild(ghAppSavedNotice);
-    toolbarBar.appendChild(ghAppPanel);
+    document.body.appendChild(ghAppBackdrop);
+    document.body.appendChild(ghAppPanel);
     ghAppResumeAfterInstall();
   }
 
@@ -412,8 +457,36 @@
     syncToggle();
   }
 
+  function initComposerToolsMenu() {
+    var toggle = document.getElementById("composer-tools-toggle");
+    var menu = document.getElementById("composer-tools-menu");
+    if (!toggle || !menu || toggle.dataset.bound === "true") return;
+    toggle.dataset.bound = "true";
+    function closeMenu() {
+      menu.hidden = true;
+      toggle.setAttribute("aria-expanded", "false");
+    }
+    toggle.addEventListener("click", function () {
+      var open = menu.hidden;
+      menu.hidden = !open;
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    document.addEventListener("click", function (event) {
+      if (menu.hidden || menu.contains(event.target) || toggle.contains(event.target)) return;
+      closeMenu();
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && !menu.hidden) {
+        closeMenu();
+        toggle.focus();
+      }
+    });
+  }
+
   /* ---------- 主页「同时启动」事件按钮：直接触发 Pages + Worker 后端任务 ---------- */
   var bothPollTimer = 0, bothBusy = false, bothButton = null, bothStatusNode = null;
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initComposerToolsMenu, { once: true });
+  else initComposerToolsMenu();
   function setBothStatus(message, href) {
     if (!bothStatusNode) return;
     while (bothStatusNode.firstChild) bothStatusNode.removeChild(bothStatusNode.firstChild);
