@@ -87,9 +87,12 @@ test('P2-PROJECT-006: Workbench builds its project selector from the authenticat
 
 test('P2-PROJECT-006A: Workbench uses an explicit cross-script authenticated fetch bridge', () => {
   assert.ok(frontend.includes('window.omAuthFetch = authFetch'));
+  assert.ok(frontend.includes('window.omGatewayBaseUrl = GATEWAY'));
   const api = between(frontend, 'async function wbApi(path, options = {})', 'let githubAppWorkbenchStatus');
   assert.ok(api.includes('window.omAuthFetch'));
   assert.ok(api.includes('window.GatewayClient.fetch'));
+  assert.ok(api.includes('window.omGatewayBaseUrl'));
+  assert.ok(!api.includes('GATEWAY + path'));
   assert.ok(!api.includes('await authFetch('));
 });
 
