@@ -92,6 +92,9 @@ test('P2-PROJECT-006A: Workbench uses an explicit cross-script authenticated fet
   assert.ok(api.includes('window.omAuthFetch'));
   assert.ok(api.includes('window.GatewayClient.fetch'));
   assert.ok(api.includes('window.omGatewayBaseUrl'));
+  assert.ok(api.includes('localGatewayHost'));
+  assert.ok(api.includes('"127.0.0.1"'));
+  assert.ok(api.includes('window.__OM_WORKBENCH_PREVIEW__ !== true && !localGatewayHost'));
   assert.ok(!api.includes('GATEWAY + path'));
   assert.ok(!api.includes('await authFetch('));
 });
