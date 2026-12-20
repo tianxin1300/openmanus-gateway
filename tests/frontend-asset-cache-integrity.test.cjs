@@ -58,11 +58,9 @@ test('Control Tower local assets are content-addressed by their exact Git blob S
     'control-tower/api.js',
     'control-tower/app.js'
   ]) {
-    const name = relative.split('/').pop();
-    const escaped = relative.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const match = page.match(new RegExp('(?:src|href)=["\\']\\./' + escaped + '\\?v=([a-f0-9]{40})["\\']'));
-    assert.ok(match, relative + ' must have a content-addressed URL');
     const source = fs.readFileSync(path.join(frontend, relative));
-    assert.equal(match[1], gitBlobSha(source), relative + ' URL must carry the current Git blob SHA');
+    const url = './' + relative + '?v=' + gitBlobSha(source);
+    assert.ok(page.includes('href="' + url + '"') || page.includes('src="' + url + '"'),
+      relative + ' URL must carry the current Git blob SHA');
   }
 });
