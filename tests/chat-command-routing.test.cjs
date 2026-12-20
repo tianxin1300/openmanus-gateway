@@ -449,3 +449,19 @@ test('CHAT-ROUTE-006: provider diagnostics correlate request IDs, retain safe er
   vm.runInNewContext(worker.slice(start, end) + String.fromCharCode(10) + 'globalThis.safeModelLogText = safeModelLogText;', sandbox);
   assert.equal(sandbox.safeModelLogText('Bearer abc123 sk-or-v1-abcdefghijklmnop AIza12345678901234567890'), 'Bearer [redacted] [redacted] [redacted]');
 });
+
+
+
+test("CHAT-ROUTE-008: pending status strings remain running and never emit task_done", () => {
+  const start = worker.indexOf("codeResult = await codeChatEntry");
+  const end = worker.indexOf("// v94", start);
+  assert.ok(start >= 0 && end > start);
+  const route = worker.slice(start, end);
+  assert.match(route, /codeResultStatus/);
+  assert.match(route, /\["pending", "queued", "submitting", "running", "in_progress", "cancelling", "cancel_requested", "mcp_request_pending", "runner_executing"\]\.includes\(codeResultStatus\)/);
+  const runningBranch = route.indexOf('if (apiOutcome === "running")');
+  const continueEvent = route.indexOf('emitTaskEvent("task_continue"');
+  const doneEvent = route.indexOf('emitTaskEvent("task_done"');
+  assert.ok(runningBranch >= 0 && continueEvent > runningBranch && doneEvent > continueEvent,
+    "nonterminal running state is handled before the fallback task_done branch");
+});

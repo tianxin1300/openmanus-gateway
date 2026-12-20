@@ -153,7 +153,7 @@ test("RUNNER-DELIVERY-005: normal SSE EOF is silent; real HTTP/network failures 
   assert.match(worker, /mark-pushed/);
 });
 
-test("RUNNER-DELIVERY-006: direct dispatch returns human text and keeps raw JSON only in expandable details beside task receipt", () => {
+test("RUNNER-DELIVERY-006: direct dispatch returns human text and keeps raw JSON out of the unboxed chat", () => {
   const start = worker.indexOf("async function runWorkChat(o) {");
   const end = worker.indexOf("\nfunction fsAgentSystem(cx)", start);
   const direct = worker.slice(start, end);
@@ -171,12 +171,14 @@ test("RUNNER-DELIVERY-006: direct dispatch returns human text and keeps raw JSON
   const human = "已受理，正在等待 Runner 执行。";
   assert.equal(sandbox.subject(raw, { ok: true }), human, "reply equal to raw JSON must be replaced");
   assert.equal(sandbox.subject("accepted " + raw + " trailing", { ok: true }), human, "reply containing JSON must be replaced");
-  assert.equal(sandbox.subject(raw, { ok: false }), "调度未受理，具体原因请展开下方原始详情。");
-  assert.match(chat, /dispatch-receipt-details/);
-  assert.match(chat, /调度原始详情/);
-  assert.match(chat, /raw\.textContent = String\(receipt\.rawDetails\)/);
-  assert.match(chat, /dispatch-receipt-id/);
-  assert.match(chat, /打开开发台任务与 Runner 终端/);
+  assert.equal(sandbox.subject(raw, { ok: false }), "调度未受理。");
+  assert.ok(!chat.includes("dispatch-receipt-details"));
+  assert.ok(!chat.includes("调度原始详情"));
+  assert.ok(!chat.includes("raw.textContent = String(receipt.rawDetails)"));
+  assert.ok(chat.includes("dispatch-receipt-id"));
+  assert.ok(chat.includes("dispatch-receipt-phase"));
+  assert.ok(chat.includes('openButton.textContent = "打开终端"'));
+  assert.ok(!chat.includes("打开开发台任务与 Runner 终端"));
 });
 
 test("RUNNER-DELIVERY-007: test result and log-delivery failure are reported as separate outcomes", () => {
@@ -264,4 +266,25 @@ test("RUNNER-DELIVERY-009: uploader source acknowledgements and Gateway receive 
   const runner = worker.slice(worker.indexOf("export class CodeRunnerDO"), worker.indexOf("export default WORKER_DEFAULT"));
   assert.match(runner, /uploaderConfirmedInput > sourceSequence/);
   assert.match(runner, /txn\.put\("uploader_confirmed_count", uploaderConfirmedCount\)/);
+});
+
+
+
+test("WORKBENCH-RUNNER-LOG-008: branch-write OIDC uploader has a pre-dispatch immutable Gateway request index", () => {
+  const start = worker.indexOf('const runnerWorkflow = name === "dispatch_workflow"');
+  const end = worker.indexOf('if (runnerTracked)', start);
+  assert.ok(start >= 0 && end > start);
+  const binding = worker.slice(start, end);
+  assert.match(binding, /runnerWorkflow === "workbench-github-write\.yml"/);
+  assert.match(binding, /code:mcp-runner:/);
+  assert.match(binding, /target_workflow: runnerWorkflow/);
+  assert.match(binding, /target_ref: "main"/);
+  assert.match(binding, /target_request_id: requestId/);
+  assert.doesNotMatch(binding, /code:mcp-task:/, "Workbench writes keep their existing legacy status route");
+  const ingress = worker.slice(worker.indexOf('if (path === "/api/code/runner/logs"'), worker.indexOf('if (path === "/api/code/runner/events"'));
+  assert.match(ingress, /workflow === "workbench-github-write\.yml"/);
+  assert.match(ingress, /runner_request_not_found/);
+  const workbenchWorkflow = fs.readFileSync(path.join(root, ".github/workflows/workbench-github-write.yml"), "utf8");
+  assert.match(workbenchWorkflow, /id-token: write/);
+  assert.match(workbenchWorkflow, /python3 scripts\/runner-log-stream\.py --file workbench-run\.log/);
 });

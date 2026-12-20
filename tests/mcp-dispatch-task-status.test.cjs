@@ -29,15 +29,16 @@ test("DISPATCH-CLOSURE-01: test-project dispatch allows ci/fix-p0 and task-bound
 
 test("DISPATCH-CLOSURE-02: each tracked dispatch writes one owner/task/request/workflow/ref correlation record", () => {
   const start = worker.indexOf('const runnerWorkflow = name === "dispatch_workflow"');
-  const end = worker.indexOf("\n  if (name !== " + '"get_file"' + ")", start);
-  assert.ok(start >= 0 && end > start, "runner task correlation block exists");
-  const block = worker.slice(start, end);
-  assert.match(block, /runnerWorkflow === "test-project\.yml"/);
-  assert.match(block, /test-project\.yml/);
+  const trackedStart = worker.indexOf("if (runnerTracked)", start);
+  const end = worker.indexOf("\n  if (name !== " + '"get_file"' + ")", trackedStart);
+  assert.ok(start >= 0 && trackedStart > start && end > trackedStart, "runner task correlation block exists");
+  const setup = worker.slice(start, trackedStart);
+  const block = worker.slice(trackedStart, end);
+  assert.match(setup, /const runnerTracked = runnerWorkflow === "test-project\.yml"/);
   assert.doesNotMatch(block, /workbench-github-write\.yml/);
   assert.match(worker, /saved\.tool === "update_file"/);
   assert.match(worker, /saved\.target_workflow === "workbench-github-write\.yml"/);
-  assert.match(worker, /const targetRequestId = runnerTracked\s*\?\s*String\(runInfo\.target_request_id \|\| runInfo\.request_id \|\| requestId \|\| ""\)/);
+  assert.match(worker, /const targetRequestId = runnerTracked\s*\?\s*String\(runInfo\.target_request_id \|\| runInfo\.request_id \|\| requestId \|\| ""\)\s*:\s*workbenchLogTracked \? requestId : ""/);
   assert.match(block, /code:mcp-runner:/);
   assert.match(block, /code:mcp-task:/);
   assert.match(block, /code:mcp-task-repo:/);
@@ -78,22 +79,57 @@ test("DISPATCH-CLOSURE-03: status lookup is task_id-first and returns Relay, Tar
   assert.ok(!runnerStatus.includes("mcp_request: {"), "terminal status persistence must not overwrite the latest task operation pointer");
 });
 
-test("DISPATCH-CLOSURE-04: chat dispatch receipt replaces the generic task timeline and polls the same task id", () => {
-  assert.match(chat, /function createDispatchReceiptUI\(m\)/);
-  assert.match(chat, /dispatchIntent = commandMode/);
-  assert.match(chat, /createTaskStatusUI\(am\)/);
-  assert.match(chat, /\/api\/code\/mcp\/status\?task_id=/);
-  assert.match(chat, /window\.location\.origin \+ "\/\?task_id="/);
-  assert.match(chat, /receipt\.conclusion/);
-  const receiptStart = chat.indexOf("function createDispatchReceiptUI(m)");
-  const receiptEnd = chat.indexOf("function createTaskStatusUI(m)", receiptStart);
-  const receipt = chat.slice(receiptStart, receiptEnd);
-  assert.match(receipt, /test_conclusion/);
-  assert.match(receipt, /delivery_conclusion/);
-  assert.match(receipt, /target_run_url/);
-  assert.match(receipt, /appendDispatchCompletionReceipt/);
+test("DISPATCH-CLOSURE-04: inline chat task status replaces cards and polls the same task", () => {
+  assert.ok(chat.includes("function createDispatchReceiptUI(m)"));
+  assert.ok(chat.includes("dispatchIntent = commandMode"));
+  assert.ok(chat.includes("createTaskStatusUI(am)"));
+  assert.ok(chat.includes('GATEWAY + "/api/code/mcp/status" + query'));
+  const start = chat.indexOf("function createDispatchReceiptUI(m)");
+  const end = chat.indexOf("\nfunction ", start);
+  const card = chat.slice(start, end);
+  for (const token of ["dispatch-receipt-status", "dispatch-receipt-id", "dispatch-receipt-phase", "dispatch-receipt-run", "openTerminal(taskId, taskRepo())"]) {
+    assert.ok(card.includes(token), "chat task card contains " + token);
+  }
+  assert.ok(card.includes('document.createElement("div")'), "task status is a plain chat-flow element, not a card section");
+  assert.ok(card.includes('root.setAttribute("role", "group")'));
+  assert.ok(card.includes('root.setAttribute("tabindex", "0")'));
+  assert.ok(card.includes('root.addEventListener("click"'));
+  assert.ok(card.includes('root.addEventListener("keydown"'));
+  assert.ok(card.includes('openButton.textContent = "打开终端"'));
+  assert.ok(!card.includes("Agent 任务卡"));
+  assert.ok(!card.includes('document.createElement("button")'), "no boxed action button inside the chat status row");
+  assert.ok(chat.includes("#msgs .assistant .bub .dispatch-receipt {"), "dispatch status uses the final flat chat style");
+  assert.ok(chat.includes("#msgs .assistant .bub .dispatch-receipt-open {"), "terminal affordance remains inline rather than a boxed button");
+  assert.ok(!card.includes("dispatch-receipt-conclusion"));
+  assert.ok(!card.includes("appendDispatchCompletionReceipt"));
 });
-
+test("CHAT-FLAT-01: chat messages and task events render as unboxed native conversation content", () => {
+  const start = chat.indexOf("function createTaskStatusUI(m) {");
+  const end = chat.indexOf("\nfunction bubble(m) {", start);
+  assert.ok(start >= 0 && end > start, "task status renderer exists");
+  const renderer = chat.slice(start, end);
+  assert.ok(renderer.includes('document.createElement("div")'));
+  assert.ok(renderer.includes('className = "task-live-events"'));
+  assert.ok(renderer.includes("events.forEach"));
+  assert.ok(renderer.includes("eventsHost.appendChild(row)"));
+  assert.ok(renderer.includes("eventsHost.hidden = eventsHost.childElementCount === 0"));
+  assert.ok(renderer.includes("root.hidden = summary.hidden && eventsHost.hidden"), "empty task activity does not occupy chat space");
+  assert.ok(renderer.includes('summary.textContent = String(state.summary || "").trim()'), "no placeholder summary is rendered");
+  assert.ok(!renderer.includes("任务已提交，等待服务器状态"));
+  assert.ok(!renderer.includes('document.createElement("button")'));
+  assert.ok(!renderer.includes("task-live-panel"));
+  assert.ok(!renderer.includes("aria-expanded"));
+  assert.ok(!renderer.includes("state.expanded"));
+  assert.ok(renderer.includes('eventsHost.setAttribute("aria-live", "polite")'));
+  const flat = chat.indexOf('<style id="om-flat-chat-no-boxes">');
+  assert.ok(flat > chat.indexOf('href="/studio-components.css'), "flat overrides load after shared stylesheets");
+  const css = chat.slice(flat, chat.indexOf("</style>", flat));
+  for (const token of ["#msgs .row .bub", "border:0!important", "padding:0!important", "background:transparent!important", "#runner-terminal-inspector", ".task-live-event"]) {
+    assert.ok(css.includes(token), "final flat style enforces " + token);
+  }
+  assert.ok(!css.includes("border-bottom:1px solid"), "no event timeline separators");
+  assert.ok(!css.includes("task-live-panel") && !css.includes("task-live-trigger"), "no expandable task panel or trigger styles");
+});
 test("DISPATCH-CLOSURE-05: developer workbench resolves task_id from URL, opens task/terminal view and subscribes to SSE", () => {
   assert.match(studio, /new URLSearchParams\(window\.location\.search/);
   assert.match(studio, /requestedTaskId/);
@@ -223,12 +259,104 @@ test("DISPATCH-CLOSURE-12: AI Workbench edit and target dispatch preserve one se
   assert.match(worker, /runner\.task_id !== taskId/);
 });
 
-test("DISPATCH-CLOSURE-11: Workbench task detail is restored from the owner-scoped persisted task record", () => {
-  assert.match(worker, /path === "\/api\/code\/tasks" && request\.method === "GET"/);
-  assert.match(worker, /codeTaskLoad\(env, user, repo, taskId, \{ strictRead: true \}\)/);
-  assert.match(studio, /function refreshPersistedTaskDetail\(taskId, repo\)/);
-  assert.match(studio, /api\("\/api\/code\/tasks" \+ query/);
-  for (const field of ["diff_head_sha", "execution_sha", "pr_head_sha", "approval_status", "task.events"]) {
-    assert.ok(studio.includes(field), "task detail restores " + field);
+test("DISPATCH-CLOSURE-11: task evidence is compact and restored into the terminal inspector", () => {
+  assert.ok(worker.includes('path === "/api/code/tasks" && request.method === "GET"'));
+  assert.ok(worker.includes("codeTaskLoad(env, user, repo, taskId, { strictRead: true })"));
+  assert.ok(studio.includes("function refreshPersistedTaskDetail(taskId, repo)"));
+  assert.ok(studio.includes('api("/api/code/tasks" + query'));
+  assert.ok(studio.includes('add("Diff SHA", task.diff_head_sha)'));
+  assert.ok(studio.includes('add("执行 SHA", task.execution_sha)'));
+  assert.ok(studio.includes('add("PR HEAD", task.pr_head_sha)'));
+  assert.ok(studio.includes("openTaskApproval"));
+  assert.ok(chat.includes('id="runner-terminal-inspector"'));
+  assert.ok(chat.includes('id="runner-terminal-approval"'));
+  assert.ok(!chat.includes('id="runner-terminal-task-details"'));
+});
+test("DISPATCH-CLOSURE-13: repeated MCP reconciliation does not append duplicate events and exposes Runner execution stage", () => {
+  const routeStart = worker.indexOf('if (path === "/api/code/mcp/status" && request.method === "GET")', worker.indexOf('if (path === "/api/code/mcp/status" && request.method === "GET")') + 1);
+  const routeEnd = worker.indexOf("// ---- v105", routeStart);
+  const route = worker.slice(routeStart, routeEnd);
+  assert.match(route, /const reconciliationChanged =/);
+  assert.match(route, /if \(reconciliationChanged\)\s*\{[\s\S]*?mcp_request_reconciled/);
+  assert.match(route, /nextTargetRunId \? "runner_executing" : nextRelayRunId \? "relay_running" : "mcp_request_pending"/);
+  assert.match(route, /String\(saved\.target_run_id \|\| ""\) !== nextTargetRunId/);
+});
+
+
+test("CHAT-STATUS-COLORS-01: chat and Runner status colors use the shared semantic tokens without adding surfaces", () => {
+  const visual = fs.readFileSync(path.join(root, "frontend/visual-system.css"), "utf8");
+  for (const token of ["--om-ok-ink:", "--om-warn-ink:", "--om-err-ink:", "--om-info-ink:"]) {
+    assert.ok(visual.includes(token), "shared visual system defines " + token);
+  }
+  for (const [selector, token] of [
+    [".task-live-check{", "var(--om-ok-ink)"],
+    [".task-live-check.pending{", "var(--om-info-ink)"],
+    [".task-live-check.error{", "var(--om-err-ink)"],
+    [".task-live-warning{", "var(--om-warn-ink)"],
+    ['.runner-terminal-dot[data-state="queued"]', "var(--om-warn-ink)"],
+    ['.runner-terminal-dot[data-state="running"]', "var(--om-info-ink)"],
+    ['.runner-terminal-dot[data-state="completed"]', "var(--om-ok-ink)"],
+    ['.runner-terminal-dot[data-state="failed"]', "var(--om-err-ink)"]
+  ]) {
+    const start = chat.indexOf(selector);
+    assert.ok(start >= 0, "status selector exists: " + selector);
+    const rule = chat.slice(start, chat.indexOf("}", start) + 1);
+    assert.ok(rule.includes(token), selector + " uses " + token);
+  }
+  const warningRule = chat.slice(chat.indexOf(".task-live-warning{"), chat.indexOf("}", chat.indexOf(".task-live-warning{")) + 1);
+  assert.match(warningRule, /background:transparent/);
+  assert.match(warningRule, /border:0/);
+  const runnerRule = chat.slice(chat.indexOf('.runner-terminal-dot[data-state="running"]'), chat.indexOf("}", chat.indexOf('.runner-terminal-dot[data-state="running"]')) + 1);
+  assert.match(runnerRule, /box-shadow:none/);
+});
+
+test("CHAT-STATUS-COLORS-02: shared chat and Workbench status accents use semantic tokens", () => {
+  const visual = fs.readFileSync(path.join(root, "frontend/visual-system.css"), "utf8");
+  const components = fs.readFileSync(path.join(root, "frontend/studio-components.css"), "utf8");
+  for (const [source, selector, token] of [
+    [visual, ".composer-mic.rec", "var(--om-err-bg)"],
+    [visual, "#send.is-stop", "var(--om-err-bg)"],
+    [visual, ".om-chip.om-on i", "var(--om-ok-ink)"],
+    [visual, ".loc-t.ping i", "var(--om-warn-ink)"],
+    [visual, ".loc-t.err i", "var(--om-err-ink)"],
+    [components, ".om-chip.om-on i", "var(--om-ok-ink"]
+  ]) {
+    const start = source.indexOf(selector);
+    assert.ok(start >= 0, "shared status selector exists: " + selector);
+    const rule = source.slice(start, source.indexOf("}", start) + 1);
+    assert.ok(rule.includes(token), selector + " uses " + token);
+  }
+  for (const stale of ["#e5604f", "#dc2626", "#f59e0b", "#ef4444"]) {
+    assert.ok(!chat.includes(stale), "chat status styles do not hardcode " + stale);
+  }
+});
+
+test("CHAT-STATUS-COLORS-03: location and GitHub connection indicators share status tokens", () => {
+  const visual = fs.readFileSync(path.join(root, "frontend/visual-system.css"), "utf8");
+  for (const [source, selector, token] of [
+    [chat, ".composer-mic.rec", "var(--om-err-ink)"],
+    [chat, ".loc-t.ping i", "var(--om-warn-ink)"],
+    [chat, ".loc-t.err i", "var(--om-err-ink)"],
+    [visual, '.composer-github-status[data-state="connected"]', "var(--om-ok-ink)"],
+    [visual, '.composer-github-status[data-state="error"]', "var(--om-err-ink)"]
+  ]) {
+    const start = source.indexOf(selector);
+    assert.ok(start >= 0, "indicator selector exists: " + selector);
+    const rule = source.slice(start, source.indexOf("}", start) + 1);
+    assert.ok(rule.includes(token), selector + " uses " + token);
+  }
+});
+
+test("CHAT-STATUS-COLORS-04: Control Tower and developer panel use the shared semantic status palette", () => {
+  const controlTower = fs.readFileSync(path.join(root, "frontend/control-tower/styles.css"), "utf8");
+  const devrun = fs.readFileSync(path.join(root, "frontend/devrun.js"), "utf8");
+  for (const token of ["--ct-ok-ink: var(--om-ok-ink)", "--ct-warn-ink: var(--om-warn-ink)", "--ct-err-ink: var(--om-err-ink)", "--ct-info-ink: var(--om-info-ink)"]) {
+    assert.ok(controlTower.includes(token), "Control Tower aliases " + token);
+  }
+  for (const token of ["var(--om-ok-ink", "var(--om-info-ink", "var(--om-err-ink"]) {
+    assert.ok(devrun.includes(token), "developer panel uses shared token " + token);
+  }
+  for (const stale of ["background:#22c55e", "background:#2563eb", "background:#dc2626"]) {
+    assert.ok(!devrun.includes(stale), "developer panel does not hardcode " + stale);
   }
 });

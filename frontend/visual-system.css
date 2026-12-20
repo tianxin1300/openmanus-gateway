@@ -958,9 +958,9 @@ a, .bub a, .art-md a {
 
 .composer-mic.rec,
 #composer-actions .composer-mic.rec {
-  background: #dc2626 !important;
-  border-color: #dc2626 !important;
-  color: #ffffff !important;
+  background: var(--om-err-bg) !important;
+  border-color: var(--om-err-border) !important;
+  color: var(--om-err-ink) !important;
 }
 
 /* 发送按钮 */
@@ -980,8 +980,9 @@ a, .bub a, .art-md a {
 }
 
 #send.is-stop {
-  background: #dc2626 !important;
-  border-color: #dc2626 !important;
+  background: var(--om-err-bg) !important;
+  border-color: var(--om-err-border) !important;
+  color: var(--om-err-ink) !important;
 }
 
 /* 输入框上方工具栏（定位、语音、代码模式、同时启动、工具集、Direct/Plan 统一样式） */
@@ -1022,7 +1023,7 @@ a, .bub a, .art-md a {
 }
 
 .om-chip.om-on i {
-  background: #22c55e !important;
+  background: var(--om-ok-ink) !important;
 }
 
 .loc-t i {
@@ -1036,11 +1037,11 @@ a, .bub a, .art-md a {
 }
 
 .loc-t.on i {
-  background: #22c55e !important;
+  background: var(--om-ok-ink) !important;
 }
 
 .loc-t.ping i {
-  background: #f59e0b !important;
+  background: var(--om-warn-ink) !important;
 }
 
 .loc-t.err {
@@ -1050,7 +1051,7 @@ a, .bub a, .art-md a {
 }
 
 .loc-t.err i {
-  background: #ef4444 !important;
+  background: var(--om-err-ink) !important;
 }
 
 .intent-mode-switch {
@@ -1471,7 +1472,7 @@ a, .bub a, .art-md a {
 }
 
 .settings-toggle.on {
-  background: #22c55e !important;
+  background: var(--om-ok-ink) !important;
 }
 
 /* 知识库 / 定时任务 / 热榜 / 路线 / 天气 / 信息查询 弹窗统一表面 */
@@ -2304,4 +2305,89 @@ button:disabled,
   color: var(--om-info-ink);
   background: var(--om-info-bg);
   border-bottom: 1px solid var(--om-info-border);
+}
+
+
+/* Compact composer: keep only the live GitHub connection line visible. */
+#composer-inner { position: relative; }
+.composer-connection-row {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  min-height:34px; margin:0 0 7px; padding:0 2px;
+}
+.composer-github-status {
+  display:flex; align-items:center; gap:8px; min-width:0; overflow:hidden;
+  color:var(--om-muted); font-size:12px; line-height:1.35;
+}
+.composer-github-status > span:last-child {
+  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.composer-github-dot {
+  flex:0 0 8px; width:8px; height:8px; border-radius:50%;
+  background:var(--om-subtle); box-shadow:0 0 0 3px var(--om-surface-2);
+}
+.composer-github-status[data-state="connected"] .composer-github-dot {
+  background:var(--om-ok-ink); box-shadow:none;
+}
+.composer-github-status[data-state="disconnected"] .composer-github-dot,
+.composer-github-status[data-state="error"] .composer-github-dot {
+  background:var(--om-err-ink); box-shadow:none;
+}
+.composer-tools-toggle {
+  flex:0 0 32px; width:32px; height:32px; padding:0; border-radius:9px;
+  border:1px solid var(--om-border-strong); background:var(--om-surface-2);
+  color:var(--om-ink); font-size:22px; line-height:1; cursor:pointer;
+}
+.composer-tools-toggle[aria-expanded="true"] { background:var(--om-surface-3); }
+.composer-tools-menu {
+  position:absolute; z-index:90; left:0; right:0; bottom:calc(100% + 8px);
+  max-height:min(68vh,560px); overflow:auto; overscroll-behavior:contain;
+  padding:12px; border:1px solid var(--om-border-strong); border-radius:14px;
+  background:var(--om-surface); color:var(--om-ink); box-shadow:var(--om-shadow-lg);
+}
+.composer-tools-menu[hidden] { display:none !important; }
+.composer-tools-menu #composer-toolbar {
+  display:flex; flex-direction:column; align-items:stretch; flex-wrap:nowrap;
+  gap:10px; margin:0; padding:0;
+}
+.composer-tools-menu #composer-actions,
+.composer-tools-menu .intent-router-controls,
+.composer-tools-menu #om-code-bar {
+  display:flex; align-items:center; flex-wrap:wrap; gap:7px; min-width:0;
+}
+.composer-tools-menu #om-code-bar { padding:0; }
+.composer-tools-menu #om-code-project { max-width:100%; min-width:0; }
+.composer-tools-menu .toolhub-popover {
+  position:relative !important; inset:auto !important; width:100% !important;
+  max-width:100% !important; max-height:42vh; overflow:auto; margin:0 0 10px;
+}
+.composer-tools-menu .om-github-connect-button { max-width:100%; }
+.om-github-app-backdrop {
+  position:fixed; inset:0; z-index:1190; background:rgba(0,0,0,.48);
+}
+.om-github-app-backdrop[hidden] { display:none !important; }
+.om-github-app-panel {
+  position:fixed !important; z-index:1191; left:0; right:0; bottom:0;
+  box-sizing:border-box; width:100% !important; max-width:100vw; max-height:min(78dvh,720px);
+  overflow-x:hidden !important; overflow-y:auto; overscroll-behavior:contain;
+  padding:16px 16px calc(18px + env(safe-area-inset-bottom)) !important;
+  border:1px solid var(--om-border-strong) !important;
+  border-radius:20px 20px 0 0 !important;
+  background:var(--om-surface) !important; color:var(--om-ink) !important;
+  box-shadow:0 -12px 40px rgba(0,0,0,.24) !important;
+}
+.om-github-app-panel[hidden] { display:none !important; }
+.om-github-app-panel .om-meta { min-width:0; overflow-wrap:anywhere; }
+.om-github-sheet-close {
+  display:block; margin:0 0 12px auto; min-height:34px; padding:0 13px;
+  border:1px solid var(--om-border-strong); border-radius:9px;
+  background:var(--om-surface-2); color:var(--om-ink);
+}
+.om-github-repo-list { width:100%; min-width:0; overflow-x:hidden; }
+.om-github-repo-row { box-sizing:border-box; width:100%; min-width:0; flex-wrap:wrap !important; }
+.om-github-repo-row label { min-width:0; overflow-wrap:anywhere; }
+.om-github-repo-row label span { min-width:0; overflow-wrap:anywhere; }
+.om-github-repo-row button { flex:0 0 auto; max-width:100%; }
+@media (max-width:520px) {
+  .composer-tools-menu { left:-6px; right:-6px; padding:10px; max-height:72vh; }
+  .om-github-app-panel { padding-left:14px !important; padding-right:14px !important; }
 }

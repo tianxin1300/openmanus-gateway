@@ -75,7 +75,7 @@ test('P2-PROJECT-005: authenticated project-list endpoint returns GitHub App Ins
 test('P2-PROJECT-006: Workbench builds its project selector from the authenticated Worker response', () => {
   assert.match(frontend, /id="wb-project" aria-label="选择项目" disabled/);
   assert.match(frontend, /window\.refreshGitHubAppStatus\(\)/);
-  assert.match(studio, /if \(typeof window !== "undefined"\) window\.refreshGitHubAppStatus = function \(\) \{ return ghAppRefresh\(true, false\); \}/);
+  assert.match(studio, /if \(typeof window !== "undefined"\) window\.refreshGitHubAppStatus = function \(\) \{ return ghAppRefresh\(false, false\); \}/);
   assert.match(studio, /api\("\/api\/github\/app\/status"/);
   assert.match(frontend, /function loadGitHubAppWorkbenchStatus\(\)/);
   assert.match(frontend, /githubNames\.has\(String\(project\.repo \|\| ""\)\.toLowerCase\(\)\)/);
@@ -83,6 +83,20 @@ test('P2-PROJECT-006: Workbench builds its project selector from the authenticat
   assert.match(frontend, /WORKBENCH_PROJECTS = Object\.create\(null\)/);
   assert.doesNotMatch(frontend, /<option value="openmanus-gateway">聚合体<\/option>/);
   assert.match(frontend, /if \(!WORKBENCH_PROJECTS\[repo\]\) throw new Error/);
+});
+
+test('P2-PROJECT-006A: Workbench uses an explicit cross-script authenticated fetch bridge', () => {
+  assert.ok(frontend.includes('window.omAuthFetch = authFetch'));
+  assert.ok(frontend.includes('window.omGatewayBaseUrl = GATEWAY'));
+  const api = between(frontend, 'async function wbApi(path, options = {})', 'let githubAppWorkbenchStatus');
+  assert.ok(api.includes('window.omAuthFetch'));
+  assert.ok(api.includes('window.GatewayClient.fetch'));
+  assert.ok(api.includes('window.omGatewayBaseUrl'));
+  assert.ok(api.includes('localGatewayHost'));
+  assert.ok(api.includes('"127.0.0.1"'));
+  assert.ok(api.includes('window.__OM_WORKBENCH_PREVIEW__ !== true && !localGatewayHost'));
+  assert.ok(!api.includes('GATEWAY + path'));
+  assert.ok(!api.includes('await authFetch('));
 });
 
 test('P2-PROJECT-007: Workbench file reads go through the allowlisted Worker API, not the MCP bypass', () => {
@@ -115,7 +129,7 @@ test('P2-PROJECT-009: no hard-coded fallback allowlist remains in Worker authori
 test('P2-PROJECT-010: Workbench shares the GitHub App status and shows selected repositories without bypassing code ACL', () => {
   const loader = between(frontend, 'async function loadGitHubAppWorkbenchStatus()', 'function updateWorkbenchBranchUI()');
   assert.match(loader, /window\.refreshGitHubAppStatus\(\)/);
-  assert.match(studio, /if \(typeof window !== "undefined"\) window\.refreshGitHubAppStatus = function \(\) \{ return ghAppRefresh\(true, false\); \}/);
+  assert.match(studio, /if \(typeof window !== "undefined"\) window\.refreshGitHubAppStatus = function \(\) \{ return ghAppRefresh\(false, false\); \}/);
   assert.match(loader, /selected_repository_ids/);
   assert.match(loader, /githubNames\.has/);
   assert.match(frontend, /GitHub App Installation is the authoritative repository source/);

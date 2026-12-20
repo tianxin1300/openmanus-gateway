@@ -5,6 +5,8 @@ const path = require('node:path');
 const html = fs.readFileSync(path.join(__dirname, '../frontend/index.html'), 'utf8');
 const css = fs.readFileSync(path.join(__dirname, '../frontend/aggregator-studio.css'), 'utf8');
 const visualCss = fs.readFileSync(path.join(__dirname, '../frontend/visual-system.css'), 'utf8');
+const studio = fs.readFileSync(path.join(__dirname, '../frontend/studio.js'), 'utf8');
+const styles = visualCss;
 const worker = fs.readFileSync(path.join(__dirname, '../worker.js'), 'utf8');
 
 test('Build Studio composes the existing Agent chat, project editor and live preview as three real panes', () => {
@@ -84,4 +86,46 @@ test('Build Studio toolbar is a horizontally scrollable navigation row and never
   assert.match(visualCss, /@media \(max-width: 820px\)[\s\S]*#wb-bar #wb-branch[\s\S]*text-overflow: ellipsis !important/);
   assert.match(css, /#wb-bar #wb-github-state\{[^}]*text-overflow:clip!important;white-space:nowrap!important/);
   assert.match(css, /#wb-state\{[^}]*text-overflow:clip/);
+});
+
+test('composer keeps a single GitHub status row and moves tool controls into the plus menu', () => {
+  const toolbarStart = html.indexOf('<div id="composer-connection-row"');
+  const menuStart = html.indexOf('<div id="composer-tools-menu"');
+  const toolbarEnd = html.indexOf('<div id="box"', menuStart);
+  assert.ok(toolbarStart >= 0 && menuStart > toolbarStart && toolbarEnd > menuStart);
+  const visibleRow = html.slice(toolbarStart, menuStart);
+  assert.match(visibleRow, /id="composer-github-status"/);
+  assert.match(visibleRow, /id="composer-tools-toggle"/);
+  assert.doesNotMatch(visibleRow, /id="loc-toggle"|id="mic"|id="toolhub-chip"|data-exec-mode/);
+  const menu = html.slice(menuStart, toolbarEnd);
+  for (const id of ['composer-toolbar', 'composer-actions', 'loc-toggle', 'mic', 'toolhub-chip', 'intent-mode-switch']) {
+    assert.ok(menu.includes('id="' + id + '"') || menu.includes('class="' + id + '"'), id + ' remains available inside the menu');
+  }
+  assert.ok(studio.includes("function initComposerToolsMenu()"));
+  assert.ok(studio.includes("aria-expanded"));
+  assert.ok(studio.includes("ghAppUpdateConnectionStatus"));
+  assert.ok(!studio.includes('addEventListener("touchend", activateGitHubConnect'));
+  assert.ok(studio.includes("function closeGitHubSheet()"));
+  assert.ok(styles.includes(".composer-tools-menu[hidden]"));
+  assert.ok(styles.includes(".om-github-app-panel {") && styles.includes("overflow-x:hidden !important;"));
+});
+
+
+test('chat dispatch task card is compact and task evidence stays inside the full-screen terminal layer', () => {
+  const start = html.indexOf("function createDispatchReceiptUI(m)");
+  const end = html.indexOf("\nfunction ", start);
+  assert.ok(start >= 0 && end > start);
+  const card = html.slice(start, end);
+  assert.match(card, /dispatch-receipt-status/);
+  assert.match(card, /dispatch-receipt-id/);
+  assert.match(card, /dispatch-receipt-phase/);
+  assert.match(card, /dispatch-receipt-run/);
+  assert.ok(card.includes("openTerminal(taskId, taskRepo())"));
+  assert.doesNotMatch(card, /dispatch-receipt-conclusion|dispatch-receipt-sha|rawDetails/);
+  assert.match(html, /id="runner-terminal-inspector"/);
+  assert.match(html, /id="runner-terminal-approval"/);
+  assert.doesNotMatch(html, /id="runner-terminal-task-details"/);
+  assert.match(studio, /function renderPersistedTaskDetail\(task\)/);
+  assert.match(studio, /openTaskApproval/);
+  assert.match(studio, /closeTaskApproval/);
 });

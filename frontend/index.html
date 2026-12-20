@@ -93,11 +93,11 @@
   /* Functional accents to preserve in dark mode */
   a, .bub a { color: #60a5fa !important; text-decoration: underline !important; }
   .om-diff { background: #18181b !important; border: 1px solid #27272a !important; color: #f4f4f5 !important; }
-  .om-del { background: rgba(239, 68, 68, 0.22) !important; color: #fca5a5 !important; }
-  .om-add { background: rgba(34, 197, 94, 0.22) !important; color: #86efac !important; }
-  .om-warn, .note { background: rgba(245, 158, 11, 0.18) !important; color: #fde047 !important; border: 1px solid rgba(245, 158, 11, 0.35) !important; }
-  .om-st.om-okc, .toolhub-row em.ok { color: #86efac !important; }
-  .om-st.om-errc, .bad, .danger { color: #fca5a5 !important; }
+  .om-del { background: var(--om-err-bg) !important; color: var(--om-err-ink) !important; }
+  .om-add { background: var(--om-ok-bg) !important; color: var(--om-ok-ink) !important; }
+  .om-warn, .note { background: var(--om-warn-bg) !important; color: var(--om-warn-ink) !important; border: 1px solid var(--om-warn-border) !important; }
+  .om-st.om-okc, .toolhub-row em.ok { color: var(--om-ok-ink) !important; }
+  .om-st.om-errc, .bad, .danger { color: var(--om-err-ink) !important; }
 }
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
@@ -440,15 +440,15 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 #composer-actions #loc-toggle{height:30px;padding:0 11px;border-radius:13px;font-size:12px}
 #composer-actions .composer-mic{width:auto;height:30px;flex:none;display:inline-flex;align-items:center;gap:5px;padding:0 11px;border:1px solid #d9e7d7;border-radius:13px;background:#f1f7ee;color:#4d7d55;font-size:12px;font-weight:650}
 #composer-actions .composer-mic:hover{background:#e5f1e1;border-color:#bcd6b9;color:#356c40}
-#composer-actions .composer-mic.rec{background:#e5604f;border-color:#e5604f;color:#fff}
+#composer-actions .composer-mic.rec{background:var(--om-err-bg);border-color:var(--om-err-border);color:var(--om-err-ink)}
 #box textarea{flex:1 1 0;min-width:0;display:block;height:40px;min-height:40px;max-height:180px!important;padding:9px 4px;border:0;outline:0!important;box-shadow:none!important;resize:none;background:transparent;color:#253b2b;font-size:14px;line-height:1.55;overflow-y:hidden;overscroll-behavior:contain}
 #box textarea::placeholder{color:#96a49a}
 #send{height:40px;min-width:72px;padding:0 16px;border-radius:12px;background:var(--accent);color:#fff;box-shadow:none;transition:background .18s,transform .18s}
 #send:before{content:"➤";margin-right:6px;font-size:12px}
 #send.is-stop:before{content:"■"}
 #send:hover{background:var(--accent-strong)}
-#send.is-stop{background:#dc2626}
-#send.is-stop:hover{background:#b91c1c}
+#send.is-stop{background:var(--om-err-bg);border-color:var(--om-err-border);color:var(--om-err-ink)}
+#send.is-stop:hover{background:var(--om-err-bg);color:var(--om-err-ink)}
 #vis{padding-top:9px}
 @media(max-width:700px){
  #comp{padding:9px 12px calc(11px + env(safe-area-inset-bottom))}
@@ -501,9 +501,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .more-menu button:hover{background:#edf5eb;color:#315f39;box-shadow:none}
 .more-menu button span{display:grid;place-items:center;width:23px;height:23px;border-radius:7px;background:#eef5ec;color:#648469;font-size:15px}
 .more-menu button i{font-style:normal;color:#a2afa2;font-size:16px}
-.more-menu button.danger{color:#b45d5d}
-.more-menu button.danger span{background:#faeceb;color:#c26464}
-.more-menu button.danger:hover{background:#fff0ef;color:#a44646}
+.more-menu button.danger{color:var(--om-err-ink)}
+.more-menu button.danger span{background:var(--om-err-bg);color:var(--om-err-ink)}
+.more-menu button.danger:hover{background:var(--om-err-bg);color:var(--om-err-ink)}
 .more-divider{height:1px;margin:5px 4px;background:#e7eee5}
 @media(max-width:560px){.more-menu{right:10px;top:57px;width:238px}.more-button{width:32px;height:34px}}
 
@@ -568,7 +568,7 @@ mark.hit-mark{background:#ffe58a;color:inherit;border-radius:3px;padding:0 1px}
 .art-view{flex:1;min-height:0;display:flex;flex-direction:column}
 .preview-body .art-frame{flex:1;width:100%;height:100%;border:0;border-radius:0;background:#fff}
 .art-code{flex:1;margin:0;padding:14px 16px;overflow:auto;background:#10271e;color:#e3f1df;font:12px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,"Courier New",monospace;white-space:pre;tab-size:2}
-.art-status{flex:0 0 auto;padding:6px 14px;background:#e6f3e4;color:#2d6a3f;font-size:12px;font-weight:650}
+.art-status{flex:0 0 auto;padding:6px 14px;background:var(--om-ok-bg);color:var(--om-ok-ink);font-size:12px;font-weight:650}
 .art-md{flex:1;min-height:0;overflow:auto;padding:18px 22px;background:#fff;color:#2d374b;font-size:14px;line-height:1.75}
 .art-md h1,.art-md h2,.art-md h3{margin:.9em 0 .4em;color:#1d4a2c}
 .art-table-wrap{flex:1;overflow:auto;padding:14px;background:#fff}
@@ -634,7 +634,7 @@ mark.hit-mark{background:#ffe58a;color:inherit;border-radius:3px;padding:0 1px}
   .om-user-settings{border-top-color:#27272a!important}
   .om-search-wrap input{background:#242428!important;border-color:#3a3a3c!important;color:#ffffff!important}
   .om-search-wrap input:focus{border-color:#52525b!important;box-shadow:0 0 0 2px rgba(255,255,255,.08)!important}
-  #side .x{opacity:.7}#side .x:hover{opacity:1;color:#fca5a5!important;background:#3a2020!important}
+  #side .x{opacity:.7}#side .x:hover{opacity:1;color:var(--om-err-ink)!important;background:var(--om-err-bg)!important}
   #side .om-brand-mark,#side .brand-mark,#side [class*=brand-mark],#side [class*=logo]{background:#2c2c2e!important;color:#ffffff!important;border:1px solid #3a3a3c!important;box-shadow:none!important}
 }
 /* v2：线条图标 */
@@ -648,8 +648,8 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 #wb-bar{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:0 12px;background:#10291f;border-bottom:1px solid #1d4030;overflow:hidden}
 #wb-bar strong{font-size:14px;white-space:nowrap}
 #wb-file{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#9fc3a8;white-space:nowrap}
-#wb-state{font-size:12px;color:#9fe0b0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-#wb-state.warn{color:#f4c46b}
+#wb-state{font-size:12px;color:var(--om-ok-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#wb-state.warn{color:var(--om-warn-ink)}
 #wb-bar .sp{flex:1}
 #wb-bar button{padding:6px 12px;font-size:12px;border-radius:8px;white-space:nowrap}
 #wb-bar button.sec{background:#1d4030;color:#d8ecd9}
@@ -740,38 +740,21 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
   #wb-bar button{flex:0 0 auto!important;min-height:32px!important;padding:0 10px!important;font-size:12px!important}
 }
 </style>
-<link rel="stylesheet" href="/aggregator-workspace.css?v=3c3e011bd233453a96b71f000eb050bec57c4078">
+<link rel="stylesheet" href="/aggregator-workspace.css?v=89d91e043e606a11b5b621e168e980c68d3ee39d">
 
 <style id="om-task-bubble-status-style">
-.assistant .bub .task-live{display:block;margin:12px 0 2px;border:1px solid var(--line,#e5e7eb);border-radius:11px;background:var(--panel,#fff);color:var(--ink,#1f2937);font-size:12px;line-height:1.45;overflow:hidden}
-.assistant .bub .task-live-trigger{display:flex;width:100%;min-height:42px;align-items:center;gap:8px;padding:8px 10px;border:0;border-radius:0;background:transparent;color:inherit;text-align:left;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
-.assistant .bub .task-live-trigger:focus-visible{outline:2px solid var(--accent,#3569d4);outline-offset:-2px}
-.assistant .bub .task-live-dot{width:8px;height:8px;flex:0 0 8px;border-radius:50%;background:#16a34a}
-.assistant .bub .task-live[data-state="retry"] .task-live-dot{background:#d69e12;box-shadow:0 0 0 3px #d69e1220}
-.assistant .bub .task-live[data-state="failed"] .task-live-dot{background:#dc2626}
-.assistant .bub .task-live[data-state="warning"]{border-color:#eab308;background:#fffbeb;color:#854d0e}
-.assistant .bub .task-live[data-state="warning"] .task-live-dot{background:#eab308;box-shadow:0 0 0 3px #eab30825}
-.assistant .bub .task-live-text{min-width:0;flex:1;overflow-wrap:anywhere}
-.assistant .bub .task-live-arrow{font-size:15px;opacity:.7}
-.assistant .bub .task-live-panel{max-height:min(42vh,340px);overflow:auto;border-top:1px solid var(--line,#e5e7eb);padding:4px 10px 8px;-webkit-overflow-scrolling:touch}
-.assistant .bub .task-live-panel[hidden]{display:none!important}
-.assistant .bub .task-live-event{display:grid;grid-template-columns:18px 54px minmax(0,1fr);gap:4px 7px;align-items:start;padding:7px 0;border-bottom:1px solid var(--line,#e5e7eb)}
-.assistant .bub .task-live-event:last-child{border-bottom:0}
-.assistant .bub .task-live-check{font-weight:800;color:#16a34a;text-align:center}
-.assistant .bub .task-live-check.pending{color:#9ca3af}
-.assistant .bub .task-live-check.error{color:#dc2626}
-.assistant .bub .task-live-time{color:var(--muted,#6b7280);font-variant-numeric:tabular-nums}
-.assistant .bub .task-live-detail{min-width:0;overflow-wrap:anywhere}
-.assistant .bub .task-live-detail small{display:block;color:var(--muted,#6b7280);margin-top:2px}
-.assistant .bub .task-live-warning{padding:7px 0;color:#a16207}
-.assistant .bub .dispatch-receipt{display:flex;flex-direction:column;gap:6px;margin:12px 0 2px;padding:10px 12px;border:1px solid var(--line,#e5e7eb);border-radius:11px;background:var(--panel,#fff);font-size:12px;line-height:1.45}
-.assistant .bub .dispatch-receipt-row{display:flex;align-items:center;gap:8px;min-width:0}
-.assistant .bub .dispatch-receipt-label{color:var(--muted,#6b7280);flex:0 0 auto}
-.assistant .bub .dispatch-receipt-id{min-width:0;overflow-wrap:anywhere;font-family:ui-monospace,monospace}
-.assistant .bub .dispatch-receipt-status{font-weight:650;overflow-wrap:anywhere}
-.assistant .bub .dispatch-receipt a{color:var(--accent,#3569d4);text-decoration:underline}
-@media(prefers-color-scheme:dark){.assistant .bub .task-live[data-state="warning"]{background:#422006;color:#fde68a;border-color:#a16207}.assistant .bub .task-live[data-state="warning"] .task-live-text{color:#fde68a!important}.assistant .bub .task-live[data-state="warning"] .task-live-detail small{color:#fcd34d}}
-@media(max-width:600px){.assistant .bub .task-live{margin-top:10px}.assistant .bub .task-live-trigger{min-height:44px;padding:9px 10px}.assistant .bub .task-live-panel{max-height:38vh}}
+/* Task activity is ordinary conversation text: never a card, panel, or timeline box. */
+.assistant .bub .task-live{display:block;margin:8px 0 2px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible;color:inherit;font-size:12px;line-height:1.5}
+.assistant .bub .task-live[hidden],.assistant .bub .task-live-events[hidden],.assistant .bub .task-live-text[hidden]{display:none!important}
+.assistant .bub .task-live-text{display:block;margin:0 0 3px;padding:0;border:0;background:transparent;font-weight:600;overflow-wrap:anywhere}
+.assistant .bub .task-live-events{display:block;margin:0;padding:0;border:0;background:transparent}
+.assistant .bub .task-live-event{display:block;margin:2px 0;padding:0;border:0;background:transparent;box-shadow:none;overflow-wrap:anywhere}
+.assistant .bub .task-live-check{display:inline;margin-right:6px;font-weight:700;color:var(--om-ok-ink)}
+.assistant .bub .task-live-check.pending{color:var(--om-info-ink)}
+.assistant .bub .task-live-check.error{color:var(--om-err-ink)}
+.assistant .bub .task-live-detail{display:inline;min-width:0;overflow-wrap:anywhere}
+.assistant .bub .task-live-detail small{display:inline;margin-left:6px;color:var(--muted,#9ca3af)}
+.assistant .bub .task-live-warning{margin:3px 0;padding:0;border:0;background:transparent;color:var(--om-warn-ink)}
 </style>
 
 <style id="aggregator-dark-minimal-theme">
@@ -801,17 +784,16 @@ a,.om-project-dot,.om-current-model{color:#d4d4d8!important}
 *{accent-color:var(--om-link)}
 </style>
 <style id="runner-terminal-page-style">
-.runner-terminal-open{display:inline-flex!important;align-items:center;gap:6px}
 .runner-terminal-dot{display:inline-block;width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#8993a3}
-.runner-terminal-dot[data-state="queued"]{background:#d6a53b}
-.runner-terminal-dot[data-state="running"],.runner-terminal-dot[data-state="in_progress"]{background:#22c55e;box-shadow:0 0 0 3px #22c55e20}
-.runner-terminal-dot[data-state="completed"]{background:#3b82f6}
-.runner-terminal-dot[data-state="failed"]{background:#ef4444}
-.runner-terminal-dot[data-state="cancelled"]{background:#8993a3}
+.runner-terminal-dot[data-state="queued"]{background:var(--om-warn-ink)}
+.runner-terminal-dot[data-state="running"],.runner-terminal-dot[data-state="in_progress"]{background:var(--om-info-ink);box-shadow:none}
+.runner-terminal-dot[data-state="completed"]{background:var(--om-ok-ink)}
+.runner-terminal-dot[data-state="failed"]{background:var(--om-err-ink)}
+.runner-terminal-dot[data-state="cancelled"]{background:var(--om-muted)}
 #runner-terminal-page[hidden]{display:none!important}
 #runner-terminal-page{position:fixed;inset:0;z-index:20000;display:flex;flex-direction:column;min-width:0;min-height:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);background:#111720;color:#e5eaf2}
 body.runner-terminal-open{overflow:hidden!important}
-#runner-terminal-toolbar{flex:0 0 auto;display:grid;grid-template-columns:auto minmax(120px,1.4fr) minmax(100px,.8fr) minmax(100px,.8fr) minmax(120px,1fr) auto;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #354052;background:#1a2230}
+#runner-terminal-toolbar{flex:0 0 auto;display:grid;grid-template-columns:auto minmax(100px,1.1fr) minmax(90px,.8fr) minmax(100px,.8fr) minmax(100px,.8fr) minmax(120px,1fr) auto;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #354052;background:#1a2230}
 #runner-terminal-toolbar button{min-height:38px;padding:7px 12px;border:1px solid #53627a;border-radius:8px;background:#303b4d;color:#f0f3f8;font-size:12px;font-weight:650}
 #runner-terminal-toolbar button:disabled{opacity:.42}
 #runner-terminal-toolbar .runner-terminal-meta{display:flex;flex-direction:column;gap:3px;min-width:0}
@@ -819,9 +801,19 @@ body.runner-terminal-open{overflow:hidden!important}
 #runner-terminal-toolbar code,#runner-terminal-toolbar a,#runner-terminal-toolbar strong,#wb-terminal-status{min-width:0;overflow-wrap:anywhere;color:#e5eaf2;font:600 12px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 #runner-terminal-toolbar a{text-decoration:underline;color:#9fc0f5}
 #runner-terminal-toolbar #wb-terminal-status{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+#runner-terminal-inspector{flex:0 0 auto;min-width:0;max-height:34vh;overflow:hidden;border-bottom:1px solid #354052;background:#151d29}
+#runner-terminal-inspector>summary{display:flex;align-items:center;min-height:28px;padding:3px 10px;color:#aebbd0;font-size:11px;line-height:1.3;cursor:pointer;list-style:none}
+#runner-terminal-inspector>summary::-webkit-details-marker{display:none}
+#runner-terminal-inspector[open]{max-height:34vh;overflow:hidden}
+#runner-terminal-inspector-body{min-width:0;max-height:calc(32vh - 32px);overflow:auto;padding:6px 10px}
+#runner-terminal-inspector-body .runner-terminal-evidence{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:11px;color:#cbd5e1}
+#runner-terminal-inspector-body .runner-terminal-diff{margin-top:8px;max-height:22vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#0d131c;border:1px solid #354052;border-radius:7px;padding:8px;font:10px/1.5 ui-monospace,monospace}
+#runner-terminal-approval{min-width:0}
+#runner-terminal-approval #om-code-panel{position:static!important;inset:auto!important;transform:none!important;width:100%!important;max-width:none!important;max-height:30vh!important;overflow:auto!important;box-shadow:none!important;border:0!important;border-radius:0!important}
 #runner-terminal-mount{display:flex;flex:1 1 0;min-width:0;min-height:0;overflow:hidden}
-#runner-terminal-page #wb-terminal{display:flex;flex:1 1 0;min-width:0;min-height:0;max-height:none;overflow:hidden;border:0;border-radius:0}
-#runner-terminal-page #wb-terminal-output{flex:1 1 0;min-height:0;max-height:none;overflow:auto;padding:14px 16px;font-size:12px;line-height:1.55}
+#runner-terminal-page #wb-terminal{display:flex;flex:1 1 0;flex-direction:column;min-width:0;min-height:0;max-height:none;overflow:hidden;border:0;border-radius:0}
+#runner-terminal-page #wb-terminal-output{display:block;box-sizing:border-box;width:100%;flex:1 1 0;min-width:0;min-height:0;max-height:none;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:14px 16px;font-size:12px;line-height:1.55;white-space:pre-wrap;color:#d8e0ec;background:#171c25}
+.runner-terminal-stream-notice{flex:0 0 auto;padding:5px 0;margin:0 0 8px;border:0;background:transparent;color:#d8e0ec;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 @media(max-width:760px){
 #runner-terminal-toolbar{grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto;align-items:start;gap:8px;padding:8px}
 #runner-terminal-toolbar #runner-terminal-back{grid-column:1;grid-row:1;justify-self:start;width:auto;min-width:0;min-height:32px;padding:4px 8px;white-space:nowrap}
@@ -830,6 +822,7 @@ body.runner-terminal-open{overflow:hidden!important}
 #runner-terminal-toolbar .runner-terminal-meta:nth-of-type(3){grid-column:1 / -1;grid-row:3}
 #runner-terminal-toolbar .runner-terminal-meta:nth-of-type(2){grid-column:1 / -1;grid-row:4}
 #runner-terminal-toolbar .runner-terminal-meta:nth-of-type(4){grid-column:1 / -1;grid-row:5}
+#runner-terminal-toolbar .runner-terminal-meta:nth-of-type(5){grid-column:1 / -1;grid-row:6}
 #runner-terminal-toolbar button{min-height:32px}
 }
 </style>
@@ -892,6 +885,14 @@ body.runner-terminal-open{overflow:hidden!important}
     <div id="comp-pill" role="button" tabindex="0" aria-label="展开输入框"><span id="pill-text">写回复…</span><span class="pill-up" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></span></div>
     <div id="composer-inner">
     <div id="att"></div>
+    <div id="composer-connection-row" class="composer-connection-row">
+      <div id="composer-github-status" class="composer-github-status" data-state="loading" role="status" aria-live="polite">
+        <span class="composer-github-dot" aria-hidden="true"></span>
+        <span id="composer-github-label">GitHub 状态读取中…</span>
+      </div>
+      <button id="composer-tools-toggle" class="composer-tools-toggle" type="button" aria-expanded="false" aria-controls="composer-tools-menu" aria-label="打开工具菜单" title="工具与设置">＋</button>
+    </div>
+    <div id="composer-tools-menu" class="composer-tools-menu" hidden>
     <div id="toolhub-popover" class="toolhub-popover" role="dialog" aria-label="Tool Hub 授权工具集" hidden>
       <div class="toolhub-pop-head">
         <strong id="toolhub-pop-title">Tool Hub · 授权工具与技能</strong>
@@ -919,6 +920,7 @@ body.runner-terminal-open{overflow:hidden!important}
           <button type="button" class="sec" id="agent-mode-toggle" aria-pressed="false" title="Agent：此对话持续走工具执行；再次点击退出">Agent</button>
         </div>
       </div>
+    </div>
     </div>
     <div id="box" class="composer-box" role="group" aria-label="消息输入区">
       <button id="clip" class="sec composer-attach" type="button" title="添加到对话" aria-label="添加到对话"><span aria-hidden="true">＋</span></button>
@@ -975,6 +977,8 @@ const GATEWAY = (typeof window !== "undefined" && window.__OM_WORKBENCH_PREVIEW_
     // Never silently send a Pages branch preview to the production Worker.
     return pagesPreview ? "" : production;
   })();
+// Explicit cross-script boundary: the isolated Workbench IIFE cannot read this script's lexical GATEWAY binding.
+if (typeof window !== "undefined") window.omGatewayBaseUrl = GATEWAY;
 /* v68：百度地图浏览器端 JS AK（浏览器类 AK，本来就会出现在页面里；服务端 BAIDU_MAP_AK 仍只在 Worker）。前端没有任何腾讯地图 SK。 */
 const BAIDU_MAP_JS_AK = "G9v6x75GVWRzm2R6Db8pey7nihuO3buL";
 const AUTH_KEY = (typeof window !== "undefined" && window.GatewayClient && window.GatewayClient.AUTH_KEY) || "openmanus_token";
@@ -1012,6 +1016,9 @@ async function authFetch(url, options = {}) {
   if (res.status === 401) { logout("登录已失效，请重新登录"); throw new Error("登录已失效"); }
   return res;
 }
+// Explicit cross-script boundary: Workbench runs in its own IIFE and must not
+// depend on the chat script's lexical binding being visible by identifier.
+window.omAuthFetch = authFetch;
 async function loadCloudHistory() {
   if (!authToken) return;
   try {
@@ -1884,8 +1891,8 @@ function syncRunnerTerminalDots(status) {
 }
 function dispatchReceiptStatusRank(value) {
   const status = String(value || "").toLowerCase();
-  if (["success", "completed", "failure", "failed", "cancelled", "canceled", "timed_out", "action_required"].includes(status)) return 3;
-  if (["running", "in_progress", "cancelling", "canceling"].includes(status)) return 2;
+  if (["success", "failure", "failed", "cancelled", "canceled", "timed_out"].includes(status)) return 3;
+  if (["running", "in_progress", "cancelling", "canceling", "awaiting_approval"].includes(status)) return 2;
   if (["queued", "submitting", "pending"].includes(status)) return 1;
   return 0;
 }
@@ -1956,11 +1963,11 @@ function normalizeDispatchReceiptStatus(status, conclusion) {
   const value = String(status || "").toLowerCase();
   const result = String(conclusion || "").toLowerCase();
   if (["success", "successful"].includes(value) || (value === "completed" && result === "success")) return "success";
-  if (value === "action_required") return "action_required";
+  if (value === "action_required" || value === "awaiting_approval") return "awaiting_approval";
   if (["failure", "failed", "error", "timed_out"].includes(value) || (value === "completed" && result === "failure")) return "failure";
   if (["cancelled", "canceled"].includes(value) || (value === "completed" && result === "cancelled")) return "cancelled";
   if (["cancel_requested", "canceling"].includes(value)) return "cancelling";
-  if (["completed", "running", "in_progress", "cancelling", "cancel_requested", "queued", "pending", "requested", "waiting"].includes(value)) return value === "in_progress" ? "running" : value;
+  if (["running", "in_progress", "cancelling", "cancel_requested", "queued", "pending", "requested", "waiting", "mcp_request_pending", "relay_running", "runner_executing", "awaiting_approval"].includes(value)) return ["in_progress", "mcp_request_pending", "relay_running", "runner_executing"].includes(value) ? "running" : value;
   return "";
 }
 function dispatchReceiptOverallStatus(data, fallback) {
@@ -1975,42 +1982,49 @@ function createDispatchReceiptUI(m) {
   const taskId = String(receipt.task_id);
   const chat = chats.find(item => Array.isArray(item.msgs) && item.msgs.includes(m));
   let timer = 0, stopped = false, missingAttempts = 0;
+  const taskRepo = () => String(receipt.repo || "").trim();
   window.__omActiveTaskId = taskId;
   window.__omActiveTaskStatus = String(receipt.status || "queued");
+  if (String(receipt.status || "").toLowerCase() === "completed" && !receipt.conclusion) {
+    receipt.status = "running";
+    receipt.statusLabel = "等待服务端终态确认";
+  }
   if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(window.__omActiveTaskStatus);
 
-  const root = document.createElement("section");
+  const root = document.createElement("div");
   root.className = "dispatch-receipt";
   root.dataset.state = String(receipt.status || "queued");
-  root.setAttribute("aria-label", "Agent dispatch 任务回执");
+  root.setAttribute("role", "group");
+  root.setAttribute("tabindex", "0");
+  root.setAttribute("aria-label", "任务状态；聚焦后按回车或空格打开实时终端");
+  root.addEventListener("click", function (event) {
+    if (event.target && event.target.closest && event.target.closest("a")) return;
+    if (window.omStudio && typeof window.omStudio.openTerminal === "function") window.omStudio.openTerminal(taskId, taskRepo());
+    else if (typeof toast === "function") toast("终端正在初始化，请稍后再试");
+  });
+  root.addEventListener("keydown", function (event) {
+    if (event.target !== root || (event.key !== "Enter" && event.key !== " ")) return;
+    event.preventDefault();
+    if (window.omStudio && typeof window.omStudio.openTerminal === "function") window.omStudio.openTerminal(taskId, taskRepo());
+  });
   const row = (label, className) => {
-    const node = document.createElement("div"); node.className = "dispatch-receipt-row";
+    const node = document.createElement("span"); node.className = "dispatch-receipt-row";
     const key = document.createElement("span"); key.className = "dispatch-receipt-label"; key.textContent = label;
     const value = document.createElement("span"); value.className = className || "dispatch-receipt-value";
-    node.append(key, value); root.appendChild(node); return value;
+    node.append(key, value); root.appendChild(node); return { node, value };
   };
-  const taskValue = row("task_id", "dispatch-receipt-id");
-  taskValue.textContent = taskId;
-  const statusValue = row("任务状态", "dispatch-receipt-status");
-  const targetValue = row("目标结论", "dispatch-receipt-conclusion dispatch-receipt-target");
-  const testValue = row("测试结论", "dispatch-receipt-conclusion dispatch-receipt-test");
-  const deliveryValue = row("投递结论", "dispatch-receipt-conclusion dispatch-receipt-delivery");
-  const shaValue = row("HEAD SHA", "dispatch-receipt-sha");
-  const runValue = row("Target Run", "dispatch-receipt-run");
-  const taskLinkRow = document.createElement("div"); taskLinkRow.className = "dispatch-receipt-row";
-  const taskLink = document.createElement("a");
-  taskLink.textContent = "打开开发台任务与 Runner 终端";
-  const taskRepo = String(receipt.repo || "").trim();
-  const repoQuery = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(taskRepo) ? "&repo=" + encodeURIComponent(taskRepo) : "";
-  taskLink.href = window.location.origin + "/?task_id=" + encodeURIComponent(taskId) + repoQuery + "&panel=terminal";
-  taskLink.target = "_blank"; taskLink.rel = "noopener noreferrer";
-  taskLinkRow.appendChild(taskLink); root.appendChild(taskLinkRow);
-  if (receipt.rawDetails) {
-    const details = document.createElement("details"); details.className = "dispatch-receipt-details";
-    const summary = document.createElement("summary"); summary.textContent = "调度原始详情";
-    const raw = document.createElement("pre"); raw.className = "dispatch-receipt-raw"; raw.textContent = String(receipt.rawDetails);
-    details.append(summary, raw); root.appendChild(details);
-  }
+  const status = row("状态", "dispatch-receipt-status");
+  const task = row("task_id", "dispatch-receipt-id");
+  task.value.textContent = taskId;
+  const phase = row("阶段", "dispatch-receipt-phase");
+  const run = row("Run", "dispatch-receipt-run");
+  run.node.hidden = true;
+  const openButton = document.createElement("span");
+  openButton.className = "dispatch-receipt-open";
+  openButton.textContent = "打开终端";
+  openButton.setAttribute("aria-hidden", "true");
+  root.appendChild(openButton);
+
   const persist = () => {
     if (chat) chat.updated = Date.now();
     save(false);
@@ -2029,131 +2043,151 @@ function createDispatchReceiptUI(m) {
     if (nextRank < currentRank) return false;
     if (incomingVersion && currentVersion && incomingVersion < currentVersion && nextRank <= currentRank) return false;
     if (incomingAt && currentAt && incomingAt < currentAt && nextRank <= currentRank) return false;
+    const nextStage = String(data.stage || data.task_stage || receipt.stage || "");
     const changed = receipt.status !== nextStatus || receipt.conclusion !== conclusion ||
-      receipt.test_conclusion !== (data.test_conclusion || null) ||
-      receipt.delivery_conclusion !== (data.delivery_conclusion || null) ||
-      receipt.target_status !== (data.target_status || receipt.target_status || "") ||
-      receipt.target_conclusion !== (data.target_conclusion || receipt.target_conclusion || null) ||
+      receipt.stage !== nextStage ||
       receipt.target_run_id !== (data.target_run_id || receipt.target_run_id || "") ||
       receipt.target_run_url !== (data.target_run_url || receipt.target_run_url || "") ||
-      receipt.head_sha !== (data.head_sha || receipt.head_sha || "") ||
-      receipt.log_sequence !== Number(data.log_sequence || 0) ||
-      receipt.last_success_sequence !== Number(data.last_success_sequence || 0) ||
-      receipt.stream_complete_received !== (data.stream_complete_received === true);
+      receipt.head_sha !== (data.head_sha || receipt.head_sha || "");
     receipt.overall_status = data.status || receipt.overall_status || "";
     receipt.target_status = data.target_status || receipt.target_status || "";
-    receipt.updated_at = data.updated_at || receipt.updated_at || ""; 
+    receipt.updated_at = data.updated_at || receipt.updated_at || "";
+    receipt.stage = nextStage;
     receipt.status = nextStatus;
     receipt.conclusion = conclusion || (nextStatus === "success" ? "success" : nextStatus === "failure" ? "failure" : nextStatus === "cancelled" ? "cancelled" : null);
-    receipt.test_conclusion = data.test_conclusion || receipt.test_conclusion || null;
-    receipt.delivery_conclusion = data.delivery_conclusion || receipt.delivery_conclusion || null;
     receipt.target_run_id = data.target_run_id || receipt.target_run_id || "";
-    receipt.target_status = data.target_status || receipt.target_status || "";
-    receipt.target_conclusion = data.target_conclusion || receipt.target_conclusion || null;
-    receipt.target_updated_at = data.target_updated_at || data.updated_at || receipt.target_updated_at || "";
-    receipt.request_id = data.request_id || receipt.request_id || "";
     receipt.target_run_url = data.target_run_url || receipt.target_run_url || "";
     receipt.head_sha = data.head_sha || receipt.head_sha || "";
     receipt.statusVersion = Math.max(currentVersion, incomingVersion);
     receipt.serverUpdatedAt = Math.max(currentAt, incomingAt || 0);
     receipt.serverStatusConfirmed = true;
-    receipt.log_sequence = Number(data.log_sequence || 0);
-    receipt.last_success_sequence = Number(data.last_success_sequence || 0);
-    receipt.stream_complete_received = data.stream_complete_received === true;
-    receipt.log_delivery_complete = data.log_delivery_complete === true;
-    receipt.statusLabel = receipt.status === "queued" ? "queued · 等待 Runner" :
-      receipt.status === "cancelling" ? "cancelling · 正在请求停止" :
-      receipt.status === "running" ? "running · Runner 执行中" :
-      receipt.status + (receipt.conclusion ? " · " + receipt.conclusion : "");
+    receipt.statusLabel = receipt.status === "queued" ? "排队中" :
+      receipt.status === "pending" ? "等待执行" :
+      receipt.status === "awaiting_approval" ? "等待审批" :
+      receipt.status === "cancelling" ? "正在请求停止" :
+      receipt.status === "running" ? "执行中" :
+      receipt.status === "success" ? "已完成" :
+      receipt.status === "failure" ? "失败" :
+      receipt.status === "cancelled" ? "已取消" : receipt.status;
     if (changed || !receipt.persistedServerState) { receipt.persistedServerState = true; persist(); }
     return true;
   };
-  const appendCompletionReceipt = () => appendDispatchCompletionReceipt(receipt);
   const refresh = () => {
-    const status = String(receipt.status || "queued").toLowerCase();
-    root.dataset.state = status;
-    statusValue.textContent = (receipt.serverStatusConfirmed || receipt.persistedServerState)
-      ? (receipt.statusLabel || status)
-      : "正在从服务端恢复任务状态…";
-    statusValue.dataset.state = status;
-    targetValue.textContent = String(receipt.target_conclusion || "等待目标结论");
-    targetValue.dataset.state = String(receipt.target_conclusion || "").toLowerCase();
-    testValue.textContent = String(receipt.test_conclusion || "等待测试结论");
-    testValue.dataset.state = String(receipt.test_conclusion || "").toLowerCase();
-    deliveryValue.textContent = String(receipt.delivery_conclusion || "等待投递结论");
-    deliveryValue.dataset.state = String(receipt.delivery_conclusion || "").toLowerCase();
-    shaValue.textContent = String(receipt.head_sha || "等待 SHA");
-    runValue.replaceChildren();
-    if (receipt.target_run_url && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+$/.test(String(receipt.target_run_url))) {
-      const link = document.createElement("a"); link.href = receipt.target_run_url; link.target = "_blank"; link.rel = "noopener noreferrer";
-      link.textContent = receipt.target_run_id ? "#" + receipt.target_run_id : "打开 GitHub Actions"; runValue.appendChild(link);
-    } else runValue.textContent = receipt.target_run_id ? "#" + receipt.target_run_id : "等待 Target Run";
-    window.__omActiveTaskId = taskId; window.__omActiveTaskStatus = status;
-    if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(status);
+    const current = String(receipt.status || "queued").toLowerCase();
+    root.dataset.state = current;
+    status.value.textContent = receipt.serverStatusConfirmed || receipt.persistedServerState
+      ? (receipt.statusLabel || current)
+      : "正在同步服务端状态…";
+    status.value.dataset.state = current;
+    const stage = String(receipt.stage || receipt.stage_label || "");
+    phase.node.hidden = !stage;
+    phase.value.textContent = stage;
+    const runUrl = String(receipt.target_run_url || "");
+    const runId = String(receipt.target_run_id || "");
+    run.node.hidden = !(runUrl || runId);
+    run.value.replaceChildren();
+    if (runUrl && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+$/.test(runUrl)) {
+      const link = document.createElement("a");
+      link.href = runUrl; link.target = "_blank"; link.rel = "noopener noreferrer";
+      link.textContent = runId ? "Run #" + runId : "打开 GitHub Actions";
+      link.addEventListener("click", event => event.stopPropagation());
+      link.addEventListener("keydown", event => event.stopPropagation());
+      run.value.appendChild(link);
+    } else if (runId) run.value.textContent = "#" + runId;
+    window.__omActiveTaskId = taskId;
+    window.__omActiveTaskStatus = current;
+    if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(current);
   };
   const poll = async () => {
     if (stopped) return;
     try {
-      const response = await authFetch(GATEWAY + "/api/code/mcp/status?task_id=" + encodeURIComponent(taskId), { cache: "no-store" });
+      const query = "?task_id=" + encodeURIComponent(taskId) + (taskRepo() ? "&repo=" + encodeURIComponent(taskRepo()) : "");
+      const response = await authFetch(GATEWAY + "/api/code/mcp/status" + query, { cache: "no-store" });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.ok) throw new Error(data.msg || ("HTTP " + response.status));
       if (!data.found) {
         missingAttempts++;
-        if (missingAttempts >= 20) { receipt.statusLabel = "未获取到调度记录，请在开发台检查"; stopped = true; refresh(); return; }
+        if (missingAttempts >= 20) { receipt.statusLabel = "暂未找到任务记录"; stopped = true; refresh(); return; }
       } else {
         missingAttempts = 0;
+        if (taskRepo()) {
+          const detailResponse = await authFetch(GATEWAY + "/api/code/tasks?repo=" + encodeURIComponent(taskRepo()) + "&task_id=" + encodeURIComponent(taskId), { cache: "no-store" });
+          const detailData = await detailResponse.json().catch(() => ({}));
+          if (detailResponse.ok && detailData.ok && detailData.task && String(detailData.task.task_id || "") === taskId) {
+            data.stage = detailData.task.stage || data.stage || "";
+            data.branch = detailData.task.branch || "";
+            data.diff_head_sha = detailData.task.diff_head_sha || "";
+            data.execution_sha = detailData.task.execution_sha || "";
+          }
+        }
         applyServerState(data);
         refresh();
-        if (dispatchReceiptIsTerminal(receipt.status)) {
-          appendCompletionReceipt(); stopped = true; clearTimeout(timer); return;
-        }
+        if (dispatchReceiptIsTerminal(receipt.status)) { stopped = true; clearTimeout(timer); return; }
       }
     } catch (error) {
       missingAttempts++;
-      if (missingAttempts >= 20) { receipt.statusLabel = "状态读取失败，请在开发台检查"; stopped = true; refresh(); return; }
+      if (missingAttempts >= 20) { receipt.statusLabel = "状态读取失败"; stopped = true; refresh(); return; }
     }
     if (!stopped) timer = setTimeout(poll, 2500);
   };
   refresh();
-  // Always re-read the server on mount, including when a cached receipt is already terminal.
-  // applyServerState keeps the cached terminal state monotonic if the server is stale.
   if (receipt.accepted !== false) timer = setTimeout(poll, 0);
-  else if (dispatchReceiptIsTerminal(receipt.status)) appendCompletionReceipt();
   return { root, refresh, stop: () => { stopped = true; clearTimeout(timer); } };
 }
+
 function createTaskStatusUI(m) {
   if (!m || m.role !== "assistant" || !m.taskStatus) return null;
   if (m.dispatchReceipt) return createDispatchReceiptUI(m);
   const state = m.taskStatus;
-  const root = document.createElement("section"); root.className = "task-live"; root.dataset.state = state.state || "running"; root.setAttribute("aria-label", "此回答的任务状态");
-  const trigger = document.createElement("button"); trigger.type = "button"; trigger.className = "task-live-trigger"; trigger.setAttribute("aria-expanded", String(!!state.expanded));
-  const dot = document.createElement("span"); dot.className = "task-live-dot"; dot.setAttribute("aria-hidden", "true");
-  const summary = document.createElement("span"); summary.className = "task-live-text"; summary.textContent = state.summary || "任务已提交，等待服务器状态…";
-  const arrow = document.createElement("span"); arrow.className = "task-live-arrow"; arrow.setAttribute("aria-hidden", "true"); arrow.textContent = state.expanded ? "⌄" : "⌃";
-  trigger.append(dot, summary, arrow);
-  const panel = document.createElement("div"); panel.className = "task-live-panel"; panel.hidden = !state.expanded; panel.setAttribute("aria-label", "此回答的任务时间线");
+  const root = document.createElement("div");
+  root.className = "task-live";
+  root.dataset.state = state.state || "running";
+  const summary = document.createElement("div");
+  summary.className = "task-live-text";
+  const eventsHost = document.createElement("div");
+  eventsHost.className = "task-live-events";
+  eventsHost.setAttribute("role", "log");
+  eventsHost.setAttribute("aria-live", "polite");
+  eventsHost.setAttribute("aria-relevant", "additions text");
   const refresh = () => {
-    root.dataset.state = state.state || "running"; summary.textContent = state.summary || "任务已提交，等待服务器状态…";
-    panel.hidden = !state.expanded; trigger.setAttribute("aria-expanded", String(!!state.expanded)); arrow.textContent = state.expanded ? "⌄" : "⌃";
-    panel.replaceChildren();
+    root.dataset.state = state.state || "running";
+    summary.textContent = String(state.summary || "").trim();
+    summary.hidden = !summary.textContent;
+    eventsHost.replaceChildren();
     const events = Array.isArray(state.events) ? state.events : [];
     events.forEach((item, index) => {
-      const row = document.createElement("div"); row.className = "task-live-event";
+      const row = document.createElement("div");
+      row.className = "task-live-event";
       if (item.serverTime) row.dataset.serverTime = item.serverTime;
-      const check = document.createElement("span"); check.className = "task-live-check";
       const failed = /^(model_error|model_timeout|task_failed)$/.test(item.status || "");
       const completed = index < events.length - 1 || state.state === "done";
-      check.classList.toggle("error", failed); check.classList.toggle("pending", !failed && !completed); check.textContent = failed ? "!" : completed ? "✓" : "·";
-      const tm = document.createElement("span"); tm.className = "task-live-time"; tm.textContent = item.time || "";
-      const detail = document.createElement("div"); detail.className = "task-live-detail"; detail.textContent = item.label || "";
-      const small = document.createElement("small"); small.textContent = [item.provider, item.model, item.status, item.chars ? (item.chars + " 字") : ""].filter(Boolean).join(" · ");
-      detail.appendChild(small); row.append(check, tm, detail); panel.appendChild(row);
+      const marker = document.createElement("span");
+      marker.className = "task-live-check" + (failed ? " error" : !completed ? " pending" : "");
+      marker.setAttribute("aria-hidden", "true");
+      marker.textContent = failed ? "!" : completed ? "✓" : "·";
+      const detail = document.createElement("span");
+      detail.className = "task-live-detail";
+      detail.textContent = String(item.label || "");
+      const metadata = [item.time, item.provider, item.model, item.status, item.chars ? (item.chars + " 字") : ""].filter(Boolean).join(" · ");
+      if (metadata) {
+        const small = document.createElement("small");
+        small.textContent = metadata;
+        detail.append(document.createTextNode(" "), small);
+      }
+      row.append(marker, detail);
+      eventsHost.appendChild(row);
     });
-    if (state.warning) { const warning = document.createElement("div"); warning.className = "task-live-warning"; warning.textContent = "超过 30 秒无进展，任务可能已卡住；仍在等待服务器事件。"; panel.appendChild(warning); }
-    if (state.expanded) requestAnimationFrame(() => { panel.scrollTop = panel.scrollHeight; });
+    if (state.warning) {
+      const warning = document.createElement("div");
+      warning.className = "task-live-warning";
+      warning.textContent = String(state.warning);
+      eventsHost.appendChild(warning);
+    }
+    eventsHost.hidden = eventsHost.childElementCount === 0;
+    root.hidden = summary.hidden && eventsHost.hidden;
   };
-  trigger.addEventListener("click", () => { state.expanded = !state.expanded; refresh(); });
-  root.append(trigger, panel); refresh();
+  root.append(summary, eventsHost);
+  refresh();
   return {root, refresh};
 }
 function bubble(m) {
@@ -2220,6 +2254,61 @@ function bubble(m) {
     tm.textContent = (d0.toDateString() === now.toDateString() ? "" : (d0.getMonth() + 1) + "月" + d0.getDate() + "日 ") + d0.toLocaleTimeString("zh-CN", {hour: "2-digit", minute: "2-digit"});
     b.appendChild(tm); }
   return {row, b, taskStatusUI};
+}
+function createTaskStatusUI(m) {
+  if (!m || m.role !== "assistant" || !m.taskStatus) return null;
+  if (m.dispatchReceipt) return createDispatchReceiptUI(m);
+  const state = m.taskStatus;
+  const root = document.createElement("div");
+  root.className = "task-live";
+  root.dataset.state = state.state || "running";
+  const summary = document.createElement("div");
+  summary.className = "task-live-text";
+  const eventsHost = document.createElement("div");
+  eventsHost.className = "task-live-events";
+  eventsHost.setAttribute("role", "log");
+  eventsHost.setAttribute("aria-live", "polite");
+  eventsHost.setAttribute("aria-relevant", "additions text");
+  const refresh = () => {
+    root.dataset.state = state.state || "running";
+    summary.textContent = String(state.summary || "").trim();
+    summary.hidden = !summary.textContent;
+    eventsHost.replaceChildren();
+    const events = Array.isArray(state.events) ? state.events : [];
+    events.forEach((item, index) => {
+      const row = document.createElement("div");
+      row.className = "task-live-event";
+      if (item.serverTime) row.dataset.serverTime = item.serverTime;
+      const failed = /^(model_error|model_timeout|task_failed)$/.test(item.status || "");
+      const completed = index < events.length - 1 || state.state === "done";
+      const marker = document.createElement("span");
+      marker.className = "task-live-check" + (failed ? " error" : !completed ? " pending" : "");
+      marker.setAttribute("aria-hidden", "true");
+      marker.textContent = failed ? "!" : completed ? "✓" : "·";
+      const detail = document.createElement("span");
+      detail.className = "task-live-detail";
+      detail.textContent = String(item.label || "");
+      const metadata = [item.time, item.provider, item.model, item.status, item.chars ? (item.chars + " 字") : ""].filter(Boolean).join(" · ");
+      if (metadata) {
+        const small = document.createElement("small");
+        small.textContent = metadata;
+        detail.append(document.createTextNode(" "), small);
+      }
+      row.append(marker, detail);
+      eventsHost.appendChild(row);
+    });
+    if (state.warning) {
+      const warning = document.createElement("div");
+      warning.className = "task-live-warning";
+      warning.textContent = String(state.warning);
+      eventsHost.appendChild(warning);
+    }
+    eventsHost.hidden = eventsHost.childElementCount === 0;
+    root.hidden = summary.hidden && eventsHost.hidden;
+  };
+  root.append(summary, eventsHost);
+  refresh();
+  return {root, refresh};
 }
 let JUMP = null;
 function jumpToHit(c, box) {
@@ -2856,7 +2945,7 @@ function dispatchReceiptHumanReply(reply, dispatchStep) {
   if (!dispatchStep) return String(reply || "");
   return dispatchStep.ok
     ? "已受理，正在等待 Runner 执行。"
-    : "调度未受理，具体原因请展开下方原始详情。";
+    : "调度未受理。";
 }
 function dispatchReceiptRawDetails(reply, dispatchStep) {
   const values = [dispatchStep && dispatchStep.text, reply]
@@ -3588,9 +3677,9 @@ function workTask(preset) { if (window.omTaskPanel) window.omTaskPanel(preset); 
 .tk-actions{display:flex;gap:8px;flex-wrap:wrap}.tk-actions button{flex:1 1 auto}.tk-actions .sec{background:#eef3ec;color:#3b6a4a;box-shadow:none}
 .tk-item{border:1px solid var(--line);border-radius:12px;padding:10px 11px;margin-bottom:8px;background:#fafcf9}
 .tk-it{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}.tk-it b{font-size:14px;word-break:break-all}
-.tk-badge{font-size:11px;padding:2px 8px;border-radius:99px;background:#e3f1dc;color:#39754a;white-space:nowrap}.tk-badge.off{background:#eee;color:#888}.tk-badge.bad{background:#fde8e6;color:#b3392c}
+.tk-badge{font-size:11px;padding:2px 8px;border-radius:99px;background:#e3f1dc;color:#39754a;white-space:nowrap}.tk-badge.off{background:#eee;color:#888}.tk-badge.bad{background:var(--om-err-bg);color:var(--om-err-ink)}
 .tk-meta{font-size:12px;color:var(--muted);margin-top:4px;line-height:1.6}
-.tk-btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.tk-btns button{padding:5px 10px;font-size:12px;background:#eef3ec;color:#3b6a4a;box-shadow:none}.tk-btns button:hover{background:#e0ecdd;box-shadow:none}.tk-btns .danger{background:#fde8e6;color:#b3392c}
+.tk-btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.tk-btns button{padding:5px 10px;font-size:12px;background:#eef3ec;color:#3b6a4a;box-shadow:none}.tk-btns button:hover{background:#e0ecdd;box-shadow:none}.tk-btns .danger{background:var(--om-err-bg);color:var(--om-err-ink)}
 .api-link{display:inline-block;margin-top:6px;padding:4px 12px;border-radius:999px;background:#2d6a3f;color:#fff!important;text-decoration:none;font-size:12px;white-space:nowrap}
 .tk-res{margin-top:8px;padding:8px 10px;background:#fff;border:1px dashed var(--line);border-radius:10px;font-size:13px;white-space:pre-wrap;word-break:break-word;max-height:240px;overflow:auto}
 .tk-hint{font-size:11.5px;color:var(--muted);line-height:1.7;margin-top:10px}`;
@@ -3772,7 +3861,7 @@ function workTask(preset) { if (window.omTaskPanel) window.omTaskPanel(preset); 
   st.textContent = `.hot-section{margin:8px 0 10px}.hot-section-title{font-size:13px;font-weight:700;color:var(--text);margin:8px 0 5px;padding-left:2px}.hot-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px}.hot-tabs button{padding:6px 13px;font-size:13px;border-radius:99px;background:#eef3ec;color:#3b6a4a;box-shadow:none}.hot-tabs button.on{background:#2d6a3f;color:#fff}
 .hot-li{display:flex;gap:9px;padding:7px 2px;border-bottom:1px solid var(--line);font-size:14px;line-height:1.5;align-items:baseline}.hot-li i{font-style:normal;min-width:22px;font-weight:700;color:var(--muted)}.hot-li:nth-child(-n+3) i{color:#c4572b}
 .hot-li a{color:inherit;text-decoration:none;flex:1;word-break:break-all}.hot-li a:hover{text-decoration:underline}.hot-li span{flex:1;word-break:break-all}.hot-li em{font-style:normal;font-size:12px;color:var(--muted);white-space:nowrap}
-.hot-body{max-height:56vh;overflow:auto}.hot-warn{font-size:12px;color:#8a5a12;background:#fff6e0;border-radius:8px;padding:6px 9px;margin:6px 0}
+.hot-body{max-height:56vh;overflow:auto}.hot-warn{font-size:12px;color:var(--om-warn-ink);background:var(--om-warn-bg);border-radius:8px;padding:6px 9px;margin:6px 0}
 .hot-sep{width:1px;background:var(--line);margin:2px 4px;align-self:stretch}.hot-tabs button.candy{background:#fff1e3;color:#a6501b}.hot-tabs button.candy.on{background:#c4572b;color:#fff}
 .hot-cats{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 6px}.hot-cats button{padding:3px 11px;font-size:12px;border-radius:99px;background:#f4ece4;color:#a6501b;box-shadow:none}.hot-cats button.on{background:#a6501b;color:#fff}
 .hot-li b{font-weight:400;font-size:11px;color:#a6501b;background:#fff1e3;border-radius:6px;padding:1px 6px;white-space:nowrap}`;
@@ -5442,8 +5531,8 @@ function splitParts(md, lim = EXP_PART_CP) {
 #send.is-stop::before{content:"■";font-size:15px}
 .composer-mic{width:40px;height:40px;flex:0 0 40px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:transparent;color:#5b7562;box-shadow:none;cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .composer-mic:hover{background:#eef5ee}
-.composer-mic.rec{background:#e5604f;color:#fff;animation:micpulse 1.1s ease-in-out infinite}
-@keyframes micpulse{0%,100%{box-shadow:0 0 0 0 rgba(229,96,79,.45)}50%{box-shadow:0 0 0 9px rgba(229,96,79,0)}}
+.composer-mic.rec{background:var(--om-err-bg);border:1px solid var(--om-err-border);color:var(--om-err-ink);animation:none}
+
 #comp-fold{position:absolute;right:14px;top:-15px;width:30px;height:30px;padding:0;border-radius:50%;display:grid;place-items:center;background:#fff;border:1px solid #d5e2d8;color:#68806d;box-shadow:0 2px 8px rgba(38,75,44,.12);cursor:pointer;z-index:5}
 #comp-fold:hover{background:#eef5ee}
 #comp-pill{display:none;max-width:940px;margin:0 auto;align-items:center;gap:6px;min-height:46px;padding:3px 6px 3px 18px;background:#fff;border:1px solid #d8e5d8;border-radius:26px;box-shadow:0 8px 26px rgba(38,75,44,.10);cursor:text;color:#8a9a8e}
@@ -5498,7 +5587,7 @@ function splitParts(md, lim = EXP_PART_CP) {
 .tr-seg{display:flex;background:#eef3ec;border-radius:99px;padding:2px}.tr-seg button{padding:5px 11px;border-radius:99px;background:transparent;color:#4d6a57;font-size:12px;font-weight:700;box-shadow:none}.tr-seg button.on{background:var(--accent);color:#fff}
 .tr-b{padding:6px 13px;border-radius:99px;background:#eef6f0;border:1px solid #bcd3c2;color:#285038;font-size:12px;font-weight:700;box-shadow:none}.tr-b.pri{background:var(--accent);border-color:var(--accent);color:#fff}.tr-b.ghost{background:transparent;color:#8a9a8c;border-color:#dbe5dc}.tr-b:disabled{opacity:.5}
 .tr-out{margin-top:9px;max-height:36vh;overflow:auto;-webkit-overflow-scrolling:touch}
-.tr-st{color:#5d7a63}.tr-st.err{color:#9a2f2f}.tr-via{color:#2f6b3c;font-size:12px;margin:2px 0}.tr-warn{color:#8a5a10;background:#fff8e6;border-radius:8px;padding:5px 8px;font-size:12px;margin:4px 0;line-height:1.5}
+.tr-st{color:var(--om-ok-ink)}.tr-st.err{color:var(--om-err-ink)}.tr-via{color:var(--om-ok-ink);font-size:12px;margin:2px 0}.tr-warn{color:var(--om-warn-ink);background:var(--om-warn-bg);border-radius:8px;padding:5px 8px;font-size:12px;margin:4px 0;line-height:1.5}
 .tr-blk{margin-top:7px;border:1px solid #e1eae0;border-radius:10px;overflow:hidden}.tr-bh{display:flex;align-items:center;justify-content:space-between;padding:5px 9px;background:#f1f6ef;font-size:12px;font-weight:700;color:#3b6541}.tr-bh button{padding:2px 9px;border-radius:7px;background:#fff;border:1px solid #cfe0d3;color:#3b6541;font-size:11px;box-shadow:none}
 .tr-txt{padding:8px 10px;white-space:pre-wrap;word-break:break-word;line-height:1.65;user-select:text;-webkit-user-select:text}
 
@@ -6385,7 +6474,7 @@ document.addEventListener('DOMContentLoaded',()=>run(document));run(document);
   };
   document.addEventListener("visibilitychange", () => { if (!document.hidden && isOn() && state !== "ok" && state !== "ping") start().catch(() => {}); });
   try { if (navigator.permissions && navigator.permissions.query) navigator.permissions.query({ name: "geolocation" }).then(ps => { ps.onchange = () => { if (!isOn()) return; if (ps.state === "denied") { stopWatch(); live = null; if (cur && cur.source === "gps_auto") cur = null; state = "err"; errMsg = errText({ code: 1 }); paint(); } else if (ps.state === "granted" && state === "err") start().catch(() => {}); }; }).catch(() => {}); } catch (e) {}
-  const st = document.createElement("style"); st.textContent = ".loc-t{flex:none;display:flex;align-items:center;gap:6px;height:40px;padding:0 11px;border:1px solid #d9e7d7;border-radius:13px;background:#f1f7ee;color:#4d7d55;font:inherit;font-size:13px;font-weight:650;cursor:pointer;white-space:nowrap}.loc-t i{width:9px;height:9px;border-radius:50%;background:#aab7ad}.loc-t.on{background:#e3f3e5;border-color:#9fd0a6;color:#1f6b33}.loc-t.on i{background:#22c55e;animation:locp 1.8s infinite}.loc-t.ping i{background:#f59e0b}.loc-t.err{background:#fdeceb;border-color:#f3b3ae;color:#b42318}.loc-t.err i{background:#ef4444}@keyframes locp{0%{box-shadow:0 0 0 0 rgba(34,197,94,.55)}70%{box-shadow:0 0 0 7px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}"; document.head.appendChild(st);
+  const st = document.createElement("style"); st.textContent = ".loc-t{flex:none;display:flex;align-items:center;gap:6px;height:40px;padding:0 11px;border:1px solid #d9e7d7;border-radius:13px;background:#f1f7ee;color:#4d7d55;font:inherit;font-size:13px;font-weight:650;cursor:pointer;white-space:nowrap}.loc-t i{width:9px;height:9px;border-radius:50%;background:var(--om-subtle)}.loc-t.on{background:var(--om-ok-bg);border-color:var(--om-ok-border);color:var(--om-ok-ink)}.loc-t.on i{background:var(--om-ok-ink)}.loc-t.ping i{background:var(--om-warn-ink)}.loc-t.err{background:var(--om-err-bg);border-color:var(--om-err-border);color:var(--om-err-ink)}.loc-t.err i{background:var(--om-err-ink)}"; document.head.appendChild(st);
   window.openmanusLocation = { get: () => cur, on: isOn, state: () => state, fix, refresh: () => (isOn() ? fix() : Promise.reject(new Error("定位是关的"))) };
   paint(); if (isOn()) start().catch(() => {}); else pull();
 })();
@@ -6845,7 +6934,7 @@ const bestPlace = (list, q) => {
   const st = document.createElement("style");
   st.textContent = `.inf-bar{display:flex;gap:8px;margin:0 0 10px}.inf-bar input{flex:1;min-width:0;padding:9px 12px;border:1px solid #d7e2d4;border-radius:11px;font-size:14px;background:#fff;color:inherit}
 .inf-bar button,.inf-go{padding:9px 14px;border-radius:11px;border:1px solid #cfe0cb;background:#edf5e8;color:#2d6a3f;font-size:13px;font-weight:650;white-space:nowrap}.inf-bar button.pri{background:#2d6a3f;color:#fff;border-color:#2d6a3f}
-.inf-sub{font-size:12px;color:#819083;margin:0 0 10px;line-height:1.55}.inf-warn{font-size:12px;color:#8a5a12;background:#fff6e0;border-radius:8px;padding:6px 9px;margin:6px 0}
+.inf-sub{font-size:12px;color:#819083;margin:0 0 10px;line-height:1.55}.inf-warn{font-size:12px;color:var(--om-warn-ink);background:var(--om-warn-bg);border-radius:8px;padding:6px 9px;margin:6px 0}
 .inf-src{font-size:12px;color:#819083;margin:8px 0 0}.inf-src a{color:#2d6a3f}
 .inf-now{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:2px 0 4px}.inf-now b{font-size:34px;line-height:1.1;color:#244c2e}.inf-now span{font-size:15px;color:#31483a}
 .inf-meta{font-size:12.5px;color:#5d6e61;margin:0 0 8px;line-height:1.7}
@@ -7031,7 +7120,7 @@ const bestPlace = (list, q) => {
       document.body.appendChild(p);
     }
     const errs = rows.filter(r => r[0] === "err").length, warns = rows.filter(r => r[0] === "warn").length;
-    const color = { err: "#ff6b6b", warn: "#ffc857", ok: "#5ad19a" };
+    const color = { err: "var(--om-err-ink)", warn: "var(--om-warn-ink)", ok: "var(--om-ok-ink)" };
     p.innerHTML = "";
     const h = document.createElement("div");
     h.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:8px;font-weight:600";
@@ -7104,8 +7193,8 @@ const bestPlace = (list, q) => {
 #wb-bar{background:#1b2230!important;color:#eef2f8!important;border-bottom:1px solid #30394a!important;gap:9px!important;padding:8px 12px!important;min-height:54px}
 #wb-bar strong{color:#f3f5f9!important;font-size:14px;letter-spacing:.2px}
 #wb-file{color:#aab7ca!important;background:#252e3d;padding:5px 8px;border:1px solid #354155;border-radius:6px}
-#wb-state{color:#9fc1f6!important}
-#wb-state.warn{color:#f0c77b!important}
+#wb-state{color:var(--om-ok-ink)!important}
+#wb-state.warn{color:var(--om-warn-ink)!important}
 #wb-bar button{min-height:36px;padding:7px 12px!important;border:1px solid #3b4659!important;border-radius:8px!important;background:#2a3445!important;color:#e7edf7!important;font-size:12px!important;box-shadow:none!important}
 #wb-bar button:hover{background:#35445a!important;border-color:#58749e!important}
 #wb-bar #wb-save,#wb-bar #wb-both{background:#426fbd!important;border-color:#426fbd!important;color:#fff!important}
@@ -7330,9 +7419,10 @@ const bestPlace = (list, q) => {
 <div class="runner-terminal-meta"><small>task_id</small><code id="runner-terminal-task-id">等待任务</code></div>
 <div class="runner-terminal-meta"><small>Run ID</small><a id="runner-terminal-run-id" href="#" target="_blank" rel="noopener noreferrer">等待 Target Run</a></div>
 <div class="runner-terminal-meta"><small>分支</small><code id="runner-terminal-branch">—</code></div>
+<div class="runner-terminal-meta"><small>阶段</small><span id="runner-terminal-stage">等待阶段</span></div>
 <div class="runner-terminal-meta"><small>状态</small><span id="wb-terminal-status" aria-live="polite">等待任务状态</span></div>
 <button id="runner-terminal-stop" type="button" disabled>停止</button>
-</header><div id="runner-terminal-mount"><section id="wb-terminal" role="region" aria-label="GitHub Actions Runner 实时日志">
+</header><details id="runner-terminal-inspector" hidden><summary>Diff · SHA · 审批</summary><div id="runner-terminal-inspector-body"></div><div id="runner-terminal-approval"></div></details><div id="runner-terminal-mount"><section id="wb-terminal" role="region" aria-label="GitHub Actions Runner 实时日志">
         <div class="wb-terminal-head"><strong>GitHub Actions Runner 实时日志</strong></div>
         <div id="wb-terminal-output" role="log" aria-live="polite" aria-relevant="additions text"></div>
       </section></div></section><div id="wb-legacy-runlog-storage" hidden><strong id="wb-runlogs-title">运行日志（历史记录 · Pages · Worker）</strong><section id="wb-task-panel" role="region" aria-label="Agent 任务状态数据" hidden>
@@ -7476,7 +7566,22 @@ function workbenchTaskId() { return String((activeBranchRecord && activeBranchRe
 async function wbApi(path, options = {}) {
   const headers = Object.assign({ "Accept": "application/json" }, options.headers || {});
   if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
-  const response = await authFetch(GATEWAY + path, Object.assign({}, options, { headers }));
+  const request = typeof window.omAuthFetch === "function"
+    ? window.omAuthFetch
+    : (window.GatewayClient && typeof window.GatewayClient.fetch === "function"
+      ? window.GatewayClient.fetch.bind(window.GatewayClient)
+      : null);
+  if (!request) throw new Error("主页面认证请求入口尚未初始化；已停止工作台请求。");
+  const gatewayBase = typeof window.omGatewayBaseUrl === "string" ? window.omGatewayBaseUrl : "";
+  // The L4 harness runs the Gateway and frontend on the same loopback origin.
+  // An empty configured base is valid there: use the authenticated same-origin
+  // request rather than blocking the Workbench or falling back to production.
+  const localGatewayHost = typeof location !== "undefined" &&
+    ["localhost", "127.0.0.1", "::1", "[::1]"].includes(location.hostname);
+  if (!gatewayBase && window.__OM_WORKBENCH_PREVIEW__ !== true && !localGatewayHost) {
+    throw new Error("主页面 Gateway 地址尚未初始化；已停止工作台请求。");
+  }
+  const response = await request(gatewayBase + path, Object.assign({}, options, { headers }));
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data.ok === false) {
     const error = new Error(data.msg || ("请求失败（HTTP " + response.status + "）"));
@@ -7545,8 +7650,25 @@ async function loadWorkbenchProjects() {
   }
   // GitHub App Installation is the authoritative repository source;
   // the Worker revalidates the live Installation before repository access.
-  const githubRepositories = await loadGitHubAppWorkbenchStatus();
-  const data = await wbApi("/api/code/projects", { cache: "no-store" });
+  let githubRepositories;
+  try {
+    githubRepositories = await loadGitHubAppWorkbenchStatus();
+  } catch (error) {
+    error.workbenchStage = "github_app_status";
+    throw error;
+  }
+  let data;
+  try {
+    data = await wbApi("/api/code/projects", { cache: "no-store" });
+  } catch (error) {
+    error.workbenchStage = "code_projects";
+    throw error;
+  }
+  if (!data || !Array.isArray(data.projects)) {
+    const error = new Error("Worker 项目列表结构无效；projects 必须是数组。");
+    error.workbenchStage = "code_projects_shape";
+    throw error;
+  }
   const githubNames = new Set(githubRepositories.map(repo => String(repo.full_name).toLowerCase()));
   const codeProjects = (Array.isArray(data.projects) ? data.projects : []).filter(project =>
     project && githubNames.has(String(project.repo || "").toLowerCase()) &&
@@ -8825,7 +8947,7 @@ function renderVerifyResult(d) {
   res.appendChild(renderDeliveryChain(d));
   if (d.task_id) { const task = document.createElement("div"); task.className = "wb-task-id"; task.textContent = "任务 ID · " + d.task_id; task.style.cssText = "font-size:11px;color:#718096;margin:4px 0 8px;word-break:break-all"; res.appendChild(task); }
   renderChain(d);
-  const h = document.createElement("h4"); h.textContent = title; h.style.color = state === "success" ? "#247a43" : state === "failure" ? "#b33b32" : "#8b6b16"; res.appendChild(h);
+  const h = document.createElement("h4"); h.textContent = title; h.style.color = state === "success" ? "var(--om-ok-ink)" : state === "failure" ? "var(--om-err-ink)" : "var(--om-warn-ink)"; res.appendChild(h);
   if (state === "failure") { const locations = renderVerifyErrorLocations(d.error_lines, d.head_sha); if (locations) res.appendChild(locations); }
   const p = document.createElement("pre"); p.textContent = state === "failure" ? ((d.failed_step ? "失败步骤：" + d.failed_step + "\n\n" : "") + ((d.error_lines || []).join("\n") || "GitHub 没有返回可提取的报错行。")) : "checkout ✓\nnpm install ✓\nnpm test " + (state === "success" ? "✓" : "…") + "\nnpm run build " + (state === "success" ? "✓" : "…"); res.appendChild(p);
   const links = document.createElement("div");
@@ -9083,9 +9205,11 @@ async function openWb() {
     updateWorkbenchBranchUI(); renderWorkbenchTree();
     if (ed) { ed.set(""); dirty = false; renderPreview(); }
     if (requestedTab) showTab(requestedTab);
+    const failure = projectError && String(projectError.message || projectError);
+    const stage = projectError && projectError.workbenchStage;
     say(githubAppWorkbenchStatus && githubAppWorkbenchStatus.connected
-      ? "GitHub 已连接；授权仓库列表已恢复，但代码访问门禁未通过，当前保持只读。"
-      : "GitHub 尚未连接；工作台仍可浏览。", true);
+      ? "GitHub 已连接；工作台项目加载失败" + (stage ? "（" + stage + "）" : "") + "：" + (failure || "未知错误") + "。当前保持只读。"
+      : "GitHub 尚未连接；工作台仍可浏览。" + (failure ? "（" + failure + "）" : ""), true);
     return;
   }
 
@@ -9278,8 +9402,113 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 })();
 })();
 </script>
-<script src="/studio.js?v=daf8ba479c3488e859509bfb8d15bfa1760aeb29"></script>
+<script src="/studio.js?v=a4ec7972e9ec6755becf3fd75214be6c59058bb5"></script>
 <link rel="stylesheet" href="/aggregator-studio.css?v=4500f6e2470459b181d81bfc0f55c2a1ca7439fd">
-<link rel="stylesheet" href="/visual-system.css?v=028a7f9b228af412e1646712e89c011e10fdb193">
-<link rel="stylesheet" href="/studio-components.css?v=7a1d3ba5871737f764e7c576113aa61764ef1cc6">
+<link rel="stylesheet" href="/visual-system.css?v=479c241a0641723c5063c843a75dd8d06d069eac">
+<link rel="stylesheet" href="/studio-components.css?v=2580f535707e84ba9049fe4effbcd9dcb806f024">
+
+<style id="om-flat-chat-no-boxes">
+/* Final override: loaded after every page and shared stylesheet. Keep content/events; remove decorative containers. */
+#msgs .row .bub,
+#msgs .row.user .bub,
+#msgs .row.assistant .bub,
+#msgs .user .bub,
+#msgs .assistant .bub {
+  display:block!important;
+  box-sizing:border-box!important;
+  width:100%!important;
+  max-width:100%!important;
+  min-width:0!important;
+  margin:0!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  outline:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+#msgs .row.user .bub,
+#msgs .row.assistant .bub { color:var(--om-ink,#f4f4f5)!important; }
+#msgs .row .bub blockquote,
+#msgs .row .bub code:not(pre code),
+#msgs .row .bub pre {
+  border:0!important;
+  border-radius:0!important;
+  outline:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+#msgs .row .bub blockquote { padding:0 0 0 10px!important; }
+#msgs .row .bub code:not(pre code) { padding:0!important; }
+#msgs .row .bub pre { padding:0!important; }
+#msgs .assistant .bub .task-live {
+  display:block!important;
+  margin:8px 0 2px!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  overflow:visible!important;
+  font-size:12px!important;
+  line-height:1.5!important;
+}
+#msgs .assistant .bub .task-live-text {
+  display:block!important;
+  margin:0 0 3px!important;
+  padding:0!important;
+  border:0!important;
+  background:transparent!important;
+  font-weight:600!important;
+}
+#msgs .assistant .bub .task-live-events { display:block!important; margin:0!important; padding:0!important; }
+#msgs .assistant .bub .task-live-events[hidden] { display:none!important; }
+#msgs .assistant .bub .task-live-event {
+  display:block!important;
+  margin:2px 0!important;
+  padding:0!important;
+  border:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  overflow-wrap:anywhere!important;
+}
+#msgs .assistant .bub .task-live-check { display:inline!important; margin-right:6px!important; }
+#msgs .assistant .bub .task-live-detail { display:inline!important; min-width:0!important; }
+#msgs .assistant .bub .task-live-detail small { display:inline!important; margin:0 0 0 6px!important; color:var(--om-muted,#a1a1aa)!important; }
+#msgs .assistant .bub .task-live-warning { margin:3px 0!important; padding:0!important; border:0!important; background:transparent!important; }
+#msgs .assistant .bub .dispatch-receipt {
+  display:flex!important;
+  flex-direction:row!important;
+  flex-wrap:wrap!important;
+  align-items:baseline!important;
+  gap:4px 10px!important;
+  margin:8px 0 2px!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+#msgs .assistant .bub .dispatch-receipt-row { display:inline-flex!important; align-items:baseline!important; gap:4px!important; min-width:0!important; }
+#msgs .assistant .bub .dispatch-receipt-row[hidden] { display:none!important; }
+#msgs .assistant .bub .dispatch-receipt-open { display:inline!important; min-height:0!important; width:auto!important; padding:0!important; border:0!important; border-radius:0!important; background:transparent!important; box-shadow:none!important; }
+#runner-terminal-toolbar { border:0!important; border-bottom:0!important; background:transparent!important; box-shadow:none!important; }
+#runner-terminal-toolbar button { border:0!important; border-radius:0!important; background:transparent!important; box-shadow:none!important; padding-left:0!important; padding-right:8px!important; }
+#runner-terminal-inspector,
+#runner-terminal-inspector[open],
+#runner-terminal-inspector>summary,
+#runner-terminal-inspector-body,
+#runner-terminal-inspector-body .runner-terminal-diff,
+#runner-terminal-approval {
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+#runner-terminal-inspector { max-height:none!important; overflow:visible!important; }
+#runner-terminal-inspector>summary { min-height:0!important; padding:4px 0!important; }
+#runner-terminal-inspector-body { max-height:30vh!important; padding:4px 0!important; }
+#runner-terminal-inspector-body .runner-terminal-diff { max-height:22vh!important; padding:4px 0!important; }
+.runner-terminal-stream-notice { margin:0 0 6px!important; padding:0!important; border:0!important; background:transparent!important; }
+</style>
 </body></html>
