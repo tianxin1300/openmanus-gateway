@@ -48,3 +48,21 @@ test('Pages revalidates HTML and permits immutable caching only for content-addr
   assert.match(headers, /^\/\*\.css\s*\n\s*Cache-Control:\s*public,\s*max-age=31536000,\s*immutable/im);
   assert.match(headers, /^\/\*\.js\s*\n\s*Cache-Control:\s*public,\s*max-age=31536000,\s*immutable/im);
 });
+
+test('Control Tower local assets are content-addressed by their exact Git blob SHA', () => {
+  const page = fs.readFileSync(path.join(frontend, 'control-tower.html'), 'utf8');
+  for (const relative of [
+    'control-tower/styles.css',
+    'control-tower/i18n.js',
+    'control-tower/data.js',
+    'control-tower/api.js',
+    'control-tower/app.js'
+  ]) {
+    const name = relative.split('/').pop();
+    const escaped = relative.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = page.match(new RegExp('(?:src|href)=["\\']\\./' + escaped + '\\?v=([a-f0-9]{40})["\\']'));
+    assert.ok(match, relative + ' must have a content-addressed URL');
+    const source = fs.readFileSync(path.join(frontend, relative));
+    assert.equal(match[1], gitBlobSha(source), relative + ' URL must carry the current Git blob SHA');
+  }
+});
