@@ -9,7 +9,7 @@ const MCP_URL = "https://my-github-mcp.tianxinyuan881.workers.dev/mcp";
 
 function gitBlobSha(content) {
   const bytes = Buffer.from(String(content), "utf8");
-  return createHash("sha1").update(`blob ${bytes.length}\\0`).update(bytes).digest("hex");
+  return createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
 }
 
 function fixtures() {
