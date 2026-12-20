@@ -253,6 +253,7 @@ test("inline task status is unboxed, updates phase and opens the same-page termi
   assert.ok(card.includes("dispatch-receipt-phase"));
   assert.ok(card.includes("dispatch-receipt-run"));
   assert.ok(card.includes("/api/code/tasks"));
+  assert.ok(card.includes('(taskRepo() ? "&repo=" + encodeURIComponent(taskRepo()) : "")'), "status polling sends the repository string, not the taskRepo function object");
   assert.ok(card.includes("window.omStudio.openTerminal(taskId, taskRepo())"));
   assert.ok(!card.includes("dispatch-receipt-conclusion") && !card.includes("HEAD SHA") && !card.includes("rawDetails"));
   assert.ok(!card.includes("appendDispatchCompletionReceipt"));
