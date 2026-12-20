@@ -245,6 +245,6 @@ test("inline task status is unboxed, updates phase and opens the same-page termi
 test("conversation and task process details render without boxes", () => {
   assert.match(index, /#msgs \.row \.bub,[\s\S]*?padding:0!important;[\s\S]*?border:0!important;[\s\S]*?background:transparent!important/);
   assert.match(index, /#msgs \.assistant \.bub \.task-live\s*\{[\s\S]*?border:0!important;[\s\S]*?background:transparent!important/);
-  assert.match(index, /html body #runner-terminal-inspector\s*\{[\s\S]*?border:0!important;[\s\S]*?background:transparent!important/);
+  assert.match(index, /#runner-terminal-inspector,[\s\S]*?#runner-terminal-approval\s*\{[\s\S]*?border:0!important;[\s\S]*?background:transparent!important/);
   assert.match(index, /#runner-terminal-inspector-body \.runner-terminal-diff\s*\{[\s\S]*?border:0!important;[\s\S]*?background:transparent!important/);
 });

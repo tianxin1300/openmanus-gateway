@@ -309,3 +309,24 @@ test("CHAT-STATUS-COLORS-01: chat and Runner status colors use the shared semant
   const runnerRule = chat.slice(chat.indexOf('.runner-terminal-dot[data-state="running"]'), chat.indexOf("}", chat.indexOf('.runner-terminal-dot[data-state="running"]')) + 1);
   assert.match(runnerRule, /box-shadow:none/);
 });
+
+test("CHAT-STATUS-COLORS-02: shared chat and Workbench status accents use semantic tokens", () => {
+  const visual = fs.readFileSync(path.join(root, "frontend/visual-system.css"), "utf8");
+  const components = fs.readFileSync(path.join(root, "frontend/studio-components.css"), "utf8");
+  for (const [source, selector, token] of [
+    [visual, ".composer-mic.rec", "var(--om-err-bg)"],
+    [visual, "#send.is-stop", "var(--om-err-bg)"],
+    [visual, ".om-chip.om-on i", "var(--om-ok-ink)"],
+    [visual, ".loc-t.ping i", "var(--om-warn-ink)"],
+    [visual, ".loc-t.err i", "var(--om-err-ink)"],
+    [components, ".om-chip.om-on i", "var(--om-ok-ink"]
+  ]) {
+    const start = source.indexOf(selector);
+    assert.ok(start >= 0, "shared status selector exists: " + selector);
+    const rule = source.slice(start, source.indexOf("}", start) + 1);
+    assert.ok(rule.includes(token), selector + " uses " + token);
+  }
+  for (const stale of ["#e5604f", "#dc2626", "#f59e0b", "#ef4444", "#fca5a5", "#fde047"]) {
+    assert.ok(!index.includes(stale), "chat status styles do not hardcode " + stale);
+  }
+});

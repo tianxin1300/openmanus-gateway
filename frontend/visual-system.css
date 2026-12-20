@@ -958,9 +958,9 @@ a, .bub a, .art-md a {
 
 .composer-mic.rec,
 #composer-actions .composer-mic.rec {
-  background: #dc2626 !important;
-  border-color: #dc2626 !important;
-  color: #ffffff !important;
+  background: var(--om-err-bg) !important;
+  border-color: var(--om-err-border) !important;
+  color: var(--om-err-ink) !important;
 }
 
 /* 发送按钮 */
@@ -980,8 +980,9 @@ a, .bub a, .art-md a {
 }
 
 #send.is-stop {
-  background: #dc2626 !important;
-  border-color: #dc2626 !important;
+  background: var(--om-err-bg) !important;
+  border-color: var(--om-err-border) !important;
+  color: var(--om-err-ink) !important;
 }
 
 /* 输入框上方工具栏（定位、语音、代码模式、同时启动、工具集、Direct/Plan 统一样式） */
@@ -1022,7 +1023,7 @@ a, .bub a, .art-md a {
 }
 
 .om-chip.om-on i {
-  background: #22c55e !important;
+  background: var(--om-ok-ink) !important;
 }
 
 .loc-t i {
@@ -1040,7 +1041,7 @@ a, .bub a, .art-md a {
 }
 
 .loc-t.ping i {
-  background: #f59e0b !important;
+  background: var(--om-warn-ink) !important;
 }
 
 .loc-t.err {
@@ -1050,7 +1051,7 @@ a, .bub a, .art-md a {
 }
 
 .loc-t.err i {
-  background: #ef4444 !important;
+  background: var(--om-err-ink) !important;
 }
 
 .intent-mode-switch {

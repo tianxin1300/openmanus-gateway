@@ -49,7 +49,7 @@
 }
 
 .om-chip.om-on i {
-  background: #22c55e;
+  background: var(--om-ok-ink, #166534);
 }
 
 .om-chip.om-float {
