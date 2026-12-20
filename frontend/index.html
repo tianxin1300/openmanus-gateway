@@ -7591,8 +7591,25 @@ async function loadWorkbenchProjects() {
   }
   // GitHub App Installation is the authoritative repository source;
   // the Worker revalidates the live Installation before repository access.
-  const githubRepositories = await loadGitHubAppWorkbenchStatus();
-  const data = await wbApi("/api/code/projects", { cache: "no-store" });
+  let githubRepositories;
+  try {
+    githubRepositories = await loadGitHubAppWorkbenchStatus();
+  } catch (error) {
+    error.workbenchStage = "github_app_status";
+    throw error;
+  }
+  let data;
+  try {
+    data = await wbApi("/api/code/projects", { cache: "no-store" });
+  } catch (error) {
+    error.workbenchStage = "code_projects";
+    throw error;
+  }
+  if (!data || !Array.isArray(data.projects)) {
+    const error = new Error("Worker 项目列表结构无效；projects 必须是数组。");
+    error.workbenchStage = "code_projects_shape";
+    throw error;
+  }
   const githubNames = new Set(githubRepositories.map(repo => String(repo.full_name).toLowerCase()));
   const codeProjects = (Array.isArray(data.projects) ? data.projects : []).filter(project =>
     project && githubNames.has(String(project.repo || "").toLowerCase()) &&
@@ -9129,9 +9146,11 @@ async function openWb() {
     updateWorkbenchBranchUI(); renderWorkbenchTree();
     if (ed) { ed.set(""); dirty = false; renderPreview(); }
     if (requestedTab) showTab(requestedTab);
+    const failure = projectError && String(projectError.message || projectError);
+    const stage = projectError && projectError.workbenchStage;
     say(githubAppWorkbenchStatus && githubAppWorkbenchStatus.connected
-      ? "GitHub 已连接；授权仓库列表已恢复，但代码访问门禁未通过，当前保持只读。"
-      : "GitHub 尚未连接；工作台仍可浏览。", true);
+      ? "GitHub 已连接；工作台项目加载失败" + (stage ? "（" + stage + "）" : "") + "：" + (failure || "未知错误") + "。当前保持只读。"
+      : "GitHub 尚未连接；工作台仍可浏览。" + (failure ? "（" + failure + "）" : ""), true);
     return;
   }
 
