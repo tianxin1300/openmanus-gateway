@@ -85,6 +85,14 @@ test('P2-PROJECT-006: Workbench builds its project selector from the authenticat
   assert.match(frontend, /if \(!WORKBENCH_PROJECTS\[repo\]\) throw new Error/);
 });
 
+test('P2-PROJECT-006A: Workbench uses an explicit cross-script authenticated fetch bridge', () => {
+  assert.match(frontend, /window\\.omAuthFetch = authFetch/);
+  const api = between(frontend, 'async function wbApi(path, options = {})', 'let githubAppWorkbenchStatus');
+  assert.match(api, /window\\.omAuthFetch/);
+  assert.match(api, /window\\.GatewayClient\\.fetch/);
+  assert.doesNotMatch(api, /await authFetch\\(/);
+});
+
 test('P2-PROJECT-007: Workbench file reads go through the allowlisted Worker API, not the MCP bypass', () => {
   const getFile = between(frontend, 'async function mcpGet(path)', 'async function mcpPut');
   assert.match(getFile, /\/api\/code\/file\?repo=/);
