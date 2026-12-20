@@ -2101,7 +2101,7 @@ function createDispatchReceiptUI(m) {
   const poll = async () => {
     if (stopped) return;
     try {
-      const query = "?task_id=" + encodeURIComponent(taskId) + (taskRepo ? "&repo=" + encodeURIComponent(taskRepo) : "");
+      const query = "?task_id=" + encodeURIComponent(taskId) + (taskRepo() ? "&repo=" + encodeURIComponent(taskRepo()) : "");
       const response = await authFetch(GATEWAY + "/api/code/mcp/status" + query, { cache: "no-store" });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.ok) throw new Error(data.msg || ("HTTP " + response.status));
