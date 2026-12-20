@@ -2086,7 +2086,7 @@ function createDispatchReceiptUI(m) {
     const runId = String(receipt.target_run_id || "");
     run.node.hidden = !(runUrl || runId);
     run.value.replaceChildren();
-    if (runUrl && /^https://github.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/d+$/.test(runUrl)) {
+    if (runUrl && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+$/.test(runUrl)) {
       const link = document.createElement("a");
       link.href = runUrl; link.target = "_blank"; link.rel = "noopener noreferrer";
       link.textContent = runId ? "Run #" + runId : "打开 GitHub Actions";
