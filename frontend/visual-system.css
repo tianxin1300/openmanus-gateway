@@ -1037,7 +1037,7 @@ a, .bub a, .art-md a {
 }
 
 .loc-t.on i {
-  background: #22c55e !important;
+  background: var(--om-ok-ink) !important;
 }
 
 .loc-t.ping i {
@@ -1472,7 +1472,7 @@ a, .bub a, .art-md a {
 }
 
 .settings-toggle.on {
-  background: #22c55e !important;
+  background: var(--om-ok-ink) !important;
 }
 
 /* 知识库 / 定时任务 / 热榜 / 路线 / 天气 / 信息查询 弹窗统一表面 */
@@ -2326,11 +2326,11 @@ button:disabled,
   background:var(--om-subtle); box-shadow:0 0 0 3px var(--om-surface-2);
 }
 .composer-github-status[data-state="connected"] .composer-github-dot {
-  background:#22c55e; box-shadow:0 0 0 3px rgba(34,197,94,.14);
+  background:var(--om-ok-ink); box-shadow:none;
 }
 .composer-github-status[data-state="disconnected"] .composer-github-dot,
 .composer-github-status[data-state="error"] .composer-github-dot {
-  background:#ef4444; box-shadow:0 0 0 3px rgba(239,68,68,.12);
+  background:var(--om-err-ink); box-shadow:none;
 }
 .composer-tools-toggle {
   flex:0 0 32px; width:32px; height:32px; padding:0; border-radius:9px;

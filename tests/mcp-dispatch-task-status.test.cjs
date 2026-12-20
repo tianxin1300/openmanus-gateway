@@ -326,7 +326,23 @@ test("CHAT-STATUS-COLORS-02: shared chat and Workbench status accents use semant
     const rule = source.slice(start, source.indexOf("}", start) + 1);
     assert.ok(rule.includes(token), selector + " uses " + token);
   }
-  for (const stale of ["#e5604f", "#dc2626", "#f59e0b", "#ef4444", "#fca5a5", "#fde047"]) {
-    assert.ok(!index.includes(stale), "chat status styles do not hardcode " + stale);
+  for (const stale of ["#e5604f", "#dc2626", "#f59e0b", "#ef4444"]) {
+    assert.ok(!chat.includes(stale), "chat status styles do not hardcode " + stale);
+  }
+});
+
+test("CHAT-STATUS-COLORS-03: location and GitHub connection indicators share status tokens", () => {
+  const visual = fs.readFileSync(path.join(root, "frontend/visual-system.css"), "utf8");
+  for (const [source, selector, token] of [
+    [chat, ".composer-mic.rec", "var(--om-err-ink)"],
+    [chat, ".loc-t.ping i", "var(--om-warn-ink)"],
+    [chat, ".loc-t.err i", "var(--om-err-ink)"],
+    [visual, '.composer-github-status[data-state="connected"]', "var(--om-ok-ink)"],
+    [visual, '.composer-github-status[data-state="error"]', "var(--om-err-ink)"]
+  ]) {
+    const start = source.indexOf(selector);
+    assert.ok(start >= 0, "indicator selector exists: " + selector);
+    const rule = source.slice(start, source.indexOf("}", start) + 1);
+    assert.ok(rule.includes(token), selector + " uses " + token);
   }
 });

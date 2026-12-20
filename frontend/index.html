@@ -5487,8 +5487,8 @@ function splitParts(md, lim = EXP_PART_CP) {
 #send.is-stop::before{content:"■";font-size:15px}
 .composer-mic{width:40px;height:40px;flex:0 0 40px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:transparent;color:#5b7562;box-shadow:none;cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .composer-mic:hover{background:#eef5ee}
-.composer-mic.rec{background:#e5604f;color:#fff;animation:micpulse 1.1s ease-in-out infinite}
-@keyframes micpulse{0%,100%{box-shadow:0 0 0 0 rgba(229,96,79,.45)}50%{box-shadow:0 0 0 9px rgba(229,96,79,0)}}
+.composer-mic.rec{background:var(--om-err-bg);border:1px solid var(--om-err-border);color:var(--om-err-ink);animation:none}
+
 #comp-fold{position:absolute;right:14px;top:-15px;width:30px;height:30px;padding:0;border-radius:50%;display:grid;place-items:center;background:#fff;border:1px solid #d5e2d8;color:#68806d;box-shadow:0 2px 8px rgba(38,75,44,.12);cursor:pointer;z-index:5}
 #comp-fold:hover{background:#eef5ee}
 #comp-pill{display:none;max-width:940px;margin:0 auto;align-items:center;gap:6px;min-height:46px;padding:3px 6px 3px 18px;background:#fff;border:1px solid #d8e5d8;border-radius:26px;box-shadow:0 8px 26px rgba(38,75,44,.10);cursor:text;color:#8a9a8e}
@@ -6430,7 +6430,7 @@ document.addEventListener('DOMContentLoaded',()=>run(document));run(document);
   };
   document.addEventListener("visibilitychange", () => { if (!document.hidden && isOn() && state !== "ok" && state !== "ping") start().catch(() => {}); });
   try { if (navigator.permissions && navigator.permissions.query) navigator.permissions.query({ name: "geolocation" }).then(ps => { ps.onchange = () => { if (!isOn()) return; if (ps.state === "denied") { stopWatch(); live = null; if (cur && cur.source === "gps_auto") cur = null; state = "err"; errMsg = errText({ code: 1 }); paint(); } else if (ps.state === "granted" && state === "err") start().catch(() => {}); }; }).catch(() => {}); } catch (e) {}
-  const st = document.createElement("style"); st.textContent = ".loc-t{flex:none;display:flex;align-items:center;gap:6px;height:40px;padding:0 11px;border:1px solid #d9e7d7;border-radius:13px;background:#f1f7ee;color:#4d7d55;font:inherit;font-size:13px;font-weight:650;cursor:pointer;white-space:nowrap}.loc-t i{width:9px;height:9px;border-radius:50%;background:#aab7ad}.loc-t.on{background:#e3f3e5;border-color:#9fd0a6;color:#1f6b33}.loc-t.on i{background:#22c55e;animation:locp 1.8s infinite}.loc-t.ping i{background:#f59e0b}.loc-t.err{background:#fdeceb;border-color:#f3b3ae;color:#b42318}.loc-t.err i{background:#ef4444}@keyframes locp{0%{box-shadow:0 0 0 0 rgba(34,197,94,.55)}70%{box-shadow:0 0 0 7px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}"; document.head.appendChild(st);
+  const st = document.createElement("style"); st.textContent = ".loc-t{flex:none;display:flex;align-items:center;gap:6px;height:40px;padding:0 11px;border:1px solid #d9e7d7;border-radius:13px;background:#f1f7ee;color:#4d7d55;font:inherit;font-size:13px;font-weight:650;cursor:pointer;white-space:nowrap}.loc-t i{width:9px;height:9px;border-radius:50%;background:var(--om-subtle)}.loc-t.on{background:var(--om-ok-bg);border-color:var(--om-ok-border);color:var(--om-ok-ink)}.loc-t.on i{background:var(--om-ok-ink)}.loc-t.ping i{background:var(--om-warn-ink)}.loc-t.err{background:var(--om-err-bg);border-color:var(--om-err-border);color:var(--om-err-ink)}.loc-t.err i{background:var(--om-err-ink)}"; document.head.appendChild(st);
   window.openmanusLocation = { get: () => cur, on: isOn, state: () => state, fix, refresh: () => (isOn() ? fix() : Promise.reject(new Error("定位是关的"))) };
   paint(); if (isOn()) start().catch(() => {}); else pull();
 })();

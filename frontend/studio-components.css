@@ -898,5 +898,5 @@ html, body, #main, #msgs, #comp, #wb, #wb-main, #wb-chat, #wb-left, #wb-right {
   box-shadow:none !important;
 }
 .omd-node.omd-ok, .omd-badge.omd-ok { background:#242428 !important; color:#d4d4d8 !important; border-color:#3a3a3c !important; }
-.omd-node.omd-fail, .omd-badge.omd-fail { background:#2a1c1c !important; color:#fca5a5 !important; border-color:#523333 !important; }
+.omd-node.omd-fail, .omd-badge.omd-fail { background:var(--om-err-bg) !important; color:var(--om-err-ink) !important; border-color:var(--om-err-border) !important; }
 
