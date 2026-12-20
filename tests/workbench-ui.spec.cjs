@@ -100,7 +100,8 @@ async function installApiFixtures(page, state) {
       body: JSON.stringify({
         ok: true, connected: true, account: { login: "playwright-user", id: "123" },
         repositories: [{ id: "repo-1", full_name: REPO, owner: "tianxin1300", name: "openmanus-gateway", default_branch: "main", selected: true }],
-        selected_repository_ids: ["repo-1"]
+        selected_repository_ids: ["repo-1"],
+        capabilities: { contents_read: true, write_via_relay: true }
       })
     });
   });
