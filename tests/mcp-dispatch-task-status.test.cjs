@@ -281,3 +281,31 @@ test("DISPATCH-CLOSURE-13: repeated MCP reconciliation does not append duplicate
   assert.match(route, /nextTargetRunId \? "runner_executing" : nextRelayRunId \? "relay_running" : "mcp_request_pending"/);
   assert.match(route, /String\(saved\.target_run_id \|\| ""\) !== nextTargetRunId/);
 });
+
+
+test("CHAT-STATUS-COLORS-01: chat and Runner status colors use the shared semantic tokens without adding surfaces", () => {
+  const visual = fs.readFileSync(path.join(root, "frontend/visual-system.css"), "utf8");
+  for (const token of ["--om-ok-ink:", "--om-warn-ink:", "--om-err-ink:", "--om-info-ink:"]) {
+    assert.ok(visual.includes(token), "shared visual system defines " + token);
+  }
+  for (const [selector, token] of [
+    [".task-live-check{", "var(--om-ok-ink)"],
+    [".task-live-check.pending{", "var(--om-info-ink)"],
+    [".task-live-check.error{", "var(--om-err-ink)"],
+    [".task-live-warning{", "var(--om-warn-ink)"],
+    ['.runner-terminal-dot[data-state="queued"]', "var(--om-warn-ink)"],
+    ['.runner-terminal-dot[data-state="running"]', "var(--om-info-ink)"],
+    ['.runner-terminal-dot[data-state="completed"]', "var(--om-ok-ink)"],
+    ['.runner-terminal-dot[data-state="failed"]', "var(--om-err-ink)"]
+  ]) {
+    const start = chat.indexOf(selector);
+    assert.ok(start >= 0, "status selector exists: " + selector);
+    const rule = chat.slice(start, chat.indexOf("}", start) + 1);
+    assert.ok(rule.includes(token), selector + " uses " + token);
+  }
+  const warningRule = chat.slice(chat.indexOf(".task-live-warning{"), chat.indexOf("}", chat.indexOf(".task-live-warning{")) + 1);
+  assert.match(warningRule, /background:transparent/);
+  assert.match(warningRule, /border:0/);
+  const runnerRule = chat.slice(chat.indexOf('.runner-terminal-dot[data-state="running"]'), chat.indexOf("}", chat.indexOf('.runner-terminal-dot[data-state="running"]')) + 1);
+  assert.match(runnerRule, /box-shadow:none/);
+});
