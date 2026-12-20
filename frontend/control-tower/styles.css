@@ -26,21 +26,31 @@
   --ct-accent-hover: #27272a;
   --ct-link: #1d4ed8;
 
-  --ct-ok-bg: #ecfdf3;
-  --ct-ok-border: #abefc6;
-  --ct-ok-ink: #067647;
-
-  --ct-warn-bg: #fffaeb;
-  --ct-warn-border: #fedf89;
-  --ct-warn-ink: #b54708;
-
-  --ct-err-bg: #fef3f2;
-  --ct-err-border: #fecdca;
-  --ct-err-ink: #b42318;
-
-  --ct-info-bg: #eff8ff;
-  --ct-info-border: #b2ddff;
-  --ct-info-ink: #175cd3;
+  /* Shared semantic status palette; CT names remain compatibility aliases. */
+  --om-ok-bg: #e7f5ec;
+  --om-ok-border: #b7dfc4;
+  --om-ok-ink: #166534;
+  --om-warn-bg: #fef7e6;
+  --om-warn-border: #f3d79b;
+  --om-warn-ink: #8a5300;
+  --om-err-bg: #fef2f2;
+  --om-err-border: #fecaca;
+  --om-err-ink: #b91c1c;
+  --om-info-bg: #eff6ff;
+  --om-info-border: #bfdbfe;
+  --om-info-ink: #1d4ed8;
+  --ct-ok-bg: var(--om-ok-bg);
+  --ct-ok-border: var(--om-ok-border);
+  --ct-ok-ink: var(--om-ok-ink);
+  --ct-warn-bg: var(--om-warn-bg);
+  --ct-warn-border: var(--om-warn-border);
+  --ct-warn-ink: var(--om-warn-ink);
+  --ct-err-bg: var(--om-err-bg);
+  --ct-err-border: var(--om-err-border);
+  --ct-err-ink: var(--om-err-ink);
+  --ct-info-bg: var(--om-info-bg);
+  --ct-info-border: var(--om-info-border);
+  --ct-info-ink: var(--om-info-ink);
 
   --ct-scrim: rgba(15, 23, 42, 0.45);
   --ct-shadow-drawer: -12px 0 32px rgba(15, 23, 42, 0.08);
@@ -66,21 +76,18 @@
     --ct-accent-hover: #e2e8f0;
     --ct-link: #60a5fa;
 
-    --ct-ok-bg: rgba(22, 163, 74, 0.16);
-    --ct-ok-border: rgba(74, 222, 128, 0.35);
-    --ct-ok-ink: #86efac;
-
-    --ct-warn-bg: rgba(217, 119, 6, 0.16);
-    --ct-warn-border: rgba(251, 191, 36, 0.38);
-    --ct-warn-ink: #fcd34d;
-
-    --ct-err-bg: rgba(220, 38, 38, 0.18);
-    --ct-err-border: rgba(248, 113, 113, 0.38);
-    --ct-err-ink: #fca5a5;
-
-    --ct-info-bg: rgba(37, 99, 235, 0.18);
-    --ct-info-border: rgba(96, 165, 250, 0.38);
-    --ct-info-ink: #93c5fd;
+    --om-ok-bg: rgba(34, 197, 94, 0.18);
+    --om-ok-border: rgba(34, 197, 94, 0.42);
+    --om-ok-ink: #86efac;
+    --om-warn-bg: rgba(245, 158, 11, 0.16);
+    --om-warn-border: rgba(245, 158, 11, 0.36);
+    --om-warn-ink: #fde047;
+    --om-err-bg: rgba(239, 68, 68, 0.18);
+    --om-err-border: rgba(239, 68, 68, 0.40);
+    --om-err-ink: #fca5a5;
+    --om-info-bg: rgba(59, 130, 246, 0.18);
+    --om-info-border: rgba(59, 130, 246, 0.42);
+    --om-info-ink: #93c5fd;
 
     --ct-scrim: rgba(0, 0, 0, 0.65);
     --ct-shadow-drawer: -12px 0 36px rgba(0, 0, 0, 0.45);

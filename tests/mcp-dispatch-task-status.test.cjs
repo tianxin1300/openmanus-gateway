@@ -346,3 +346,17 @@ test("CHAT-STATUS-COLORS-03: location and GitHub connection indicators share sta
     assert.ok(rule.includes(token), selector + " uses " + token);
   }
 });
+
+test("CHAT-STATUS-COLORS-04: Control Tower and developer panel use the shared semantic status palette", () => {
+  const controlTower = fs.readFileSync(path.join(root, "frontend/control-tower/styles.css"), "utf8");
+  const devrun = fs.readFileSync(path.join(root, "frontend/devrun.js"), "utf8");
+  for (const token of ["--ct-ok-ink: var(--om-ok-ink)", "--ct-warn-ink: var(--om-warn-ink)", "--ct-err-ink: var(--om-err-ink)", "--ct-info-ink: var(--om-info-ink)"]) {
+    assert.ok(controlTower.includes(token), "Control Tower aliases " + token);
+  }
+  for (const token of ["var(--om-ok-ink", "var(--om-info-ink", "var(--om-err-ink"]) {
+    assert.ok(devrun.includes(token), "developer panel uses shared token " + token);
+  }
+  for (const stale of ["background:#22c55e", "background:#2563eb", "background:#dc2626"]) {
+    assert.ok(!devrun.includes(stale), "developer panel does not hardcode " + stale);
+  }
+});
