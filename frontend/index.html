@@ -977,6 +977,8 @@ const GATEWAY = (typeof window !== "undefined" && window.__OM_WORKBENCH_PREVIEW_
     // Never silently send a Pages branch preview to the production Worker.
     return pagesPreview ? "" : production;
   })();
+// Explicit cross-script boundary: the isolated Workbench IIFE cannot read this script's lexical GATEWAY binding.
+if (typeof window !== "undefined") window.omGatewayBaseUrl = GATEWAY;
 /* v68：百度地图浏览器端 JS AK（浏览器类 AK，本来就会出现在页面里；服务端 BAIDU_MAP_AK 仍只在 Worker）。前端没有任何腾讯地图 SK。 */
 const BAIDU_MAP_JS_AK = "G9v6x75GVWRzm2R6Db8pey7nihuO3buL";
 const AUTH_KEY = (typeof window !== "undefined" && window.GatewayClient && window.GatewayClient.AUTH_KEY) || "openmanus_token";
@@ -7531,7 +7533,9 @@ async function wbApi(path, options = {}) {
       ? window.GatewayClient.fetch.bind(window.GatewayClient)
       : null);
   if (!request) throw new Error("主页面认证请求入口尚未初始化；已停止工作台请求。");
-  const response = await request(GATEWAY + path, Object.assign({}, options, { headers }));
+  const gatewayBase = typeof window.omGatewayBaseUrl === "string" ? window.omGatewayBaseUrl : "";
+  if (!gatewayBase && window.__OM_WORKBENCH_PREVIEW__ !== true) throw new Error("主页面 Gateway 地址尚未初始化；已停止工作台请求。");
+  const response = await request(gatewayBase + path, Object.assign({}, options, { headers }));
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data.ok === false) {
     const error = new Error(data.msg || ("请求失败（HTTP " + response.status + "）"));
