@@ -479,10 +479,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   /* Functional accents to preserve in dark mode */
   a, .bub a { color: #60a5fa !important; text-decoration: underline !important; }
   .om-diff { background: #18181b !important; border: 1px solid #27272a !important; color: #f4f4f5 !important; }
-  .om-del { background: rgba(239, 68, 68, 0.22) !important; color: #fca5a5 !important; }
-  .om-add { background: rgba(34, 197, 94, 0.22) !important; color: #86efac !important; }
-  .om-warn, .note { background: rgba(245, 158, 11, 0.18) !important; color: #fde047 !important; border: 1px solid rgba(245, 158, 11, 0.35) !important; }
-  .om-st.om-okc { color: #86efac !important; }
-  .om-st.om-errc { color: #fca5a5 !important; }
+  .om-del { background: var(--om-err-bg) !important; color: var(--om-err-ink) !important; }
+  .om-add { background: var(--om-ok-bg) !important; color: var(--om-ok-ink) !important; }
+  .om-warn, .note { background: var(--om-warn-bg) !important; color: var(--om-warn-ink) !important; border: 1px solid var(--om-warn-border) !important; }
+  .om-st.om-okc { color: var(--om-ok-ink) !important; }
+  .om-st.om-errc { color: var(--om-err-ink) !important; }
 }
 

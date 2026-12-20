@@ -11,6 +11,7 @@ const studioBarCss = fs.readFileSync(path.join(root, 'frontend/aggregator-studio
 const studioJs = fs.readFileSync(path.join(root, 'frontend/studio.js'), 'utf8');
 const tasksJs = fs.readFileSync(path.join(root, 'frontend/tasks.js'), 'utf8');
 const devrunJs = fs.readFileSync(path.join(root, 'frontend/devrun.js'), 'utf8');
+const workspaceCss = fs.readFileSync(path.join(root, 'frontend/aggregator-workspace.css'), 'utf8');
 
 test('frontend/index.html loads unified visual-system.css and studio-components.css after aggregator-studio.css', () => {
   const studioCssIdx = html.indexOf('/aggregator-studio.css?v=');
@@ -85,4 +86,26 @@ test('add-to-conversation sheet uses scoped modern styles without leaking into o
   assert.ok(attachCss.includes('@media (max-width: 560px)') && attachCss.includes('#attach-sheet .create-grid {'), 'mobile layout must remain scoped');
   assert.equal(attachCss.split('\n').some(line => line.trim() === '.media-tile {'), false, 'no unscoped media-tile override');
   assert.equal(attachCss.split('\n').some(line => line.trim() === '.sheet-list button {'), false, 'no unscoped sheet-list override');
+});
+
+test('all frontend status overrides consume the shared semantic status tokens', () => {
+  for (const [source, selector, token] of [
+    [html, '.hot-warn{', 'var(--om-warn-ink)'],
+    [html, '.tr-st.err{', 'var(--om-err-ink)'],
+    [html, '.tr-via{', 'var(--om-ok-ink)'],
+    [html, '.tr-warn{', 'var(--om-warn-bg)'],
+    [html, '.inf-warn{', 'var(--om-warn-ink)'],
+    [html, '#wb-state.warn{', 'var(--om-warn-ink)'],
+    [workspaceCss, '.om-del {', 'var(--om-err-ink)'],
+    [workspaceCss, '.om-add {', 'var(--om-ok-ink)'],
+    [workspaceCss, '.om-warn, .note {', 'var(--om-warn-ink)'],
+    [workspaceCss, '.om-st.om-okc {', 'var(--om-ok-ink)'],
+    [workspaceCss, '.om-st.om-errc {', 'var(--om-err-ink)']
+  ]) {
+    const start = source.indexOf(selector);
+    assert.ok(start >= 0, 'status selector exists: ' + selector);
+    const rule = source.slice(start, source.indexOf('}', start) + 1);
+    assert.ok(rule.includes(token), selector + ' uses ' + token);
+  }
+  assert.ok(html.includes('var(--om-err-ink)') && html.includes('var(--om-ok-ink)'), 'runtime status rendering uses semantic tokens');
 });
