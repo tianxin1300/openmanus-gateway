@@ -7534,7 +7534,14 @@ async function wbApi(path, options = {}) {
       : null);
   if (!request) throw new Error("主页面认证请求入口尚未初始化；已停止工作台请求。");
   const gatewayBase = typeof window.omGatewayBaseUrl === "string" ? window.omGatewayBaseUrl : "";
-  if (!gatewayBase && window.__OM_WORKBENCH_PREVIEW__ !== true) throw new Error("主页面 Gateway 地址尚未初始化；已停止工作台请求。");
+  // The L4 harness runs the Gateway and frontend on the same loopback origin.
+  // An empty configured base is valid there: use the authenticated same-origin
+  // request rather than blocking the Workbench or falling back to production.
+  const localGatewayHost = typeof location !== "undefined" &&
+    ["localhost", "127.0.0.1", "::1", "[::1]"].includes(location.hostname);
+  if (!gatewayBase && window.__OM_WORKBENCH_PREVIEW__ !== true && !localGatewayHost) {
+    throw new Error("主页面 Gateway 地址尚未初始化；已停止工作台请求。");
+  }
   const response = await request(gatewayBase + path, Object.assign({}, options, { headers }));
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data.ok === false) {
