@@ -167,10 +167,12 @@ test("mobile terminal header keeps all metadata rows non-overlapping", () => {
   const end = index.indexOf("\n}", start);
   assert.ok(start >= 0 && end > start);
   const mobile = index.slice(start, end);
-  for (const [slot,row] of [[1,2],[2,3],[3,4],[4,5],[5,6]]) {
-    assert.ok(mobile.includes("runner-terminal-meta:nth-of-type(" + slot + ")"));
-    assert.ok(mobile.includes("grid-row:" + row));
-  }
+  for (const slot of [1,2,3,4,5]) assert.ok(mobile.includes("runner-terminal-meta:nth-of-type(" + slot + ")"));
+  assert.ok(mobile.includes("runner-terminal-meta:nth-of-type(1){grid-column:1 / -1;grid-row:2}"));
+  assert.ok(mobile.includes("runner-terminal-meta:nth-of-type(3){grid-column:1 / -1;grid-row:3}"), "branch metadata precedes Run ID on mobile");
+  assert.ok(mobile.includes("runner-terminal-meta:nth-of-type(2){grid-column:1 / -1;grid-row:4}"), "Run ID follows branch metadata on mobile");
+  assert.ok(mobile.includes("runner-terminal-meta:nth-of-type(4){grid-column:1 / -1;grid-row:5}"));
+  assert.ok(mobile.includes("runner-terminal-meta:nth-of-type(5){grid-column:1 / -1;grid-row:6}"));
 });
 test("Runner SSE preflight explicitly permits the authenticated Last-Event-ID header", () => {
   assert.match(worker, /"Access-Control-Allow-Headers": "Content-Type,Authorization,Last-Event-ID"/);
@@ -247,4 +249,8 @@ test("conversation and task process details render without boxes", () => {
   assert.match(index, /#msgs \.assistant \.bub \.task-live\s*\{[\s\S]*?border:0!important;[\s\S]*?background:transparent!important/);
   assert.match(index, /#runner-terminal-inspector,[\s\S]*?#runner-terminal-approval\s*\{[\s\S]*?border:0!important;[\s\S]*?background:transparent!important/);
   assert.match(index, /#runner-terminal-inspector-body \.runner-terminal-diff\s*\{[\s\S]*?border:0!important;[\s\S]*?background:transparent!important/);
+});
+
+test("Workbench refreshes shared GitHub App status even when the document is backgrounded", () => {
+  assert.match(studio, /window\.refreshGitHubAppStatus = function \(\) \{ return ghAppRefresh\(false, false\); \};/);
 });

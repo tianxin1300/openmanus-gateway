@@ -1327,5 +1327,5 @@
 
   // One shared GitHub App status reader for the main chat, code mode and Workbench.
   // Workbench forces a fresh read without opening or otherwise changing the main-chat panel.
-  if (typeof window !== "undefined") window.refreshGitHubAppStatus = function () { return ghAppRefresh(true, false); };
+  if (typeof window !== "undefined") window.refreshGitHubAppStatus = function () { return ghAppRefresh(false, false); };
 })();
