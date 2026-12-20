@@ -109,3 +109,14 @@ test('all frontend status overrides consume the shared semantic status tokens', 
   }
   assert.ok(html.includes('var(--om-err-ink)') && html.includes('var(--om-ok-ink)'), 'runtime status rendering uses semantic tokens');
 });
+
+test('semantic status fallbacks match the global light palette across injected UI styles', () => {
+  for (const token of [
+    'var(--om-warn-bg, #fef7e6)', 'var(--om-warn-ink, #8a5300)',
+    'var(--om-err-bg, #fef2f2)', 'var(--om-err-ink, #b91c1c)',
+    'var(--om-ok-bg, #e7f5ec)', 'var(--om-ok-ink, #166534)'
+  ]) assert.ok(studioComponentsCss.includes(token), 'studio component fallback: ' + token);
+  assert.ok(tasksJs.includes('var(--om-warn-ink,#8a5300)'));
+  assert.ok(devrunJs.includes('var(--om-err-ink,#b91c1c)'));
+  assert.ok(workspaceCss.includes('.workspace-status-dot { width:7px; height:7px; border-radius:50%; background:var(--om-info-ink); box-shadow:none; }'));
+});

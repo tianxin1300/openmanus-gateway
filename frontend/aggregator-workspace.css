@@ -117,7 +117,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   box-shadow: var(--agg-shadow) !important;
 }
 .workspace-eyebrow { display:flex; align-items:center; gap:8px; color:#5f76a1; font-size:10px; font-weight:750; letter-spacing:1.35px; }
-.workspace-status-dot { width:7px; height:7px; border-radius:50%; background:#4d80df; box-shadow:0 0 0 4px #e6efff; }
+.workspace-status-dot { width:7px; height:7px; border-radius:50%; background:var(--om-info-ink); box-shadow:none; }
 .workspace-title { margin:18px 0 10px !important; color:#1e293b !important; font-size:clamp(28px, 4.2vw, 43px) !important; line-height:1.17 !important; letter-spacing:-1.35px !important; font-weight:760 !important; }
 .workspace-title span { color:#3569d4 !important; }
 .workspace-description { max-width:680px; margin:0 !important; color:#68758a !important; font-size:14px !important; line-height:1.85 !important; }
