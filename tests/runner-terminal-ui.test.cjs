@@ -15,12 +15,12 @@ const streamScript = fs.readFileSync(path.join(__dirname, "../scripts/runner-log
 const validationScript = fs.readFileSync(path.join(__dirname, "../scripts/run-test-project-validation.sh"), "utf8");
 
 test("all inline classic scripts in the main page parse before UI initialization", () => {
-  const scripts = [...index.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script\\s*>/gi)];
+  const scripts = [...index.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)];
   let parsed = 0;
   for (const [scriptIndex, match] of scripts.entries()) {
     const attributes = match[1] || "";
     const source = match[2] || "";
-    if (/\\bsrc\\s*=/.test(attributes) || !source.trim()) continue;
+    if (/\bsrc\s*=/.test(attributes) || !source.trim()) continue;
     assert.doesNotThrow(
       () => new vm.Script(source, { filename: "frontend/index.html:inline-script-" + (scriptIndex + 1) }),
       "inline script " + (scriptIndex + 1) + " must parse before chat/auth/Workbench globals initialize"
