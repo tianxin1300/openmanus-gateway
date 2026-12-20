@@ -7,7 +7,17 @@ const TASK_ID = "task-playwright-ui-fixture-20261219";
 const TASK_OBJECTIVE = "Workbench UI regression fixture: verify branch-scoped file review, save, verification, merge and discard controls. This fixture targets no repository files.";
 const MCP_URL = "https://my-github-mcp.tianxinyuan881.workers.dev/mcp";
 
+function gitBlobSha(content) {
+  const bytes = Buffer.from(String(content), "utf8");
+  return createHash("sha1").update(`blob ${bytes.length}\\0`).update(bytes).digest("hex");
+}
+
 function fixtures() {
+  const fileContents = {
+      "frontend/index.html": "<!doctype html><html><head><title>Workbench fixture</title></head><body>Initial editor content</body></html>",
+      "frontend/studio.js": "/* studio fixture */\nconsole.log('initial');\n",
+      "README.md": "# 聚合体\n\n原始说明。\n"
+    };
   return {
     active: false,
     taskId: TASK_ID,
@@ -34,12 +44,8 @@ function fixtures() {
     discardPayload: null,
     rollbackPayload: null,
     createCount: 0,
-    fileContents: {
-      "frontend/index.html": "<!doctype html><html><head><title>Workbench fixture</title></head><body>Initial editor content</body></html>",
-      "frontend/studio.js": "/* studio fixture */\nconsole.log('initial');\n",
-      "README.md": "# 聚合体\n\n原始说明。\n"
-    },
-    fileSha: "fixture-blob-sha",
+    fileContents,
+    fileSha: gitBlobSha(fileContents["frontend/index.html"]),
     savePayload: null,
     verifyStartCount: 0,
     verifyPayload: null,
@@ -63,6 +69,12 @@ function fixtures() {
     githubStatusCalls: 0
   };
 }
+
+test("Workbench HTML preview fixture uses a matching Git blob SHA", () => {
+  const state = fixtures();
+  assert.equal(state.fileSha, gitBlobSha(state.fileContents["frontend/index.html"]));
+  assert.match(state.fileSha, /^[a-f0-9]{40}$/);
+});
 
 async function installApiFixtures(page, state) {
   await page.route("**/api/login**", async route => {
@@ -188,7 +200,7 @@ async function installApiFixtures(page, state) {
       state.operationOrder.push("save");
       state.savePayload = body;
       state.fileContents[body.path] = body.content;
-      state.fileSha = "fixture-saved-blob-sha";
+      state.fileSha = gitBlobSha(body.content);
       state.changes = [{
         path: body.path,
         status: "modified",
