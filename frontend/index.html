@@ -749,12 +749,12 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 .assistant .bub .task-live-text{display:block;margin:0 0 3px;padding:0;border:0;background:transparent;font-weight:600;overflow-wrap:anywhere}
 .assistant .bub .task-live-events{display:block;margin:0;padding:0;border:0;background:transparent}
 .assistant .bub .task-live-event{display:block;margin:2px 0;padding:0;border:0;background:transparent;box-shadow:none;overflow-wrap:anywhere}
-.assistant .bub .task-live-check{display:inline;margin-right:6px;font-weight:700;color:#16a34a}
-.assistant .bub .task-live-check.pending{color:#9ca3af}
-.assistant .bub .task-live-check.error{color:#dc2626}
+.assistant .bub .task-live-check{display:inline;margin-right:6px;font-weight:700;color:var(--om-ok-ink)}
+.assistant .bub .task-live-check.pending{color:var(--om-info-ink)}
+.assistant .bub .task-live-check.error{color:var(--om-err-ink)}
 .assistant .bub .task-live-detail{display:inline;min-width:0;overflow-wrap:anywhere}
 .assistant .bub .task-live-detail small{display:inline;margin-left:6px;color:var(--muted,#9ca3af)}
-.assistant .bub .task-live-warning{margin:3px 0;padding:0;border:0;background:transparent;color:#d69e12}
+.assistant .bub .task-live-warning{margin:3px 0;padding:0;border:0;background:transparent;color:var(--om-warn-ink)}
 </style>
 
 <style id="aggregator-dark-minimal-theme">
@@ -785,10 +785,10 @@ a,.om-project-dot,.om-current-model{color:#d4d4d8!important}
 </style>
 <style id="runner-terminal-page-style">
 .runner-terminal-dot{display:inline-block;width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#8993a3}
-.runner-terminal-dot[data-state="queued"]{background:#d6a53b}
-.runner-terminal-dot[data-state="running"],.runner-terminal-dot[data-state="in_progress"]{background:#22c55e;box-shadow:0 0 0 3px #22c55e20}
-.runner-terminal-dot[data-state="completed"]{background:#3b82f6}
-.runner-terminal-dot[data-state="failed"]{background:#ef4444}
+.runner-terminal-dot[data-state="queued"]{background:var(--om-warn-ink)}
+.runner-terminal-dot[data-state="running"],.runner-terminal-dot[data-state="in_progress"]{background:var(--om-info-ink);box-shadow:none}
+.runner-terminal-dot[data-state="completed"]{background:var(--om-ok-ink)}
+.runner-terminal-dot[data-state="failed"]{background:var(--om-err-ink)}
 .runner-terminal-dot[data-state="cancelled"]{background:#8993a3}
 #runner-terminal-page[hidden]{display:none!important}
 #runner-terminal-page{position:fixed;inset:0;z-index:20000;display:flex;flex-direction:column;min-width:0;min-height:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);background:#111720;color:#e5eaf2}
