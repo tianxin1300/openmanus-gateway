@@ -1014,6 +1014,9 @@ async function authFetch(url, options = {}) {
   if (res.status === 401) { logout("登录已失效，请重新登录"); throw new Error("登录已失效"); }
   return res;
 }
+// Explicit cross-script boundary: Workbench runs in its own IIFE and must not
+// depend on the chat script's lexical binding being visible by identifier.
+window.omAuthFetch = authFetch;
 async function loadCloudHistory() {
   if (!authToken) return;
   try {
@@ -7522,7 +7525,13 @@ function workbenchTaskId() { return String((activeBranchRecord && activeBranchRe
 async function wbApi(path, options = {}) {
   const headers = Object.assign({ "Accept": "application/json" }, options.headers || {});
   if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
-  const response = await authFetch(GATEWAY + path, Object.assign({}, options, { headers }));
+  const request = typeof window.omAuthFetch === "function"
+    ? window.omAuthFetch
+    : (window.GatewayClient && typeof window.GatewayClient.fetch === "function"
+      ? window.GatewayClient.fetch.bind(window.GatewayClient)
+      : null);
+  if (!request) throw new Error("主页面认证请求入口尚未初始化；已停止工作台请求。");
+  const response = await request(GATEWAY + path, Object.assign({}, options, { headers }));
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data.ok === false) {
     const error = new Error(data.msg || ("请求失败（HTTP " + response.status + "）"));
