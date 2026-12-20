@@ -16,8 +16,10 @@ function fixtures() {
   const fileContents = {
       "frontend/index.html": "<!doctype html><html><head><title>Workbench fixture</title></head><body>Initial editor content</body></html>",
       "frontend/studio.js": "/* studio fixture */\nconsole.log('initial');\n",
+      "frontend/visual-system.css": "/* visual system fixture */\n",
       "README.md": "# 聚合体\n\n原始说明。\n"
     };
+  const fileShas = Object.fromEntries(Object.entries(fileContents).map(([filePath, value]) => [filePath, gitBlobSha(value)]));
   return {
     active: false,
     taskId: TASK_ID,
@@ -45,7 +47,8 @@ function fixtures() {
     rollbackPayload: null,
     createCount: 0,
     fileContents,
-    fileSha: gitBlobSha(fileContents["frontend/index.html"]),
+    fileShas,
+    fileSha: fileShas["frontend/index.html"],
     savePayload: null,
     verifyStartCount: 0,
     verifyPayload: null,
@@ -70,10 +73,13 @@ function fixtures() {
   };
 }
 
-test("Workbench HTML preview fixture uses a matching Git blob SHA", () => {
+test("Workbench file fixtures use matching per-file Git blob SHAs", () => {
   const state = fixtures();
-  assert.equal(state.fileSha, gitBlobSha(state.fileContents["frontend/index.html"]));
-  assert.match(state.fileSha, /^[a-f0-9]{40}$/);
+  for (const [filePath, content] of Object.entries(state.fileContents)) {
+    expect(state.fileShas[filePath]).toBe(gitBlobSha(content));
+    expect(state.fileShas[filePath]).toMatch(/^[a-f0-9]{40}$/);
+  }
+  expect(state.fileSha).toBe(state.fileShas["frontend/index.html"]);
 });
 
 async function installApiFixtures(page, state) {
@@ -188,7 +194,10 @@ async function installApiFixtures(page, state) {
     }
     if (path === "/api/code/file" && method === "GET") {
       const filePath = url.searchParams.get("path") || "";
-      return json({ ok: true, exists: true, repo: REPO, path: filePath, ref: url.searchParams.get("ref") || "main", sha: state.fileSha, content: state.fileContents[filePath] || "# Fixture file\n" });
+      const content = state.fileContents[filePath] || "# Fixture file\n";
+      const sha = state.fileShas[filePath] || gitBlobSha(content);
+      state.fileShas[filePath] = sha;
+      return json({ ok: true, exists: true, repo: REPO, path: filePath, ref: url.searchParams.get("ref") || "main", sha, content });
     }
     if (path === "/api/code/complete" && method === "POST") {
       state.completionPayload = body;
@@ -200,7 +209,8 @@ async function installApiFixtures(page, state) {
       state.operationOrder.push("save");
       state.savePayload = body;
       state.fileContents[body.path] = body.content;
-      state.fileSha = gitBlobSha(body.content);
+      state.fileShas[body.path] = gitBlobSha(body.content);
+      state.fileSha = state.fileShas["frontend/index.html"];
       state.changes = [{
         path: body.path,
         status: "modified",
@@ -208,7 +218,7 @@ async function installApiFixtures(page, state) {
         deletions: 0,
         patch: "@@ -1 +1 @@\\n+Saved temp-branch content:\\n+" + body.content
       }];
-      return json({ ok: true, sha: state.fileSha, audit_saved: true });
+      return json({ ok: true, sha: state.fileShas[body.path], audit_saved: true });
     }
     if (path === "/api/code/verify" && method === "POST") {
       state.operationOrder.push("verify");
@@ -242,9 +252,10 @@ async function installApiFixtures(page, state) {
         commit_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         files: ["frontend/index.html", "frontend/studio.js", "frontend/visual-system.css", "README.md"],
         file_shas: {
-          "frontend/index.html": state.fileSha,
-          "frontend/studio.js": "cccccccccccccccccccccccccccccccccccccccc",
-          "frontend/visual-system.css": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          "frontend/index.html": state.fileShas["frontend/index.html"],
+          "frontend/studio.js": state.fileShas["frontend/studio.js"],
+          "frontend/visual-system.css": state.fileShas["frontend/visual-system.css"],
+          "README.md": state.fileShas["README.md"]
         }
       });
     }
@@ -343,10 +354,8 @@ async function installApiFixtures(page, state) {
         }}
       }]};
     } else if (rpc.method === "tools/call") {
-      result = { content: [{ type: "text", text: JSON.stringify({
-        content: "<!doctype html><html><body>Playwright preview fixture</body></html>",
-        sha: "fixture-blob-sha"
-      })}]};
+      const content = "<!doctype html><html><body>Playwright preview fixture</body></html>";
+      result = { content: [{ type: "text", text: JSON.stringify({ content, sha: gitBlobSha(content) }) }]};
     }
     if (!rpc.id) return route.fulfill({ status: 202, body: "" });
     return route.fulfill({
@@ -700,7 +709,7 @@ test("mobile workbench opens a file, edits and saves only to its temp branch, th
     repo: REPO,
     branch: BRANCH,
     path: "README.md",
-    sha: "fixture-blob-sha",
+    sha: gitBlobSha("# 聚合体\n\n原始说明。\n"),
     content: "# 聚合体\n\n修改后的说明。\n"
   });
   expect(state.operationOrder).toEqual(["save", "verify"]);
@@ -799,7 +808,7 @@ test("mobile editor previews, accepts, safely undoes, and shows saved AI complet
     repo: REPO,
     branch: BRANCH,
     path: "README.md",
-    sha: "fixture-blob-sha",
+    sha: gitBlobSha("# 聚合体\n\n原始说明。\n"),
     content: cursorInserted
   });
   await expect(page.locator("#wb-state")).toContainText("已保存到临时分支");
@@ -1061,6 +1070,7 @@ test("Workbench active-commit preview verifies real HTML and raw CSS/JS Blob res
   state.active = true;
   state.previewBranch = previewBranch;
   state.fileContents["frontend/index.html"] = activeHtml;
+  state.fileShas["frontend/index.html"] = activeHtmlSha;
   state.fileSha = activeHtmlSha;
   state.previewTree = { ok: true, ref: previewBranch, repo: REPO, commit_sha: commitSha, files: Object.keys(fileShas), file_shas: fileShas, truncated: false };
   await installApiFixtures(page, state);
