@@ -31,7 +31,7 @@ function makeKv(seed = {}, failLedgerAt = 0) {
     },
     async put(key, value) {
       const name = String(key);
-      if (name.startsWith("evidence:ledger:schedule:")) {
+      if (name.startsWith("execution:channel:schedule:")) {
         ledgerWrites++;
         if (failLedgerAt && ledgerWrites === failLedgerAt) throw new Error("simulated evidence ledger write failure");
       }

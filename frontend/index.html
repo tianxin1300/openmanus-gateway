@@ -3462,7 +3462,22 @@ function extractTaskErrorCode(raw) {
   return matched ? matched[1] : "";
 }
 function humanizeTaskError(codeOrText, fallback) {
+  const rawCleaned = String(codeOrText || "").trim().replace(/^❌\s*/, "");
   const code = extractTaskErrorCode(codeOrText);
+  if (code === "execution_audit_unavailable") {
+    const colonIdx = rawCleaned.indexOf("execution_audit_unavailable:");
+    if (colonIdx >= 0) {
+      const detail = rawCleaned.slice(colonIdx + "execution_audit_unavailable:".length).trim();
+      if (detail) return "执行记录保存失败，本次请求已中止：" + detail;
+    }
+    if (/KV 写入额度|limit exceeded|08:00|结果不可确认|执行记录保存失败，本次请求已中止：/i.test(rawCleaned)) {
+      return rawCleaned;
+    }
+    const fbCleaned = String(fallback || "").trim().replace(/^❌\s*/, "");
+    if (/KV 写入额度|limit exceeded|08:00|结果不可确认|执行记录保存失败，本次请求已中止：/i.test(fbCleaned)) {
+      return fbCleaned;
+    }
+  }
   if (code && TASK_ERROR_MESSAGES[code]) return TASK_ERROR_MESSAGES[code];
   const cleaned = String(fallback || codeOrText || "").trim().replace(/^❌\s*/, "");
   return cleaned || "执行未能完成";
@@ -9973,7 +9988,7 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 })();
 })();
 </script>
-<script src="/studio.js?v=c97532a2a0cf1eb84b1c0410e1f8279ab0246682"></script>
+<script src="/studio.js?v=9b199d832170f388bea6d8d0edb31f78f13c76ab"></script>
 <link rel="stylesheet" href="/aggregator-studio.css?v=4500f6e2470459b181d81bfc0f55c2a1ca7439fd">
 <link rel="stylesheet" href="/visual-system.css?v=cb7150fc13a9b758ee808e7a4643ad946115d94f">
 <link rel="stylesheet" href="/studio-components.css?v=2580f535707e84ba9049fe4effbcd9dcb806f024">

@@ -52,8 +52,9 @@ test('S5-SLACK-ENVELOPE-01: Slack event persists task, request/trace IDs, policy
     assert.deepEqual(record.events.map(event => event.type), ['event_received', 'reply_sent']);
     assert.ok(record.events.every(event => event.correlation_id === reply.trace_id && event.evidence_id));
     const ledger = [...rows.entries()].filter(([key]) => key.startsWith('evidence:ledger:slack:'));
-    assert.equal(ledger.length, 2, 'each lifecycle event must have an independently persisted evidence record');
-    assert.ok(ledger.every(([, value]) => JSON.parse(value).task_id === reply.task_id));
+    assert.equal(ledger.length, 0, 'embedded single-put mode must not emit redundant separate ledger writes');
+    assert.equal(record.ledger_mode, 'embedded_v1');
+    assert.equal(record.evidence_sequence, 2);
     assert.equal(record.status, 'completed');
   } finally { globalThis.fetch = original; }
 });

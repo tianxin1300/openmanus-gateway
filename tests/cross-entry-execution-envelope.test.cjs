@@ -15,7 +15,7 @@ test('S5-OPENAI-ENVELOPE-01: OpenAI-compatible entry exposes correlation headers
   assert.match(route, /codeChannelExecutionParentTaskResolve\(env, "openai_api", apiPrincipal, b\.parent_task_id, apiTaskId\)/);
   assert.match(route, /apiParent\.parent_task_id \? \{ parent_task_id: apiParent\.parent_task_id \} : \{\}/);
   assert.match(route, /codeChannelExecutionContext\("openai_api"/);
-  assert.match(route, /codeChannelExecutionRecord\(env, apiExecution, \{ type: "request_received"/);
+  assert.match(route, /codeChannelExecutionRecordBatch\(env, apiExecution,[\s\S]*?type: "request_received"/);
   assert.match(route, /type: "intent_declared", intent: "chat_completion"/);
   assert.match(route, /type: "authorization_decided", decision: "allow"/);
   assert.match(route, /X-OpenManus-Task-Id/);

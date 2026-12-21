@@ -310,6 +310,6 @@ test("PR5B-STATUS-UPDATE-FILE-01: /api/code/mcp/status handles update_file needs
   const statusCode = workerSource.slice(statusStart, statusEnd);
   assert.match(statusCode, /const updateNeedsResume = status === "completed" && tool === "update_file"/);
   assert.match(statusCode, /const advancedResumableStage = \["branch_ready_for_write", "save_file_pending", "write_completed", "verify_pending", "pr_creation_pending"\]/);
-  assert.match(statusCode, /&& !hasRealPrDone \|\| updateNeedsResume/);
+  assert.match(statusCode, /&& !hasRealPrDone\) \|\| updateNeedsResume/);
   assert.match(statusCode, /\.\.\.\(hasRealPrDone \? \{ pr_number: String\(task\.pr_number\), pr_url: String\(task\.pr_url\) \} : \{\}\)/);
 });

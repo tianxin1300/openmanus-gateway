@@ -58,7 +58,7 @@ test('S2-FEISHU-RUNTIME-01: Worker.fetch persists distinct lifecycle events thro
 });
 
 test('S2-FEISHU-RUNTIME-02: Worker.fetch refuses to schedule handler when intent audit persistence fails', async () => {
-  const worker = await workerPromise, KV = kvStore(4); let scheduled = false;
+  const worker = await workerPromise, KV = kvStore(2); let scheduled = false;
   const response = await worker.fetch(eventRequest(), { KV, FEISHU_VERIFY_TOKEN: 'verify-secret' }, { waitUntil() { scheduled = true; } });
   assert.equal(response.status, 503);
   assert.equal(scheduled, false);
