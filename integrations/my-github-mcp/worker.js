@@ -467,7 +467,7 @@ async function dispatchL4Validation(env) {
     { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const signature = encodeB64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(payload))));
   const response = await fetch(GATEWAY_L4_DISPATCH_URL, {
-    method: "POST", redirect: "error", cache: "no-store",
+    method: "POST", redirect: "manual", cache: "no-store",
     headers: {
       Authorization: "Bearer " + env.MCP_DISPATCH_TOKEN,
       "X-Openmanus-Context": payload,
