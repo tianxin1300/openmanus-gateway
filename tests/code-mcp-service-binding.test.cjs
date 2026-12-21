@@ -77,7 +77,9 @@ test('Gateway L4 adapter requires signed MCP service context and constructs only
   assert.match(route, /ref: "main", authorize_l4: "yes", task_id: service\.task_id/);
   assert.match(route, /internalL4Validation: true/);
   assert.match(route, /requestId: service\.request_id/);
-  assert.match(route, /env\.AGENT_USER/);
+  assert.match(route, /const user = String\(env\.CODE_OWNER \|\| ""\)\.trim\(\)/);
+  assert.match(route, /Configured GitHub App installation owner identity is unavailable/);
+  assert.doesNotMatch(route, /env\.AGENT_USER/);
 });
 
 test('Gateway ordinary MCP dispatch cannot use main L4; only the internal L4 flag can satisfy the exact input contract', () => {
