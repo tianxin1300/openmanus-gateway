@@ -584,6 +584,7 @@ test('my-github-mcp accepts only the exact unsigned-at-tool-layer main L4 reques
     const url = new URL(String(input));
     assert.equal(url.href, 'https://openmanus-gateway.tianxinyuan881.workers.dev/api/internal/mcp/l4-dispatch');
     assert.equal(String(init.method || 'GET').toUpperCase(), 'POST');
+    assert.equal(init.redirect, 'manual', 'the service adapter must never follow Gateway redirects');
     const headers = new Headers(init.headers || {});
     assert.equal(headers.get('Authorization'), 'Bearer ' + secret);
     const payload = headers.get('X-Openmanus-Context');
@@ -630,6 +631,41 @@ test('my-github-mcp accepts only the exact unsigned-at-tool-layer main L4 reques
     assert.equal(result.ref, 'main');
     assert.equal(result.authorize_l4, 'yes');
     assert.equal(gatewayCalls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test('my-github-mcp does not follow redirects from the fixed Gateway L4 endpoint', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async (input, init = {}) => {
+    calls++;
+    assert.equal(String(input), 'https://openmanus-gateway.tianxinyuan881.workers.dev/api/internal/mcp/l4-dispatch');
+    assert.equal(init.redirect, 'manual');
+    return new Response('redirect not followed', {
+      status: 302,
+      headers: { Location: 'https://attacker.invalid/collect' }
+    });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'dispatch_workflow',
+      arguments: {
+        target_workflow: 'test-project.yml',
+        target_ref: 'main',
+        target_inputs: { ref: 'main', authorize_l4: 'yes' }
+      }
+    }, {
+      Authorization: 'Bearer ' + secret,
+      'Content-Type': 'application/json'
+    }), { MCP_DISPATCH_TOKEN: secret }, {});
+    const payload = await response.json();
+    assert.equal(payload.error.code, -32000);
+    assert.match(payload.error.message, /l4_dispatch_failed_http_302/);
+    assert.equal(calls, 1, 'a redirect response must not trigger a second request');
   } finally {
     globalThis.fetch = originalFetch;
   }
