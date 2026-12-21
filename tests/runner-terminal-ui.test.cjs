@@ -127,8 +127,14 @@ test("full-screen Stop control calls the authenticated task-scoped cancellation 
 });
 
 test("chat dispatch receipt labels pending and cancelling as nonterminal states", () => {
-  assert.ok(index.includes('receipt.status === "pending" ? "等待执行"'));
-  assert.ok(index.includes('receipt.status === "cancelling" ? "正在请求停止"'));
+  const start = index.indexOf("function dispatchReceiptStatusRank(value)");
+  const end = index.indexOf("function createDispatchReceiptUI(m)", start);
+  assert.ok(start >= 0 && end > start, "receipt status helpers are defined before the UI");
+  const sandbox = {};
+  vm.runInNewContext(index.slice(start, end) + "\\nglobalThis.__statusLabel = dispatchReceiptStatusLabel;", sandbox);
+  assert.equal(sandbox.__statusLabel("pending"), "等待执行");
+  assert.equal(sandbox.__statusLabel("cancelling"), "正在请求停止");
+  assert.equal(sandbox.__statusLabel("running", true), "等待服务端终态确认");
   assert.ok(!index.includes('receipt.status === "completed" ? "任务完成"'));
 });
 test("dispatch status polling continues while the Target Run is cancelling", () => {
