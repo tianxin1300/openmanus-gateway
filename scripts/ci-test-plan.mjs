@@ -63,6 +63,12 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
         continue;
       }
 
+      if (file.startsWith("integrations/my-github-mcp/")) {
+        add(l1, ["my-github-mcp-contract", "code-mcp-service-binding", "controlled-workflow-dispatch-relay-policy"]);
+        l3 = true;
+        continue;
+      }
+
       if (file === "github-app.js") {
         add(l1, ["github-app-installation", "github-app-touch-target", "my-github-mcp-contract"]);
         add(l2, ["workbench-repo-acl", "workbench-worker-runtime-acl"]);
