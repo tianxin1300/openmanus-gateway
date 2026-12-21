@@ -176,6 +176,7 @@ async function verifyContext(request, env) {
         context.allowed_paths.some(path => !validPath(path)) ||
         (context.expected_branch_sha !== undefined && !/^[0-9a-f]{40}$/.test(String(context.expected_branch_sha))) ||
         (context.internal_workbench === true && context.repo !== REPO) ||
+        (context.reconcile_only !== undefined && typeof context.reconcile_only !== "boolean") ||
         (context.dispatch_scope !== undefined && context.dispatch_scope !== "l4_main_only") ||
         (context.dispatch_scope === "l4_main_only" && (context.operation !== "dispatch_workflow" || context.repo !== REPO))) {
       throw new Error("gateway_context_invalid");
@@ -342,6 +343,37 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
   let relayRun = await findRun(context.installation_token, repo, RELAY, context.request_id, "main");
   let targetRun = null;
   if (!relayRun) {
+    if (context.reconcile_only === true) {
+      return {
+        accepted: false,
+        repository: repo,
+        workflow: RELAY,
+        dispatch_ref: "main",
+        target_workflow: targetWorkflow,
+        target_ref: targetRef,
+        request_id: context.request_id,
+        run_id: null,
+        run_url: null,
+        relay_run_id: null,
+        relay_run_url: null,
+        target_run_id: null,
+        target_run_url: null,
+        target_run_pending: true,
+        status: "queued",
+        conclusion: null,
+        head_sha: null,
+        commit_sha: null,
+        artifact_result: null,
+        artifact_log: "",
+        jobs: [],
+        jobs_available: false,
+        jobs_error: "",
+        relay_jobs: [],
+        relay_jobs_available: false,
+        evidence_valid: false,
+        evidence_error: "relay_run_pending_no_redispatch"
+      };
+    }
     const dispatched = await gh("/repos/" + repo + "/actions/workflows/" + RELAY + "/dispatches", context.installation_token, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

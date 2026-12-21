@@ -370,11 +370,17 @@ jobs:
                   runs_req = urllib.request.Request(runs_url, headers=headers)
                   with urllib.request.urlopen(runs_req, timeout=20) as response:
                       previous_runs = json.loads(response.read()).get("workflow_runs", [])
-                  duplicate = next((run for run in previous_runs
-                                    if str(run.get("id")) != os.environ.get("GITHUB_RUN_ID")
-                                    and request_id in str(run.get("display_title", ""))), None)
-                  if duplicate:
-                      print(f"SKIP_DUPLICATE_REQUEST_ID: request_id already has Relay run {duplicate.get('id')}")
+                  current_run_id = int(os.environ.get("GITHUB_RUN_ID", "0"))
+                  matching_ids = sorted({
+                      int(run["id"])
+                      for run in previous_runs
+                      if run.get("id") is not None
+                      and str(run.get("id")).isdigit()
+                      and request_id in str(run.get("display_title", ""))
+                  })
+                  earlier = [rid for rid in matching_ids if rid < current_run_id]
+                  if earlier:
+                      print(f"SKIP_DUPLICATE_REQUEST_ID: request_id already has earlier Relay run {earlier[0]}")
                       raise SystemExit(0)
               except SystemExit:
                   raise
