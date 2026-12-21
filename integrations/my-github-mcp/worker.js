@@ -2,6 +2,7 @@ const REPO = "tianxin1300/openmanus-gateway";
 const RELAY = "controlled-workflow-dispatch-relay.yml";
 const API = "https://api.github.com";
 const GATEWAY_TASK_STATUS_URL = "https://openmanus-gateway.tianxinyuan881.workers.dev/api/internal/mcp/task-status";
+const GATEWAY_L4_DISPATCH_URL = "https://openmanus-gateway.tianxinyuan881.workers.dev/api/internal/mcp/l4-dispatch";
 const enc = new TextEncoder();
 const out = (id, result) => new Response(JSON.stringify({ jsonrpc: "2.0", id, result }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
 const err = (id, code, message) => new Response(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
@@ -170,7 +171,9 @@ async function verifyContext(request, env) {
         !Array.isArray(context.allowed_paths) || context.allowed_paths.length > 500 ||
         context.allowed_paths.some(path => !validPath(path)) ||
         (context.expected_branch_sha !== undefined && !/^[0-9a-f]{40}$/.test(String(context.expected_branch_sha))) ||
-        (context.internal_workbench === true && context.repo !== REPO)) {
+        (context.internal_workbench === true && context.repo !== REPO) ||
+        (context.dispatch_scope !== undefined && context.dispatch_scope !== "l4_main_only") ||
+        (context.dispatch_scope === "l4_main_only" && (context.operation !== "dispatch_workflow" || context.repo !== REPO))) {
       throw new Error("gateway_context_invalid");
     }
     return context;
@@ -263,6 +266,18 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
   await assertDispatchContracts(context.installation_token, repo, targetWorkflow);
   if (targetWorkflow === "workbench-github-write.yml" && repo !== REPO) throw new Error("workbench_write_is_fixed_to_gateway_repository");
   const inputs = { ...targetInputs };
+  if (context.dispatch_scope === "l4_main_only" &&
+      (targetWorkflow !== "test-project.yml" || targetRef !== "main")) {
+    throw new Error("l4_main_dispatch_scope_mismatch");
+  }
+  if (targetWorkflow === "test-project.yml" && targetRef === "main") {
+    const keys = Object.keys(targetInputs).sort().join(",");
+    if (context.dispatch_scope !== "l4_main_only" || context.operation !== "dispatch_workflow" || repo !== REPO ||
+        keys !== "authorize_l4,ref,task_id" || targetInputs.ref !== "main" || targetInputs.authorize_l4 !== "yes" ||
+        targetInputs.task_id !== context.task_id) {
+      throw new Error("l4_main_dispatch_scope_required");
+    }
+  }
   if (targetWorkflow !== "workbench-github-write.yml") {
     if (inputs.request_id && inputs.request_id !== context.request_id) throw new Error("request_id_mismatch");
     inputs.request_id = context.request_id;
@@ -421,6 +436,52 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
     evidence_error: evidenceError
   };
 }
+function isExactL4ValidationRequest(args) {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return false;
+  if (Object.keys(args).sort().join(",") !== "target_inputs,target_ref,target_workflow" ||
+      args.target_workflow !== "test-project.yml" || args.target_ref !== "main") return false;
+  const inputs = args.target_inputs;
+  return !!inputs && typeof inputs === "object" && !Array.isArray(inputs) &&
+    Object.keys(inputs).sort().join(",") === "authorize_l4,ref" &&
+    inputs.ref === "main" && inputs.authorize_l4 === "yes";
+}
+
+async function dispatchL4Validation(env) {
+  if (!env || !env.MCP_DISPATCH_TOKEN) throw new Error("l4_dispatch_service_auth_unavailable");
+  const taskId = "task-l4-" + crypto.randomUUID();
+  const random = crypto.getRandomValues(new Uint8Array(24));
+  const requestId = "mcp-" + Array.from(random, value => value.toString(16).padStart(2, "0")).join("");
+  const now = Math.floor(Date.now() / 1000);
+  const serviceContext = {
+    iss: "my-github-mcp", aud: "openmanus-gateway-l4-dispatch", scope: "workflow.dispatch.l4",
+    method: "POST", path: "/api/internal/mcp/l4-dispatch",
+    iat: now, exp: now + 60, repo: REPO, task_id: taskId, request_id: requestId,
+    nonce: crypto.randomUUID()
+  };
+  const payload = encodeB64url(enc.encode(JSON.stringify(serviceContext)));
+  const key = await crypto.subtle.importKey("raw", enc.encode(env.MCP_DISPATCH_TOKEN),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = encodeB64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(payload))));
+  const response = await fetch(GATEWAY_L4_DISPATCH_URL, {
+    method: "POST", redirect: "error", cache: "no-store",
+    headers: {
+      Authorization: "Bearer " + env.MCP_DISPATCH_TOKEN,
+      "X-Openmanus-Context": payload,
+      "X-Openmanus-Signature": signature,
+      "Content-Type": "application/json",
+      Accept: "application/json"
+    },
+    body: JSON.stringify({ task_id: taskId, request_id: requestId })
+  });
+  const raw = await response.text();
+  let data = null;
+  try { data = raw ? JSON.parse(raw) : null; } catch {}
+  if (!response.ok || !data || data.ok !== true) {
+    throw new Error(String(data && (data.code || data.msg) || "l4_dispatch_failed_http_" + response.status).slice(0, 240));
+  }
+  return { content: [{ type: "text", text: JSON.stringify(data) }] };
+}
+
 async function callTool(name, args, context, env) {
   const token = context && context.installation_token;
   if (name === "dispatch_workflow") {
@@ -541,15 +602,16 @@ export default {
     if (body.method !== "tools/call") return err(id, -32601, "Method not allowed");
     const params = body.params || {}, name = params.name, args = params.arguments || {};
     if (!args || typeof args !== "object" || Array.isArray(args)) return err(id, -32602, "Invalid arguments");
+    const l4ValidationRequest = name === "dispatch_workflow" && isExactL4ValidationRequest(args);
     let context;
-    if (name === "get_task_status") {
+    if (name === "get_task_status" || l4ValidationRequest) {
       context = {};
     } else {
       try { context = await verifyContext(request, env); }
       catch (error) { return err(id, -32001, "Gateway authorization context required"); }
     }
     try {
-      const result = await callTool(name, args, context, env);
+      const result = l4ValidationRequest ? await dispatchL4Validation(env) : await callTool(name, args, context, env);
       return out(id, result);
     } catch (error) {
       return err(id, -32000, String(error?.message || "Tool execution failed").slice(0, 300));
