@@ -16406,8 +16406,8 @@ async function handle(request, env, ctx) {
           String(body.task_id || "") !== service.task_id || String(body.request_id || "") !== service.request_id) {
         return json({ ok: false, code: "L4_DISPATCH_CONTEXT_MISMATCH", msg: "Signed L4 dispatch identity does not match the request body." }, 400);
       }
-      const user = String(env.AGENT_USER || "").trim();
-      if (!user) return json({ ok: false, code: "L4_DISPATCH_OWNER_UNCONFIGURED", msg: "Configured GitHub App owner is unavailable." }, 503);
+      const user = String(env.CODE_OWNER || "").trim();
+      if (!user) return json({ ok: false, code: "L4_DISPATCH_OWNER_UNCONFIGURED", msg: "Configured GitHub App installation owner identity is unavailable." }, 503);
       const dispatched = await codeMcpCall(env, user, service.repo, service.task_id, "dispatch_workflow", {
         target_workflow: "test-project.yml",
         target_ref: "main",
