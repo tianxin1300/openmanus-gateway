@@ -178,11 +178,13 @@ test('EVIDENCE-CARD-01: old writing/essay and plain chat conversations from diff
     const am = chat.msgs[1];
     assert.equal(api.isCodeExecutionEvidenceTask(am, am.taskStatus), false, `${chat.id} must not be eligible`);
     assert.equal(api.resolveTaskEvidenceRepo(am, am.taskStatus), '', `${chat.id} must not fall back to global studio repo`);
-    const ui = api.createTaskStatusUI(am);
+    assert.equal(api.createTaskStatusUI(am), null, `${chat.id} historical message must not render any task card`);
+    const liveAm = { ...am, _liveSessionTask: true };
+    const ui = api.createTaskStatusUI(liveAm);
     const evBox = ui.root.querySelectorAll('.task-live-evidence')[0];
     assert.equal(evBox.hidden, true, `${chat.id} evidence box must stay hidden`);
     assert.equal(evBox.children.length, 0, `${chat.id} evidence box must be empty`);
-    assert.equal(evBox.allText(), '', `${chat.id} must not render 分支/Run/PR/SHA/未获取`);
+    assert.equal(evBox.allText(), '', `${chat.id} must not render task_id/分支/Run/PR/SHA/未获取`);
     await ui.pollNow();
     ui.stop();
   }
@@ -241,7 +243,8 @@ test('EVIDENCE-CARD-02: untyped historical messages, agent-without-receipt, and 
   for (const chat of [untypedChat, agentChat, unboundCodeChat]) {
     const am = chat.msgs[chat.msgs.length - 1];
     assert.equal(api.isCodeExecutionEvidenceTask(am, am.taskStatus), false, `${chat.id} must fail closed`);
-    const ui = api.createTaskStatusUI(am);
+    assert.equal(api.createTaskStatusUI(am), null, `${chat.id} historical message must return null`);
+    const ui = api.createTaskStatusUI({ ...am, _liveSessionTask: true });
     const evBox = ui.root.querySelectorAll('.task-live-evidence')[0];
     assert.equal(evBox.hidden, true, `${chat.id} evidence box must be hidden`);
     assert.equal(evBox.children.length, 0);
@@ -251,7 +254,7 @@ test('EVIDENCE-CARD-02: untyped historical messages, agent-without-receipt, and 
   assert.equal(fetchedUrls.length, 0, 'fail-closed messages must not poll /api/code/tasks');
 });
 
-test('EVIDENCE-CARD-03: genuine code tasks (explicit or paired legacy user message with matching task_id) render evidence card; mismatched task_id fails closed', async () => {
+test('EVIDENCE-CARD-03: historical code messages hide cards; live code tasks show single-line task_id/branch/link and terminal result/detail link; mismatched task_id fails closed', async () => {
   const legacyCodeChat = {
     id: 'chat-legacy-code',
     msgs: [
@@ -287,18 +290,29 @@ test('EVIDENCE-CARD-03: genuine code tasks (explicit or paired legacy user messa
 
   const codeAm = legacyCodeChat.msgs[1];
   assert.equal(api.isCodeExecutionEvidenceTask(codeAm, codeAm.taskStatus), true);
+  assert.equal(api.createTaskStatusUI(codeAm), null, 'historical code message must hide task card');
+  codeAm._liveSessionTask = true;
   const codeUi = api.createTaskStatusUI(codeAm);
   const codeEvBox = codeUi.root.querySelectorAll('.task-live-evidence')[0];
   assert.equal(codeEvBox.hidden, false);
   assert.ok(codeEvBox.allText().includes('task_id：task-code-001'));
+  assert.ok(codeEvBox.allText().includes('分支：创建中'));
+  assert.ok(codeEvBox.allText().includes('查看任务'));
   await codeUi.pollNow();
   assert.equal(fetchedUrls.length, 1);
   assert.ok(fetchedUrls[0].includes('task_id=task-code-001'));
   assert.ok(codeEvBox.allText().includes('code/sample-001'));
+  codeAm.taskStatus.state = 'done';
+  codeUi.refresh();
+  assert.ok(codeEvBox.allText().includes('结果：已完成'));
+  assert.ok(codeEvBox.allText().includes('查看详情'));
+  assert.ok(!codeEvBox.allText().includes('未获取'));
   codeUi.stop();
 
   const misAm = mismatchedChat.msgs[1];
   assert.equal(api.isCodeExecutionEvidenceTask(misAm, misAm.taskStatus), false, 'must not borrow task_mode across mismatched task_id');
+  assert.equal(api.createTaskStatusUI(misAm), null);
+  misAm._liveSessionTask = true;
   const misUi = api.createTaskStatusUI(misAm);
   assert.equal(misUi.root.querySelectorAll('.task-live-evidence')[0].hidden, true);
   misUi.stop();

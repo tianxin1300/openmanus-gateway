@@ -2168,6 +2168,27 @@ function isCodeExecutionEvidenceTask(m, state) {
   if (!boundTaskId) return false;
   return resolveMessageTaskMode(m, state) === "code";
 }
+const __omLiveSessionMessages = typeof WeakSet === "function" ? new WeakSet() : null;
+function isLiveSessionTaskMessage(m) {
+  if (!m || m.isHistory === true || m.historical === true) return false;
+  if (m._liveSessionTask === true) return true;
+  return !!(__omLiveSessionMessages && __omLiveSessionMessages.has(m));
+}
+function isTerminalCodeTaskState(state) {
+  const s = String((state && (state.state || state.status)) || "").trim().toLowerCase();
+  return ["done", "completed", "success", "awaiting_approval", "failed", "failure", "cancelled", "canceled", "stopped"].includes(s);
+}
+function formatCodeTaskResultLabel(state) {
+  const s = String((state && (state.state || state.status)) || "").trim().toLowerCase();
+  if (s === "awaiting_approval") return "等待审批";
+  if (s === "failed" || s === "failure") return "已失败";
+  if (s === "cancelled" || s === "canceled" || s === "stopped") return "已取消";
+  if (s === "done" || s === "completed" || s === "success") return "已完成";
+  return "处理中";
+}
+function isSafeGithubPrUrl(u) {
+  return /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/\d+/.test(String(u || "").trim());
+}
 function resolveTaskEvidenceRepo(m, state) {
   const allowGlobalProject = isCodeExecutionEvidenceTask(m, state) || !!(m && m.dispatchReceipt);
   const cands = [
@@ -2254,6 +2275,7 @@ async function syncTaskEvidenceFromApi(state, repo, onUpdate) {
 }
 
 function createDispatchReceiptUI(m) {
+  if (!isLiveSessionTaskMessage(m)) return null;
   const receipt = m.dispatchReceipt;
   if (!receipt || !receipt.task_id) return null;
   const taskId = String(receipt.task_id);
@@ -2290,19 +2312,14 @@ function createDispatchReceiptUI(m) {
     const value = document.createElement("span"); value.className = className || "dispatch-receipt-value";
     node.append(key, value); root.appendChild(node); return { node, value };
   };
-  const status = row("状态", "dispatch-receipt-status");
+  const status = row("结果", "dispatch-receipt-status");
   const task = row("task_id", "dispatch-receipt-id");
-  task.value.textContent = taskId || "未获取";
-  const phase = row("阶段", "dispatch-receipt-phase");
+  task.value.textContent = taskId;
   const branchRow = row("分支", "dispatch-receipt-branch");
-  const baseShaRow = row("base SHA", "dispatch-receipt-base-sha");
-  const relayRunRow = row("Relay Run", "dispatch-receipt-relay-run");
-  const run = row("Run", "dispatch-receipt-run");
   const prRow = row("PR", "dispatch-receipt-pr");
-  const commitRow = row("SHA", "dispatch-receipt-commit");
   const openButton = document.createElement("span");
   openButton.className = "dispatch-receipt-open";
-  openButton.textContent = "打开终端";
+  openButton.textContent = "查看任务";
   openButton.setAttribute("aria-hidden", "true");
   root.appendChild(openButton);
 
@@ -2372,62 +2389,30 @@ function createDispatchReceiptUI(m) {
   };
   const refresh = () => {
     const current = String(receipt.status || "queued").toLowerCase();
+    const isTerminal = dispatchReceiptIsTerminal(current);
     root.dataset.state = current;
-    status.value.textContent = receipt.serverStatusConfirmed || receipt.persistedServerState
-      ? (receipt.statusLabel || current)
-      : "正在同步服务端状态…";
+    status.node.hidden = !isTerminal;
+    status.value.textContent = formatCodeTaskResultLabel({ status: current });
     status.value.dataset.state = current;
-    const stage = String(receipt.stage || receipt.stage_label || "");
-    phase.node.hidden = !stage;
-    phase.value.textContent = stage;
-    task.value.textContent = taskId || "未获取";
-    const recEv = {
-      branch: receipt.branch || "", base_sha: receipt.base_sha || "",
-      relay_run_id: receipt.relay_run_id || "", target_run_id: receipt.target_run_id || "",
-      head_sha: receipt.pr_head_sha || receipt.execution_sha || receipt.diff_head_sha || receipt.head_sha || receipt.commit_sha || "",
-      stage
-    };
-    branchRow.value.textContent = receipt.branch ? String(receipt.branch) : evidenceMissingText("branch", recEv, receipt);
-    baseShaRow.value.textContent = receipt.base_sha ? String(receipt.base_sha) : evidenceMissingText("base_sha", recEv, receipt);
-    const relayUrl = String(receipt.relay_run_url || "");
-    const relayId = String(receipt.relay_run_id || "");
-    relayRunRow.value.replaceChildren();
-    if (relayUrl && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+$/.test(relayUrl)) {
-      const rlink = document.createElement("a");
-      rlink.href = relayUrl; rlink.target = "_blank"; rlink.rel = "noopener noreferrer";
-      rlink.textContent = relayId ? "Relay #" + relayId : "打开 Relay Run";
-      rlink.addEventListener("click", event => event.stopPropagation());
-      rlink.addEventListener("keydown", event => event.stopPropagation());
-      relayRunRow.value.appendChild(rlink);
-    } else if (relayId) relayRunRow.value.textContent = "#" + relayId;
-    else relayRunRow.value.textContent = evidenceMissingText("relay_run", recEv, receipt);
-    const runUrl = String(receipt.target_run_url || "");
-    const runId = String(receipt.target_run_id || "");
-    run.node.hidden = false;
-    run.value.replaceChildren();
-    if (runUrl && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+$/.test(runUrl)) {
-      const link = document.createElement("a");
-      link.href = runUrl; link.target = "_blank"; link.rel = "noopener noreferrer";
-      link.textContent = runId ? "Run #" + runId : "打开 GitHub Actions";
-      link.addEventListener("click", event => event.stopPropagation());
-      link.addEventListener("keydown", event => event.stopPropagation());
-      run.value.appendChild(link);
-    } else if (runId) run.value.textContent = "#" + runId;
-    else run.value.textContent = evidenceMissingText("write_run", recEv, receipt);
-    const prUrl = String(receipt.pr_url || "");
-    const prNum = String(receipt.pr_number || "");
+    task.node.hidden = isTerminal;
+    task.value.textContent = taskId;
+    const branchText = String(receipt.branch || "").trim();
+    branchRow.node.hidden = isTerminal;
+    branchRow.value.textContent = branchText || "创建中";
+    const prUrl = String(receipt.pr_url || "").trim();
+    const prNum = String(receipt.pr_number || "").trim();
+    const hasPr = isSafeGithubPrUrl(prUrl);
+    prRow.node.hidden = !(isTerminal && hasPr);
     prRow.value.replaceChildren();
-    if (prUrl && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/\d+/.test(prUrl)) {
+    if (isTerminal && hasPr) {
       const link = document.createElement("a");
       link.href = prUrl; link.target = "_blank"; link.rel = "noopener noreferrer";
       link.textContent = prNum ? "PR #" + prNum : "打开 PR";
       link.addEventListener("click", event => event.stopPropagation());
       link.addEventListener("keydown", event => event.stopPropagation());
       prRow.value.appendChild(link);
-    } else if (prNum) prRow.value.textContent = "#" + prNum;
-    else prRow.value.textContent = evidenceMissingText("pr", recEv, receipt);
-    const shaVal = String(recEv.head_sha || "").trim();
-    commitRow.value.textContent = shaVal || evidenceMissingText("head_sha", recEv, receipt);
+    }
+    openButton.textContent = isTerminal ? "查看详情" : "查看任务";
     window.__omActiveTaskId = taskId;
     window.__omActiveTaskStatus = current;
     if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(current);
@@ -2538,6 +2523,7 @@ function createDispatchReceiptUI(m) {
 
 function createTaskStatusUI(m) {
   if (!m || m.role !== "assistant" || !m.taskStatus) return null;
+  if (!isLiveSessionTaskMessage(m)) return null;
   if (m.dispatchReceipt) return createDispatchReceiptUI(m);
   const state = m.taskStatus;
   if (typeof state.expanded !== "boolean") state.expanded = false;
@@ -2585,21 +2571,40 @@ function createTaskStatusUI(m) {
         if (href) {
           const a = document.createElement("a"); a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = text;
           v.appendChild(a);
-        } else v.textContent = text || "未获取";
+        } else v.textContent = text;
         item.append(k, v);
         evidenceHost.appendChild(item);
       };
-      addEv("task_id", ev.task_id || evidenceMissingText("task_id", ev, state), "", "ev-task-id");
-      addEv("分支", ev.branch || evidenceMissingText("branch", ev, state), "", "ev-branch");
-      addEv("base SHA", ev.base_sha || evidenceMissingText("base_sha", ev, state), "", "ev-base-sha");
-      if (ev.relay_run_id || ev.relay_run_url || ev.target_run_id || ev.branch || ev.base_sha) {
-        addEv("Relay Run", ev.relay_run_url ? (ev.relay_run_id ? ("Relay #" + ev.relay_run_id) : "打开 Relay Run") : (ev.relay_run_id ? ("#" + ev.relay_run_id) : evidenceMissingText("relay_run", ev, state)), ev.relay_run_url || "", "ev-relay-run");
+      const addTaskPageLink = (label) => {
+        const tid = String(ev.task_id || state.task_id || m.task_id || "").trim();
+        const repoVal = resolveTaskEvidenceRepo(m, state);
+        const item = document.createElement("span");
+        item.className = "task-live-evidence-item ev-task-link";
+        const a = document.createElement("a");
+        a.className = "task-live-evidence-link";
+        a.href = tid ? ("?task=" + encodeURIComponent(tid) + (repoVal ? "&repo=" + encodeURIComponent(repoVal) : "")) : "#";
+        a.textContent = label;
+        a.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (window.omStudio && typeof window.omStudio.openTerminal === "function") window.omStudio.openTerminal(tid, repoVal);
+          else if (window.omStudio && typeof window.omStudio.openTask === "function") window.omStudio.openTask(tid, repoVal);
+          else if (typeof toast === "function") toast("任务详情页正在初始化，请稍后再试");
+        });
+        item.appendChild(a);
+        evidenceHost.appendChild(item);
+      };
+      if (isTerminalCodeTaskState(state)) {
+        addEv("结果", formatCodeTaskResultLabel(state), "", "ev-result");
+        if (isSafeGithubPrUrl(ev.pr_url)) {
+          addEv("PR", ev.pr_number ? ("PR #" + ev.pr_number) : "打开 PR", ev.pr_url, "ev-pr");
+        }
+        addTaskPageLink("查看详情");
+      } else {
+        addEv("task_id", ev.task_id, "", "ev-task-id");
+        addEv("分支", ev.branch || "创建中", "", "ev-branch");
+        addTaskPageLink("查看任务");
       }
-      const writeRunId = ev.target_run_id || (!ev.relay_run_id ? ev.run_id : "");
-      const writeRunUrl = ev.target_run_url || (!ev.relay_run_id ? ev.run_url : "");
-      addEv("Run", writeRunUrl ? (writeRunId ? ("Run #" + writeRunId) : "打开 Run") : (writeRunId ? ("#" + writeRunId) : evidenceMissingText("write_run", ev, state)), writeRunUrl || "", "ev-run");
-      addEv("PR", ev.pr_url ? (ev.pr_number ? ("PR #" + ev.pr_number) : "打开 PR") : (ev.pr_number ? ("#" + ev.pr_number) : evidenceMissingText("pr", ev, state)), ev.pr_url || "", "ev-pr");
-      addEv("SHA", ev.head_sha || ev.sha || evidenceMissingText("head_sha", ev, state), "", "ev-sha");
     }
     evidenceHost.hidden = evidenceHost.childElementCount === 0;
 
@@ -3478,6 +3483,7 @@ async function requestReply(c, am) {
   am.task_mode = taskMode;
   if (codeMode) am.code_mode = true; else delete am.code_mode;
   const _initRepo = codeMode ? ((window.omStudio && window.omStudio.state && window.omStudio.state.project) ? String(window.omStudio.state.project) : (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(projKey(c) || "")) ? String(projKey(c)) : "")) : "";
+  if (__omLiveSessionMessages) __omLiveSessionMessages.add(am);
   am.taskStatus = {task_id:chatTaskId,state:"running",task_mode:taskMode,code_mode:!!codeMode,repo:_initRepo,...(codeMode ? {evidence:{task_id:chatTaskId,repo:_initRepo}} : {}),summary:commandMode ? "正在交给 Agent 工具执行…" : "任务已提交，等待服务器状态…",events:[],expanded:false,warning:false,chars:0,provider:commandMode ? "AgentOS" : "",model:commandMode ? "Tool Hub" : ""};
   const messages = commandMode ? [] : buildMessages(c, am);
   [...ART.seen].forEach(k => { if (k.startsWith(mid(am) + "#")) ART.seen.delete(k); });

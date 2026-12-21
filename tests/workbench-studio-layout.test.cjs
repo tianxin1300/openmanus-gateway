@@ -116,10 +116,11 @@ test('chat dispatch task card is compact and task evidence stays inside the full
   const end = html.indexOf("\nfunction ", start);
   assert.ok(start >= 0 && end > start);
   const card = html.slice(start, end);
+  assert.match(card, /isLiveSessionTaskMessage\(m\)/);
   assert.match(card, /dispatch-receipt-status/);
   assert.match(card, /dispatch-receipt-id/);
-  assert.match(card, /dispatch-receipt-phase/);
-  assert.match(card, /dispatch-receipt-run/);
+  assert.match(card, /dispatch-receipt-branch/);
+  assert.match(card, /dispatch-receipt-pr/);
   assert.ok(card.includes("openTerminal(taskId, taskRepo())"));
   assert.doesNotMatch(card, /dispatch-receipt-conclusion|dispatch-receipt-sha|rawDetails/);
   assert.match(html, /id="runner-terminal-inspector"/);

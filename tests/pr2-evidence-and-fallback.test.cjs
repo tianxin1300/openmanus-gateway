@@ -259,12 +259,12 @@ test('PR2-TASK-CARD-01: task cards render API/structured evidence, show 未获�
   vm.runInNewContext(uiCode + '\nglobalThis.api = { createTaskStatusUI, createDispatchReceiptUI, syncTaskEvidenceFromApi, summarizeTaskStatus };', sandbox);
   const { createTaskStatusUI, createDispatchReceiptUI, syncTaskEvidenceFromApi } = sandbox.api;
 
-  // 1) Task card starts collapsed (even when state=done), summarizes counts, and renders 未获取 for missing fields
+  // 1) Historical messages never render task cards
   const taskState = {
     task_id: 'task_api_777',
     task_mode: 'code',
-    state: 'done',
-    summary: '任务完成',
+    state: 'running',
+    summary: '执行中',
     chars: 320,
     winningProvider: 'Groq',
     winningModel: 'llama-3.3-70b',
@@ -277,7 +277,9 @@ test('PR2-TASK-CARD-01: task cards render API/structured evidence, show 未获�
       { status: 'task_done', provider: 'Groq', model: 'llama-3.3-70b', label: '任务完成', time: '12:00:05', chars: 320 }
     ]
   };
-  const ui = createTaskStatusUI({ role: 'assistant', task_id: 'task_api_777', taskStatus: taskState });
+  assert.equal(createTaskStatusUI({ role: 'assistant', task_id: 'task_api_777', taskStatus: taskState }), null, 'historical message must not render card');
+
+  const ui = createTaskStatusUI({ role: 'assistant', task_id: 'task_api_777', _liveSessionTask: true, taskStatus: taskState });
   assert.equal(taskState.expanded, false, 'event list must default to collapsed');
   const eventsHost = ui.root.querySelectorAll('.task-live-events')[0];
   const toggleBtn = ui.root.querySelectorAll('.task-live-toggle')[0];
@@ -285,14 +287,14 @@ test('PR2-TASK-CARD-01: task cards render API/structured evidence, show 未获�
   const evidenceBox = ui.root.querySelectorAll('.task-live-evidence')[0];
   assert.equal(eventsHost.hidden, true, 'events detail host must stay hidden when collapsed');
   assert.equal(toggleBtn.getAttribute('aria-expanded'), 'false');
-  assert.ok(headline.textContent.includes('Groq:llama-3.3-70b'), '1-line summary names winning model');
+  assert.ok(headline.textContent.includes('Groq:llama-3.3-70b'), '1-line summary names active model');
   assert.ok(headline.textContent.includes('失败 1 次'), '1-line summary counts failures accurately');
   assert.ok(headline.textContent.includes('切换 1 次'), '1-line summary counts switches accurately');
   assert.ok(evidenceBox.allText().includes('task_id：task_api_777'));
-  assert.ok(evidenceBox.allText().includes('分支：未获取'));
-  assert.ok(evidenceBox.allText().includes('Run：未获取'));
-  assert.ok(evidenceBox.allText().includes('PR：未获取'));
-  assert.ok(evidenceBox.allText().includes('SHA：未获取'));
+  assert.ok(evidenceBox.allText().includes('分支：创建中'));
+  assert.ok(evidenceBox.allText().includes('查看任务'));
+  assert.ok(!evidenceBox.allText().includes('base SHA'));
+  assert.ok(!evidenceBox.allText().includes('未获取'));
 
   // Clicking toggle expands grouped details (grouped by model, not raw spam)
   toggleBtn.click();
@@ -301,26 +303,39 @@ test('PR2-TASK-CARD-01: task cards render API/structured evidence, show 未获�
   assert.equal(toggleBtn.getAttribute('aria-expanded'), 'true');
   assert.equal(eventsHost.querySelectorAll('.task-live-group').length, 2, 'grouped by model (OpenRouter + Groq)');
 
-  // Hydrate from /api/code/tasks truth
+  // Hydrate from /api/code/tasks truth — running line updates branch; no verbose SHA/Run rows in chat
   await syncTaskEvidenceFromApi(taskState, 'tianxin1300/openmanus-gateway', ui.refresh);
   assert.ok(fetchedUrl.includes('/api/code/tasks?repo=tianxin1300%2Fopenmanus-gateway&task_id=task_api_777'));
   assert.ok(evidenceBox.allText().includes('code/feature-777'));
-  assert.ok(evidenceBox.allText().includes('Run #55566677'));
-  assert.ok(evidenceBox.allText().includes('PR：未获取'), 'still-missing PR must remain 未获取');
-  assert.ok(evidenceBox.allText().includes('666bf828059a34456b4ccd6049451004b09052d5'));
+  assert.ok(!evidenceBox.allText().includes('Run #55566677'), 'detailed Run evidence belongs in terminal/detail page');
+  assert.ok(!evidenceBox.allText().includes('666bf828059a34456b4ccd6049451004b09052d5'), 'detailed SHA belongs in terminal/detail page');
 
-  // 2) Dispatch receipt card shows 未获取 for missing branch/Run/PR/SHA instead of hiding them
+  // Terminal state switches to single-line 结果 + 查看详情 (PR omitted when absent)
+  taskState.state = 'done';
+  ui.refresh();
+  assert.ok(evidenceBox.allText().includes('结果：已完成'));
+  assert.ok(evidenceBox.allText().includes('查看详情'));
+  assert.ok(!evidenceBox.allText().includes('未获取'));
+
+  // 2) Dispatch receipt: historical returns null; live shows single-line task_id/branch/查看任务 (no 未获取 rows)
+  assert.equal(createDispatchReceiptUI({
+    role: 'assistant',
+    task_id: 'task_disp_1',
+    dispatchReceipt: { task_id: 'task_disp_1', status: 'queued', accepted: false }
+  }), null, 'historical dispatch receipt must not render');
   const receiptUi = createDispatchReceiptUI({
     role: 'assistant',
     task_id: 'task_disp_1',
+    _liveSessionTask: true,
     dispatchReceipt: { task_id: 'task_disp_1', status: 'queued', accepted: false }
   });
   const receiptText = receiptUi.root.allText();
   assert.ok(receiptText.includes('task_disp_1'));
-  assert.ok(receiptText.includes('分支未获取') || receiptText.includes('未获取'));
-  assert.match(receiptUi.root.querySelectorAll('.dispatch-receipt-run')[0].textContent, /^未获取（.+）$/);
-  assert.match(receiptUi.root.querySelectorAll('.dispatch-receipt-pr')[0].textContent, /^未获取（.+）$/);
-  assert.match(receiptUi.root.querySelectorAll('.dispatch-receipt-commit')[0].textContent, /^未获取（.+）$/);
+  assert.ok(receiptText.includes('创建中'));
+  assert.ok(receiptText.includes('查看任务'));
+  assert.ok(!receiptText.includes('未获取'));
+  assert.equal(receiptUi.root.querySelectorAll('.dispatch-receipt-run').length, 0);
+  assert.equal(receiptUi.root.querySelectorAll('.dispatch-receipt-commit').length, 0);
 });
 
 test('PR2-FALLBACK-01: 413 does not retry same model, 429 cools down provider for the round, and caps stop infinite switching', async () => {

@@ -226,7 +226,7 @@ test('PR4-DEDUP-COLLAPSE-01: task_evidence events deduplicate cleanly and detail
   assert.equal(evMilestones.length, 1, 'summarizeTaskStatus must collapse duplicate task_evidence milestones to 1');
   assert.equal(evMilestones[0].time, '17:48:35');
 
-  const ui = sandbox.api.createTaskStatusUI({ role: 'assistant', task_id: 'task-dedup-001', taskStatus: taskState });
+  const ui = sandbox.api.createTaskStatusUI({ role: 'assistant', task_id: 'task-dedup-001', _liveSessionTask: true, taskStatus: taskState });
   assert.equal(taskState.expanded, false);
   assert.equal(ui.root.querySelectorAll('.task-live-milestones')[0].hidden, true);
   assert.equal(ui.root.querySelectorAll('.task-live-events')[0].hidden, true);
