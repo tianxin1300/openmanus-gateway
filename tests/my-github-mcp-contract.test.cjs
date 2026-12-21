@@ -575,100 +575,109 @@ test('Workbench write workflows reject public PR-comment and direct human dispat
   assert.match(mcpWorker, /workbench_expected_branch_sha_mismatch/);
 });
 
-test('my-github-mcp accepts only the exact unsigned-at-tool-layer main L4 request and signs a fixed Gateway service call', async () => {
+test('my-github-mcp accepts only the exact unsigned-at-tool-layer main L4 request through its signed Gateway service binding', async () => {
   const worker = await workerPromise;
-  const originalFetch = globalThis.fetch;
   let gatewayCalls = 0;
-  globalThis.fetch = async (input, init = {}) => {
-    gatewayCalls++;
-    const url = new URL(String(input));
-    assert.equal(url.href, 'https://openmanus-gateway.tianxinyuan881.workers.dev/api/internal/mcp/l4-dispatch');
-    assert.equal(String(init.method || 'GET').toUpperCase(), 'POST');
-    assert.equal(init.redirect, 'manual', 'the service adapter must never follow Gateway redirects');
-    const headers = new Headers(init.headers || {});
-    assert.equal(headers.get('Authorization'), 'Bearer ' + secret);
-    const payload = headers.get('X-Openmanus-Context');
-    const signature = headers.get('X-Openmanus-Signature');
-    assert.ok(payload && signature, 'Gateway service request must carry a signed context');
-    assert.equal(createHmac('sha256', secret).update(payload).digest('base64url'), signature);
-    const serviceContext = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    assert.equal(serviceContext.iss, 'my-github-mcp');
-    assert.equal(serviceContext.aud, 'openmanus-gateway-l4-dispatch');
-    assert.equal(serviceContext.scope, 'workflow.dispatch.l4');
-    assert.equal(serviceContext.method, 'POST');
-    assert.equal(serviceContext.path, '/api/internal/mcp/l4-dispatch');
-    assert.equal(serviceContext.repo, 'tianxin1300/openmanus-gateway');
-    assert.match(serviceContext.task_id, /^task-l4-[0-9a-f-]{36}$/);
-    assert.match(serviceContext.request_id, /^mcp-[0-9a-f]{48}$/);
-    const body = JSON.parse(String(init.body || '{}'));
-    assert.deepEqual(Object.keys(body).sort(), ['request_id', 'task_id']);
-    assert.equal(body.task_id, serviceContext.task_id);
-    assert.equal(body.request_id, serviceContext.request_id);
-    return new Response(JSON.stringify({
-      ok: true, task_id: body.task_id, request_id: body.request_id,
-      workflow: 'test-project.yml', ref: 'main', authorize_l4: 'yes',
-      dispatch: { status: 'queued', target_run_pending: true }
-    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  const gatewayBinding = {
+    fetch: async request => {
+      gatewayCalls++;
+      assert.equal(request.url, 'https://gateway.internal/api/internal/mcp/l4-dispatch');
+      assert.equal(request.method, 'POST');
+      assert.equal(request.redirect, 'manual', 'the service adapter must never follow Gateway redirects');
+      const headers = request.headers;
+      assert.equal(headers.get('Authorization'), 'Bearer ' + secret);
+      const payload = headers.get('X-Openmanus-Context');
+      const signature = headers.get('X-Openmanus-Signature');
+      assert.ok(payload && signature, 'Gateway service request must carry a signed context');
+      assert.equal(createHmac('sha256', secret).update(payload).digest('base64url'), signature);
+      const serviceContext = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+      assert.equal(serviceContext.iss, 'my-github-mcp');
+      assert.equal(serviceContext.aud, 'openmanus-gateway-l4-dispatch');
+      assert.equal(serviceContext.scope, 'workflow.dispatch.l4');
+      assert.equal(serviceContext.method, 'POST');
+      assert.equal(serviceContext.path, '/api/internal/mcp/l4-dispatch');
+      assert.equal(serviceContext.repo, 'tianxin1300/openmanus-gateway');
+      assert.match(serviceContext.task_id, /^task-l4-[0-9a-f-]{36}$/);
+      assert.match(serviceContext.request_id, /^mcp-[0-9a-f]{48}$/);
+      const body = await request.clone().json();
+      assert.deepEqual(Object.keys(body).sort(), ['request_id', 'task_id']);
+      assert.equal(body.task_id, serviceContext.task_id);
+      assert.equal(body.request_id, serviceContext.request_id);
+      return new Response(JSON.stringify({
+        ok: true, task_id: body.task_id, request_id: body.request_id,
+        workflow: 'test-project.yml', ref: 'main', authorize_l4: 'yes',
+        dispatch: { status: 'queued', target_run_pending: true }
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
   };
-  try {
-    const noGatewayContext = {
-      Authorization: 'Bearer ' + secret,
-      'Content-Type': 'application/json'
-    };
-    const response = await worker.fetch(rpc('tools/call', {
-      name: 'dispatch_workflow',
-      arguments: {
-        target_workflow: 'test-project.yml',
-        target_ref: 'main',
-        target_inputs: { ref: 'main', authorize_l4: 'yes' }
-      }
-    }, noGatewayContext), { MCP_DISPATCH_TOKEN: secret }, {});
-    const payload = await response.json();
-    assert.equal(response.status, 200);
-    const result = JSON.parse(payload.result.content[0].text);
-    assert.equal(result.ok, true);
-    assert.equal(result.workflow, 'test-project.yml');
-    assert.equal(result.ref, 'main');
-    assert.equal(result.authorize_l4, 'yes');
-    assert.equal(gatewayCalls, 1);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+  const response = await worker.fetch(rpc('tools/call', {
+    name: 'dispatch_workflow',
+    arguments: {
+      target_workflow: 'test-project.yml',
+      target_ref: 'main',
+      target_inputs: { ref: 'main', authorize_l4: 'yes' }
+    }
+  }, {
+    Authorization: 'Bearer ' + secret,
+    'Content-Type': 'application/json'
+  }), { MCP_DISPATCH_TOKEN: secret, GATEWAY: gatewayBinding }, {});
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  const result = JSON.parse(payload.result.content[0].text);
+  assert.equal(result.ok, true);
+  assert.equal(result.workflow, 'test-project.yml');
+  assert.equal(result.ref, 'main');
+  assert.equal(result.authorize_l4, 'yes');
+  assert.equal(gatewayCalls, 1);
 });
 
-
-test('my-github-mcp does not follow redirects from the fixed Gateway L4 endpoint', async () => {
+test('my-github-mcp does not follow redirects returned by the Gateway service binding', async () => {
   const worker = await workerPromise;
-  const originalFetch = globalThis.fetch;
   let calls = 0;
-  globalThis.fetch = async (input, init = {}) => {
-    calls++;
-    assert.equal(String(input), 'https://openmanus-gateway.tianxinyuan881.workers.dev/api/internal/mcp/l4-dispatch');
-    assert.equal(init.redirect, 'manual');
-    return new Response('redirect not followed', {
-      status: 302,
-      headers: { Location: 'https://attacker.invalid/collect' }
-    });
+  const gatewayBinding = {
+    fetch: async request => {
+      calls++;
+      assert.equal(request.url, 'https://gateway.internal/api/internal/mcp/l4-dispatch');
+      assert.equal(request.redirect, 'manual');
+      return new Response('redirect not followed', {
+        status: 302,
+        headers: { Location: 'https://attacker.invalid/collect' }
+      });
+    }
   };
-  try {
-    const response = await worker.fetch(rpc('tools/call', {
-      name: 'dispatch_workflow',
-      arguments: {
-        target_workflow: 'test-project.yml',
-        target_ref: 'main',
-        target_inputs: { ref: 'main', authorize_l4: 'yes' }
-      }
-    }, {
-      Authorization: 'Bearer ' + secret,
-      'Content-Type': 'application/json'
-    }), { MCP_DISPATCH_TOKEN: secret }, {});
-    const payload = await response.json();
-    assert.equal(payload.error.code, -32000);
-    assert.match(payload.error.message, /l4_dispatch_failed_http_302/);
-    assert.equal(calls, 1, 'a redirect response must not trigger a second request');
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+  const response = await worker.fetch(rpc('tools/call', {
+    name: 'dispatch_workflow',
+    arguments: {
+      target_workflow: 'test-project.yml',
+      target_ref: 'main',
+      target_inputs: { ref: 'main', authorize_l4: 'yes' }
+    }
+  }, {
+    Authorization: 'Bearer ' + secret,
+    'Content-Type': 'application/json'
+  }), { MCP_DISPATCH_TOKEN: secret, GATEWAY: gatewayBinding }, {});
+  const payload = await response.json();
+  assert.equal(payload.error.code, -32000);
+  assert.match(payload.error.message, /l4_dispatch_failed_http_302/);
+  assert.equal(calls, 1, 'a redirect response must not trigger a second request');
+});
+
+test('my-github-mcp fails closed when the Gateway service binding is unavailable', async () => {
+  const worker = await workerPromise;
+  const response = await worker.fetch(rpc('tools/call', {
+    name: 'dispatch_workflow',
+    arguments: {
+      target_workflow: 'test-project.yml',
+      target_ref: 'main',
+      target_inputs: { ref: 'main', authorize_l4: 'yes' }
+    }
+  }, {
+    Authorization: 'Bearer ' + secret,
+    'Content-Type': 'application/json'
+  }), { MCP_DISPATCH_TOKEN: secret }, {});
+  const payload = await response.json();
+  assert.equal(payload.error.code, -32000);
+  assert.equal(payload.error.message, 'l4_dispatch_gateway_binding_unavailable');
 });
 
 test('my-github-mcp rejects every broader or modified main L4 request before contacting Gateway', async () => {
