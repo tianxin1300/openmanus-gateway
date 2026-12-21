@@ -14287,6 +14287,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       // This request ID is already the Relay/Target correlation key; persist it
       // before dispatch so the Target can load its immutable per-request index.
       target_request_id: requestId,
+      l4_validation: options.internalL4Validation === true,
       created_at: new Date().toISOString()
     };
     const taskKey = "code:mcp-task:" + encodeURIComponent(principal) + ":" + taskId;
@@ -14565,6 +14566,17 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     if (!monitorTarget && !needsFinalDiff) await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
   }
   return { ok: true, status: 200, request_id: requestId, text, result: rpc.result, expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha };
+}
+
+function codeRunnerExpectedRef(workflow, targetRef, l4Validation) {
+  const name = String(workflow || "");
+  const ref = String(targetRef || "");
+  if (name === "workbench-github-write.yml" && ref === "main") return "refs/heads/main";
+  if (name === "test-project.yml" && ref === "main" && l4Validation === true) return "refs/heads/main";
+  if (name === "test-project.yml" && ref !== "main" && /^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+|code\/[A-Za-z0-9._/-]+)$/.test(ref)) {
+    return "refs/heads/" + ref;
+  }
+  return "";
 }
 
 function codeRunnerIdentityMismatches(expected, actual, fields) {
@@ -16183,10 +16195,7 @@ async function handle(request, env, ctx) {
           index.target_workflow !== workflow || !index.target_ref || index.target_request_id !== targetRequestId) {
         return json({ ok: false, msg: "runner_request_not_found" }, 404);
       }
-      const expectedRef = workflow === "workbench-github-write.yml"
-        ? "refs/heads/main"
-        : workflow === "test-project.yml" && /^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+|code\/[A-Za-z0-9._/-]+)$/.test(String(index.target_ref || "")) && index.target_ref !== "main"
-          ? "refs/heads/" + index.target_ref : "";
+      const expectedRef = codeRunnerExpectedRef(workflow, index.target_ref, index.l4_validation === true);
       const expectedClaims = {
         repository: repo,
         workflow_ref: repo + "/.github/workflows/" + workflow + "@" + expectedRef,
