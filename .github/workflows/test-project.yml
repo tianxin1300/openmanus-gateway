@@ -53,7 +53,8 @@ jobs:
       l2_files: ${{ steps.plan.outputs.l2_files }}
       scope_hash: ${{ steps.plan.outputs.scope_hash }}
       l3_required: ${{ steps.plan.outputs.l3_required }}
-      l4_required: ${{ steps.plan.outputs.l4_required }}
+      # Explicit workflow_dispatch authorization forces the device matrix even when changed-file impact alone would skip L4.
+      l4_required: ${{ steps.plan.outputs.l4_required == 'true' || (github.event_name == 'workflow_dispatch' && inputs.authorize_l4 == 'yes') }}
       docs_only: ${{ steps.plan.outputs.docs_only }}
     steps:
       - name: Checkout full history for exact base-to-head impact analysis
