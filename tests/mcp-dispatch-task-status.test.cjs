@@ -171,8 +171,14 @@ test("DISPATCH-CLOSURE-07: OIDC log ingress binds repo, workflow, ref, task id, 
   for (const token of ["claims.repository !== repo", "claims.ref !== expectedRef", "claims.workflow_ref", "codeTaskId(body.task_id)", "index.task_id !== taskId", "index.target_request_id !== targetRequestId", "index.target_workflow !== workflow", "index.target_ref", "run_attempt: String(body.source_attempt || \"1\")", "sha,", "request_id: requestId", "task_id: taskId"]) {
     assert.ok(route.includes(token), "OIDC log route must bind " + token);
   }
-  assert.match(route, /workbench-github-write\.yml/);
-  assert.match(route, /test-project\.yml/);
+  assert.match(route, /codeRunnerExpectedRef\(workflow, index\.target_ref, index\.l4_validation === true\)/);
+  const policyStart = worker.indexOf("function codeRunnerExpectedRef(");
+  const policyEnd = worker.indexOf("\nfunction codeRunnerIdentityMismatches(", policyStart);
+  assert.ok(policyStart >= 0 && policyEnd > policyStart, "OIDC workflow/ref policy helper must exist");
+  const policy = worker.slice(policyStart, policyEnd);
+  assert.match(policy, /name === "workbench-github-write\.yml" && ref === "main"/);
+  assert.match(policy, /name === "test-project\.yml" && ref === "main" && l4Validation === true/);
+  assert.match(worker, /l4_validation: options\.internalL4Validation === true/);
 });
 
 test("DISPATCH-CLOSURE-08: Gateway request_id and Relay target request_id remain distinct and correlated", () => {
