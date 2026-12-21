@@ -31,7 +31,7 @@ test('S2-OPENAI-RUNTIME-01: missing KV rejects before model execution', async ()
 });
 
 test('S2-OPENAI-RUNTIME-02: intent audit write failure rejects before model execution', async () => {
-  const KV = auditKV(4); let upstreamCalled = false;
+  const KV = auditKV(1); let upstreamCalled = false;
   const original = globalThis.fetch;
   globalThis.fetch = async () => { upstreamCalled = true; throw new Error('model must not be called'); };
   try {
@@ -43,7 +43,7 @@ test('S2-OPENAI-RUNTIME-02: intent audit write failure rejects before model exec
 });
 
 test('S2-OPENAI-RUNTIME-03: authorization audit write failure rejects before model execution', async () => {
-  const KV = auditKV(7); let upstreamCalled = false;
+  const KV = auditKV(1); let upstreamCalled = false;
   const original = globalThis.fetch;
   globalThis.fetch = async () => { upstreamCalled = true; throw new Error('model must not be called'); };
   try {
@@ -55,25 +55,30 @@ test('S2-OPENAI-RUNTIME-03: authorization audit write failure rejects before mod
 });
 
 test('S2-OPENAI-RUNTIME-04: non-streaming business JSON is withheld when terminal audit persistence fails', async () => {
-  const KV = auditKV(11);
+  const KV = auditKV(2);
   const response = await call({ KV }, { task_id: 'runtime-terminal-json', messages: [{ role: 'user', content: 'test' }] });
   const body = await response.text();
   assert.equal(response.status, 200, 'stream wrapper returns before background completion');
   assert.match(body, /execution_audit_unavailable/);
+  assert.match(body, /injected audit write failure/);
   assert.doesNotMatch(body, /chat\.completion/);
   const taskId = response.headers.get('x-openmanus-task-id');
   const primary = JSON.parse(KV.rows.get('execution:channel:openai_api:' + taskId));
-  assert.equal(primary.audit_status, 'partial');
+  assert.equal(primary.audit_status, 'complete');
+  assert.equal(primary.ledger_mode, 'embedded_v1');
+  assert.equal(primary.events.length, 3, 'preflight events batched into single put before terminal failure');
 });
 
 test('S2-OPENAI-RUNTIME-05: SSE never emits [DONE] before terminal audit persistence succeeds', async () => {
-  const KV = auditKV(11);
+  const KV = auditKV(2);
   const response = await call({ KV }, { task_id: 'runtime-terminal-sse', stream: true, messages: [{ role: 'user', content: 'test' }] });
   const body = await response.text();
   assert.equal(response.headers.get('content-type').includes('text/event-stream'), true);
   assert.doesNotMatch(body, /data: \[DONE\]/);
   assert.match(body, /执行审计未能完成/);
+  assert.match(body, /injected audit write failure/);
   const taskId = response.headers.get('x-openmanus-task-id');
   const primary = JSON.parse(KV.rows.get('execution:channel:openai_api:' + taskId));
-  assert.equal(primary.audit_status, 'partial');
+  assert.equal(primary.audit_status, 'complete');
+  assert.equal(primary.ledger_mode, 'embedded_v1');
 });

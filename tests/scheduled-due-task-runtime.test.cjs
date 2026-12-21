@@ -13,11 +13,11 @@ function makeKV(seed, failChildStartLedger = false) {
       return type === 'json' ? JSON.parse(value) : value;
     },
     async put(key, value) {
-      if (failChildStartLedger && String(key).startsWith('evidence:ledger:schedule:')) {
+      if (failChildStartLedger && String(key).startsWith('execution:channel:schedule:')) {
         let row; try { row = JSON.parse(String(value)); } catch {}
-        if (row && row.event && row.event.type === 'task_execution_started') {
+        if (row && Array.isArray(row.events) && row.events.some(ev => ev && ev.type === 'task_execution_started')) {
           failChildStartLedger = false;
-          throw new Error('injected child ledger failure');
+          throw new Error('injected child audit failure');
         }
       }
       rows.set(String(key), String(value));
@@ -86,8 +86,5 @@ test('S2-CRON-RUNTIME-02: Worker.scheduled preserves partial child evidence and 
     .filter(([key]) => key.startsWith('execution:channel:schedule:'))
     .map(([, value]) => JSON.parse(value))
     .find(record => record.events.some(event => event.source_task_id === 'runtime-due-task-audit-failure'));
-  assert.ok(child);
-  assert.equal(child.audit_status, 'partial');
-  assert.deepEqual(child.events.map(event => event.type), ['task_execution_started']);
-  assert.equal(child.pending_ledger_events.length, 1, 'the missing ledger row remains explicitly recoverable');
+  assert.equal(child, undefined, 'single-put failure must not leave a misleading partial child record');
 });

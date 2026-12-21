@@ -13763,6 +13763,10 @@ function codeChannelExecutionContext(channel, principal, taskId, requestId, sess
 }
 function humanizeOpenAiError(code) {
   const key = String(code || '').trim();
+  if (key.startsWith('execution_audit_unavailable:')) {
+    const detail = key.slice('execution_audit_unavailable:'.length).trim();
+    if (detail) return '执行记录保存失败，本次请求已中止：' + detail;
+  }
   const map = {
     parent_task_forbidden: '关联的原任务无法访问或已失效，请重新发起任务。',
     parent_task_invalid: '关联的原任务编号无效，请重新发起任务。',
@@ -13798,10 +13802,41 @@ async function codeChannelExecutionParentTaskResolve(env, channel, principal, pa
   return { ok: true, parent_task_id: parentId };
 }
 const CODE_CHANNEL_RECORD_LOCKS = new Map();
-async function codeChannelExecutionRecord(env, context, event, fields = {}) {
+const CODE_CHANNEL_AUDIT_ERRORS = new Map();
+function codeChannelAuditKey(context) {
   const normalized = codeExecutionContextNormalize(context);
-  if (!normalized || !env.KV || typeof env.KV.get !== 'function' || typeof env.KV.put !== 'function') return null;
+  if (!normalized) return '';
+  return 'execution:channel:' + normalized.repo.split('/')[1] + ':' + normalized.task_id;
+}
+function codeChannelAuditErrorSet(key, err) {
+  const msg = String((err && err.message) || err || '').trim().slice(0, 400);
+  if (!key || !msg) return msg;
+  if (CODE_CHANNEL_AUDIT_ERRORS.size > 500) {
+    const oldest = CODE_CHANNEL_AUDIT_ERRORS.keys().next().value;
+    if (oldest) CODE_CHANNEL_AUDIT_ERRORS.delete(oldest);
+  }
+  CODE_CHANNEL_AUDIT_ERRORS.set(key, msg);
+  return msg;
+}
+function codeChannelAuditErrorOf(context) {
+  const key = codeChannelAuditKey(context);
+  return key ? String(CODE_CHANNEL_AUDIT_ERRORS.get(key) || '') : '';
+}
+function codeChannelAuditErrorClear(context) {
+  const key = codeChannelAuditKey(context);
+  if (key) CODE_CHANNEL_AUDIT_ERRORS.delete(key);
+}
+async function codeChannelExecutionRecordBatch(env, context, rawEvents, fields = {}) {
+  const normalized = codeExecutionContextNormalize(context);
+  const inputEvents = Array.isArray(rawEvents) ? rawEvents.filter(ev => ev && typeof ev === 'object') : [];
+  if (!normalized || !inputEvents.length) return null;
   const channel = normalized.repo.split('/')[1], key = 'execution:channel:' + channel + ':' + normalized.task_id;
+  if (!env || !env.KV || typeof env.KV.get !== 'function' || typeof env.KV.put !== 'function') {
+    const msg = 'KV 存储未绑定或不可用';
+    codeChannelAuditErrorSet(key, msg);
+    console.error('[audit] 执行记录保存失败', { key, stage: String(fields && fields.stage || ''), error: msg });
+    return null;
+  }
   const previous = CODE_CHANNEL_RECORD_LOCKS.get(key) || Promise.resolve();
   let release;
   const current = new Promise(resolve => { release = resolve; });
@@ -13810,72 +13845,93 @@ async function codeChannelExecutionRecord(env, context, event, fields = {}) {
   await previous;
   try {
     let old = null;
-    try { old = await env.KV.get(key, 'json'); } catch { return null; }
+    try { old = await env.KV.get(key, 'json'); } catch (error) {
+      const msg = codeChannelAuditErrorSet(key, error || 'kv_read_failed');
+      console.error('[audit] 执行记录读取失败', { key, stage: String(fields && fields.stage || ''), error: msg });
+      return null;
+    }
     if (!old || typeof old !== 'object' || Array.isArray(old)) old = {};
     const events = Array.isArray(old.events) ? [...old.events] : [];
     const idempotency = old.audit_idempotency && typeof old.audit_idempotency === 'object' && !Array.isArray(old.audit_idempotency) ? { ...old.audit_idempotency } : {};
-    const nextEvent = event && typeof event === 'object' ? { type: String(event.type || 'updated'), at: new Date().toISOString(), ...event } : null;
-    if (!nextEvent) return null;
     const correlationId = normalized.trace_id || normalized.request_id || normalized.task_id;
-    const idempotencyKey = String(nextEvent.idempotency_key || nextEvent.event_id || '').trim();
-    if (idempotencyKey) {
-      const duplicate = events.find(item => String(item && (item.idempotency_key || item.event_id) || '') === idempotencyKey);
-      if (duplicate || idempotency[idempotencyKey]) return { ...old, events };
+    let sequence = Math.max(0, Number(old.evidence_sequence) || 0);
+    let appended = 0;
+    const nowIso = new Date().toISOString();
+    for (const rawEv of inputEvents) {
+      const nextEvent = { type: String(rawEv.type || 'updated'), at: nowIso, ...rawEv };
+      const idempotencyKey = String(nextEvent.idempotency_key || nextEvent.event_id || '').trim();
+      if (idempotencyKey) {
+        const duplicate = events.find(item => String(item && (item.idempotency_key || item.event_id) || '') === idempotencyKey);
+        if (duplicate || idempotency[idempotencyKey]) continue;
+      }
+      sequence += 1;
+      nextEvent.correlation_id = correlationId;
+      nextEvent.task_id = normalized.task_id;
+      nextEvent.evidence_id = correlationId + ':' + String(sequence);
+      if (idempotencyKey) { nextEvent.idempotency_key = idempotencyKey; idempotency[idempotencyKey] = nextEvent.evidence_id; }
+      events.push(nextEvent);
+      appended += 1;
     }
-    const sequence = Math.max(0, Number(old.evidence_sequence) || 0) + 1;
-    nextEvent.correlation_id = correlationId;
-    nextEvent.task_id = normalized.task_id;
-    nextEvent.evidence_id = correlationId + ':' + String(sequence);
-    const pendingLedgerEvents = Array.isArray(old.pending_ledger_events) ? [...old.pending_ledger_events] : [];
-    if (!pendingLedgerEvents.some(item => item && item.evidence_id === nextEvent.evidence_id)) pendingLedgerEvents.push(nextEvent);
-    if (idempotencyKey) { nextEvent.idempotency_key = idempotencyKey; idempotency[idempotencyKey] = nextEvent.evidence_id; }
-    events.push(nextEvent);
-    const next = { ...old, ...fields, task_id: normalized.task_id, execution_context: normalized,
+    if (appended === 0) {
+      CODE_CHANNEL_AUDIT_ERRORS.delete(key);
+      return { ...old, events };
+    }
+    // Single-put embedded ledger mode: eliminates pending -> ledger -> complete triple writes.
+    const complete = {
+      ...old, ...fields,
+      task_id: normalized.task_id, execution_context: normalized,
       request_id: normalized.request_id, trace_id: normalized.trace_id || normalized.request_id,
-      evidence_sequence: sequence, audit_idempotency: idempotency, audit_status: 'pending', audit_error: '',
-      created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), events: events.slice(-100),
-      pending_ledger_events: pendingLedgerEvents };
+      evidence_sequence: sequence, audit_idempotency: idempotency,
+      ledger_mode: 'embedded_v1', audit_status: 'complete', audit_error: '',
+      pending_ledger_events: [],
+      created_at: old.created_at || nowIso, updated_at: nowIso,
+      events: events.slice(-100)
+    };
     try {
-      await env.KV.put(key, JSON.stringify(next), { expirationTtl: 31536000 });
+      await env.KV.put(key, JSON.stringify(complete), { expirationTtl: 31536000 });
     } catch (error) {
+      const msg = codeChannelAuditErrorSet(key, error || 'kv_write_failed');
+      console.error('[audit] 执行记录保存失败', { key, stage: String(fields && fields.stage || ''), error: msg });
       return null;
     }
-    const ledgerKey = 'evidence:ledger:' + channel + ':' + normalized.task_id + ':' + String(sequence);
-    const ledger = { version: 1, evidence_id: nextEvent.evidence_id, correlation_id: correlationId,
-      task_id: normalized.task_id, request_id: normalized.request_id, trace_id: normalized.trace_id,
-      execution_context: normalized, event: nextEvent, fields: { ...fields } };
-    try {
-      await env.KV.put(ledgerKey, JSON.stringify(ledger), { expirationTtl: 31536000 });
-    } catch (error) {
-      const partial = { ...next, audit_status: 'partial', audit_error: 'evidence_ledger_write_failed',
-        updated_at: new Date().toISOString() };
-      try { await env.KV.put(key, JSON.stringify(partial), { expirationTtl: 31536000 }); } catch {}
-      return null;
-    }
-    if ((Number(old.evidence_sequence) > 0 && old.audit_status !== 'complete') || pendingLedgerEvents.length > 1) {
-      const recovered = await codeChannelExecutionLedgerRecover(env, normalized);
-      return recovered && recovered.audit_status === 'complete' ? recovered : null;
-    }
-    const complete = { ...next, audit_status: 'complete', audit_error: '', updated_at: new Date().toISOString(), pending_ledger_events: [] };
-    try { await env.KV.put(key, JSON.stringify(complete), { expirationTtl: 31536000 }); } catch { return null; }
+    CODE_CHANNEL_AUDIT_ERRORS.delete(key);
     return complete;
   } finally {
     release();
     if (CODE_CHANNEL_RECORD_LOCKS.get(key) === queued) CODE_CHANNEL_RECORD_LOCKS.delete(key);
   }
 }
+async function codeChannelExecutionRecord(env, context, event, fields = {}) {
+  return codeChannelExecutionRecordBatch(env, context, [event], fields);
+}
 async function codeChannelExecutionLedgerRead(env, context, limit = 100) {
   const normalized = codeExecutionContextNormalize(context);
-  if (!normalized || !env.KV || typeof env.KV.list !== 'function' || typeof env.KV.get !== 'function') return null;
+  if (!normalized || !env.KV || typeof env.KV.get !== 'function') return null;
   const bounded = Math.min(1000, Math.max(1, Number(limit) || 100));
-  const prefix = 'evidence:ledger:' + normalized.repo.split('/')[1] + ':' + normalized.task_id + ':';
+  const channel = normalized.repo.split('/')[1];
+  const correlationId = normalized.trace_id || normalized.request_id || normalized.task_id;
   try {
+    const primary = await env.KV.get('execution:channel:' + channel + ':' + normalized.task_id, 'json');
+    if (primary && primary.ledger_mode === 'embedded_v1' && primary.execution_context &&
+        primary.execution_context.user === normalized.user && primary.execution_context.repo === normalized.repo) {
+      return (Array.isArray(primary.events) ? primary.events : [])
+        .filter(ev => ev && typeof ev === 'object' && ev.task_id === normalized.task_id && ev.correlation_id === correlationId)
+        .map(ev => ({
+          version: 1, evidence_id: ev.evidence_id, correlation_id: ev.correlation_id,
+          task_id: normalized.task_id, request_id: normalized.request_id, trace_id: normalized.trace_id,
+          execution_context: primary.execution_context, event: ev, fields: {}
+        }))
+        .sort((a, b) => String(a.evidence_id || '').localeCompare(String(b.evidence_id || ''), undefined, { numeric: true }))
+        .slice(-bounded);
+    }
+    if (typeof env.KV.list !== 'function') return null;
+    const prefix = 'evidence:ledger:' + channel + ':' + normalized.task_id + ':';
     const listed = await env.KV.list({ prefix, limit: bounded });
     const entries = [];
     for (const item of (listed && Array.isArray(listed.keys) ? listed.keys : [])) {
       const value = await env.KV.get(item.name, 'json');
       if (value && typeof value === 'object' && value.task_id === normalized.task_id &&
-          value.correlation_id === (normalized.trace_id || normalized.request_id || normalized.task_id) &&
+          value.correlation_id === correlationId &&
           value.execution_context && value.execution_context.user === normalized.user &&
           value.execution_context.repo === normalized.repo) entries.push(value);
     }
@@ -13884,9 +13940,20 @@ async function codeChannelExecutionLedgerRead(env, context, limit = 100) {
 }
 async function codeChannelExecutionLedgerIsComplete(env, context, expected) {
   const normalized = codeExecutionContextNormalize(context), count = Math.max(0, Number(expected) || 0);
-  if (!normalized || !env.KV || typeof env.KV.get !== 'function' || typeof env.KV.list !== 'function') return false;
+  if (!normalized || !env.KV || typeof env.KV.get !== 'function') return false;
   if (!count) return true;
-  const prefix = 'evidence:ledger:' + normalized.repo.split('/')[1] + ':' + normalized.task_id + ':';
+  const channel = normalized.repo.split('/')[1];
+  try {
+    const primary = await env.KV.get('execution:channel:' + channel + ':' + normalized.task_id, 'json');
+    if (primary && primary.ledger_mode === 'embedded_v1') {
+      const exec = primary.execution_context;
+      return !!(primary.audit_status === 'complete' && primary.task_id === normalized.task_id &&
+        exec && exec.user === normalized.user && String(exec.repo || '').toLowerCase() === normalized.repo.toLowerCase() &&
+        Math.max(0, Number(primary.evidence_sequence) || 0) >= count);
+    }
+  } catch { return false; }
+  if (typeof env.KV.list !== 'function') return false;
+  const prefix = 'evidence:ledger:' + channel + ':' + normalized.task_id + ':';
   try {
     const sequences = new Set(), cursors = new Set(), correlationId = normalized.trace_id || normalized.request_id || normalized.task_id;
     let cursor = '';
@@ -13963,6 +14030,20 @@ async function codeChannelExecutionEvidenceQuery(env, { user, repo, taskId, corr
       const recovered = await codeChannelExecutionLedgerRecover(env, primary.execution_context);
       if (!recovered || recovered.audit_status !== 'complete') return { ok: false, status: 503, reason: 'evidence_partial', audit_error: String(primary.audit_error || 'evidence_incomplete') };
       primary = recovered;
+    }
+    if (primary.ledger_mode === 'embedded_v1' && primary.audit_status === 'complete') {
+      const evEntries = (Array.isArray(primary.events) ? primary.events : [])
+        .filter(ev => ev && typeof ev === 'object' && ev.task_id === id && ev.correlation_id === correlation)
+        .filter(ev => (!request || primary.request_id === request) && (!trace || primary.trace_id === trace))
+        .map(ev => ({
+          version: 1, evidence_id: ev.evidence_id, correlation_id: ev.correlation_id,
+          task_id: id, request_id: primary.request_id, trace_id: primary.trace_id,
+          execution_context: primary.execution_context, event: ev, fields: {}
+        }))
+        .sort((a, b) => String(a.evidence_id || '').localeCompare(String(b.evidence_id || ''), undefined, { numeric: true }))
+        .slice(-bounded);
+      return { ok: true, status: 200, task_id: id, correlation_id: correlation, request_id: primary.request_id, trace_id: primary.trace_id,
+        audit_status: primary.audit_status, ledger_mode: 'embedded_v1', entries: evEntries, list_complete: true, cursor: '' };
     }
     const expected = Math.max(0, Number(primary.evidence_sequence) || 0);
     if (primary.audit_status === 'complete' && expected && !await codeChannelExecutionLedgerIsComplete(env, primary.execution_context, expected)) {
@@ -14752,7 +14833,22 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         priorOperation.operation !== operationRecord.operation)) {
       return { ok: false, status: 409, msg: "Workbench request_id 已绑定其他操作，拒绝覆盖。" };
     }
-    await env.KV.put(operationKey, JSON.stringify({ ...(priorOperation || {}), ...operationRecord }), { expirationTtl: 2592000 });
+    const nextOperation = priorOperation
+      ? {
+          ...priorOperation,
+          target_inputs: workbenchInputs,
+          created_at: priorOperation.created_at || operationRecord.created_at,
+          status: priorOperation.status || operationRecord.status
+        }
+      : operationRecord;
+    const operationUnchanged = !!priorOperation &&
+      JSON.stringify(priorOperation.target_inputs || {}) === JSON.stringify(nextOperation.target_inputs || {}) &&
+      priorOperation.created_at === nextOperation.created_at &&
+      priorOperation.status === nextOperation.status;
+    // Polling / status reconcile MUST stay strictly read-only for existing matching records.
+    if (!(options.reconcile === true && priorOperation) && !operationUnchanged) {
+      await env.KV.put(operationKey, JSON.stringify(nextOperation), { expirationTtl: 2592000 });
+    }
     if (reusedRunnerDispatch || (options.reconcile !== true && typeof codeTaskRecord === "function" && (!savedMcpRequest || !savedMcpRequest.request_id || savedMcpRequest.request_id === requestId))) {
       const priorReqIds = typeof codeExtractRunIdsFromPayload === "function"
         ? codeExtractRunIdsFromPayload(savedMcpRequest || {}, scope)
@@ -14970,7 +15066,9 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
           prior.target_workflow !== runnerWorkflow || prior.target_ref !== "main" || prior.target_request_id !== requestId)) {
         return { ok: false, status: 409, msg: "Workbench Runner log request identity conflict; dispatch refused." };
       }
-      await env.KV.put(key, JSON.stringify(prior || runnerIndex), { expirationTtl: 2592000 });
+      if (!prior) {
+        await env.KV.put(key, JSON.stringify(runnerIndex), { expirationTtl: 2592000 });
+      }
     } catch {
       return { ok: false, status: 503, msg: "Workbench Runner log request index could not be persisted; dispatch refused." };
     }
@@ -14996,14 +15094,16 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       target_request_id: runnerIndex.target_request_id, status: "running", created_at: runnerIndex.created_at
     };
     try {
-      await env.KV.put("code:mcp-runner:" + requestId, JSON.stringify(runnerIndex), { expirationTtl: 2592000 });
-      await env.KV.put(taskKey, JSON.stringify(runnerIndex), { expirationTtl: 2592000 });
-      await env.KV.put(repoTaskKey, JSON.stringify(runnerIndex), { expirationTtl: 2592000 });
-      const savedTask = await codeTaskRecord(env, principal, scope, taskId, {
-        status: "running", stage: task && task.stage || "mcp_request_pending", mcp_request: taskRequest,
-        event: { type: "mcp_dispatch_accepted_for_tracking", request_id: requestId, workflow: runnerWorkflow, ref: String(args.target_ref || "") }
-      });
-      if (!savedTask || !savedTask.mcp_request || savedTask.mcp_request.request_id !== requestId) throw new Error("task request persistence mismatch");
+      if (options.reconcile !== true) {
+        await env.KV.put("code:mcp-runner:" + requestId, JSON.stringify(runnerIndex), { expirationTtl: 2592000 });
+        await env.KV.put(taskKey, JSON.stringify(runnerIndex), { expirationTtl: 2592000 });
+        await env.KV.put(repoTaskKey, JSON.stringify(runnerIndex), { expirationTtl: 2592000 });
+        const savedTask = await codeTaskRecord(env, principal, scope, taskId, {
+          status: "running", stage: task && task.stage || "mcp_request_pending", mcp_request: taskRequest,
+          event: { type: "mcp_dispatch_accepted_for_tracking", request_id: requestId, workflow: runnerWorkflow, ref: String(args.target_ref || "") }
+        });
+        if (!savedTask || !savedTask.mcp_request || savedTask.mcp_request.request_id !== requestId) throw new Error("task request persistence mismatch");
+      }
     } catch {
       return { ok: false, status: 503, msg: "Runner/task correlation could not be persisted; dispatch refused." };
     }
@@ -15241,9 +15341,9 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
           env.KV.get(taskIndexKey, "json").catch(() => null),
           env.KV.get(repoTaskKey, "json").catch(() => null)
         ]);
-        if (requestIndex) await env.KV.put(requestIndexKey, JSON.stringify({ ...requestIndex, target_request_id: targetRequestId }), { expirationTtl: 2592000 });
-        if (taskIndex) await env.KV.put(taskIndexKey, JSON.stringify({ ...taskIndex, target_request_id: targetRequestId }), { expirationTtl: 2592000 });
-        if (repoTaskIndex) await env.KV.put(repoTaskKey, JSON.stringify({ ...repoTaskIndex, target_request_id: targetRequestId }), { expirationTtl: 2592000 });
+        if (requestIndex && String(requestIndex.target_request_id || "") !== targetRequestId) await env.KV.put(requestIndexKey, JSON.stringify({ ...requestIndex, target_request_id: targetRequestId }), { expirationTtl: 2592000 });
+        if (taskIndex && String(taskIndex.target_request_id || "") !== targetRequestId) await env.KV.put(taskIndexKey, JSON.stringify({ ...taskIndex, target_request_id: targetRequestId }), { expirationTtl: 2592000 });
+        if (repoTaskIndex && String(repoTaskIndex.target_request_id || "") !== targetRequestId) await env.KV.put(repoTaskKey, JSON.stringify({ ...repoTaskIndex, target_request_id: targetRequestId }), { expirationTtl: 2592000 });
       }
       const taskStatusPatch = runnerWorkflow === "test-project.yml" ? {
         status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running",
@@ -15252,21 +15352,33 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       const priorTargetRunId = codeRunnerTargetRunIdentity({
         target_run_id: prior.target_run_id, relay_run_id: prior.relay_run_id
       });
-      await codeTaskRecord(env, principal, scope, taskId, {
-        ...taskStatusPatch,
-        mcp_request: {
-          ...prior, request_id: requestId, attempt: Number(savedMcpRequest && savedMcpRequest.attempt) || Number(task && task.attempt) || 1, task_id: taskId, repo: scope, tool: "dispatch_workflow",
-          target_workflow: runnerWorkflow, target_ref: String(args.target_ref || ""),
-          target_inputs: args.target_inputs && typeof args.target_inputs === "object" ? args.target_inputs : {},
-          target_request_id: targetRequestId || prior.target_request_id || "",
-          status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running",
-          conclusion: runInfo.conclusion || (terminalSuccess ? "success" : terminalFailure ? "failure" : null),
-          relay_run_id: runInfo.relay_run_id || prior.relay_run_id || "",
-          target_run_id: targetRunId || priorTargetRunId || "",
-          checked_at: new Date().toISOString()
-        },
-        event: { type: "mcp_dispatch_status_updated", request_id: requestId, status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running", workflow: runnerWorkflow }
-      }).catch(() => null);
+      const nextDispatchStatus = terminalSuccess ? "completed" : terminalFailure ? "failed" : "running";
+      const nextDispatchConclusion = runInfo.conclusion || (terminalSuccess ? "success" : terminalFailure ? "failure" : null);
+      const nextDispatchRelayRunId = runInfo.relay_run_id || prior.relay_run_id || "";
+      const nextDispatchTargetRunId = targetRunId || priorTargetRunId || "";
+      const nextDispatchTargetReqId = targetRequestId || prior.target_request_id || "";
+      const runnerTaskChanged = String(prior.status || "") !== nextDispatchStatus ||
+        String(prior.conclusion || "") !== String(nextDispatchConclusion || "") ||
+        String(prior.relay_run_id || "") !== String(nextDispatchRelayRunId || "") ||
+        String(prior.target_run_id || "") !== String(nextDispatchTargetRunId || "") ||
+        String(prior.target_request_id || "") !== String(nextDispatchTargetReqId || "");
+      if (runnerTaskChanged || options.reconcile !== true) {
+        await codeTaskRecord(env, principal, scope, taskId, {
+          ...taskStatusPatch,
+          mcp_request: {
+            ...prior, request_id: requestId, attempt: Number(savedMcpRequest && savedMcpRequest.attempt) || Number(task && task.attempt) || 1, task_id: taskId, repo: scope, tool: "dispatch_workflow",
+            target_workflow: runnerWorkflow, target_ref: String(args.target_ref || ""),
+            target_inputs: args.target_inputs && typeof args.target_inputs === "object" ? args.target_inputs : {},
+            target_request_id: nextDispatchTargetReqId,
+            status: nextDispatchStatus,
+            conclusion: nextDispatchConclusion,
+            relay_run_id: nextDispatchRelayRunId,
+            target_run_id: targetRunId || priorTargetRunId || "",
+            checked_at: new Date().toISOString()
+          },
+          event: { type: "mcp_dispatch_status_updated", request_id: requestId, status: nextDispatchStatus, workflow: runnerWorkflow }
+        }).catch(() => null);
+      }
     }
     const needsFinalDiff = name === "dispatch_workflow" && runInfo.status === "completed" && /^[0-9a-f]{40}$/.test(String(runInfo.commit_sha || ""));
     if (!monitorTarget && !needsFinalDiff) await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
@@ -16522,9 +16634,14 @@ async function handle(request, env, ctx) {
       const execution = codeChannelExecutionContext("web_chat", who, taskId, requestId, chat);
       if (!execution) return json({ ok: false, msg: "execution context rejected" }, 503);
       execution.trace_id = traceId;
-      if (!(await codeChannelExecutionRecord(env, execution, { type: "request_received", path: path }, { status: "accepted", stage: "request_received" })) ||
-          !(await codeChannelExecutionRecord(env, execution, { type: "intent_declared", intent: "web_chat_completion" }, { status: "accepted", stage: "intent_declared" })) ||
-          !(await codeChannelExecutionRecord(env, execution, { type: "authorization_decided", decision: "allow", scope: "chat_request", basis: user ? "authenticated_session" : "anonymous_chat_scope" }, { status: "accepted", stage: "authorization_decided" }))) return json({ ok: false, msg: "execution audit unavailable" }, 503);
+      if (!(await codeChannelExecutionRecordBatch(env, execution, [
+          { type: "request_received", path: path },
+          { type: "intent_declared", intent: "web_chat_completion" },
+          { type: "authorization_decided", decision: "allow", scope: "chat_request", basis: user ? "authenticated_session" : "anonymous_chat_scope" }
+        ], { status: "accepted", stage: "authorization_decided" }))) {
+        const auditDetail = codeChannelAuditErrorOf(execution);
+        return json({ ok: false, error: "execution_audit_unavailable", msg: auditDetail ? ("执行记录保存失败，本次请求已中止：" + auditDetail) : "execution audit unavailable", ...(auditDetail ? { detail: auditDetail } : {}) }, 503);
+      }
       // Never accept caller-supplied who/open_id as an authorization identity.
       const binding = user ? await fsIdentityCall(env, "lookup-user", { user_id: user }) : null;
       const boundOpenId = binding && binding.ok && binding.bound && /^ou_[A-Za-z0-9_-]{6,128}$/.test(String(binding.open_id || "")) ? String(binding.open_id) : "";
@@ -16533,7 +16650,10 @@ async function handle(request, env, ctx) {
       for (const candidate of (text.match(/https?:\/\/[^\s)）\]>"']+/g) || [])) { const parsed = feishuParse(candidate); if (parsed) { userLink = parsed; userLinkUrl = candidate; break; } }
       const cx = { request, env, ctx, chat, task_id: taskId, commandMode, tag: "", msg: {}, openId: boundOpenId, feishuIdentityBound: !!boundOpenId, memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", source: "web", operation: "chat", request_id: requestId, trace_id: traceId, ref: String(b.ref || "").slice(0, 160), toolPolicy: { version: 1, mode: "user_task", channel: "web_chat", principal: String(user || ""), session: chat, taskKey }, link: userLink, linkUrl: userLinkUrl, resourceKey, resourceRefs: user ? await fsResourceGet(env, resourceKey) : [], userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: user ? await fsTurnGet(env, tkey) : null, pend: user ? await fsPendGet(env, pkey) : null, task: user ? await fsTaskGet(env, taskKey) : null, taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
       const history = Array.isArray(b.history) ? b.history : [];
-      if (!(await codeChannelExecutionRecord(env, execution, { type: "execution_started" }, { status: "running", stage: "execution_started" }))) return json({ ok: false, msg: "execution audit unavailable" }, 503);
+      if (!(await codeChannelExecutionRecord(env, execution, { type: "execution_started" }, { status: "running", stage: "execution_started" }))) {
+        const auditDetail = codeChannelAuditErrorOf(execution);
+        return json({ ok: false, error: "execution_audit_unavailable", msg: auditDetail ? ("执行记录保存失败，本次请求已中止：" + auditDetail) : "execution audit unavailable", ...(auditDetail ? { detail: auditDetail } : {}) }, 503);
+      }
       let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) {
         let failureAuditSaved = false;
         try { failureAuditSaved = !!(await codeChannelExecutionRecord(env, execution, { type: "handler_failed", error: String(e && e.message || e).slice(0, 200) }, { status: "failed", stage: "handler_failed" })); }
@@ -17762,23 +17882,35 @@ async function handle(request, env, ctx) {
             ? { ...task.runner_dispatches } : {};
           const priorDispatch = runnerDispatches[index.request_id] && typeof runnerDispatches[index.request_id] === "object"
             ? runnerDispatches[index.request_id] : {};
-          runnerDispatches[index.request_id] = {
-            ...priorDispatch,
-            request_id: index.request_id, repo: index.repo, task_id: taskId,
-            workflow: index.target_workflow, ref: targetRef, target_request_id: targetRequestId,
-            status: runner.status, conclusion: runner.conclusion || null,
-            relay_run_id: runner.relay_run_id || "", target_run_id: runner.target_run_id || "",
-            target_run_url: runner.target_run_url || "", head_sha: runner.head_sha || "",
-            test_conclusion: runner.test_conclusion || null,
-            delivery_conclusion: runner.delivery_conclusion || null,
-            outcome_attribution: runner.outcome_attribution || null,
-            checked_at: runner.updated_at || new Date().toISOString()
-          };
-          const savedTask = await codeTaskRecord(env, user, index.repo, taskId, {
-            runner_dispatches: runnerDispatches,
-            event: { type: "mcp_dispatch_terminal", request_id: index.request_id, status: runner.status, conclusion: runner.conclusion || null }
-          }).catch(() => null);
-          if (!savedTask) return json({ ok: false, msg: "Runner 终态已读取，但独立状态记录写入失败。" }, 503);
+          const dispatchTerminalUnchanged = priorDispatch.request_id === index.request_id &&
+            String(priorDispatch.status || "") === String(runner.status || "") &&
+            String(priorDispatch.conclusion || "") === String(runner.conclusion || "") &&
+            String(priorDispatch.relay_run_id || "") === String(runner.relay_run_id || "") &&
+            String(priorDispatch.target_run_id || "") === String(runner.target_run_id || "") &&
+            String(priorDispatch.target_run_url || "") === String(runner.target_run_url || "") &&
+            String(priorDispatch.head_sha || "") === String(runner.head_sha || "") &&
+            String(priorDispatch.test_conclusion || "") === String(runner.test_conclusion || "") &&
+            String(priorDispatch.delivery_conclusion || "") === String(runner.delivery_conclusion || "") &&
+            String(priorDispatch.target_request_id || "") === String(targetRequestId || "");
+          if (!dispatchTerminalUnchanged) {
+            runnerDispatches[index.request_id] = {
+              ...priorDispatch,
+              request_id: index.request_id, repo: index.repo, task_id: taskId,
+              workflow: index.target_workflow, ref: targetRef, target_request_id: targetRequestId,
+              status: runner.status, conclusion: runner.conclusion || null,
+              relay_run_id: runner.relay_run_id || "", target_run_id: runner.target_run_id || "",
+              target_run_url: runner.target_run_url || "", head_sha: runner.head_sha || "",
+              test_conclusion: runner.test_conclusion || null,
+              delivery_conclusion: runner.delivery_conclusion || null,
+              outcome_attribution: runner.outcome_attribution || null,
+              checked_at: runner.updated_at || new Date().toISOString()
+            };
+            const savedTask = await codeTaskRecord(env, user, index.repo, taskId, {
+              runner_dispatches: runnerDispatches,
+              event: { type: "mcp_dispatch_terminal", request_id: index.request_id, status: runner.status, conclusion: runner.conclusion || null }
+            }).catch(() => null);
+            if (!savedTask) return json({ ok: false, msg: "Runner 终态已读取，但独立状态记录写入失败。" }, 503);
+          }
         }
         return json({
           ok: true, found: true, task_id: taskId, repo: index.repo, request_id: index.request_id,
@@ -17904,27 +18036,35 @@ async function handle(request, env, ctx) {
           ? (info.conclusion === "success" && /^[0-9a-f]{40}$/i.test(commitSha) ? "completed" : "failed")
           : "running");
       const runInfo = info && typeof info === "object" ? info : {};
-      const branchActivationStages = ["branch_creation_pending", "chat_branch_creation_pending", "relay_running", "runner_executing", "mcp_request_pending", "mcp_request_reconcile_error"];
-      if (status === "completed" && tool === "dispatch_workflow" && runInfo.operation === "create_branch" &&
-          branchActivationStages.includes(String(task.stage || "")) && runInfo.branch === checkpoint.branch) {
-        const createdRef = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + checkpoint.branch));
-        const createdSha = String(createdRef.data && createdRef.data.object && createdRef.data.object.sha || "");
-        if (!createdRef.ok || createdSha !== String(checkpoint.base_sha || "")) {
-          return json({ ok: false, msg: "Relay 报告分支创建成功，但回读 HEAD 与检查点不一致；未激活 Workbench 分支记录。" }, 409);
-        }
-        const previewConfig = typeof codePreviewConfig === "function" ? codePreviewConfig(repo) : null;
-        const branchRecord = {
-          task_id: taskId, project: String(task.project || repo.split("/").pop()).slice(0, 80),
-          repo, branch: checkpoint.branch, baseBranch: checkpoint.base_ref, baseCommit: checkpoint.base_sha,
-          created_by: String(user), created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-          status: "active", preview_mode: previewConfig ? previewConfig.mode : "none",
-          preview_supported: !!previewConfig, preview_status: "idle", preview_url: ""
-        };
-        try { await env.KV.put(codeWorkbenchBranchKey(user, repo), JSON.stringify(branchRecord), { expirationTtl: 2592000 }); }
-        catch { return json({ ok: false, msg: "分支已创建且 SHA 已核验，但 Workbench 分支记录持久化失败；任务检查点已保留，请重试回查。" }, 503); }
-      }
       const nextIds = codeExtractRunIdsFromPayload(runInfo, repo);
       const mcpOp = String(runInfo.operation || (saved.target_inputs && saved.target_inputs.operation) || "").trim();
+      const opBranch = String(runInfo.branch || (saved.target_inputs && saved.target_inputs.branch) || checkpoint.branch || "").trim();
+      const branchActivationStages = ["branch_creation_pending", "chat_branch_creation_pending", "relay_running", "runner_executing", "mcp_request_pending", "mcp_request_reconcile_error", "branch_created"];
+      if (status === "completed" && tool === "dispatch_workflow" && mcpOp === "create_branch" &&
+          branchActivationStages.includes(String(task.stage || "")) && opBranch === checkpoint.branch) {
+        const bKey = codeWorkbenchBranchKey(user, repo);
+        const existingBranch = await env.KV.get(bKey, "json").catch(() => null);
+        const branchAlreadyActive = !!existingBranch && existingBranch.task_id === taskId &&
+          existingBranch.branch === checkpoint.branch && existingBranch.baseCommit === String(checkpoint.base_sha || "") &&
+          existingBranch.status === "active";
+        if (!branchAlreadyActive) {
+          const createdRef = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + checkpoint.branch));
+          const createdSha = String(createdRef.data && createdRef.data.object && createdRef.data.object.sha || "");
+          if (!createdRef.ok || createdSha !== String(checkpoint.base_sha || "")) {
+            return json({ ok: false, msg: "Relay 报告分支创建成功，但回读 HEAD 与检查点不一致；未激活 Workbench 分支记录。" }, 409);
+          }
+          const previewConfig = typeof codePreviewConfig === "function" ? codePreviewConfig(repo) : null;
+          const branchRecord = {
+            task_id: taskId, project: String(task.project || repo.split("/").pop()).slice(0, 80),
+            repo, branch: checkpoint.branch, baseBranch: checkpoint.base_ref, baseCommit: checkpoint.base_sha,
+            created_by: String(user), created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+            status: "active", preview_mode: previewConfig ? previewConfig.mode : "none",
+            preview_supported: !!previewConfig, preview_status: "idle", preview_url: ""
+          };
+          try { await env.KV.put(bKey, JSON.stringify(branchRecord), { expirationTtl: 2592000 }); }
+          catch (err) { return json({ ok: false, msg: "分支已创建且 SHA 已核验，但 Workbench 分支记录持久化失败：" + String(err && err.message || err) }, 503); }
+        }
+      }
       const rawCommitSha = status === "completed" ? (commitSha || nextIds.commit_sha) : "";
       const taskBaseSha = String(task.base_sha || (task.checkpoint && task.checkpoint.base_sha) || "").trim();
       const isCreateBranchOp = mcpOp === "create_branch";
@@ -17936,7 +18076,7 @@ async function handle(request, env, ctx) {
       const nextTargetRunUrl = nextIds.target_run_url || String(saved.target_run_url || "");
       const resumeStatePhase = String(task.resume_state && task.resume_state.phase || "").trim();
       const hasRealPrDone = !!(task.pr_number && task.pr_url && /^[1-9][0-9]*$/.test(String(task.pr_number)));
-      const resumableTaskStage = ["branch_ready_for_write", "save_file_pending", "patch_file_completed", "write_completed", "verify_pending", "pr_creation_pending"].includes(String(task.stage || ""));
+      const resumableTaskStage = ["branch_created", "branch_ready_for_write", "save_file_pending", "patch_file_completed", "write_completed", "verify_pending", "pr_creation_pending"].includes(String(task.stage || ""));
       const updateNeedsResume = status === "completed" && tool === "update_file" && ["update_file", "save_file", "patch_file"].includes(resumeStatePhase) && !hasRealPrDone;
       const advancedResumableStage = ["branch_ready_for_write", "save_file_pending", "write_completed", "verify_pending", "pr_creation_pending"].includes(String(task.stage || ""));
       const nextStage = status === "running"
@@ -17987,6 +18127,8 @@ async function handle(request, env, ctx) {
             commit_sha: nextCommitSha, relay_run_id: nextRelayRunId, target_run_id: nextTargetRunId }
         }).catch(() => null);
       }
+      const needsResume = (status === "completed" && tool === "dispatch_workflow" && (mcpOp === "patch_file" || mcpOp === "create_branch") && !hasRealPrDone) || updateNeedsResume || (resumableTaskStage && !hasRealPrDone && status === "completed");
+      const resumePhase = hasRealPrDone ? "" : ((tool === "dispatch_workflow" && mcpOp === "create_branch" && status === "completed") ? "save_file" : (tool === "dispatch_workflow" && mcpOp === "patch_file") ? "patch_file" : (updateNeedsResume ? "update_file" : (resumableTaskStage ? resumeStatePhase : "")));
       return json({
         ok: true, found: true, request_id: saved.request_id, tool, operation: mcpOp || (tool === "update_file" ? "update_file" : ""), status,
         task_status: nextTaskStatus, task_stage: nextStage,
@@ -17999,10 +18141,16 @@ async function handle(request, env, ctx) {
         head_sha: nextCommitSha || (task.head_sha && task.head_sha !== taskBaseSha ? task.head_sha : "") || "",
         ...(hasRealPrDone ? { pr_number: String(task.pr_number), pr_url: String(task.pr_url) } : {}),
         stage: nextStage,
-        needs_resume: status === "completed" && tool === "dispatch_workflow" && info && (info.operation === "patch_file" || info.operation === "create_branch") && !hasRealPrDone || updateNeedsResume || (resumableTaskStage && !hasRealPrDone && status === "completed"),
-        resume_phase: hasRealPrDone ? "" : ((tool === "dispatch_workflow" && info && (info.operation === "patch_file" || info.operation === "create_branch")) ? info.operation : (updateNeedsResume ? "update_file" : (resumableTaskStage ? resumeStatePhase : ""))),
+        needs_resume: needsResume,
+        resume_phase: resumePhase,
         message: status === "completed"
-          ? (tool === "update_file" ? (updateNeedsResume ? "update_file 已完成并取得 commit SHA；正在自动续跑验证与 PR 阶段。" : "update_file 已通过 Relay 完成并取得 commit SHA。") : (saved.target_inputs && saved.target_inputs.operation === "delete_file" ? "delete_file 已通过 Relay 完成并取得 commit SHA。" : (isCreateBranchOp ? "临时分支已创建并核验；正在自动续跑写入阶段。" : "patch_file 已完成并取得 commit SHA；正在自动续跑后续阶段。")))
+          ? (tool === "update_file"
+            ? (needsResume ? "update_file 已完成并取得 commit SHA；正在自动续跑验证与 PR 阶段。" : "update_file 已通过 Relay 完成并取得 commit SHA。")
+            : (saved.target_inputs && saved.target_inputs.operation === "delete_file"
+              ? "delete_file 已通过 Relay 完成并取得 commit SHA。"
+              : (isCreateBranchOp
+                ? (needsResume ? "临时分支已创建并核验；正在自动续跑写入阶段。" : "临时分支已创建并核验。")
+                : (needsResume ? "patch_file 已完成并取得 commit SHA；正在自动续跑后续阶段。" : "patch_file 已完成并取得 commit SHA。"))))
           : status === "failed" ? "MCP 写入已终止且没有可核验的成功证据。" : "MCP 写入仍在运行；可以安全重复回查同一 request_id。"
       });
     }
@@ -18146,10 +18294,17 @@ async function handle(request, env, ctx) {
         apiExecution = codeChannelExecutionContext("openai_api", apiPrincipal, apiTaskId, apiRequestId, "openai:" + apiRequestId,
           apiParent.parent_task_id ? { parent_task_id: apiParent.parent_task_id } : {});
         if (!apiExecution) return json({ error: "execution_context_rejected", message: humanizeOpenAiError("execution_context_rejected") }, 503);
-        if (!(await codeChannelExecutionRecord(env, apiExecution, { type: "request_received", path }, { status: "accepted", stage: "request_received" })) ||
-            !(await codeChannelExecutionRecord(env, apiExecution, { type: "intent_declared", intent: "chat_completion" }, { status: "accepted", stage: "intent_declared" })) ||
-            !(await codeChannelExecutionRecord(env, apiExecution, { type: "authorization_decided", decision: "allow" }, { status: "accepted", stage: "authorization_decided" })) ||
-            (parentDowngradedFrom && !(await codeChannelExecutionRecord(env, apiExecution, { type: "parent_task_downgraded", severity: "warning", reason: "parent_not_found", dropped_parent_task_id: parentDowngradedFrom }, { status: "accepted", stage: "parent_task_downgraded" })))) return json({ error: "execution_audit_unavailable", message: humanizeOpenAiError("execution_audit_unavailable") }, 503);
+        const preflightEvents = [
+          { type: "request_received", path },
+          { type: "intent_declared", intent: "chat_completion" },
+          { type: "authorization_decided", decision: "allow" },
+          ...(parentDowngradedFrom ? [{ type: "parent_task_downgraded", severity: "warning", reason: "parent_not_found", dropped_parent_task_id: parentDowngradedFrom }] : [])
+        ];
+        if (!(await codeChannelExecutionRecordBatch(env, apiExecution, preflightEvents, { status: "accepted", stage: parentDowngradedFrom ? "parent_task_downgraded" : "authorization_decided" }))) {
+          const auditDetail = codeChannelAuditErrorOf(apiExecution);
+          const codeKey = auditDetail ? ("execution_audit_unavailable:" + auditDetail) : "execution_audit_unavailable";
+          return json({ error: "execution_audit_unavailable", message: humanizeOpenAiError(codeKey), ...(auditDetail ? { detail: auditDetail } : {}) }, 503);
+        }
         apiAuditReady = true;
       }
       const { readable, writable } = new TransformStream();
@@ -18246,10 +18401,16 @@ async function handle(request, env, ctx) {
             apiExecution = codeChannelExecutionContext("openai_api", apiPrincipal, apiTaskId, apiRequestId, "openai:" + apiRequestId,
               apiParent.parent_task_id ? { parent_task_id: apiParent.parent_task_id } : {});
             if (!apiExecution) throw new Error("execution_context_rejected");
-            if (!(await codeChannelExecutionRecord(env, apiExecution, { type: "request_received", path }, { status: "accepted", stage: "request_received" })) ||
-                !(await codeChannelExecutionRecord(env, apiExecution, { type: "intent_declared", intent: "chat_completion" }, { status: "accepted", stage: "intent_declared" })) ||
-                !(await codeChannelExecutionRecord(env, apiExecution, { type: "authorization_decided", decision: "allow" }, { status: "accepted", stage: "authorization_decided" })) ||
-                (parentDowngradedFrom && !(await codeChannelExecutionRecord(env, apiExecution, { type: "parent_task_downgraded", severity: "warning", reason: "parent_not_found", dropped_parent_task_id: parentDowngradedFrom }, { status: "accepted", stage: "parent_task_downgraded" })))) throw new Error("execution_audit_unavailable");
+            const streamPreflightEvents = [
+              { type: "request_received", path },
+              { type: "intent_declared", intent: "chat_completion" },
+              { type: "authorization_decided", decision: "allow" },
+              ...(parentDowngradedFrom ? [{ type: "parent_task_downgraded", severity: "warning", reason: "parent_not_found", dropped_parent_task_id: parentDowngradedFrom }] : [])
+            ];
+            if (!(await codeChannelExecutionRecordBatch(env, apiExecution, streamPreflightEvents, { status: "accepted", stage: parentDowngradedFrom ? "parent_task_downgraded" : "authorization_decided" }))) {
+              const auditDetail = codeChannelAuditErrorOf(apiExecution);
+              throw new Error(auditDetail ? ("execution_audit_unavailable:" + auditDetail) : "execution_audit_unavailable");
+            }
             apiAuditReady = true;
             if (parentDowngradedFrom) {
               await emitTaskEvent("parent_task_downgraded", { severity: "warning", reason: "parent_not_found", dropped_parent_task_id: parentDowngradedFrom, message: "原任务记录不存在，已自动作为新任务继续处理" });
@@ -18308,15 +18469,24 @@ async function handle(request, env, ctx) {
                   const parentTaskId = codeTaskId(parentHintValue) || previousTaskId;
                   if (apiAuditReady && previousExecution && previousExecution.task_id !== nextTaskId) {
                     const superseded = await codeChannelExecutionRecord(env, previousExecution, { type: "attempt_superseded", next_task_id: nextTaskId, attempt: attemptNumber }, { status: "superseded", stage: "attempt_superseded" });
-                    if (!superseded) { apiAttemptAuditError = "execution_audit_unavailable"; apiAuditReady = false; return false; }
+                    if (!superseded) {
+                      const prevDetail = codeChannelAuditErrorOf(previousExecution);
+                      apiAttemptAuditError = prevDetail ? ("execution_audit_unavailable:" + prevDetail) : "execution_audit_unavailable";
+                      apiAuditReady = false; return false;
+                    }
                   }
                   const nextExecution = codeChannelExecutionContext("openai_api", apiPrincipal, nextTaskId, apiRequestId, "openai:" + apiRequestId, parentTaskId ? { parent_task_id: parentTaskId } : {});
                   if (!nextExecution) { apiAttemptAuditError = "execution_context_rejected"; apiAuditReady = false; return false; }
-                  const persisted =
-                    await codeChannelExecutionRecord(env, nextExecution, { type: "request_received", path, attempt: attemptNumber, parent_task_id: parentTaskId || "" }, { status: "accepted", stage: "request_received" }) &&
-                    await codeChannelExecutionRecord(env, nextExecution, { type: "intent_declared", intent: "chat_completion" }, { status: "accepted", stage: "intent_declared" }) &&
-                    await codeChannelExecutionRecord(env, nextExecution, { type: "authorization_decided", decision: "allow" }, { status: "accepted", stage: "authorization_decided" });
-                  if (!persisted) { apiAttemptAuditError = "execution_audit_unavailable"; apiAuditReady = false; return false; }
+                  const persisted = await codeChannelExecutionRecordBatch(env, nextExecution, [
+                    { type: "request_received", path, attempt: attemptNumber, parent_task_id: parentTaskId || "" },
+                    { type: "intent_declared", intent: "chat_completion" },
+                    { type: "authorization_decided", decision: "allow" }
+                  ], { status: "accepted", stage: "authorization_decided" });
+                  if (!persisted) {
+                    const nextDetail = codeChannelAuditErrorOf(nextExecution);
+                    apiAttemptAuditError = nextDetail ? ("execution_audit_unavailable:" + nextDetail) : "execution_audit_unavailable";
+                    apiAuditReady = false; return false;
+                  }
                   apiTaskId = nextTaskId;
                   apiExecution = nextExecution;
                   apiAuditReady = true;
@@ -18649,7 +18819,7 @@ async function handle(request, env, ctx) {
               apiWinningModel = freeFirst.model || parts.slice(1).join(":") || "";
             }
             interrupted = freeFirst.err || "";   // 所有模型都接不上才会走到这：只提示，已写的内容保留
-            if (mem && memUser) { try { mem.last_from = freeFirst.from; mem.updated_at = Date.now(); await env.KV.put(memKey(memUser, b.project_id), JSON.stringify(mem)); } catch {} }
+            if (mem && memUser && mem.last_from !== freeFirst.from) { try { mem.last_from = freeFirst.from; mem.updated_at = Date.now(); await env.KV.put(memKey(memUser, b.project_id), JSON.stringify(mem)); } catch {} }
             if (wantStream) await write("data: " + JSON.stringify({ choices: [{ delta: { content: "" } }], meta: { from: freeFirst.from, requested: requested || undefined, model: requestedModel || undefined, resumed: freeFirst.resumed || undefined, finish_reason: freeFirst.finish_reason || "", err: freeFirst.err || "" } }) + "\n\n");
           } else if (freeFirst && freeFirst.streamed && freeFirst.text) {
             const checkedPartial = sanitizeHallucinatedEvidence(freeFirst.text, knownEvidence);
@@ -18695,19 +18865,25 @@ async function handle(request, env, ctx) {
             : true;
           if (!terminal) {
             apiOutcome = "audit_failed";
-            console.error("[openai] terminal execution audit unavailable", apiTaskId);
+            const terminalAuditDetail = codeChannelAuditErrorOf(apiExecution);
+            const terminalAuditMsg = terminalAuditDetail ? ("执行审计未能完成，结果不可确认：" + terminalAuditDetail) : "执行审计未能完成，结果不可确认";
+            console.error("[openai] terminal execution audit unavailable", apiTaskId, terminalAuditDetail);
             responseBuffer.length = 0;
             responseFlushed = true;
             if (wantStream) {
-              await emitTaskEvent("task_failed", { chars_written: progressChars, status: "audit_failed", error: "执行审计未能完成，结果不可确认" });
-              await rawWrite(sse("❌ 执行审计未能完成，结果不可确认"));
-            } else await rawWrite(JSON.stringify({ error: "execution_audit_unavailable", choices: [{ message: { role: "assistant", content: "❌ 执行审计未能完成，结果不可确认" } }] }));
+              await emitTaskEvent("task_failed", { chars_written: progressChars, status: "audit_failed", error: terminalAuditMsg, error_code: "execution_audit_unavailable", ...(terminalAuditDetail ? { error_detail: terminalAuditDetail } : {}) });
+              await rawWrite(sse("❌ " + terminalAuditMsg));
+            } else await rawWrite(JSON.stringify({ error: "execution_audit_unavailable", ...(terminalAuditDetail ? { detail: terminalAuditDetail } : {}), choices: [{ message: { role: "assistant", content: "❌ " + terminalAuditMsg } }] }));
           } else if (wantStream) {
             if (apiOutcome === "completed" && b.writing_rotation !== true) await emitTaskEvent("task_done", { chars_written: progressChars, total_chars: progressChars, status: "completed", ...(apiWinningProvider ? { provider: apiWinningProvider } : {}), ...(apiWinningModel ? { model: apiWinningModel } : {}) });
             else if (apiOutcome === "completed") await emitTaskEvent("task_continue", { chars_written: progressChars, status: "continuing", reason: "长文模型轮换请求结束，等待前端判断是否续写" });
             else if (apiOutcome === "awaiting_approval") await emitTaskEvent("task_awaiting_approval", { chars_written: progressChars, status: "awaiting_approval", conclusion: null, delivery_conclusion: "awaiting_approval" });
             else if (apiOutcome === "running") await emitTaskEvent("task_continue", { chars_written: progressChars, total_chars: progressChars, status: "running", conclusion: null, delivery_conclusion: "in_progress" });
-            else await emitTaskEvent("task_failed", { chars_written: progressChars, status: apiOutcome, error: (apiFailureCode && humanizeOpenAiError(apiFailureCode)) || "执行未能完成", error_code: apiFailureCode || undefined, conclusion: "failure", delivery_conclusion: "not_delivered" });
+            else {
+              const failBaseCode = String(apiFailureCode || "").split(":")[0];
+              const failDetail = String(apiFailureCode || "").includes(":") ? String(apiFailureCode).slice(String(apiFailureCode).indexOf(":") + 1).trim() : "";
+              await emitTaskEvent("task_failed", { chars_written: progressChars, status: apiOutcome, error: (apiFailureCode && humanizeOpenAiError(apiFailureCode)) || "执行未能完成", error_code: failBaseCode || undefined, ...(failDetail ? { error_detail: failDetail } : {}), conclusion: "failure", delivery_conclusion: "not_delivered" });
+            }
             if (streamDoneRequested) await rawWrite("data: [DONE]\n\n");
           } else {
             responseFlushed = true;

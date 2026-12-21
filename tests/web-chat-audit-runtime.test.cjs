@@ -65,11 +65,11 @@ test('S2-WEBCHAT-RUNTIME-01: Worker.fetch records intent, authorization and exec
 });
 
 test('S2-WEBCHAT-RUNTIME-02: Worker.fetch rejects before invoking the model when execution-start audit cannot persist', async () => {
-  const worker = await workerPromise, KV = makeKV(10), modelCalls = [];
+  const worker = await workerPromise, KV = makeKV(2), modelCalls = [];
   const response = await call(worker, KV, modelCalls);
   assert.equal(response.status, 503);
   assert.equal(modelCalls.length, 0, 'no model side effect is allowed after a failed execution-start audit');
-  assert.match(await response.text(), /execution audit unavailable/);
+  assert.match(await response.text(), /injected audit KV write failure/);
   const record = recordFor(KV);
   assert.ok(record);
   assert.equal(record.audit_status, 'complete', 'previous audit events must remain durable');

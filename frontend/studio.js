@@ -947,12 +947,10 @@
     if (label) label.textContent = statusText;
     var headerTask = document.getElementById("runner-terminal-task-id");
     var headerRun = document.getElementById("runner-terminal-run-id");
-    var headerBranch = document.getElementById("runner-terminal-branch");
     var stopButton = document.getElementById("runner-terminal-stop");
     var visibleTerminalStatus = document.getElementById("wb-terminal-status");
     if (visibleTerminalStatus) visibleTerminalStatus.textContent = statusText;
     if (headerTask) headerTask.textContent = String(data.task_id || requestedTaskId || window.__omActiveTaskId || "—");
-    if (headerBranch) headerBranch.textContent = String(data.ref || "—");
     if (headerRun) {
       var targetRunId = String(data.target_run_id || "");
       var relayRunId = String(data.relay_run_id || "");
@@ -1645,10 +1643,20 @@
     }
     var branchNode = document.getElementById("runner-terminal-branch");
     if (branchNode) {
-      var branch = String(task.branch || task.checkpoint && task.checkpoint.branch || "");
-      branchNode.textContent = branch;
+      var nextTaskId = String(task.task_id || "");
+      var prevTaskId = String(branchNode.dataset && branchNode.dataset.taskId || "");
+      var existingBranch = String(branchNode.textContent || "").trim();
+      var branch = String(task.branch || task.checkpoint && task.checkpoint.branch || "").trim();
+      if (branch) {
+        branchNode.textContent = branch;
+        if (branchNode.dataset) branchNode.dataset.taskId = nextTaskId;
+      } else if (!prevTaskId || prevTaskId !== nextTaskId || !existingBranch || existingBranch === "—") {
+        branchNode.textContent = "";
+        if (branchNode.dataset) branchNode.dataset.taskId = nextTaskId;
+      }
+      var shownBranch = String(branchNode.textContent || "").trim();
       var branchMeta = branchNode.closest(".runner-terminal-meta");
-      if (branchMeta) branchMeta.hidden = !branch;
+      if (branchMeta) branchMeta.hidden = !shownBranch || shownBranch === "—";
     }
     var signature = [task.updated_at || "", task.stage || "", task.branch || "", task.diff_head_sha || "",
       task.execution_sha || "", task.commit_sha || "", task.pr_head_sha || "", task.pr_url || "",
@@ -1780,7 +1788,7 @@
           status: mergedPipeStatus,
           conclusion: isSubRequestRunningTask ? null : (j.conclusion || (lastPipelineTask && lastPipelineTask.conclusion) || null),
           stage: j.task_stage || j.stage || (lastPipelineTask && lastPipelineTask.stage) || "",
-          branch: j.branch || j.ref || (lastPipelineTask && lastPipelineTask.branch) || "",
+          branch: j.branch || (lastPipelineTask && lastPipelineTask.branch) || "",
           base_sha: j.base_sha || (lastPipelineTask && lastPipelineTask.base_sha) || "",
           relay_run_id: j.relay_run_id || (lastPipelineTask && lastPipelineTask.relay_run_id) || "",
           relay_run_url: j.relay_run_url || (lastPipelineTask && lastPipelineTask.relay_run_url) || "",

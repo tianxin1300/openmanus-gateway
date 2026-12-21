@@ -128,7 +128,7 @@ test('PR3B-PROPOSAL-02: malformedEditProposal retries up to 2 times with diagnos
 });
 
 test('PR3B-RESUME-01: needs_resume covers create_branch and patch_file, and /api/code/tasks/resume exists and is fail-closed', () => {
-  assert.match(workerSrc, /needs_resume: status === "completed" && tool === "dispatch_workflow" && info && \(info\.operation === "patch_file" \|\| info\.operation === "create_branch"\)/);
+  assert.match(workerSrc, /const needsResume = \(status === "completed" && tool === "dispatch_workflow" && \(mcpOp === "patch_file" \|\| mcpOp === "create_branch"\) && !hasRealPrDone\)/);
   assert.match(workerSrc, /if \(path === "\/api\/code\/tasks\/resume" && request\.method === "POST"\)/);
   assert.match(workerSrc, /error_code: "branch_sha_mismatch"/);
   assert.match(workerSrc, /stage: "branch_ready_for_write"/);
