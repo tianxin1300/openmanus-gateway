@@ -197,7 +197,7 @@ test("RUNNER-DELIVERY-007: test result and log-delivery failure are reported as 
   assert.match(workflow, /name: Runner log delivery outcome gate/);
   assert.match(workflow, /if: \$\{\{ always\(\).*workflow_dispatch.*inputs\.task_id != ''/);
   assert.match(workflow, /DELIVERY_RESULT: \$\{\{ needs\.runner-log-stream\.outputs\.delivery_result \}\}/);
-  assert.match(workflow, /if \[\[ "\$\{DELIVERY_RESULT:-unknown\}" != "success" \]\]/);
+  assert.match(workflow, /if \[\[ "\$\{DELIVERY_RESULT:-unknown\}" != "delivered" \]\]/);
   assert.doesNotMatch(workflow, /needs\.runner-log-stream\.outputs\.delivery_result == 'failed'/);
   assert.doesNotMatch(workflow, /needs\.runner-log-stream\.outputs\.test_result == 'passed'/);
   const gate = worker.slice(worker.indexOf("const deliveryGate ="), worker.indexOf("} else if (runnerStream", worker.indexOf("const deliveryGate =")));
