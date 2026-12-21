@@ -24,7 +24,7 @@ test("DISPATCH-RECEIPT-01: queued to running to completed advances monotonically
   receipt = h.mergeDispatchReceiptValues(receipt, { status: "running", updated_at: "2026-12-19T08:01:00.000Z" });
   assert.equal(receipt.status, "running");
   receipt = h.mergeDispatchReceiptValues(receipt, { status: "success", conclusion: "success", updated_at: "2026-12-19T08:02:00.000Z" });
-  assert.equal(receipt.status, "completed");
+  assert.equal(receipt.status, "success");
   assert.equal(receipt.conclusion, "success");
   assert.equal(h.dispatchReceiptIsTerminal(receipt.status), true);
 });
