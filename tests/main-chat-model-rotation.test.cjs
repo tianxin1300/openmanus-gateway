@@ -66,7 +66,7 @@ test('Code Mode failure and awaiting approval remain distinct terminal states in
   const routeEnd = worker.indexOf('// v94', routeStart);
   const route = worker.slice(routeStart, routeEnd);
   assert.match(route, /codeResult\.pending_id\)\) apiOutcome = "awaiting_approval"/);
-  assert.match(route, /codeResult\.pending === true\) apiOutcome = "running"/);
+  assert.match(route, /codeResult\.pending === true \|\|[\s\S]*\["pending", "queued", "submitting", "running", "in_progress", "cancelling", "cancel_requested", "mcp_request_pending", "runner_executing"\]\.includes\(codeResultStatus\)/);
   assert.match(route, /apiFailureCode = "code_mode_exception"/);
   assert.match(route, /emitTaskEvent\("task_failed"/);
   assert.match(route, /emitTaskEvent\("task_awaiting_approval"/);

@@ -35,15 +35,18 @@ test('diff renderer classifies each complete line and preserves line text safely
   assert.ok(visual.includes('min-width: max-content'));
 });
 
-test('dispatch receipt shows target, test and delivery conclusions independently', () => {
-  for (const token of [
-    'row("目标结论", "dispatch-receipt-conclusion dispatch-receipt-target")',
-    'row("测试结论", "dispatch-receipt-conclusion dispatch-receipt-test")',
-    'row("投递结论", "dispatch-receipt-conclusion dispatch-receipt-delivery")',
-    'targetValue.textContent = String(receipt.target_conclusion',
-    'testValue.textContent = String(receipt.test_conclusion',
-    'deliveryValue.textContent = String(receipt.delivery_conclusion'
-  ]) assert.ok(html.includes(token), 'missing separate conclusion: ' + token);
+test('dispatch completion is appended as ordinary chat text, not a separate conclusion panel', () => {
+  const start = html.indexOf("function appendDispatchCompletionReceipt(receipt)");
+  const end = html.indexOf("\nfunction normalizeDispatchReceiptStatus", start);
+  const source = html.slice(start, end);
+  assert.ok(start >= 0 && end > start, "completion receipt source exists");
+  for (const token of ['"整体结论："', '"测试结论："', '"投递结论："']) {
+    assert.ok(source.includes(token), "completion text retains " + token);
+  }
+  assert.ok(!source.includes('row("目标结论"'));
+  assert.ok(!source.includes('row("测试结论"'));
+  assert.ok(!source.includes('row("投递结论"'));
+  assert.doesNotMatch(source, /dispatch-receipt-conclusion/);
 });
 
 test('Runner log lines are grouped by job/step and severity is semantic', () => {
