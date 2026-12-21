@@ -55,7 +55,7 @@ test('LIVE-TASK-003: streamed output emits progress every 200 characters and fin
   assert.match(worker, /const written = await rawWrite\(output\);\s*if \(visibleDelta\) await emitProgressForText\(visibleDelta\)/);
 });
 
-test('LIVE-TASK-004: task status is rendered inside its own assistant bubble, never in the composer', () => {
+test('LIVE-TASK-004: task status stays inline in the assistant chat flow without a bounded status panel', () => {
   assert.match(frontend, /async function readSSE\(r, onDelta, extra = \{\}, onTaskEvent = \(\) => \{\}\)/);
   assert.match(frontend, /line\.startsWith\("event:"\)/);
   assert.match(frontend, /line\.startsWith\("data:"\)/);
@@ -67,7 +67,7 @@ test('LIVE-TASK-004: task status is rendered inside its own assistant bubble, ne
   assert.doesNotMatch(frontend, /id="task-live"/);
   assert.doesNotMatch(frontend, /#comp[^\\n]*task-live/);
   assert.match(frontend, /超过 30 秒无进展，正在检查/);
-  assert.match(frontend, /max-height:min\(42vh,340px\)/);
+  assert.doesNotMatch(frontend, /max-height:min\(42vh,340px\)/, "task status must not use the removed bounded panel height");
   assert.match(frontend, /-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent/);
   assert.match(frontend, /@media\(max-width:600px\)/);
 });

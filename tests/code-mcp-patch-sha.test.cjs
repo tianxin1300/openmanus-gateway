@@ -119,7 +119,7 @@ function makeSubject(overrides = {}) {
     ...env,
     MY_GITHUB_MCP: Object.prototype.hasOwnProperty.call(env || {}, "MY_GITHUB_MCP")
       ? env.MY_GITHUB_MCP : serviceBinding,
-    ...(Object.prototype.hasOwnProperty.call(env || {}, "KV") ? {} : { KV: { put: async () => undefined } })
+    ...(Object.prototype.hasOwnProperty.call(env || {}, "KV") ? {} : { KV: { get: async () => null, put: async () => undefined } })
   }, ...args);
   return { subject, calls, serviceBinding };
 }

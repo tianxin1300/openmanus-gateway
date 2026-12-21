@@ -23,7 +23,7 @@ test("DISPATCH-RECEIPT-01: queued to running to completed advances monotonically
   let receipt = { task_id: "task-12345678", status: "queued", updated_at: "2026-12-19T08:00:00.000Z" };
   receipt = h.mergeDispatchReceiptValues(receipt, { status: "running", updated_at: "2026-12-19T08:01:00.000Z" });
   assert.equal(receipt.status, "running");
-  receipt = h.mergeDispatchReceiptValues(receipt, { status: "completed", conclusion: "success", updated_at: "2026-12-19T08:02:00.000Z" });
+  receipt = h.mergeDispatchReceiptValues(receipt, { status: "success", conclusion: "success", updated_at: "2026-12-19T08:02:00.000Z" });
   assert.equal(receipt.status, "completed");
   assert.equal(receipt.conclusion, "success");
   assert.equal(h.dispatchReceiptIsTerminal(receipt.status), true);
@@ -68,9 +68,9 @@ test("DISPATCH-RECEIPT-05: Target success never overrides a still-running overal
 
   const completed = h.mergeDispatchReceiptValues(
     { status: "running" },
-    { status: "completed", target_status: "success", conclusion: "success" }
+    { status: "success", target_status: "success", conclusion: "success" }
   );
-  assert.equal(completed.status, "completed");
+  assert.equal(completed.status, "success");
   assert.equal(completed.target_status, "success");
   assert.equal(completed.conclusion, "success");
 });
@@ -109,5 +109,5 @@ test("DISPATCH-RECEIPT-08: a cached terminal receipt still performs a server rea
   const source = chat.slice(mount, end);
   assert.match(source, /if \(receipt\.accepted !== false\) timer = setTimeout\(poll, 0\)/);
   assert.doesNotMatch(source, /if \(dispatchReceiptIsTerminal\(receipt\.status\) && \(receipt\.serverStatusConfirmed \|\| receipt\.persistedServerState\)\)\s*\{\s*appendCompletionReceipt\(\); stopped = true;/);
-  assert.match(source, /if \(dispatchReceiptIsTerminal\(receipt\.status\)\)\s*\{\s*appendCompletionReceipt\(\); stopped = true; clearTimeout\(timer\); return;/);
+  assert.match(source, /if \(String\(receipt\.status \|\| ""\)\.toLowerCase\(\) === "completed" && !receipt\.conclusion\)\s*\{\s*receipt\.status = "running";\s*receipt\.statusLabel = "等待服务端终态确认";\s*\}/);\n  assert.match(source, /const response = await authFetch\(GATEWAY \+ "\/api\/code\/mcp\/status"/);\n  assert.match(source, /if \(dispatchReceiptIsTerminal\(receipt\.status\)\) \{ stopped = true; clearTimeout\(timer\); return; \}/);
 });
