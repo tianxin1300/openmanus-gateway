@@ -3660,6 +3660,139 @@ async function codeTaskCheckpointSnapshot(env, user, repo, taskIdValue, paths) {
   }
   return { version: 1, base_ref: checkpoint.base_ref, base_sha: checkpoint.base_sha, branch: checkpoint.branch, created_at: checkpoint.created_at, files };
 }
+const CODE_PROPOSAL_MAX_UPDATE_FILE_BYTES = 37500;
+const CODE_PROPOSAL_MAX_PATCH_B64_CHARS = 50000;
+const CODE_PROPOSAL_MAX_FILE_BYTES = 262144;
+const CODE_PROPOSAL_MAX_TOTAL_BYTES = 524288;
+function codeTaskProposalKey(user, repo, taskIdValue) {
+  const scope = String(repo || "").trim().toLowerCase();
+  const taskId = codeTaskId(taskIdValue) || String(taskIdValue || "").trim();
+  return "code:task-proposal:" + encodeURIComponent(String(user || "")) + ":" + encodeURIComponent(scope) + ":" + taskId;
+}
+async function codeProposalSha256Hex(value) {
+  const bytes = new TextEncoder().encode(String(value == null ? "" : value));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return [...digest].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function codeTaskProposalBuild({ user = "", repo = "", taskId = "", manifest = null, summary = "", filesBefore = {}, filesAfter = {}, newPaths = [], baseShaMap = {} } = {}) {
+  const scope = String(repo || "").trim().toLowerCase();
+  const normManifest = codeTaskManifestNormalize(manifest);
+  if (!scope || !codeTaskId(taskId) || !normManifest || !Array.isArray(normManifest.allowed_paths) || !normManifest.allowed_paths.length) {
+    return { ok: false, error_code: "manifest_invalid", msg: "提案持久化缺少有效的任务 Manifest 或 allowed_paths。" };
+  }
+  const allowed = new Set(normManifest.allowed_paths);
+  const targetPaths = [...new Set(Object.keys(filesAfter || {}))].sort();
+  if (!targetPaths.length) {
+    return { ok: false, error_code: "proposal_empty", msg: "没有可持久化的已校验修改内容。" };
+  }
+  const files = {};
+  const fileHashes = {};
+  for (const path of targetPaths) {
+    if (!codePathOk(path) || codePathProtected(path) || !allowed.has(path)) {
+      return { ok: false, error_code: "manifest_path_violation", path, msg: "提案路径不在 TaskManifest.allowed_paths 内或属于受保护路径：" + path };
+    }
+    const content = String(filesAfter[path] == null ? "" : filesAfter[path]);
+    const byteLength = new TextEncoder().encode(content).length;
+    if (byteLength > CODE_PROPOSAL_MAX_FILE_BYTES) {
+      return {
+        ok: false, error_code: "proposal_persist_size_exceeded", path, byte_length: byteLength, limit_bytes: CODE_PROPOSAL_MAX_FILE_BYTES,
+        msg: "提案文件 " + path + " 体积（" + byteLength + " B）超过上限（" + CODE_PROPOSAL_MAX_FILE_BYTES + " B），已拒绝截断或硬写。"
+      };
+    }
+    const beforeText = filesBefore && filesBefore[path] != null ? String(filesBefore[path]) : "";
+    const isNewFile = Array.isArray(newPaths) && newPaths.includes(path);
+    const needsUpdateFile = scope !== "tianxin1300/openmanus-gateway" || isNewFile || !beforeText.endsWith("\n") || /\r/.test(beforeText);
+    if (needsUpdateFile && byteLength > CODE_PROPOSAL_MAX_UPDATE_FILE_BYTES) {
+      return {
+        ok: false, error_code: "proposal_persist_size_exceeded", path, mode: "update_file", byte_length: byteLength, limit_bytes: CODE_PROPOSAL_MAX_UPDATE_FILE_BYTES,
+        msg: "提案文件 " + path + " 体积（" + byteLength + " B）超过 update_file Relay 上限（" + CODE_PROPOSAL_MAX_UPDATE_FILE_BYTES + " B），已拒绝截断或硬写。"
+      };
+    }
+    let patch = "";
+    let patchB64Len = 0;
+    let patchSha256 = "";
+    if (!needsUpdateFile) {
+      patch = codeUnifiedPatch(path, beforeText, content);
+      if (!patch) {
+        return { ok: false, error_code: "proposal_patch_invalid", path, msg: "无法为 " + path + " 生成安全的统一补丁，未持久化或建分支。" };
+      }
+      const patchB64 = codeMcpBase64(patch);
+      patchB64Len = patchB64 ? patchB64.length : 0;
+      if (!patchB64 || patchB64Len > CODE_PROPOSAL_MAX_PATCH_B64_CHARS) {
+        return {
+          ok: false, error_code: "proposal_persist_size_exceeded", path, mode: "patch_file", patch_b64_length: patchB64Len, limit_bytes: CODE_PROPOSAL_MAX_PATCH_B64_CHARS,
+          msg: "提案补丁 " + path + " 载荷（" + patchB64Len + " chars）超过 patch_file Relay 上限（" + CODE_PROPOSAL_MAX_PATCH_B64_CHARS + " chars），已拒绝截断或硬写。"
+        };
+      }
+      patchSha256 = await codeProposalSha256Hex(patch);
+    }
+    const contentSha256 = await codeProposalSha256Hex(content);
+    const baseBlobSha = baseShaMap && baseShaMap[path] ? String(baseShaMap[path]) : null;
+    files[path] = {
+      path,
+      mode: needsUpdateFile ? "update_file" : "patch_file",
+      is_new_file: isNewFile,
+      base_blob_sha: baseBlobSha,
+      content,
+      byte_length: byteLength,
+      content_sha256: contentSha256,
+      ...(patch ? { patch, patch_b64_length: patchB64Len, patch_sha256: patchSha256 } : {})
+    };
+    fileHashes[path] = {
+      mode: needsUpdateFile ? "update_file" : "patch_file",
+      is_new_file: isNewFile,
+      base_blob_sha: baseBlobSha,
+      byte_length: byteLength,
+      content_sha256: contentSha256,
+      ...(patchSha256 ? { patch_sha256: patchSha256, patch_b64_length: patchB64Len } : {})
+    };
+  }
+  const canonicalFiles = typeof codeMcpCanonicalJson === "function" ? codeMcpCanonicalJson(files) : JSON.stringify(files);
+  const proposalSha256 = await codeProposalSha256Hex(canonicalFiles);
+  const key = codeTaskProposalKey(user, scope, taskId);
+  const proposal = {
+    version: 1,
+    task_id: codeTaskId(taskId),
+    owner_user: String(user || ""),
+    repo: scope,
+    summary: String(summary || ""),
+    allowed_paths: [...normManifest.allowed_paths],
+    proposal_sha256: proposalSha256,
+    file_hashes: fileHashes,
+    files,
+    created_at: new Date().toISOString()
+  };
+  const serialized = JSON.stringify(proposal);
+  const totalBytes = new TextEncoder().encode(serialized).length;
+  if (totalBytes > CODE_PROPOSAL_MAX_TOTAL_BYTES) {
+    return {
+      ok: false, error_code: "proposal_persist_size_exceeded", total_bytes: totalBytes, limit_bytes: CODE_PROPOSAL_MAX_TOTAL_BYTES,
+      msg: "持久化提案总体积（" + totalBytes + " B）超过 KV 上限（" + CODE_PROPOSAL_MAX_TOTAL_BYTES + " B），已拒绝截断或硬写。"
+    };
+  }
+  proposal.total_bytes = totalBytes;
+  return { ok: true, key, proposal };
+}
+async function codeTaskProposalPersist(env, user, repo, taskId, built) {
+  if (!built || !built.ok || !built.key || !built.proposal) {
+    return { ok: false, error_code: (built && built.error_code) || "proposal_invalid", msg: (built && built.msg) || "无效提案" };
+  }
+  if (!env || !env.KV || typeof env.KV.put !== "function") {
+    return { ok: false, error_code: "proposal_persist_failed", msg: "KV 存储不可用，无法持久化待写入提案。" };
+  }
+  try {
+    await env.KV.put(built.key, JSON.stringify(built.proposal), { expirationTtl: 2592000 });
+  } catch {
+    return { ok: false, error_code: "proposal_persist_failed", msg: "待写入提案正文写入 KV 失败，未创建临时分支。" };
+  }
+  return {
+    ok: true,
+    key: built.key,
+    proposal_sha256: built.proposal.proposal_sha256,
+    total_bytes: built.proposal.total_bytes,
+    file_hashes: built.proposal.file_hashes
+  };
+}
 async function codeTaskLoad(env, user, repo, taskIdValue, options = {}) {
   const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
   if (!taskId || !scope || !codeRepoOk(env, scope)) return null;
@@ -5463,6 +5596,37 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   }
   const warn = [...new Set(final.done.map((d) => d.path))].flatMap((p) => codeBalanceWarn(files[p], final.out[p]).map((w) => p + " 的 " + w + " 数量和原来不一致"));
   const checkpointFiles = Object.fromEntries([...new Set(final.done.map((d) => d.path))].map((path) => [path, { base_blob_sha: baseSha[path] || null }]));
+  let persistedProposal = null;
+  if (typeof codeTaskProposalBuild === "function" && typeof codeTaskProposalPersist === "function") {
+    const proposalAfter = Object.fromEntries([...changedPaths].map((p) => [p, final.out[p]]));
+    const builtProposal = await codeTaskProposalBuild({
+      user, repo: scopeRepo, taskId, manifest: taskManifest, summary,
+      filesBefore: files, filesAfter: proposalAfter, newPaths, baseShaMap: baseSha
+    });
+    if (!builtProposal.ok) {
+      await codeTaskRecord(env, user, scopeRepo, taskId, {
+        status: "failed", stage: builtProposal.error_code || "proposal_persist_size_exceeded",
+        error_code: builtProposal.error_code || "proposal_persist_size_exceeded",
+        event: { type: builtProposal.error_code || "proposal_persist_size_exceeded", path: builtProposal.path || "", byte_length: builtProposal.byte_length || builtProposal.total_bytes || 0, limit_bytes: builtProposal.limit_bytes || 0 }
+      }).catch(() => null);
+      return { ok: false, task_id: taskId, error_code: builtProposal.error_code || "proposal_persist_size_exceeded", reply: "❌ " + (builtProposal.msg || "提案校验未通过，未创建临时分支。") };
+    }
+    const savedProp = await codeTaskProposalPersist(env, user, scopeRepo, taskId, builtProposal);
+    if (!savedProp.ok) {
+      await codeTaskRecord(env, user, scopeRepo, taskId, {
+        status: "failed", stage: savedProp.error_code || "proposal_persist_failed",
+        error_code: savedProp.error_code || "proposal_persist_failed",
+        event: { type: savedProp.error_code || "proposal_persist_failed" }
+      }).catch(() => null);
+      return { ok: false, status: 503, task_id: taskId, error_code: savedProp.error_code || "proposal_persist_failed", reply: "❌ " + (savedProp.msg || "提案持久化失败，未创建临时分支。") };
+    }
+    persistedProposal = savedProp;
+    await codeTaskRecord(env, user, scopeRepo, taskId, {
+      status: "running", stage: "proposal_persisted",
+      proposal_key: savedProp.key, proposal_sha256: savedProp.proposal_sha256, proposal_bytes: savedProp.total_bytes,
+      event: { type: "proposal_persisted", proposal_key: savedProp.key, proposal_sha256: savedProp.proposal_sha256, total_bytes: savedProp.total_bytes, paths: Object.keys(checkpointFiles) }
+    }).catch(() => null);
+  }
   const temp = await codeCreateTempBranch(env, proj.repo, proj.repo.split("/").pop(), branch, {
     user, taskId, manifest: taskManifest, checkpointFiles, stage: "chat_branch_creation_pending"
   });
@@ -5473,7 +5637,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
         status: "running", stage: "branch_creation_pending", branch: temp.branch || "", base_branch: temp.base || branch, base_sha: temp.sha || "",
         ...(temp.relay_run_id ? { relay_run_id: temp.relay_run_id, relay_run_url: temp.relay_run_url || "" } : {}),
         ...(temp.target_run_id ? { target_run_id: temp.target_run_id, target_run_url: temp.target_run_url || "" } : {}),
-        resume_state: { phase: "create_branch", request_id: temp.request_id || "", branch: temp.branch || "", base_ref: temp.base || branch, base_sha: temp.sha || "", paths: pendingPaths, summary, checkpoint_files: checkpointFiles }
+        resume_state: { phase: "create_branch", request_id: temp.request_id || "", branch: temp.branch || "", base_ref: temp.base || branch, base_sha: temp.sha || "", paths: pendingPaths, summary, checkpoint_files: checkpointFiles, ...(persistedProposal ? { proposal_key: persistedProposal.key, proposal_sha256: persistedProposal.proposal_sha256, proposal_bytes: persistedProposal.total_bytes, file_hashes: persistedProposal.file_hashes } : {}) }
       }).catch(() => null);
       await emitEv({ branch: temp.branch || "", base_sha: temp.sha || "", relay_run_id: temp.relay_run_id || "", relay_run_url: temp.relay_run_url || "", target_run_id: temp.target_run_id || "", target_run_url: temp.target_run_url || "", stage: "branch_creation_pending" });
     }
@@ -14206,8 +14370,9 @@ async function codeMcpRequestId(user, taskId, name, args) {
   let stableArgs = args || {};
   if (name === "dispatch_workflow" && stableArgs.target_inputs && typeof stableArgs.target_inputs === "object" && !Array.isArray(stableArgs.target_inputs)) {
     const targetInputs = { ...stableArgs.target_inputs };
-    // Caller/model supplied IDs are untrusted input and must not affect the server-generated idempotency key.
+    // Caller/model supplied IDs and duplicated task_id must not cause hash drift before vs after task_id injection.
     delete targetInputs.request_id;
+    delete targetInputs.task_id;
     if (targetInputs.operation === "patch_file") {
       delete targetInputs.expected_head_sha;
       delete targetInputs.expected_blob_sha;
@@ -14390,9 +14555,10 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     ? { ...args, target_inputs: targetInputsBeforeRequestId } : args;
   const suppliedRequestId = /^mcp-[0-9a-f]{48}$/.test(String(options.requestId || "")) ? String(options.requestId) : "";
   let reusedRunnerDispatch = null;
-  if (options.internalWorkbench === true && args && args.target_workflow === "workbench-github-write.yml" && suppliedRequestId && env.KV && typeof env.KV.get === "function" && typeof env.KV.put === "function") {
+  if (options.reconcile !== true && options.internalWorkbench === true && args && args.target_workflow === "workbench-github-write.yml" && suppliedRequestId && env.KV && typeof env.KV.get === "function" && typeof env.KV.put === "function") {
     reusedRunnerDispatch = await env.KV.get("code:mcp-runner:" + suppliedRequestId, "json").catch(() => null);
-    if (!reusedRunnerDispatch || reusedRunnerDispatch.owner_user !== principal || reusedRunnerDispatch.repo !== scope ||
+    if (!reusedRunnerDispatch || reusedRunnerDispatch.target_workflow !== "test-project.yml" ||
+        reusedRunnerDispatch.owner_user !== principal || reusedRunnerDispatch.repo !== scope ||
         reusedRunnerDispatch.task_id !== taskId || reusedRunnerDispatch.request_id !== suppliedRequestId) reusedRunnerDispatch = null;
   }
   // A Workbench write must never reuse the immutable request ID of an in-flight test-project Runner.
