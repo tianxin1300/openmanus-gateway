@@ -243,7 +243,7 @@ test('TASKB-03: Pipeline step 0 uses task_created/created time and is never over
   assert.equal(pipe2.steps[0].time, '18:57:03', 'explicit task_created must win and never be overwritten');
 });
 
-test('TASKB-04: Proposal builder and resume save_file block mismatched task_id such as task_live_20261221_9581', async () => {
+test('TASKB-04: Proposal builder auto-corrects mismatched task_id (including task_live_20261221_9581) and continues without failing', async () => {
   const sandbox = {
     TextEncoder, crypto: globalThis.crypto, Buffer, btoa,
     Set, Map, Array, Object, String, Number, JSON, Date, RegExp,
@@ -271,26 +271,35 @@ test('TASKB-04: Proposal builder and resume save_file block mismatched task_id s
   const targetPath = 'docs/acceptance/task-sha-live-trial.md';
   const manifest = { version: 1, base_ref: 'main', allowed_paths: [targetPath] };
 
-  const badLive = await sandbox.buildProp({
+  const fixedLive = await sandbox.buildProp({
     user: '19279885917', repo: 'tianxin1300/openmanus-gateway', taskId: realTaskId,
     manifest, summary: 'trial',
     filesBefore: {},
     filesAfter: { [targetPath]: '# Trial\n- task_id: task_live_20261221_9581\n' },
     newPaths: [targetPath], baseShaMap: {}
   });
-  assert.equal(badLive.ok, false);
-  assert.equal(badLive.error_code, 'proposal_task_id_mismatch');
-  assert.equal(badLive.found_task_id, 'task_live_20261221_9581');
+  assert.equal(fixedLive.ok, true);
+  assert.equal(fixedLive.proposal.files[targetPath].content, `# Trial\n- task_id: ${realTaskId}\n`);
+  assert.doesNotMatch(fixedLive.proposal.files[targetPath].content, /task_live_20261221_9581/);
+  assert.deepEqual(JSON.parse(JSON.stringify(fixedLive.task_id_corrections)), [
+    { path: targetPath, from: 'task_live_20261221_9581', to: realTaskId, count: 1 }
+  ]);
+  const expectedContentSha = await sandbox.codeProposalSha256Hex(fixedLive.proposal.files[targetPath].content);
+  assert.equal(fixedLive.proposal.files[targetPath].content_sha256, expectedContentSha);
 
-  const badLabeled = await sandbox.buildProp({
+  const fixedLabeled = await sandbox.buildProp({
     user: '19279885917', repo: 'tianxin1300/openmanus-gateway', taskId: realTaskId,
     manifest, summary: 'trial',
     filesBefore: {},
-    filesAfter: { [targetPath]: '# Trial\n任务 ID：task-00000000-old\n' },
+    filesAfter: { [targetPath]: '# Trial\n任务 ID：task-00000000-old\n- **task_id**: `task-old-9999`\n' },
     newPaths: [targetPath], baseShaMap: {}
   });
-  assert.equal(badLabeled.ok, false);
-  assert.equal(badLabeled.error_code, 'proposal_task_id_mismatch');
+  assert.equal(fixedLabeled.ok, true);
+  assert.equal(
+    fixedLabeled.proposal.files[targetPath].content,
+    `# Trial\n任务 ID：${realTaskId}\n- **task_id**: \`${realTaskId}\`\n`
+  );
+  assert.equal(fixedLabeled.task_id_corrections.length, 2);
 
   const good = await sandbox.buildProp({
     user: '19279885917', repo: 'tianxin1300/openmanus-gateway', taskId: realTaskId,
@@ -300,6 +309,199 @@ test('TASKB-04: Proposal builder and resume save_file block mismatched task_id s
     newPaths: [targetPath], baseShaMap: {}
   });
   assert.equal(good.ok, true);
+  assert.equal(good.task_id_corrections, undefined);
 
-  assert.match(workerSrc, /stage: "proposal_task_id_mismatch", error_code: "proposal_task_id_mismatch"/);
+  assert.match(workerSrc, /type: "proposal_task_id_corrected", phase: "proposal_persist"/);
+  assert.doesNotMatch(workerSrc, /status: "failed", stage: "proposal_task_id_mismatch"/);
+});
+
+test('TASKID-RESUME-01: Resume save_file auto-corrects task_live_20261221_9581 and records proposal_task_id_corrected event', async () => {
+  const start = workerSrc.indexOf('            let entryContent = String(fileEntry.content == null ? "" : fileEntry.content);');
+  const end = workerSrc.indexOf('            const writePolicy = codeWorkbenchPolicyEvaluate({', start);
+  assert.ok(start > 0 && end > start, 'resume save_file auto-correction block must exist');
+  const snippet = workerSrc.slice(start, end);
+
+  const events = [];
+  const realTaskId = 'task-bbe99d31-59d9-426a-b83e-c64438084d2d';
+  const fileEntry = { content: '# Acceptance\n- task_id: task_live_20261221_9581\n' };
+  const sandbox = {
+    fileEntry,
+    nextPath: 'docs/acceptance/task-sha-live-trial.md',
+    taskId: realTaskId,
+    env: {}, user: '19279885917', repo: 'tianxin1300/openmanus-gateway',
+    task: { task_id: realTaskId },
+    Map, String, RegExp,
+    codeTaskRecord: async (_env, _user, _repo, _taskId, patch) => {
+      events.push(patch);
+      return { task_id: realTaskId, stage: patch.stage, status: patch.status };
+    }
+  };
+  await vm.runInNewContext('(async () => {\n' + snippet + '\n})()', sandbox);
+
+  assert.equal(fileEntry.content, `# Acceptance\n- task_id: ${realTaskId}\n`);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].status, 'running');
+  assert.equal(events[0].stage, 'proposal_task_id_corrected');
+  assert.equal(events[0].event.type, 'proposal_task_id_corrected');
+  assert.equal(events[0].event.phase, 'save_file');
+  assert.equal(events[0].event.from, 'task_live_20261221_9581');
+  assert.equal(events[0].event.to, realTaskId);
+  assert.equal(events[0].event.summary, `task_live_20261221_9581 → ${realTaskId}`);
+});
+
+test('TASKID-PROMPT-01: Proposal generation and all repair/retry prompts inject real task_id and forbid old history IDs', () => {
+  assert.ok(workerSrc.includes('【当前真实 task_id 硬约束】当前任务的唯一真实 task_id 是：" + taskId'));
+  assert.ok(workerSrc.includes('严禁沿用、复制或编造对话历史中的任何旧 task_id'));
+  assert.ok(workerSrc.includes('"【当前真实 task_id】" + taskId + "（只能使用此 ID，禁止沿用对话历史中的旧 ID）'));
+  assert.ok(workerSrc.includes('"上一轮修改提案格式校验未通过（第 " + fixes + "/2 次自修复）。" + diagDetail + (taskId ? "\\n【真实 task_id】" + taskId + "（只能使用此 ID，禁止沿用对话历史中的旧 ID）。" : "")'));
+  assert.ok(workerSrc.includes('(taskId ? "【真实 task_id】" + taskId + "（只能使用此 ID，禁止沿用对话历史中的旧 ID）。\\n" : "") + "有 " + res.errs.length + " 个修改块没能应用'));
+  assert.ok(workerSrc.includes('【当前真实 task_id 硬约束】当前任务的唯一真实 task_id 是：" + scopedTaskId'));
+  assert.ok(workerSrc.includes('"【当前真实 task_id】" + scopedTaskId + "（只能使用此 ID，禁止沿用对话历史中的旧 ID）"'));
+});
+
+test('TASKID-UI-STAGE-01: Stage labels humanize proposal_task_id_mismatch & proposal_task_id_corrected without false failure', () => {
+  const start = studioSrc.indexOf('  var TASK_PIPELINE_STEPS = [');
+  const end = studioSrc.indexOf('  function renderTaskPipeline(', start);
+  const sandbox = { String, Number, Boolean, Array, Object, Set, Date, Math, RegExp, Intl, JSON, parseInt, isFinite };
+  vm.runInNewContext(
+    studioSrc.slice(start, end) +
+    '\nglobalThis.humanize = humanizeTaskStage; globalThis.build = buildTaskPipeline;',
+    sandbox
+  );
+
+  assert.equal(sandbox.humanize('proposal_task_id_mismatch'), '提案 task_id 与当前任务不一致');
+  assert.equal(sandbox.humanize('proposal_task_id_corrected'), '已自动修正提案 task_id');
+  assert.equal(sandbox.humanize('totally_unknown_stage_xyz'), 'totally_unknown_stage_xyz');
+
+  const correctedPipe = sandbox.build({
+    task_id: 'task-real-1234',
+    status: 'running',
+    stage: 'proposal_persisted',
+    events: [
+      { type: 'task_created', at: '2026-12-21T10:57:02.000Z' },
+      {
+        type: 'proposal_task_id_corrected',
+        phase: 'proposal_persist',
+        path: 'docs/acceptance/task-sha-live-trial.md',
+        from: 'task_live_20261221_9581',
+        to: 'task-real-1234',
+        at: '2026-12-21T10:57:10.000Z'
+      },
+      { type: 'proposal_persisted', at: '2026-12-21T10:57:11.000Z' }
+    ]
+  });
+  assert.equal(correctedPipe.overallStatus, 'running');
+  assert.equal(correctedPipe.steps[0].status, 'success');
+  assert.ok(correctedPipe.steps[0].logs.some((line) => line.includes('task_live_20261221_9581 → task-real-1234')));
+
+  const failedPipe = sandbox.build({
+    task_id: 'task-legacy-fail',
+    status: 'failed',
+    stage: 'proposal_task_id_mismatch',
+    error_code: 'proposal_task_id_mismatch',
+    events: [{ type: 'task_created', at: '2026-12-21T10:57:02.000Z' }]
+  });
+  assert.equal(failedPipe.overallStatus, 'failed');
+  assert.equal(failedPipe.steps[3].status, 'failed');
+  assert.equal(failedPipe.steps[3].reason, '提案 task_id 与当前任务不一致（proposal_task_id_mismatch）');
+});
+
+test('TASKID-UI-TERMINAL-01: Terminal failed task syncs top header status/stage/run/dots and never leaves waiting text', () => {
+  const makeEl = (id, initText = '') => ({
+    id,
+    tagName: 'DIV',
+    className: '',
+    textContent: initText,
+    title: '',
+    href: '',
+    hidden: false,
+    disabled: false,
+    open: false,
+    dataset: {},
+    attrs: {},
+    children: [],
+    childNodes: [],
+    listeners: {},
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    removeAttribute(k) { delete this.attrs[k]; if (k === 'href') this.href = ''; },
+    addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); },
+    append(...cs) { this.children.push(...cs); this.childNodes = this.children; },
+    appendChild(c) { this.children.push(c); this.childNodes = this.children; return c; },
+    replaceChildren(...cs) { this.children = [...cs]; this.childNodes = this.children; },
+    closest() { return { hidden: false }; }
+  });
+  const els = {
+    'runner-terminal-page': makeEl('runner-terminal-page'),
+    'runner-terminal-pipeline': makeEl('runner-terminal-pipeline'),
+    'runner-terminal-inspector': makeEl('runner-terminal-inspector'),
+    'runner-terminal-inspector-body': makeEl('runner-terminal-inspector-body'),
+    'runner-terminal-task-id': makeEl('runner-terminal-task-id', '等待任务'),
+    'runner-terminal-run-id': makeEl('runner-terminal-run-id', '等待 Target Run'),
+    'runner-terminal-branch': makeEl('runner-terminal-branch', '—'),
+    'runner-terminal-stage': makeEl('runner-terminal-stage', '等待阶段'),
+    'wb-terminal-status': makeEl('wb-terminal-status', '等待任务状态'),
+    'wb-task-status-label': makeEl('wb-task-status-label', '等待 task_id'),
+    'runner-terminal-stop': makeEl('runner-terminal-stop'),
+    'wb-task-status-content': makeEl('wb-task-status-content'),
+    'wb-task-run-links': makeEl('wb-task-run-links')
+  };
+  let dotState = 'idle';
+  const start = studioSrc.indexOf('  function renderMcpTaskStatus(data) {');
+  const end = studioSrc.indexOf('  function refreshPersistedTaskDetail(taskId, repo) {', start);
+  assert.ok(start > 0 && end > start, 'render block must exist in studio.js');
+  const ctx = {
+    document: {
+      createElement: (tag) => makeEl(tag),
+      getElementById: (id) => els[id] || null
+    },
+    window: { __omActiveTaskStatus: 'running', __omActiveTaskId: '' },
+    requestedTaskId: 'task-legacy-fail',
+    syncRunnerTerminalDots: (st) => { dotState = st; },
+    String, Number, Boolean, Array, Object, Set, Date, Math, RegExp, Intl, JSON, parseInt, isFinite,
+    encodeURIComponent, api: () => Promise.resolve({ json: () => Promise.resolve({}) }),
+    toast: () => {}, openApprovalReview: () => {}, state: { project: 'tianxin1300/openmanus-gateway' }
+  };
+  vm.runInNewContext(
+    studioSrc.slice(start, end) +
+    '\nglobalThis.renderDetail = renderPersistedTaskDetail; globalThis.renderMcp = renderMcpTaskStatus;',
+    ctx
+  );
+
+  ctx.renderDetail({
+    task_id: 'task-legacy-fail',
+    repo: 'tianxin1300/openmanus-gateway',
+    status: 'failed',
+    stage: 'proposal_task_id_mismatch',
+    error_code: 'proposal_task_id_mismatch',
+    branch: 'code/openmanus-gateway-test',
+    created_at: '2026-12-21T10:57:02.000Z',
+    updated_at: '2026-12-21T10:59:00.000Z',
+    events: [{ type: 'task_created', at: '2026-12-21T10:57:02.000Z' }]
+  });
+
+  assert.equal(els['runner-terminal-task-id'].textContent, 'task-legacy-fail');
+  assert.equal(els['runner-terminal-stage'].textContent, '提案 task_id 与当前任务不一致');
+  assert.equal(els['wb-terminal-status'].textContent, '已失败 · 提案 task_id 与当前任务不一致');
+  assert.equal(els['wb-task-status-label'].textContent, '已失败 · 提案 task_id 与当前任务不一致');
+  assert.equal(els['runner-terminal-run-id'].textContent, '未获取');
+  assert.doesNotMatch(els['wb-terminal-status'].textContent, /等待/);
+  assert.doesNotMatch(els['runner-terminal-run-id'].textContent, /等待/);
+  assert.equal(ctx.window.__omActiveTaskStatus, 'failed');
+  assert.equal(dotState, 'failed');
+  assert.equal(els['runner-terminal-stop'].disabled, true);
+
+  // Even when a prior MCP sub-request (e.g. create_branch) reports completed, failed task must stay failed in top header
+  ctx.renderMcp({
+    task_id: 'task-legacy-fail',
+    status: 'completed',
+    conclusion: 'success',
+    task_status: 'failed',
+    task_stage: 'proposal_task_id_mismatch',
+    ref: 'code/openmanus-gateway-test'
+  });
+  assert.equal(els['wb-terminal-status'].textContent, '已失败 · 提案 task_id 与当前任务不一致');
+  assert.equal(els['wb-task-status-label'].textContent, '已失败 · 提案 task_id 与当前任务不一致');
+  assert.equal(els['runner-terminal-run-id'].textContent, '未获取');
+  assert.equal(ctx.window.__omActiveTaskStatus, 'failed');
+  assert.equal(dotState, 'failed');
 });
