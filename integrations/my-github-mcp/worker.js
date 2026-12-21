@@ -79,6 +79,10 @@ function relaySourceContractValid(source) {
     /os\.environ\.get\(["']TRIGGER_ACTOR["']\) != ["']openmanus-gateway-app\[bot\]["']/,
     /mcp-\[0-9a-f\]\{48\}/,
     /inputs\.get\(["']operation["']\) not in \{"create_branch",\s*"update_file",\s*"patch_file",\s*"delete_file",\s*"delete_branch",\s*"merge_branch",\s*"rollback"\}/,
+    /if lower == ["']test-project\.yml["']:\s*if ref == ["']main["']:/,
+    /main L4 dispatch requires the Openmanus GitHub App Installation identity/,
+    /main L4 dispatch requires the signed Gateway-generated MCP request_id/,
+    /main L4 dispatch requires the Gateway-generated task_id/,
     /SKIP_DUPLICATE_REQUEST_ID/, /RELAY_ACTIONS_TOKEN:/, /expected_branch_sha/, /patch_file/, /diff_paths != \[\(path, path\)\]/
   ];
   return checks.every(pattern => pattern.test(source)) && !/^\s+contents:\s*write\s*$/m.test(source);
