@@ -999,12 +999,380 @@
     runLink("Target Run", data.target_run_id, data.target_run_url);
   }
 
+
+  /* ---------- 8 格任务步骤流水线（只读真实事件与 stage，禁止猜测） ---------- */
+  var TASK_PIPELINE_STEPS = [
+    { key: "created", label: "任务创建" },
+    { key: "queued", label: "排队" },
+    { key: "create_branch", label: "建分支" },
+    { key: "write_commit", label: "写文件提交" },
+    { key: "dispatch_verify", label: "Dispatch 验证" },
+    { key: "diff_sha", label: "Diff 与 SHA 核对" },
+    { key: "create_pr", label: "创建 PR" },
+    { key: "awaiting_approval", label: "awaiting_approval" }
+  ];
+  var STAGE_TO_PIPELINE_STEP = {
+    created: "created", task_created: "created", ai_generating: "created", request_received: "created",
+    intent_declared: "created", authorization_decided: "created", proposal_repair_retry: "created",
+    proposal_validation_failed: "created", no_changes: "created", manifest_path_violation: "created",
+    queued: "queued", task_queued: "queued", mcp_request_queued: "queued", mcp_request_attempt_started: "queued",
+    create_branch: "create_branch", branch_creation_pending: "create_branch", chat_branch_creation_pending: "create_branch",
+    branch_created: "create_branch", branch_creation_failed: "create_branch", branch_ready_for_write: "create_branch",
+    checkpoint_created: "create_branch", checkpoint_conflict: "create_branch", checkpoint_failed: "create_branch",
+    relay_running: "create_branch", mcp_request_pending: "create_branch", mcp_request_reconciled: "create_branch",
+    mcp_request_reconcile_error: "create_branch", reconcile_error: "create_branch",
+    write_file: "write_commit", save_file: "write_commit", save_file_pending: "write_commit",
+    patch_file: "write_commit", patch_file_pending: "write_commit", patch_file_completed: "write_commit",
+    write_policy_denied: "write_commit", update_file: "write_commit", file_committed: "write_commit",
+    changes_staged: "write_commit", pending_create_failed: "write_commit",
+    new_file_checkpoint_conflict: "write_commit", checkpoint_file_missing: "write_commit",
+    dispatch_verify: "dispatch_verify", runner_executing: "dispatch_verify", verifying: "dispatch_verify",
+    verify_pending: "dispatch_verify", verify_started: "dispatch_verify", verify_passed: "dispatch_verify",
+    verify_failed: "dispatch_verify", repairing: "dispatch_verify", preview_pending: "dispatch_verify",
+    preview_ready: "dispatch_verify", preview_failed: "dispatch_verify",
+    mcp_request_completed: "dispatch_verify", mcp_request_failed: "dispatch_verify",
+    diff_sha: "diff_sha", diff_ready: "diff_sha", sha_verified: "diff_sha", sha_mismatch: "diff_sha",
+    diff_computed: "diff_sha", branch_sha_mismatch: "diff_sha",
+    create_pr: "create_pr", pr_creating: "create_pr", pr_created: "create_pr", pr_create_failed: "create_pr",
+    pr_opened: "create_pr", pr_updated: "create_pr",
+    awaiting_review: "awaiting_approval", awaiting_approval: "awaiting_approval",
+    task_awaiting_approval: "awaiting_approval", approval_pending: "awaiting_approval",
+    completed: "awaiting_approval", task_done: "awaiting_approval"
+  };
+  var pipelineExpandedState = { taskId: "", openMap: {}, userTouched: false, lastCurrentKey: "" };
+  var lastPipelineTask = null;
+  function safeGhRunUrl(u) {
+    var s = String(u || "").trim();
+    return /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+$/.test(s) ? s : "";
+  }
+  function safeGhPrUrl(u) {
+    var s = String(u || "").trim();
+    return /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[1-9]\d*$/.test(s) ? s : "";
+  }
+  function shortEventTime(raw) {
+    var s = String(raw || "").trim();
+    if (!s) return "";
+    var m = /T(\d{2}:\d{2}:\d{2})/.exec(s);
+    if (m) return m[1];
+    var m2 = /\b(\d{2}:\d{2}:\d{2})\b/.exec(s);
+    return m2 ? m2[1] : s.slice(0, 19);
+  }
+  function mapStageToPipelineStep(stage) {
+    var key = String(stage || "").trim().toLowerCase();
+    if (!key) return "";
+    return STAGE_TO_PIPELINE_STEP[key] || "";
+  }
+  function stepIndexByKey(key) {
+    for (var i = 0; i < TASK_PIPELINE_STEPS.length; i++) {
+      if (TASK_PIPELINE_STEPS[i].key === key) return i;
+    }
+    return -1;
+  }
+  function isStepFailureName(name) {
+    var s = String(name || "").toLowerCase();
+    return /fail|error|conflict|mismatch|violation|denied/.test(s);
+  }
+  function buildTaskPipeline(task) {
+    var t = task && typeof task === "object" ? task : {};
+    var cp = t.checkpoint && typeof t.checkpoint === "object" ? t.checkpoint : {};
+    var mcp = t.mcp_request && typeof t.mcp_request === "object" ? t.mcp_request : {};
+    var events = Array.isArray(t.events) ? t.events : [];
+    var rawStage = String(t.stage || "").trim();
+    var rawStatus = String(t.status || "").trim().toLowerCase();
+    var rawConclusion = String(t.conclusion || "").trim().toLowerCase();
+    var branch = String(t.branch || cp.branch || (mcp.target_inputs && mcp.target_inputs.branch) || "").trim();
+    var baseSha = String(t.base_sha || cp.base_sha || "").trim();
+    var commitSha = String(t.commit_sha || t.execution_sha || t.head_sha || mcp.commit_sha || "").trim();
+    var headSha = String(t.diff_head_sha || t.pr_head_sha || t.head_sha || t.commit_sha || t.execution_sha || "").trim();
+    var relayRunId = String(t.relay_run_id || mcp.relay_run_id || "").trim();
+    var relayRunUrl = safeGhRunUrl(t.relay_run_url || mcp.relay_run_url || "");
+    var targetRunId = String(t.target_run_id || mcp.target_run_id || t.execution_run_id || "").trim();
+    var targetRunUrl = safeGhRunUrl(t.target_run_url || mcp.target_run_url || "");
+    var prNumber = String(t.pr_number || "").trim();
+    var prUrl = safeGhPrUrl(t.pr_url || "");
+    var stageLc = rawStage.toLowerCase();
+    var hasReconcileError = stageLc === "mcp_request_reconcile_error" || stageLc === "reconcile_error" ||
+      stageLc.indexOf("reconcile_error") >= 0;
+    var tearDetected = hasReconcileError && (rawStatus === "success" || rawStatus === "completed" || rawConclusion === "success" || (!relayRunId && !targetRunId));
+    var isTerminalFail = hasReconcileError || ["failed", "failure", "error", "timed_out", "cancelled", "canceled"].indexOf(rawStatus) >= 0 ||
+      ["failure", "failed", "timed_out", "cancelled", "canceled"].indexOf(rawConclusion) >= 0;
+    var isTerminalSuccess = !isTerminalFail && !tearDetected &&
+      (["completed", "success", "awaiting_approval"].indexOf(rawStatus) >= 0 || rawConclusion === "success" ||
+        stageLc === "awaiting_approval" || stageLc === "awaiting_review" || stageLc === "task_done");
+
+    var steps = TASK_PIPELINE_STEPS.map(function (def) {
+      return {
+        key: def.key,
+        label: def.label,
+        status: "pending",
+        time: "",
+        reason: "",
+        unmappedStage: "",
+        evidence: [],
+        logs: []
+      };
+    });
+    var highestSeen = -1;
+    var failedIdx = -1;
+    var lastMappedIdx = -1;
+
+    events.forEach(function (ev) {
+      if (!ev || typeof ev !== "object") return;
+      var evType = String(ev.type || ev.status || "").trim();
+      var evStage = String(ev.stage || "").trim();
+      var targetKey = mapStageToPipelineStep(evType) || mapStageToPipelineStep(evStage);
+      if (!targetKey) {
+        var bucketIdx = lastMappedIdx >= 0 ? lastMappedIdx : 0;
+        var line = [shortEventTime(ev.at || ev.server_time || ev.time), evType || evStage || "event", ev.reason || ev.error || ev.error_code || ""].filter(Boolean).join(" · ");
+        steps[bucketIdx].logs.push(line);
+        return;
+      }
+      var idx = stepIndexByKey(targetKey);
+      if (idx < 0) return;
+      lastMappedIdx = idx;
+      if (idx > highestSeen) highestSeen = idx;
+      var step = steps[idx];
+      var tStr = shortEventTime(ev.at || ev.server_time || ev.time);
+      if (tStr) step.time = tStr;
+      var detail = [tStr, evType || evStage, ev.path || "", ev.branch || "", ev.reason || ev.error || ev.error_code || ev.conclusion || ""].filter(Boolean).join(" · ");
+      step.logs.push(detail);
+      if (isStepFailureName(evType) || isStepFailureName(evStage) || (ev.conclusion && String(ev.conclusion).toLowerCase() !== "success")) {
+        step.status = "failed";
+        step.reason = String(ev.reason || ev.error || ev.error_code || ev.conclusion || evType || evStage || "执行失败");
+        failedIdx = idx;
+      } else if (step.status !== "failed") {
+        step.status = "success";
+      }
+    });
+
+    // Evidence-backed step completion (only authoritative recorded fields, never guessing)
+    if (branch || relayRunId || targetRunId) {
+      highestSeen = Math.max(highestSeen, 2);
+    }
+    if (commitSha && !hasReconcileError) {
+      highestSeen = Math.max(highestSeen, 3);
+    }
+    if (prUrl || prNumber) {
+      highestSeen = Math.max(highestSeen, 6);
+    }
+
+    var mappedStageKey = mapStageToPipelineStep(rawStage);
+    var mappedStageIdx = mappedStageKey ? stepIndexByKey(mappedStageKey) : -1;
+    var unmappedStage = rawStage && !mappedStageKey ? rawStage : "";
+
+    if (mappedStageIdx >= 0) {
+      highestSeen = Math.max(highestSeen, mappedStageIdx);
+      if (!steps[mappedStageIdx].time && t.updated_at) steps[mappedStageIdx].time = shortEventTime(t.updated_at);
+    }
+
+    if (highestSeen < 0 && (t.task_id || rawStatus || rawStage)) highestSeen = 0;
+
+    // Backfill earlier steps as success when a later step is explicitly reached
+    for (var i = 0; i < steps.length; i++) {
+      if (i < highestSeen && steps[i].status === "pending") {
+        steps[i].status = "success";
+      }
+    }
+
+    // Apply authoritative terminal / active state to the current step
+    var currentIdx = failedIdx >= 0 ? failedIdx : (mappedStageIdx >= 0 ? mappedStageIdx : Math.max(0, highestSeen));
+    if (hasReconcileError || tearDetected) {
+      var tearIdx = mappedStageIdx >= 0 ? mappedStageIdx : 2;
+      currentIdx = tearIdx;
+      steps[tearIdx].status = "failed";
+      steps[tearIdx].reason = tearDetected
+        ? ("状态撕裂：" + (rawStage || "mcp_request_reconcile_error") + " 与 status=" + (rawStatus || "unknown") + " 并存" + ((!relayRunId && !targetRunId) ? "，Run ID 空白" : ""))
+        : String(t.error_code || t.error || (mcp && mcp.error) || rawStage || "mcp_request_reconcile_error");
+      for (var k = tearIdx + 1; k < steps.length; k++) {
+        if (steps[k].status !== "failed") steps[k].status = "pending";
+      }
+    } else if (isTerminalFail) {
+      steps[currentIdx].status = "failed";
+      if (!steps[currentIdx].reason) {
+        steps[currentIdx].reason = String(t.error_code || t.error || rawConclusion || rawStage || "任务失败");
+      }
+      for (var f = currentIdx + 1; f < steps.length; f++) {
+        steps[f].status = "pending";
+      }
+    } else if (isTerminalSuccess) {
+      var doneEnd = (rawStatus === "awaiting_approval" || stageLc === "awaiting_approval" || stageLc === "awaiting_review" || stageLc === "task_awaiting_approval" || stageLc === "completed" || stageLc === "task_done" || rawStatus === "completed" || rawStatus === "success")
+        ? steps.length - 1
+        : currentIdx;
+      for (var s = 0; s <= doneEnd; s++) {
+        if (steps[s].status !== "failed") {
+          steps[s].status = "success";
+          if (!steps[s].time && s === doneEnd && t.updated_at) steps[s].time = shortEventTime(t.updated_at);
+        }
+      }
+      currentIdx = doneEnd;
+    } else {
+      if (steps[currentIdx].status !== "failed") {
+        steps[currentIdx].status = "running";
+      }
+    }
+
+    // Attach unmapped stage verbatim directly below the current cell (never guess!)
+    if (unmappedStage && steps[currentIdx]) {
+      steps[currentIdx].unmappedStage = unmappedStage;
+    }
+
+    // Attach per-step evidence (strictly scoped to that step!)
+    if (branch) steps[2].evidence.push({ label: "分支", text: branch, href: "" });
+    if (relayRunId || relayRunUrl) steps[2].evidence.push({ label: "Relay Run", text: relayRunId ? ("#" + relayRunId) : "打开 Relay Run", href: relayRunUrl });
+    if (targetRunId || targetRunUrl) steps[2].evidence.push({ label: "Write Run", text: targetRunId ? ("#" + targetRunId) : "打开 Write Run", href: targetRunUrl });
+    if (commitSha) steps[3].evidence.push({ label: "commit SHA", text: commitSha, href: "" });
+    if (targetRunId || targetRunUrl) steps[4].evidence.push({ label: "Run", text: targetRunId ? ("#" + targetRunId) : "打开 Run", href: targetRunUrl });
+    if (baseSha) steps[5].evidence.push({ label: "base SHA", text: baseSha, href: "" });
+    if (headSha) steps[5].evidence.push({ label: "head SHA", text: headSha, href: "" });
+    if (prUrl || prNumber) steps[6].evidence.push({ label: "PR", text: prNumber ? ("PR #" + prNumber) : "打开 PR", href: prUrl });
+
+    var overallStatus = (hasReconcileError || tearDetected || isTerminalFail)
+      ? "failed"
+      : (isTerminalSuccess ? (rawStatus === "awaiting_approval" || stageLc === "awaiting_approval" || stageLc === "awaiting_review" ? "awaiting_approval" : "success") : "running");
+
+    return {
+      taskId: String(t.task_id || ""),
+      overallStatus: overallStatus,
+      tearDetected: tearDetected,
+      currentStepKey: steps[currentIdx] ? steps[currentIdx].key : "created",
+      currentStepIndex: currentIdx,
+      unmappedStage: unmappedStage,
+      steps: steps
+    };
+  }
+  function renderTaskPipeline(task) {
+    var host = document.getElementById("runner-terminal-pipeline");
+    if (!host || !task || typeof task !== "object") return null;
+    lastPipelineTask = task;
+    var pipe = buildTaskPipeline(task);
+    if (pipelineExpandedState.taskId !== pipe.taskId) {
+      pipelineExpandedState = { taskId: pipe.taskId, openMap: {}, userTouched: false, lastCurrentKey: pipe.currentStepKey };
+      pipelineExpandedState.openMap[pipe.currentStepKey] = true;
+    } else if (!pipelineExpandedState.userTouched && pipelineExpandedState.lastCurrentKey !== pipe.currentStepKey) {
+      pipelineExpandedState.openMap = {};
+      pipelineExpandedState.openMap[pipe.currentStepKey] = true;
+      pipelineExpandedState.lastCurrentKey = pipe.currentStepKey;
+    }
+    host.hidden = false;
+    host.replaceChildren();
+    var summary = document.createElement("div");
+    summary.className = "rt-pipe-summary";
+    var left = document.createElement("span");
+    left.textContent = "步骤流水线 · 当前第 " + (pipe.currentStepIndex + 1) + "/" + pipe.steps.length + " 格：" + (pipe.steps[pipe.currentStepIndex] ? pipe.steps[pipe.currentStepIndex].label : "");
+    var badge = document.createElement("span");
+    badge.className = "rt-pipe-badge";
+    badge.dataset.status = pipe.overallStatus;
+    badge.textContent = pipe.tearDetected ? "状态撕裂 · 非成功" :
+      pipe.overallStatus === "failed" ? "已失败" :
+      pipe.overallStatus === "awaiting_approval" ? "等待审批" :
+      pipe.overallStatus === "success" ? "已完成" : "进行中";
+    summary.appendChild(left);
+    summary.appendChild(badge);
+    host.appendChild(summary);
+
+    var grid = document.createElement("div");
+    grid.className = "rt-pipe-grid";
+    pipe.steps.forEach(function (step, idx) {
+      var cell = document.createElement("div");
+      cell.className = "rt-step";
+      cell.dataset.stepKey = step.key;
+      cell.dataset.status = step.status;
+      var isOpen = !!pipelineExpandedState.openMap[step.key];
+
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "rt-step-btn";
+      btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+      var icon = document.createElement("span");
+      icon.className = "rt-step-icon";
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = step.status === "success" ? "✓" : step.status === "failed" ? "!" : step.status === "running" ? "" : String(idx + 1);
+      var title = document.createElement("span");
+      title.className = "rt-step-title";
+      title.textContent = (idx + 1) + ". " + step.label;
+      btn.appendChild(icon);
+      btn.appendChild(title);
+      if (step.time && (step.status === "success" || step.status === "failed")) {
+        var timeEl = document.createElement("span");
+        timeEl.className = "rt-step-time";
+        timeEl.textContent = step.time;
+        btn.appendChild(timeEl);
+      }
+
+      var body = document.createElement("div");
+      body.className = "rt-step-body";
+      body.hidden = !isOpen;
+      if (step.reason) {
+        var rEl = document.createElement("div");
+        rEl.className = "rt-step-reason";
+        rEl.textContent = "断点原因：" + step.reason;
+        body.appendChild(rEl);
+      }
+      if (step.unmappedStage) {
+        var uEl = document.createElement("div");
+        uEl.className = "rt-step-unmapped";
+        uEl.textContent = "未映射阶段原文：" + step.unmappedStage;
+        body.appendChild(uEl);
+      }
+      if (step.evidence.length) {
+        var evBox = document.createElement("div");
+        evBox.className = "rt-step-ev";
+        step.evidence.forEach(function (evItem) {
+          var item = document.createElement("span");
+          item.className = "rt-step-ev-item";
+          var k = document.createElement("span");
+          k.className = "rt-step-ev-key";
+          k.textContent = evItem.label + "：";
+          item.appendChild(k);
+          if (evItem.href) {
+            var a = document.createElement("a");
+            a.href = evItem.href; a.target = "_blank"; a.rel = "noopener noreferrer";
+            a.textContent = evItem.text;
+            item.appendChild(a);
+          } else {
+            var v = document.createElement("span");
+            v.textContent = evItem.text;
+            item.appendChild(v);
+          }
+          evBox.appendChild(item);
+        });
+        body.appendChild(evBox);
+      }
+      if (step.logs.length) {
+        var pre = document.createElement("pre");
+        pre.className = "rt-step-logs";
+        pre.textContent = step.logs.join("\n");
+        body.appendChild(pre);
+      } else {
+        var empty = document.createElement("div");
+        empty.className = "rt-step-logs-empty";
+        empty.textContent = "本步暂无事件日志";
+        body.appendChild(empty);
+      }
+
+      btn.addEventListener("click", function () {
+        pipelineExpandedState.userTouched = true;
+        var nextOpen = !pipelineExpandedState.openMap[step.key];
+        pipelineExpandedState.openMap[step.key] = nextOpen;
+        body.hidden = !nextOpen;
+        btn.setAttribute("aria-expanded", nextOpen ? "true" : "false");
+      });
+
+      cell.appendChild(btn);
+      cell.appendChild(body);
+      grid.appendChild(cell);
+    });
+    host.appendChild(grid);
+    return pipe;
+  }
+
   function renderPersistedTaskDetail(task) {
     if (!task || typeof task !== "object") return;
     var page = document.getElementById("runner-terminal-page");
     var inspector = document.getElementById("runner-terminal-inspector");
     var bodyNode = document.getElementById("runner-terminal-inspector-body");
     if (!page || !inspector || !bodyNode) return;
+    renderTaskPipeline(task);
     var stageNode = document.getElementById("runner-terminal-stage");
     var stageValue = String(task.stage || "");
     if (stageNode) {
@@ -1146,6 +1514,7 @@
         mcpMissingAttempts = 0;
         if (j.repo) state.project = String(j.repo);
         renderMcpTaskStatus(j);
+        renderTaskPipeline(Object.assign({}, lastPipelineTask || {}, { task_id: taskId, repo: j.repo || requestedTaskRepo || state.project, status: j.status || (lastPipelineTask && lastPipelineTask.status) || "", conclusion: j.conclusion || (lastPipelineTask && lastPipelineTask.conclusion) || null, stage: j.stage || (lastPipelineTask && lastPipelineTask.stage) || "", branch: j.branch || j.ref || (lastPipelineTask && lastPipelineTask.branch) || "", base_sha: j.base_sha || (lastPipelineTask && lastPipelineTask.base_sha) || "", relay_run_id: j.relay_run_id || (lastPipelineTask && lastPipelineTask.relay_run_id) || "", relay_run_url: j.relay_run_url || (lastPipelineTask && lastPipelineTask.relay_run_url) || "", target_run_id: j.target_run_id || (lastPipelineTask && lastPipelineTask.target_run_id) || "", target_run_url: j.target_run_url || (lastPipelineTask && lastPipelineTask.target_run_url) || "", commit_sha: j.commit_sha || (lastPipelineTask && lastPipelineTask.commit_sha) || "", head_sha: j.head_sha || (lastPipelineTask && lastPipelineTask.head_sha) || "" }));
         refreshPersistedTaskDetail(taskId, j.repo || requestedTaskRepo || state.project);
         var terminalPage = document.getElementById("runner-terminal-page");
         if (j.request_id && (j.repo || state.project) && terminalPage && !terminalPage.hidden) connectRunnerTerminal(j.request_id, taskId, j.repo || state.project);
@@ -1208,6 +1577,7 @@
     document.body.classList.add("runner-terminal-open");
     var taskNode = document.getElementById("runner-terminal-task-id");
     if (taskNode) taskNode.textContent = id;
+    renderTaskPipeline({ task_id: id, repo: requestedTaskRepo || state.project, status: "running", stage: "created", events: [] });
     var output = document.getElementById("wb-terminal-output");
     if (output && !runnerEventController) output.textContent = "正在读取真实 GitHub Actions Runner 日志…";
     refreshPersistedTaskDetail(id, requestedTaskRepo || state.project).then(function (task) {
@@ -1292,6 +1662,8 @@
         return refreshMcpStatus();
       },
       openTerminal: openRunnerTerminalPage,
+      buildTaskPipeline: function (t) { return typeof buildTaskPipeline === "function" ? buildTaskPipeline(t) : null; },
+      renderTaskPipeline: function (t) { return typeof renderTaskPipeline === "function" ? renderTaskPipeline(t) : null; },
       openTaskApproval: function (taskId, repo) {
         var id = String(taskId || requestedTaskId || "");
         if (!id) return Promise.resolve(false);

@@ -829,6 +829,41 @@ body.runner-terminal-open{overflow:hidden!important}
 #runner-terminal-toolbar button{min-height:32px}
 }
 </style>
+<style id="runner-terminal-pipeline-style">
+#runner-terminal-pipeline{flex:0 0 auto;min-width:0;max-height:42vh;overflow:auto;padding:8px 10px;border-bottom:1px solid #354052;background:#131b26;color:#e5eaf2}
+#runner-terminal-pipeline[hidden]{display:none!important}
+.rt-pipe-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;margin-bottom:6px;font-size:11px;color:#aebbd0}
+.rt-pipe-badge{display:inline-flex;align-items:center;gap:5px;padding:1px 7px;border-radius:999px;font-weight:600;font-size:11px}
+.rt-pipe-badge[data-status="pending"]{background:#1e293b;color:#94a3b8}
+.rt-pipe-badge[data-status="running"]{background:#172554;color:#60a5fa}
+.rt-pipe-badge[data-status="success"],.rt-pipe-badge[data-status="awaiting_approval"]{background:#052e16;color:#4ade80}
+.rt-pipe-badge[data-status="failed"]{background:#450a0a;color:#f87171}
+.rt-pipe-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;align-items:start}
+.rt-step{min-width:0;border:1px solid #2b3546;border-radius:8px;background:#171f2c;color:#94a3b8;overflow:hidden}
+.rt-step[data-status="running"]{border-color:#3b82f6;background:#122136;color:#e2e8f0}
+.rt-step[data-status="success"]{border-color:var(--om-ok-ink);background:#10241b;color:#dcfce7}
+.rt-step[data-status="failed"]{border-color:var(--om-err-ink);background:#2a1416;color:#fecaca}
+.rt-step-btn{display:flex;width:100%;align-items:center;gap:6px;padding:7px 8px;border:0;background:transparent;color:inherit;text-align:left;font-size:12px;line-height:1.3;cursor:pointer}
+.rt-step-btn:focus-visible{outline:2px solid #60a5fa;outline-offset:-2px}
+.rt-step-icon{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:0 0 16px;font-size:11px;font-weight:700;border-radius:50%;background:rgba(148,163,184,0.16);color:#94a3b8}
+.rt-step[data-status="running"] .rt-step-icon{border:2px solid rgba(96,165,250,0.3);border-top-color:#60a5fa;background:transparent;animation:rt-pipe-spin 0.9s linear infinite}
+.rt-step[data-status="success"] .rt-step-icon{background:rgba(34,197,94,0.22);color:#4ade80}
+.rt-step[data-status="failed"] .rt-step-icon{background:rgba(239,68,68,0.25);color:#f87171}
+.rt-step-title{flex:1 1 auto;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rt-step-time{flex:0 0 auto;font-size:10px;opacity:0.8;white-space:nowrap}
+.rt-step-body{padding:0 8px 8px;border-top:1px solid rgba(148,163,184,0.16);font-size:11px;line-height:1.45;color:#cbd5e1}
+.rt-step-body[hidden]{display:none!important}
+.rt-step-reason{margin-top:5px;color:#fca5a5;font-weight:600;overflow-wrap:anywhere}
+.rt-step-unmapped{margin-top:5px;padding:3px 6px;border-radius:5px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.35);color:#fcd34d;font-family:ui-monospace,monospace;font-size:10px;overflow-wrap:anywhere}
+.rt-step-ev{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:5px;font-size:11px;overflow-wrap:anywhere}
+.rt-step-ev a{color:#60a5fa;text-decoration:underline}
+.rt-step-ev-item{display:inline-flex;align-items:baseline;gap:2px;max-width:100%}
+.rt-step-ev-key{white-space:nowrap;flex:0 0 auto;color:#94a3b8}
+.rt-step-logs{margin:6px 0 0;padding:5px 7px;border-radius:6px;background:#0d131c;border:1px solid #263142;font:10px/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:120px;overflow:auto;color:#cbd5e1}
+.rt-step-logs-empty{margin-top:5px;font-size:10px;color:#64748b}
+@keyframes rt-pipe-spin{to{transform:rotate(360deg)}}
+@media(max-width:760px){#runner-terminal-pipeline{max-height:46vh;padding:8px}.rt-pipe-grid{grid-template-columns:1fr!important;gap:6px}.rt-step-title{white-space:normal}}
+</style>
 </head>
 <body data-product="aggregator">
 <aside id="side">
@@ -7821,7 +7856,7 @@ const bestPlace = (list, q) => {
 <div class="runner-terminal-meta"><small>阶段</small><span id="runner-terminal-stage">等待阶段</span></div>
 <div class="runner-terminal-meta"><small>状态</small><span id="wb-terminal-status" aria-live="polite">等待任务状态</span></div>
 <button id="runner-terminal-stop" type="button" disabled>停止</button>
-</header><details id="runner-terminal-inspector" hidden><summary>Diff · SHA · 审批</summary><div id="runner-terminal-inspector-body"></div><div id="runner-terminal-approval"></div></details><div id="runner-terminal-mount"><section id="wb-terminal" role="region" aria-label="GitHub Actions Runner 实时日志">
+</header><section id="runner-terminal-pipeline" aria-label="任务步骤流水线" hidden></section><details id="runner-terminal-inspector" hidden><summary>Diff · SHA · 审批</summary><div id="runner-terminal-inspector-body"></div><div id="runner-terminal-approval"></div></details><div id="runner-terminal-mount"><section id="wb-terminal" role="region" aria-label="GitHub Actions Runner 实时日志">
         <div class="wb-terminal-head"><strong>GitHub Actions Runner 实时日志</strong></div>
         <div id="wb-terminal-output" role="log" aria-live="polite" aria-relevant="additions text"></div>
       </section></div></section><div id="wb-legacy-runlog-storage" hidden><strong id="wb-runlogs-title">运行日志（历史记录 · Pages · Worker）</strong><section id="wb-task-panel" role="region" aria-label="Agent 任务状态数据" hidden>
@@ -9801,7 +9836,7 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 })();
 })();
 </script>
-<script src="/studio.js?v=a4ec7972e9ec6755becf3fd75214be6c59058bb5"></script>
+<script src="/studio.js?v=c048f2f5edc86c04c2e14e67cedbab0fc299d6e6"></script>
 <link rel="stylesheet" href="/aggregator-studio.css?v=4500f6e2470459b181d81bfc0f55c2a1ca7439fd">
 <link rel="stylesheet" href="/visual-system.css?v=cb7150fc13a9b758ee808e7a4643ad946115d94f">
 <link rel="stylesheet" href="/studio-components.css?v=2580f535707e84ba9049fe4effbcd9dcb806f024">
