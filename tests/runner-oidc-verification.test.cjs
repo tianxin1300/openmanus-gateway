@@ -89,6 +89,30 @@ test("Runner OIDC verifier rejects invalid signatures, audience and expired toke
   })), null);
 });
 
+test("Runner OIDC permits test-project main only for an immutable internal L4 validation index", () => {
+  const start = worker.indexOf("function codeRunnerExpectedRef(");
+  const end = worker.indexOf("\nfunction codeRunnerIdentityMismatches(", start);
+  assert.ok(start >= 0 && end > start, "the trusted Runner ref policy helper must exist");
+  const sandbox = {};
+  vm.runInNewContext(worker.slice(start, end) + "\nglobalThis.expectedRef = codeRunnerExpectedRef;", sandbox);
+  const expectedRef = sandbox.expectedRef;
+
+  assert.equal(expectedRef("test-project.yml", "main", true), "refs/heads/main");
+  assert.equal(expectedRef("test-project.yml", "main", false), "", "ordinary test-project dispatch cannot stream main");
+  assert.equal(expectedRef("test-project.yml", "main", "true"), "", "the immutable authorization flag must be boolean true");
+  assert.equal(expectedRef("test-project.yml", "ci/terminal-acceptance-20261218", false), "refs/heads/ci/terminal-acceptance-20261218");
+  assert.equal(expectedRef("test-project.yml", "fix/p0-runner-repair", false), "refs/heads/fix/p0-runner-repair");
+  assert.equal(expectedRef("test-project.yml", "code/runner-scope", false), "refs/heads/code/runner-scope");
+  assert.equal(expectedRef("workbench-github-write.yml", "main", false), "refs/heads/main");
+  assert.equal(expectedRef("other-workflow.yml", "main", true), "");
+
+  const routeStart = worker.indexOf('if (path === "/api/code/runner/logs" && request.method === "POST")');
+  const routeEnd = worker.indexOf('if (path === "/api/code/runner/events" && request.method === "GET")', routeStart);
+  const route = worker.slice(routeStart, routeEnd);
+  assert.match(route, /codeRunnerExpectedRef\(workflow, index\.target_ref, index\.l4_validation === true\)/);
+  assert.match(worker, /l4_validation: options\.internalL4Validation === true/);
+});
+
 test("Runner log ingestion binds the supplied attempt to the signed OIDC run_attempt claim", () => {
   const start = worker.indexOf('if (path === "/api/code/runner/logs" && request.method === "POST")');
   const end = worker.indexOf('if (path === "/api/code/runner/events" && request.method === "GET")', start);
