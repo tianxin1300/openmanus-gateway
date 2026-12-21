@@ -27,7 +27,7 @@ test('task-bound L3 and L4 work requires the Runner log delivery outcome gate to
   const gate = job('runner-log-delivery-gate');
   assert.match(gate, /if: \$\{\{ always\(\).*workflow_dispatch.*inputs\.task_id != ''/);
   assert.match(gate, /DELIVERY_RESULT: \$\{\{ needs\.runner-log-stream\.outputs\.delivery_result \}\}/);
-  assert.match(gate, /if \[\[ "\$\{DELIVERY_RESULT:-unknown\}" != "success" \]\]/);
+  assert.match(gate, /if \[\[ "\$\{DELIVERY_RESULT:-unknown\}" != "delivered" \]\]/);
   assert.match(gate, /exit 1/);
 
   for (const id of [
