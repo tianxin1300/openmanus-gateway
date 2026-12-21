@@ -191,8 +191,8 @@ jobs:
 
   target-job-negative-merge-branch:
     name: Target workflow runtime rejection · merge_branch
-    needs: [fast-validation, runner-log-stream]
-    if: ${{ always() && needs.fast-validation.result == 'success' && needs.fast-validation.outputs.l3_required == 'true' && (github.event_name != 'workflow_dispatch' || inputs.task_id == '' || needs.runner-log-stream.result == 'success') }}
+    needs: [fast-validation, runner-log-stream, runner-log-delivery-gate]
+    if: ${{ always() && needs.fast-validation.result == 'success' && needs.fast-validation.outputs.l3_required == 'true' && (github.event_name != 'workflow_dispatch' || inputs.task_id == '' || (needs.runner-log-stream.result == 'success' && needs.runner-log-delivery-gate.result == 'success')) }}
     permissions:
       actions: read
       contents: write
@@ -206,8 +206,8 @@ jobs:
 
   target-job-negative-rollback:
     name: Target workflow runtime rejection · rollback
-    needs: [fast-validation, runner-log-stream]
-    if: ${{ always() && needs.fast-validation.result == 'success' && needs.fast-validation.outputs.l3_required == 'true' && (github.event_name != 'workflow_dispatch' || inputs.task_id == '' || needs.runner-log-stream.result == 'success') }}
+    needs: [fast-validation, runner-log-stream, runner-log-delivery-gate]
+    if: ${{ always() && needs.fast-validation.result == 'success' && needs.fast-validation.outputs.l3_required == 'true' && (github.event_name != 'workflow_dispatch' || inputs.task_id == '' || (needs.runner-log-stream.result == 'success' && needs.runner-log-delivery-gate.result == 'success')) }}
     permissions:
       actions: read
       contents: write
@@ -221,8 +221,8 @@ jobs:
 
   l3-e2e:
     name: L3 integration E2E (GitHub PR lifecycle and approval authorization)
-    needs: [fast-validation, runner-log-stream]
-    if: ${{ always() && needs.fast-validation.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.task_id == '' || needs.runner-log-stream.result == 'success') && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'code/e2e-workbench-')) && needs.fast-validation.outputs.l3_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes')) }}
+    needs: [fast-validation, runner-log-stream, runner-log-delivery-gate]
+    if: ${{ always() && needs.fast-validation.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.task_id == '' || (needs.runner-log-stream.result == 'success' && needs.runner-log-delivery-gate.result == 'success')) && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'code/e2e-workbench-')) && needs.fast-validation.outputs.l3_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -811,28 +811,32 @@ jobs:
   runner-log-delivery-gate:
     name: Runner log delivery outcome gate
     needs: runner-log-stream
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.task_id != '' && needs.runner-log-stream.outputs.delivery_result == 'failed' }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.task_id != '' }}
     runs-on: ubuntu-24.04
     steps:
-      - name: Mark log delivery failure independently from the test result
+      - name: Require successful task-bound Runner log delivery
         env:
           TEST_RESULT: ${{ needs.runner-log-stream.outputs.test_result }}
+          DELIVERY_RESULT: ${{ needs.runner-log-stream.outputs.delivery_result }}
         run: |
           echo "CODE_TEST_RESULT: ${TEST_RESULT:-unknown}"
-          echo "RUNNER_LOG_DELIVERY_RESULT: failed"
-          if [[ "${TEST_RESULT:-unknown}" == "passed" ]]; then
-            echo "Attribution: tests passed; Runner log delivery failed."
-          elif [[ "${TEST_RESULT:-unknown}" == "failed" ]]; then
-            echo "Attribution: tests failed and Runner log delivery failed independently."
-          else
-            echo "Attribution: Runner log delivery failed; test result is unavailable."
+          echo "RUNNER_LOG_DELIVERY_RESULT: ${DELIVERY_RESULT:-unknown}"
+          if [[ "${DELIVERY_RESULT:-unknown}" != "success" ]]; then
+            if [[ "${TEST_RESULT:-unknown}" == "passed" ]]; then
+              echo "Attribution: tests passed; Runner log delivery failed."
+            elif [[ "${TEST_RESULT:-unknown}" == "failed" ]]; then
+              echo "Attribution: tests failed and Runner log delivery failed independently."
+            else
+              echo "Attribution: Runner log delivery failed; test result is unavailable."
+            fi
+            exit 1
           fi
-          exit 1
+          echo "Runner log delivery gate passed."
 
   l4-device-matrix:
     name: L4 browser, device and local server matrix
-    needs: [fast-validation, runner-log-stream]
-    if: ${{ always() && needs.fast-validation.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.task_id == '' || needs.runner-log-stream.result == 'success') && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'code/e2e-workbench-')) && needs.fast-validation.outputs.l4_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes')) }}
+    needs: [fast-validation, runner-log-stream, runner-log-delivery-gate]
+    if: ${{ always() && needs.fast-validation.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.task_id == '' || (needs.runner-log-stream.result == 'success' && needs.runner-log-delivery-gate.result == 'success')) && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'code/e2e-workbench-')) && needs.fast-validation.outputs.l4_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref != '' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes')) }}
     runs-on: ubuntu-24.04
     container:
       image: mcr.microsoft.com/playwright:v1.56.1-noble@sha256:f1e7e01021efd65dd1a2c56064be399f3e4de00fd021ac561325f2bfbb2b837a

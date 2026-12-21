@@ -94,6 +94,8 @@ test('Gateway ordinary MCP dispatch cannot use main L4; only the internal L4 fla
   assert.ok(codeMcpCall.includes('Object.keys(inputs).sort().join(",") !== "authorize_l4,ref,task_id"'));
   assert.match(codeMcpCall, /targetRef === "main"/);
   assert.match(codeMcpCall, /dispatch_scope: options\.internalL4Validation === true \? "l4_main_only"/);
+  assert.match(codeMcpCall, /l4_validation: options\.internalL4Validation === true/);
+  assert.match(worker, /codeRunnerExpectedRef\(workflow, index\.target_ref, index\.l4_validation === true\)/);
 });
 
 test('test-project manual authorize_l4=yes forces the L4 matrix even when impact analysis reports no frontend changes', () => {

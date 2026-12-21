@@ -14,6 +14,34 @@ test('test-project validates on PR/manual entry and does not rerun on main merge
   assert.doesNotMatch(source, /^  push:\s*$/m, 'main merge must not repeat validation already completed on the PR merge tree');
 });
 
+test('task-bound L3 and L4 work requires the Runner log delivery outcome gate to pass', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../.github/workflows/test-project.yml'), 'utf8');
+  const job = id => {
+    const start = source.indexOf(`  ${id}:\n`);
+    assert.ok(start >= 0, `missing workflow job ${id}`);
+    const rest = source.slice(start + 1);
+    const next = rest.search(/\n  [a-z0-9-]+:\n/);
+    return next < 0 ? rest : rest.slice(0, next);
+  };
+
+  const gate = job('runner-log-delivery-gate');
+  assert.match(gate, /if: \$\{\{ always\(\).*workflow_dispatch.*inputs\.task_id != ''/);
+  assert.match(gate, /DELIVERY_RESULT: \$\{\{ needs\.runner-log-stream\.outputs\.delivery_result \}\}/);
+  assert.match(gate, /if \[\[ "\$\{DELIVERY_RESULT:-unknown\}" != "success" \]\]/);
+  assert.match(gate, /exit 1/);
+
+  for (const id of [
+    'target-job-negative-merge-branch',
+    'target-job-negative-rollback',
+    'l3-e2e',
+    'l4-device-matrix'
+  ]) {
+    const block = job(id);
+    assert.match(block, /needs: \[fast-validation, runner-log-stream, runner-log-delivery-gate\]/, `${id} must depend on the delivery gate`);
+    assert.match(block, /needs\.runner-log-delivery-gate\.result == 'success'/, `${id} must refuse task-bound work after log delivery failure`);
+  }
+});
+
 test('Cloudflare Git integration exclusively owns Worker production deployments', () => {
   const workerWorkflow = path.join(__dirname, "../.github/workflows/deploy-worker.yml");
   assert.equal(fs.existsSync(workerWorkflow), false, "manual Worker production deployment workflow must be retired");
