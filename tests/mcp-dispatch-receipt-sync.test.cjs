@@ -14,7 +14,7 @@ function receiptHelpers(overrides = {}) {
   const end = chat.indexOf("function createDispatchReceiptUI(m)", start);
   assert.ok(start >= 0 && end > start, "dispatch receipt helpers must be defined before the UI");
   const sandbox = { chats: [], cur: "", busy: false, save() {}, render() {}, Date, ...overrides };
-  vm.runInNewContext(chat.slice(start, end) + "\nglobalThis.__helpers = { dispatchReceiptStatusRank, dispatchReceiptIsTerminal, dispatchReceiptOverallStatus, mergeDispatchReceiptValues, mergeDispatchReceiptChatSnapshots, appendDispatchCompletionReceipt };", sandbox);
+  vm.runInNewContext(chat.slice(start, end) + "\nglobalThis.__helpers = { dispatchReceiptStatusRank, dispatchReceiptIsTerminal, dispatchReceiptOverallStatus, dispatchReceiptAwaitingTerminalConfirmation, dispatchReceiptStatusLabel, mergeDispatchReceiptValues, mergeDispatchReceiptChatSnapshots, appendDispatchCompletionReceipt };", sandbox);
   return sandbox;
 }
 
@@ -80,6 +80,25 @@ test("DISPATCH-RECEIPT-05: Target success never overrides a still-running overal
   assert.equal(completed.status, "success");
   assert.equal(completed.target_status, "success");
   assert.equal(completed.conclusion, "success");
+});
+
+test("DISPATCH-RECEIPT-09: completed without a conclusion stays nonterminal and visibly waits for server confirmation", () => {
+  const h = receiptHelpers().__helpers;
+  const ambiguous = { status: "completed" };
+  assert.equal(h.dispatchReceiptAwaitingTerminalConfirmation(ambiguous), true);
+  assert.equal(h.dispatchReceiptAwaitingTerminalConfirmation({ status: "completed", conclusion: "success" }), false);
+  assert.equal(h.dispatchReceiptOverallStatus(ambiguous, "running"), "running");
+  assert.equal(h.dispatchReceiptStatusLabel("running", true), "等待服务端终态确认");
+  assert.equal(h.dispatchReceiptIsTerminal(h.dispatchReceiptOverallStatus(ambiguous, "running")), false);
+
+  const stillRunning = h.mergeDispatchReceiptValues(
+    { status: "running", statusLabel: "执行中" },
+    { status: "completed", updated_at: "2026-12-21T08:00:00.000Z" }
+  );
+  assert.equal(stillRunning.status, "running");
+  assert.equal(stillRunning.statusLabel, "执行中");
+  assert.match(chat, /const awaitingTerminalConfirmation = dispatchReceiptAwaitingTerminalConfirmation\(data\) &&\s*!dispatchReceiptIsTerminal\(currentStatus\)/);
+  assert.match(chat, /receipt\.statusLabel = nextStatusLabel/);
 });
 
 test("DISPATCH-RECEIPT-06: terminal completion receipt appends once with independent conclusions, Run URL and SHA", () => {
