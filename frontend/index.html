@@ -1973,11 +1973,19 @@ function normalizeDispatchReceiptStatus(status, conclusion) {
   if (["running", "in_progress", "cancelling", "cancel_requested", "queued", "pending", "requested", "waiting", "mcp_request_pending", "relay_running", "runner_executing", "awaiting_approval"].includes(value)) return ["in_progress", "mcp_request_pending", "relay_running", "runner_executing"].includes(value) ? "running" : value;
   return "";
 }
+function dispatchReceiptStageIsError(stage) {
+  const s = String(stage || "").toLowerCase();
+  return s === "mcp_request_reconcile_error" || s === "mcp_request_failed" || s === "branch_creation_failed" || s === "code_task_failed";
+}
 function dispatchReceiptOverallStatus(data, fallback) {
   const overall = data && data.status;
   const conclusion = data && data.conclusion;
-  return normalizeDispatchReceiptStatus(overall, conclusion) ||
+  const stage = String(data && (data.stage || data.task_stage) || "").toLowerCase();
+  const normalized = normalizeDispatchReceiptStatus(overall, conclusion) ||
     normalizeDispatchReceiptStatus(fallback) || "queued";
+  // Never display terminal success while the task stage is an error/reconcile failure.
+  if (normalized === "success" && dispatchReceiptStageIsError(stage)) return "failure";
+  return normalized;
 }
 function dispatchReceiptAwaitingTerminalConfirmation(data) {
   return String(data && data.status || "").toLowerCase() === "completed" &&
@@ -2374,7 +2382,7 @@ function createTaskStatusUI(m) {
       warning.textContent = String(state.warning);
       milestonesHost.appendChild(warning);
     }
-    milestonesHost.hidden = milestonesHost.childElementCount === 0;
+    milestonesHost.hidden = !state.expanded || milestonesHost.childElementCount === 0;
 
     eventsHost.replaceChildren();
     const groups = report.groups;
@@ -2402,12 +2410,16 @@ function createTaskStatusUI(m) {
       row.append(marker, detail);
       eventsHost.appendChild(row);
     });
-    const hasDetails = eventsHost.childElementCount > 0;
+    const milestoneCount = milestones.length;
+    const hasDetails = eventsHost.childElementCount > 0 || milestoneCount > 0;
     toggleBtn.hidden = !hasDetails;
     toggleBtn.setAttribute("aria-expanded", state.expanded ? "true" : "false");
-    toggleBtn.textContent = state.expanded ? "收起明细" : "展开明细（" + groups.length + " 组）";
-    eventsHost.hidden = !state.expanded || !hasDetails;
-    root.hidden = summary.hidden && evidenceHost.hidden && milestonesHost.hidden && eventsHost.hidden;
+    toggleBtn.textContent = state.expanded
+      ? "收起明细"
+      : ("展开明细（" + (groups.length ? (groups.length + " 组") : "") + (groups.length && milestoneCount ? " · " : "") + (milestoneCount ? (milestoneCount + " 条事件") : "") + "）");
+    eventsHost.hidden = !state.expanded || eventsHost.childElementCount === 0;
+    milestonesHost.hidden = !state.expanded || milestonesHost.childElementCount === 0;
+    root.hidden = summary.hidden && evidenceHost.hidden && toggleBtn.hidden && milestonesHost.hidden && eventsHost.hidden;
   };
   root.append(head, evidenceHost, milestonesHost, eventsHost);
   refresh();
@@ -9704,7 +9716,9 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 #msgs .assistant .bub .task-live-toggle[hidden] { display:none!important; }
 #msgs .assistant .bub .task-live-evidence { display:flex!important; flex-wrap:wrap!important; gap:3px 12px!important; margin:2px 0 4px!important; padding:0!important; border:0!important; background:transparent!important; color:var(--om-muted,#a1a1aa)!important; font-size:12px!important; overflow-wrap:anywhere!important; }
 #msgs .assistant .bub .task-live-evidence[hidden] { display:none!important; }
-#msgs .assistant .bub .task-live-evidence-item { display:inline-flex!important; align-items:baseline!important; gap:2px!important; min-width:0!important; max-width:100%!important; overflow-wrap:anywhere!important; }
+#msgs .assistant .bub .task-live-evidence-item { display:inline-flex!important; align-items:baseline!important; gap:2px!important; min-width:0!important; max-width:100%!important; }
+#msgs .assistant .bub .task-live-evidence-key { white-space:nowrap!important; flex:0 0 auto!important; word-break:keep-all!important; }
+#msgs .assistant .bub .task-live-evidence-val { min-width:0!important; overflow-wrap:anywhere!important; word-break:break-word!important; }
 #msgs .assistant .bub .task-live-milestones { display:block!important; margin:2px 0!important; padding:0!important; border:0!important; background:transparent!important; }
 #msgs .assistant .bub .task-live-milestones[hidden] { display:none!important; }
 #msgs .assistant .bub .task-live-events { display:block!important; margin:2px 0 0 0!important; padding:0!important; }
@@ -9735,7 +9749,10 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
   background:transparent!important;
   box-shadow:none!important;
 }
-#msgs .assistant .bub .dispatch-receipt-row { display:inline-flex!important; align-items:baseline!important; gap:4px!important; min-width:0!important; }
+#msgs .assistant .bub .dispatch-receipt-row { display:inline-flex!important; align-items:baseline!important; gap:4px!important; min-width:0!important; max-width:100%!important; }
+#msgs .assistant .bub .dispatch-receipt-label { white-space:nowrap!important; flex:0 0 auto!important; word-break:keep-all!important; }
+#msgs .assistant .bub .dispatch-receipt-value,
+#msgs .assistant .bub .dispatch-receipt-branch { min-width:0!important; overflow-wrap:anywhere!important; word-break:break-word!important; }
 #msgs .assistant .bub .dispatch-receipt-row[hidden] { display:none!important; }
 #msgs .assistant .bub .dispatch-receipt-open { display:inline!important; min-height:0!important; width:auto!important; padding:0!important; border:0!important; border-radius:0!important; background:transparent!important; box-shadow:none!important; }
 #runner-terminal-toolbar { border:0!important; border-bottom:0!important; background:transparent!important; box-shadow:none!important; }

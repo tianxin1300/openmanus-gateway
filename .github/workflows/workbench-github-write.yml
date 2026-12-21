@@ -290,16 +290,23 @@ jobs:
           MERGED="false"
           case "$OPERATION" in
             create_branch)
-              if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
-                echo "Branch already exists; refusing to recreate it."
-                exit 1
+              EXISTING_SHA="$(git ls-remote --heads origin "$BRANCH" | awk 'NR==1 { print $1 }' || true)"
+              if test -n "$EXISTING_SHA"; then
+                if test "$EXISTING_SHA" = "$EXPECTED_HEAD_SHA"; then
+                  echo "Branch already exists at expected base SHA; treating create_branch as idempotent success."
+                  RESULT_SHA="$EXPECTED_HEAD_SHA"
+                else
+                  echo "Branch already exists at unexpected SHA ($EXISTING_SHA != $EXPECTED_HEAD_SHA); refusing to overwrite."
+                  exit 1
+                fi
+              else
+                git fetch origin "$BASE_REF"
+                ACTUAL_BASE="$(git rev-parse "refs/remotes/origin/$BASE_REF")"
+                test "$ACTUAL_BASE" = "$EXPECTED_HEAD_SHA" || { echo "Base ref changed; refusing stale branch creation."; exit 1; }
+                git cat-file -e "$EXPECTED_HEAD_SHA^{commit}"
+                git push origin "$EXPECTED_HEAD_SHA:refs/heads/$BRANCH"
+                RESULT_SHA="$EXPECTED_HEAD_SHA"
               fi
-              git fetch origin "$BASE_REF"
-              ACTUAL_BASE="$(git rev-parse "refs/remotes/origin/$BASE_REF")"
-              test "$ACTUAL_BASE" = "$EXPECTED_HEAD_SHA" || { echo "Base ref changed; refusing stale branch creation."; exit 1; }
-              git cat-file -e "$EXPECTED_HEAD_SHA^{commit}"
-              git push origin "$EXPECTED_HEAD_SHA:refs/heads/$BRANCH"
-              RESULT_SHA="$EXPECTED_HEAD_SHA"
               ;;
             update_file|patch_file|delete_file)
               git fetch origin "$BRANCH"

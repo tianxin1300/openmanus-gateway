@@ -183,7 +183,7 @@ test('TASK-LINEAGE-13: terminal retry persists a new attempt and dispatches with
       codeVerifyRef: value => value,
       codeTempBranch: () => 'code/retry-12345678',
       codeGitRefUrl: (_repo, ref) => 'https://github.test/' + ref,
-      codeGhApi: async () => ({ ok: true, data: { object: { sha } } }),
+      codeGhApi: async (_env, url) => String(url || "").includes("heads/code/") ? { ok: false, status: 404 } : ({ ok: true, data: { object: { sha } } }),
       codeTaskManifestNormalize: value => value,
       codeTaskLoad: async (_env, _user, _repo, id) => tasks.get(id) || null,
       codeTaskRecord: async (_env, _user, _repo, id, patch) => {
