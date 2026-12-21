@@ -109,5 +109,7 @@ test("DISPATCH-RECEIPT-08: a cached terminal receipt still performs a server rea
   const source = chat.slice(mount, end);
   assert.match(source, /if \(receipt\.accepted !== false\) timer = setTimeout\(poll, 0\)/);
   assert.doesNotMatch(source, /if \(dispatchReceiptIsTerminal\(receipt\.status\) && \(receipt\.serverStatusConfirmed \|\| receipt\.persistedServerState\)\)\s*\{\s*appendCompletionReceipt\(\); stopped = true;/);
-  assert.match(source, /if \(String\(receipt\.status \|\| ""\)\.toLowerCase\(\) === "completed" && !receipt\.conclusion\)\s*\{\s*receipt\.status = "running";\s*receipt\.statusLabel = "等待服务端终态确认";\s*\}/);\n  assert.match(source, /const response = await authFetch\(GATEWAY \+ "\/api\/code\/mcp\/status"/);\n  assert.match(source, /if \(dispatchReceiptIsTerminal\(receipt\.status\)\) \{ stopped = true; clearTimeout\(timer\); return; \}/);
+  assert.match(source, /if \(String\(receipt\.status \|\| ""\)\.toLowerCase\(\) === "completed" && !receipt\.conclusion\)\s*\{\s*receipt\.status = "running";\s*receipt\.statusLabel = "等待服务端终态确认";\s*\}/);
+  assert.match(source, /const response = await authFetch\(GATEWAY \+ "\/api\/code\/mcp\/status"/);
+  assert.match(source, /if \(dispatchReceiptIsTerminal\(receipt\.status\)\) \{ stopped = true; clearTimeout\(timer\); return; \}/);
 });
