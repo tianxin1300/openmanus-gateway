@@ -821,7 +821,7 @@ jobs:
         run: |
           echo "CODE_TEST_RESULT: ${TEST_RESULT:-unknown}"
           echo "RUNNER_LOG_DELIVERY_RESULT: ${DELIVERY_RESULT:-unknown}"
-          if [[ "${DELIVERY_RESULT:-unknown}" != "success" ]]; then
+          if [[ "${DELIVERY_RESULT:-unknown}" != "delivered" ]]; then
             if [[ "${TEST_RESULT:-unknown}" == "passed" ]]; then
               echo "Attribution: tests passed; Runner log delivery failed."
             elif [[ "${TEST_RESULT:-unknown}" == "failed" ]]; then
