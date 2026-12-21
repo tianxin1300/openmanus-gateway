@@ -2219,14 +2219,19 @@ button:disabled,
 #runner-terminal-toolbar small { color: var(--om-muted) !important; }
 #runner-terminal-toolbar code,
 #runner-terminal-toolbar strong,
+#runner-terminal-stage,
 #wb-terminal-status { color: var(--om-text) !important; }
+#runner-terminal-toolbar #runner-terminal-stage,
+#runner-terminal-toolbar #wb-terminal-status { font: 600 12px/1.4 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important; }
 #runner-terminal-toolbar a { color: var(--om-link) !important; }
 #wb-terminal-output {
   display: block !important;
   width: 100%;
   min-width: 0;
   overflow: auto !important;
-  white-space: normal !important;
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   background: var(--om-code-bg) !important;
   color: var(--om-code-ink) !important;
   border-color: var(--om-code-border) !important;
@@ -2390,4 +2395,49 @@ button:disabled,
 @media (max-width:520px) {
   .composer-tools-menu { left:-6px; right:-6px; padding:10px; max-height:72vh; }
   .om-github-app-panel { padding-left:14px !important; padding-right:14px !important; }
+}
+
+/* ==================== Mobile visual defect fixes (2026-12-21) ==================== */
+/* 1. Keep bare-text Agent registry button readable and unclipped on narrow headers. */
+@media (max-width: 700px) {
+  #head #chat-agent-registry-open.header-action {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 48px !important;
+    padding: 0 9px !important;
+    font-size: 11px !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+  }
+  #head .head-actions {
+    padding: 0 4px !important;
+    gap: 4px !important;
+  }
+  /* 2. Give composer + button and placeholder comfortable breathing room; keep scroll-to-bottom clear of tools toggle. */
+  #box.composer-box {
+    gap: 8px !important;
+    padding: 6px 8px !important;
+  }
+  #box textarea,
+  #inp {
+    padding: 7px 6px !important;
+  }
+  #tobottom {
+    bottom: 132px !important;
+  }
+}
+
+/* 3. Prevent modal-footer flex:1 and warning margin-bottom from distorting compact task-card badges. */
+.om-task-card .om-st,
+.om-task-card .om-add,
+.om-task-card .om-warn,
+.om-task-card .om-del {
+  display: inline-flex !important;
+  align-items: center !important;
+  flex: 0 0 auto !important;
+  width: auto !important;
+  margin: 0 !important;
+  padding: 2px 8px !important;
+  line-height: 1.35 !important;
+  white-space: nowrap !important;
 }

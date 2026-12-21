@@ -120,3 +120,14 @@ test('semantic status fallbacks match the global light palette across injected U
   assert.ok(devrunJs.includes('var(--om-err-ink,#b91c1c)'));
   assert.ok(workspaceCss.includes('.workspace-status-dot { width:7px; height:7px; border-radius:50%; background:var(--om-info-ink); box-shadow:none; }'));
 });
+
+test('mobile visual defect fixes keep Agent header button, composer gap, task badges, and terminal newlines intact', () => {
+  assert.match(visualCss, /#wb-terminal-output\s*\{[\s\S]*?white-space:\s*pre-wrap\s*!important/);
+  assert.doesNotMatch(visualCss, /#wb-terminal-output\s*\{[\s\S]*?white-space:\s*normal\s*!important/);
+  assert.match(visualCss, /#head\s+#chat-agent-registry-open\.header-action\s*\{[\s\S]*?width:\s*auto\s*!important/);
+  assert.match(visualCss, /#box\.composer-box\s*\{[\s\S]*?gap:\s*8px\s*!important/);
+  assert.match(visualCss, /#tobottom\s*\{[\s\S]*?bottom:\s*132px\s*!important/);
+  assert.match(visualCss, /\.om-task-card\s+\.om-st[\s\S]*?flex:\s*0\s+0\s+auto\s*!important/);
+  assert.match(visualCss, /\.om-task-card\s+\.om-warn[\s\S]*?margin:\s*0\s*!important/);
+  assert.match(visualCss, /#runner-terminal-stage[\s\S]*?font:\s*600\s+12px/);
+});
