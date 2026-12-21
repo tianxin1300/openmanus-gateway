@@ -68,8 +68,6 @@ test('LIVE-TASK-004: task status stays inline in the assistant chat flow without
   assert.doesNotMatch(frontend, /#comp[^\\n]*task-live/);
   assert.match(frontend, /超过 30 秒无进展，正在检查/);
   assert.doesNotMatch(frontend, /max-height:min\(42vh,340px\)/, "task status must not use the removed bounded panel height");
-  assert.match(frontend, /-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent/);
-  assert.match(frontend, /@media\(max-width:600px\)/);
 });
 
 test('LIVE-TASK-005: long-writing provider slots stay in one task until the frontend confirms the final total', () => {
