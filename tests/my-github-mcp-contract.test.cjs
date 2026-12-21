@@ -719,7 +719,8 @@ test('my-github-mcp accepts main L4 only with the explicit Gateway dispatch scop
     assert.equal(relayDispatches, 1);
     const result = JSON.parse(payload.result.content[0].text);
     assert.equal(result.target_run_id, 311);
-    assert.equal(result.target_run_pending, true);
+    assert.equal(result.status, 'queued');
+    assert.equal(result.target_run_pending, false, 'a correlated queued Target Run is not an uncorrelated pending dispatch');
   } finally {
     globalThis.fetch = originalFetch;
   }
