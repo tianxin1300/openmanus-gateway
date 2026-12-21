@@ -69,7 +69,7 @@ test('Gateway L4 adapter requires signed MCP service context and constructs only
   assert.ok(routeStart >= 0 && routeEnd > routeStart);
   const route = worker.slice(routeStart, routeEnd);
   assert.match(route, /codeMcpVerifyL4DispatchContext\(request, env\)/);
-  assert.match(route, /Object\.keys\(body\)\.sort\(\)\.join\(", "\)/);
+  assert.ok(route.includes('Object.keys(body).sort().join(",")'));
   assert.match(route, /target_workflow: "test-project\.yml"/);
   assert.match(route, /target_ref: "main"/);
   assert.match(route, /ref: "main", authorize_l4: "yes", task_id: service\.task_id/);
@@ -87,7 +87,7 @@ test('Gateway ordinary MCP dispatch cannot use main L4; only the internal L4 fla
   assert.match(codeMcpCall, /options\.entrypoint !== "gateway_internal"/);
   assert.match(codeMcpCall, /targetRef !== "main"/);
   assert.match(codeMcpCall, /inputs\.authorize_l4 !== "yes"/);
-  assert.match(codeMcpCall, /Object\.keys\(inputs\)\.sort\(\)\.join\(", "\) !== "authorize_l4,ref,task_id"/);
+  assert.ok(codeMcpCall.includes('Object.keys(inputs).sort().join(",") !== "authorize_l4,ref,task_id"'));
   assert.match(codeMcpCall, /targetRef === "main"/);
   assert.match(codeMcpCall, /dispatch_scope: options\.internalL4Validation === true \? "l4_main_only"/);
 });
