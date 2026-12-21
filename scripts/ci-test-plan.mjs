@@ -64,7 +64,7 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
       }
 
       if (file.startsWith("integrations/my-github-mcp/")) {
-        add(l1, ["my-github-mcp-contract", "code-mcp-service-binding", "controlled-workflow-dispatch-relay-policy"]);
+        add(l1, ["my-github-mcp-contract", "my-github-mcp-wrangler-config", "code-mcp-service-binding", "controlled-workflow-dispatch-relay-policy"]);
         l3 = true;
         continue;
       }
