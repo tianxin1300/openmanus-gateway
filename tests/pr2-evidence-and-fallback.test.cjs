@@ -104,11 +104,14 @@ test('PR2-HALLUCINATION-01: fake SHAs, branches, task_ids, PRs and Runs are inte
     codeTaskLoad: async () => null,
     textOf: (c) => typeof c === 'string' ? c : ''
   };
-  vm.runInNewContext(helperSrc + '\nglobalThis.exports = { collectKnownTaskEvidence, sanitizeHallucinatedEvidence, evidenceSanitizer, isEvidenceFollowUpQuery, formatStructuredEvidenceReply, ANTI_HALLUCINATION_SYSTEM_PROMPT };', sandbox);
-  const { collectKnownTaskEvidence, sanitizeHallucinatedEvidence, evidenceSanitizer, isEvidenceFollowUpQuery, formatStructuredEvidenceReply, ANTI_HALLUCINATION_SYSTEM_PROMPT } = sandbox.exports;
+  vm.runInNewContext(helperSrc + '\nglobalThis.exports = { collectKnownTaskEvidence, sanitizeHallucinatedEvidence, evidenceSanitizer, isEvidenceFollowUpQuery, formatStructuredEvidenceReply, formatEvidenceSystemNote, detectUnverifiedHistoryEvidence, sanitizeHistoryMessagesForModel, formatHistoryCorrectionNote, ANTI_HALLUCINATION_SYSTEM_PROMPT };', sandbox);
+  const { collectKnownTaskEvidence, sanitizeHallucinatedEvidence, evidenceSanitizer, isEvidenceFollowUpQuery, formatStructuredEvidenceReply, formatEvidenceSystemNote, detectUnverifiedHistoryEvidence, sanitizeHistoryMessagesForModel, formatHistoryCorrectionNote, ANTI_HALLUCINATION_SYSTEM_PROMPT } = sandbox.exports;
 
   assert.match(ANTI_HALLUCINATION_SYSTEM_PROMPT, /未获取/);
   assert.match(ANTI_HALLUCINATION_SYSTEM_PROMPT, /严禁编造/);
+  assert.match(ANTI_HALLUCINATION_SYSTEM_PROMPT, /【系统持久化证据】/);
+  assert.doesNotMatch(formatEvidenceSystemNote(emptyKnownPlaceholder()), /\[已验证系统证据\]/);
+  function emptyKnownPlaceholder() { return { taskIds: new Set(), branches: new Set(), shas: new Set(), prs: new Set(), runs: new Set(), urls: new Set(), latest: {} }; }
 
   const env = {
     KV: {
@@ -166,6 +169,51 @@ test('PR2-HALLUCINATION-01: fake SHAs, branches, task_ids, PRs and Runs are inte
   assert.ok(replyEmpty.includes('Run：未获取'));
   assert.ok(replyEmpty.includes('PR：未获取'));
   assert.ok(replyEmpty.includes('SHA：未获取'));
+
+  // Model-emitted [已验证] tags must be intercepted without mangling bare status-chain prose
+  const badgeText = '[已验证] 已完成；[已验证系统证据]（已验证）(已验证)【已验证】[VERIFIED] ✓ 已验证 ✅ 已验证 | 状态链：已生成 → 已提交 → 已验证 → 部署中';
+  const badgeClean = sanitizeHallucinatedEvidence(badgeText, ev);
+  assert.equal(badgeClean.intercepted, true);
+  assert.ok(badgeClean.reasons.includes('forged_verified_label'));
+  assert.doesNotMatch(badgeClean.text, /\[已验证|\[已验证系统证据\]|【已验证】|（已验证）|\(已验证\)|\[VERIFIED\]|[✓✅]\s*已验证/i);
+  assert.ok(badgeClean.text.includes('「未经系统核验」'));
+  assert.ok(badgeClean.text.includes('已生成 → 已提交 → 已验证 → 部署中'), 'bare status chain text must stay intact');
+
+  // Streaming splitter must catch bracketed verification label split across chunks
+  const badgeIntercepts = [];
+  const badgeSan = evidenceSanitizer(ev, (rs) => badgeIntercepts.push(...rs));
+  const badgeStream = badgeSan.push('结论如下 ' + '[已') + badgeSan.push('验证] 且 ' + '✓ ') + badgeSan.push('已验证') + badgeSan.flush();
+  assert.doesNotMatch(badgeStream, /\[已验证\]|✓\s*已验证/);
+  assert.ok(badgeIntercepts.includes('forged_verified_label'));
+
+  // History fake-evidence detection & correction on follow-up without mutating original array
+  const originalHistory = [
+    { role: 'user', content: '帮我查提交' },
+    { role: 'assistant', content: '[已验证] 分支 code/fake-history-999 提交 SHA ' + fakeSha + ' Run #777777' },
+    { role: 'user', content: '刚才那个 SHA 是真的吗？' }
+  ];
+  assert.equal(isEvidenceFollowUpQuery('刚才那个 SHA 是真的吗？'), true);
+  assert.equal(isEvidenceFollowUpQuery('之前给的链接对吗？'), true);
+  assert.equal(isEvidenceFollowUpQuery('上面说是假的还是真的'), true);
+  assert.equal(isEvidenceFollowUpQuery('请帮我修复 worker.js 里的历史问题'), false);
+
+  const histDetected = detectUnverifiedHistoryEvidence(originalHistory, ev);
+  assert.equal(histDetected.detected, true);
+  assert.equal(histDetected.count, 1);
+  assert.ok(histDetected.reasons.includes('unverified_sha'));
+  assert.ok(histDetected.reasons.includes('unverified_branch'));
+  assert.ok(histDetected.reasons.includes('unverified_run'));
+  assert.ok(histDetected.reasons.includes('forged_verified_label'));
+
+  const histSan = sanitizeHistoryMessagesForModel(originalHistory, ev);
+  assert.ok(!histSan.messages[1].content.includes(fakeSha));
+  assert.ok(!histSan.messages[1].content.includes('[已验证]'));
+  assert.ok(originalHistory[1].content.includes(fakeSha), 'must not mutate original history array');
+  assert.match(formatHistoryCorrectionNote(histSan.historyIssues), /历史消息纠偏/);
+
+  const correctedReply = formatStructuredEvidenceReply(ev, histSan.historyIssues);
+  assert.match(correctedReply, /纠正说明：检测到此前 1 条助手回复含有未经系统验证的引用/);
+  assert.ok(correctedReply.includes(realSha));
 });
 
 test('PR2-TASK-CARD-01: task cards render API/structured evidence, show 未获取 for missing fields, and keep events collapsed by default with grouped counts', async () => {

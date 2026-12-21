@@ -17384,16 +17384,28 @@ async function handle(request, env, ctx) {
               sha: knownEvidence.latest.sha || ""
             });
           }
-          // 证据类追问（链接/ID/SHA）优先系统结构化回答，不走弱模型自由生成
+          const historyCheck = sanitizeHistoryMessagesForModel(msgs2, knownEvidence);
+          const historyIssues = historyCheck.historyIssues;
+          if (historyIssues && historyIssues.detected) {
+            await emitTaskEvent("warning", {
+              severity: "warning",
+              error_code: isEvidenceFollowUpQuery(lastText) ? "history_fake_evidence_corrected" : "history_fake_evidence_detected",
+              reasons: historyIssues.reasons,
+              message: "检测到历史助手回复中存在未经系统验证的 SHA/ID/链接/核验标签，已标记纠偏并禁止复述"
+            });
+          }
+          // 证据类追问（链接/ID/SHA/历史真伪）优先系统结构化回答，不走弱模型自由生成
           if (isEvidenceFollowUpQuery(lastText) && b.writing_rotation !== true) {
-            const structuredReply = formatStructuredEvidenceReply(knownEvidence);
+            const structuredReply = formatStructuredEvidenceReply(knownEvidence, historyIssues);
             await emit(structuredReply);
             await lmSaveTurn(env, lmUser, b, structuredReply);
             if (wantStream) await write("data: [DONE]\n\n");
             else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: structuredReply } }] }));
             clearInterval(ping); return;
           }
-          msgs2 = mergeSys(msgs2, ANTI_HALLUCINATION_SYSTEM_PROMPT + "\n" + formatEvidenceSystemNote(knownEvidence));
+          msgs2 = historyCheck.messages;
+          const historyNote = historyIssues && historyIssues.detected ? ("\n" + formatHistoryCorrectionNote(historyIssues)) : "";
+          msgs2 = mergeSys(msgs2, ANTI_HALLUCINATION_SYSTEM_PROMPT + "\n" + formatEvidenceSystemNote(knownEvidence) + historyNote);
           const interceptReasons = [];
           const evSan = evidenceSanitizer(knownEvidence, (rs) => { for (const r of rs) if (!interceptReasons.includes(r)) interceptReasons.push(r); });
           const modelEmit = async (chunk) => {
@@ -17516,8 +17528,10 @@ async function handle(request, env, ctx) {
 const ANTI_HALLUCINATION_SYSTEM_PROMPT = [
   "【事实与证据铁律】",
   "1. 严禁编造任何 40 位十六进制 SHA、task_id、分支名（code/...）、PR 编号/链接、GitHub Actions Run ID/链接。",
-  "2. 只能原样引用下方 [已验证系统证据] 中真实存在的字段；不在证据里的任何 ID、分支、PR、Run、SHA，一律如实写为「未获取」，绝不许用 a1b2c3... 等占位串或猜测补全。",
-  "3. 若当前对话没有任何结构化任务证据，直接说明「未获取」，不要虚构链接或执行结果。"
+  "2. 只能原样引用下方【系统持久化证据】中真实存在的字段；不在证据里的任何 ID、分支、PR、Run、SHA，一律如实写为「未获取」，绝不许用 a1b2c3... 等占位串或猜测补全。",
+  "3. 若当前对话没有任何结构化任务证据，直接说明「未获取」，不要虚构链接或执行结果。",
+  "4. 严禁在回复中自行输出「[已验证]」「[已验证系统证据]」「（已验证）」「✓ 已验证」「[VERIFIED]」等核验标签；核验状态只能由前端状态链和任务卡展示。",
+  "5. 若历史助手回复出现未经系统验证的编号、链接或标签，严禁复述或沿用；用户追问时必须明确纠正先前内容未经系统验证。"
 ].join("\n");
 
 function emptyKnownTaskEvidence() {
@@ -17636,13 +17650,75 @@ function isEvidenceFollowUpQuery(text) {
   if (!s || s.length > 160 || s.includes("\x60\x60\x60")) return false;
   if (/(?:修改|新建|创建|实现|重构|删除|修复|fix|refactor|create|implement|add|write)/i.test(s)) return false;
   return /(?:链接呢|id呢|task_id|pr呢|run呢|sha呢|分支呢|构建链接|提交记录|github\s*链接|任务\s*id|任务链接|地址呢|网址呢|结果链接|证据呢)/i.test(s) ||
-    (/(?:链接|id|sha|branch|分支|pr|run)/i.test(s) && /(?:在哪|多少|是什么|发一下|给我|呢|呢？|呢\?)/i.test(s));
+    (/(?:链接|id|sha|branch|分支|pr|run)/i.test(s) && /(?:在哪|多少|是什么|发一下|给我|呢|呢？|呢\?|真的|假的|真实|核实|验证|对吗|对不对|来源|纠正)/i.test(s)) ||
+    (/(?:刚才|之前|上面|前面|上次|这条|那个)/i.test(s) && /(?:假的|编造|假证据|伪造|真的吗|核实|可信|未经验证)/i.test(s));
+}
+
+const EVIDENCE_REASON_LABELS = {
+  unverified_sha: "未经验证的 SHA",
+  unverified_branch: "未经验证的分支名",
+  unverified_task_id: "未经验证的 task_id",
+  unverified_pr: "未经验证的 PR 编号",
+  unverified_pr_url: "未经验证的 PR 链接",
+  unverified_run: "未经验证的 Run 编号",
+  unverified_run_url: "未经验证的 Run 链接",
+  unverified_commit_url: "未经验证的 Commit 链接",
+  forged_verified_label: "模型自标「已验证」标签"
+};
+
+function formatEvidenceReasonList(reasons) {
+  const list = Array.isArray(reasons) ? reasons : [];
+  return list.map((r) => EVIDENCE_REASON_LABELS[r] || String(r)).join("、");
+}
+
+function detectUnverifiedHistoryEvidence(messages, ev) {
+  const list = Array.isArray(messages) ? messages : [];
+  const reasons = [];
+  const messageIndices = [];
+  let count = 0;
+  for (let i = 0; i < list.length; i++) {
+    const msg = list[i];
+    if (!msg || msg.role !== "assistant") continue;
+    const raw = textOf(msg.content);
+    if (!raw) continue;
+    const checked = sanitizeHallucinatedEvidence(raw, ev);
+    if (checked.intercepted) {
+      count++;
+      messageIndices.push(i);
+      for (const r of checked.reasons) if (!reasons.includes(r)) reasons.push(r);
+    }
+  }
+  return { detected: count > 0, count, reasons, messageIndices };
+}
+
+function sanitizeHistoryMessagesForModel(messages, ev) {
+  const list = Array.isArray(messages) ? messages : [];
+  const reasons = [];
+  const messageIndices = [];
+  let count = 0;
+  const cleaned = list.map((msg, i) => {
+    if (!msg || msg.role !== "assistant") return msg;
+    const raw = textOf(msg.content);
+    if (!raw) return msg;
+    const res = sanitizeHallucinatedEvidence(raw, ev);
+    if (!res.intercepted) return msg;
+    count++;
+    messageIndices.push(i);
+    for (const r of res.reasons) if (!reasons.includes(r)) reasons.push(r);
+    return { ...msg, content: res.text };
+  });
+  return { messages: cleaned, historyIssues: { detected: count > 0, count, reasons, messageIndices } };
+}
+
+function formatHistoryCorrectionNote(historyIssues) {
+  if (!historyIssues || !historyIssues.detected) return "";
+  return "【历史消息纠偏】此前 " + historyIssues.count + " 条助手回复含有未经系统验证的引用（" + formatEvidenceReasonList(historyIssues.reasons) + "），已在送入模型的上下文中脱敏替换为「未获取」/「未经系统核验」；如用户追问，必须明确纠正先前内容未经系统验证，不得复述或编造。";
 }
 
 function formatEvidenceSystemNote(ev) {
   const l = (ev && ev.latest) || {};
   return [
-    "[已验证系统证据]",
+    "【系统持久化证据】",
     "- task_id: " + (ev && ev.taskIds && ev.taskIds.size ? Array.from(ev.taskIds).join(", ") : "未获取"),
     "- 分支: " + (ev && ev.branches && ev.branches.size ? Array.from(ev.branches).join(", ") : "未获取"),
     "- Run: " + (l.run_url || (l.run_id ? ("Run #" + l.run_id) : "未获取")),
@@ -17651,19 +17727,22 @@ function formatEvidenceSystemNote(ev) {
   ].join("\n");
 }
 
-function formatStructuredEvidenceReply(ev) {
+function formatStructuredEvidenceReply(ev, historyIssues) {
   const l = (ev && ev.latest) || {};
   const hasAny = !!(l.task_id || l.branch || l.run_id || l.run_url || l.pr_number || l.pr_url || l.sha);
   const runDisplay = l.run_url ? (l.run_id ? ("Run #" + l.run_id + " (" + l.run_url + ")") : l.run_url) : (l.run_id ? ("Run #" + l.run_id) : "未获取");
   const prDisplay = l.pr_url ? (l.pr_number ? ("PR #" + l.pr_number + " (" + l.pr_url + ")") : l.pr_url) : (l.pr_number ? ("PR #" + l.pr_number) : "未获取");
-  return [
-    hasAny ? "已按系统持久化记录汇总当前可验证的任务证据（无记录字段按「未获取」展示）：" : "当前系统持久化记录中暂未查到已落盘的任务证据（未调用模型生成或猜测）：",
-    "- task_id：" + (l.task_id || "未获取"),
-    "- 分支：" + (l.branch || "未获取"),
-    "- Run：" + runDisplay,
-    "- PR：" + prDisplay,
-    "- SHA：" + (l.sha || "未获取")
-  ].join("\n");
+  const lines = [];
+  if (historyIssues && historyIssues.detected) {
+    lines.push("纠正说明：检测到此前 " + historyIssues.count + " 条助手回复含有未经系统验证的引用（" + formatEvidenceReasonList(historyIssues.reasons) + "），相关内容不可信且已作废，请勿采信。");
+  }
+  lines.push(hasAny ? "已按系统持久化记录汇总当前可验证的任务证据（无记录字段按「未获取」展示）：" : "当前系统持久化记录中暂未查到已落盘的任务证据（未调用模型生成或猜测）：");
+  lines.push("- task_id：" + (l.task_id || "未获取"));
+  lines.push("- 分支：" + (l.branch || "未获取"));
+  lines.push("- Run：" + runDisplay);
+  lines.push("- PR：" + prDisplay);
+  lines.push("- SHA：" + (l.sha || "未获取"));
+  return lines.join("\n");
 }
 
 function sanitizeHallucinatedEvidence(text, ev) {
@@ -17718,6 +17797,10 @@ function sanitizeHallucinatedEvidence(text, ev) {
     mark("unverified_task_id");
     return "未获取";
   });
+  out = out.replace(/(?:\[\s*已验证(?:系统证据|证据)?\s*\]|【\s*已验证(?:系统证据|证据)?\s*】|（\s*已验证(?:系统证据|证据)?\s*）|\(\s*已验证(?:系统证据|证据)?\s*\)|\[\s*VERIFIED\s*\]|【\s*VERIFIED\s*】|[✓✔✅]\s*已验证)/gi, () => {
+    mark("forged_verified_label");
+    return "「未经系统核验」";
+  });
 
   return { text: out, intercepted: reasons.length > 0, reasons };
 }
@@ -17736,6 +17819,10 @@ function evidenceSanitizer(ev, onIntercept) {
       if (buf.length <= HOLD) return "";
       let cut = buf.length - HOLD;
       while (cut > 0 && /[A-Za-z0-9_\/:.#-]/.test(buf[cut - 1])) cut--;
+      const tailStart = Math.max(0, cut - 24);
+      const openIdx = buf.slice(tailStart, cut).search(/[\[【(（][^\[\]【】()（）]*$/);
+      if (openIdx >= 0) cut = tailStart + openIdx;
+      while (cut > 0 && /[✓✔✅\s]/.test(buf[cut - 1]) && /[✓✔✅]/.test(buf.slice(Math.max(0, cut - 6), cut))) cut--;
       if (cut <= 0) return "";
       const safePart = buf.slice(0, cut);
       buf = buf.slice(cut);
