@@ -317,9 +317,9 @@ test('PR2-TASK-CARD-01: task cards render API/structured evidence, show 未获�
   const receiptText = receiptUi.root.allText();
   assert.ok(receiptText.includes('task_disp_1'));
   assert.ok(receiptText.includes('分支未获取') || receiptText.includes('未获取'));
-  assert.equal(receiptUi.root.querySelectorAll('.dispatch-receipt-run')[0].textContent, '未获取');
-  assert.equal(receiptUi.root.querySelectorAll('.dispatch-receipt-pr')[0].textContent, '未获取');
-  assert.equal(receiptUi.root.querySelectorAll('.dispatch-receipt-commit')[0].textContent, '未获取');
+  assert.match(receiptUi.root.querySelectorAll('.dispatch-receipt-run')[0].textContent, /^未获取（.+）$/);
+  assert.match(receiptUi.root.querySelectorAll('.dispatch-receipt-pr')[0].textContent, /^未获取（.+）$/);
+  assert.match(receiptUi.root.querySelectorAll('.dispatch-receipt-commit')[0].textContent, /^未获取（.+）$/);
 });
 
 test('PR2-FALLBACK-01: 413 does not retry same model, 429 cools down provider for the round, and caps stop infinite switching', async () => {
