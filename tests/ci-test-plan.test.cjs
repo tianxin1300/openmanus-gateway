@@ -7,6 +7,7 @@ const allTests = [
   "tests/github-app-installation.test.cjs",
   "tests/github-app-touch-target.test.cjs",
   "tests/my-github-mcp-contract.test.cjs",
+  "tests/my-github-mcp-wrangler-config.test.cjs",
   "tests/code-mcp-service-binding.test.cjs",
   "tests/controlled-workflow-dispatch-relay-policy.test.cjs",
   "tests/workbench-repo-acl.test.cjs",
@@ -199,7 +200,8 @@ test("my-github-mcp integration worker changes select only MCP, Gateway binding 
   assert.deepEqual(plan.l1Files, [
     "tests/code-mcp-service-binding.test.cjs",
     "tests/controlled-workflow-dispatch-relay-policy.test.cjs",
-    "tests/my-github-mcp-contract.test.cjs"
+    "tests/my-github-mcp-contract.test.cjs",
+    "tests/my-github-mcp-wrangler-config.test.cjs"
   ]);
   assert.deepEqual(plan.l2Files, []);
   assert.equal(plan.fallbackReason, "");

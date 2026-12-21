@@ -6,10 +6,16 @@ main = "worker.js"
 compatibility_date = "2026-11-23"
 keep_vars = true
 
-# Production has exactly one runtime binding: MCP_DISPATCH_TOKEN (secret_text).
+# Production runtime bindings: MCP_DISPATCH_TOKEN (secret_text) and the dedicated
+# GATEWAY Service Binding. The service binding is the only Worker-to-Worker path
+# for the fixed L4 adapter; it does not expose a public URL or arbitrary dispatch.
 # Wrangler does not declare or store secret values in this file. The existing
 # Cloudflare secret binding is provisioned out-of-band and must never be copied
 # into [vars] or committed here.
+
+[[services]]
+binding = "GATEWAY"
+service = "openmanus-gateway"
 
 [observability]
 enabled = true

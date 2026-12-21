@@ -15,16 +15,19 @@ test('my-github-mcp has a dedicated Wrangler entrypoint, not the Gateway root co
   assert.match(mcpWrangler, /^main = "worker\.js"$/m);
   assert.ok(fs.statSync(mcpWorker).isFile(), 'dedicated entrypoint must exist');
   assert.doesNotMatch(mcpWrangler, /^name = "openmanus-gateway"$/m);
-  assert.doesNotMatch(mcpWrangler, /(?:^|\/)wrangler\.toml|openmanus-gateway/);
+  assert.doesNotMatch(mcpWrangler, /(?:^|\/)wrangler\.toml/);
   assert.match(gatewayWrangler, /^name = "openmanus-gateway"$/m);
   assert.match(gatewayWrangler, /^main = "worker\.js"$/m);
 });
 
 test('my-github-mcp Wrangler config preserves production secret binding out-of-band', () => {
   assert.match(mcpWrangler, /^keep_vars = true$/m);
-  assert.match(mcpWrangler, /Production has exactly one runtime binding: MCP_DISPATCH_TOKEN \(secret_text\)\./);
+  assert.match(mcpWrangler, /Production runtime bindings: MCP_DISPATCH_TOKEN \(secret_text\) and the dedicated/);
   assert.match(mcpWrangler, /secret values in this file/);
   assert.doesNotMatch(mcpWrangler, /^\[vars\]$/m);
   assert.doesNotMatch(mcpWrangler, /^MCP_DISPATCH_TOKEN\s*=/m);
-  assert.doesNotMatch(mcpWrangler, /^\[\[(?:services|durable_objects|kv_namespaces)\]\]$/m);
+  assert.equal((mcpWrangler.match(/^\[\[services\]\]$/gm) || []).length, 1, 'only one dedicated service binding is allowed');
+  assert.match(mcpWrangler, /^binding = "GATEWAY"$/m);
+  assert.match(mcpWrangler, /^service = "openmanus-gateway"$/m);
+  assert.doesNotMatch(mcpWrangler, /^\[\[(?:durable_objects|kv_namespaces)\]\]$/m);
 });

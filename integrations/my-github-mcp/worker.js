@@ -2,7 +2,7 @@ const REPO = "tianxin1300/openmanus-gateway";
 const RELAY = "controlled-workflow-dispatch-relay.yml";
 const API = "https://api.github.com";
 const GATEWAY_TASK_STATUS_URL = "https://openmanus-gateway.tianxinyuan881.workers.dev/api/internal/mcp/task-status";
-const GATEWAY_L4_DISPATCH_URL = "https://openmanus-gateway.tianxinyuan881.workers.dev/api/internal/mcp/l4-dispatch";
+const GATEWAY_L4_DISPATCH_URL = "https://gateway.internal/api/internal/mcp/l4-dispatch";
 const enc = new TextEncoder();
 const out = (id, result) => new Response(JSON.stringify({ jsonrpc: "2.0", id, result }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
 const err = (id, code, message) => new Response(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
@@ -452,6 +452,7 @@ function isExactL4ValidationRequest(args) {
 
 async function dispatchL4Validation(env) {
   if (!env || !env.MCP_DISPATCH_TOKEN) throw new Error("l4_dispatch_service_auth_unavailable");
+  if (!env.GATEWAY || typeof env.GATEWAY.fetch !== "function") throw new Error("l4_dispatch_gateway_binding_unavailable");
   const taskId = "task-l4-" + crypto.randomUUID();
   const random = crypto.getRandomValues(new Uint8Array(24));
   const requestId = "mcp-" + Array.from(random, value => value.toString(16).padStart(2, "0")).join("");
@@ -466,7 +467,7 @@ async function dispatchL4Validation(env) {
   const key = await crypto.subtle.importKey("raw", enc.encode(env.MCP_DISPATCH_TOKEN),
     { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const signature = encodeB64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(payload))));
-  const response = await fetch(GATEWAY_L4_DISPATCH_URL, {
+  const gatewayRequest = new Request(GATEWAY_L4_DISPATCH_URL, {
     method: "POST", redirect: "manual", cache: "no-store",
     headers: {
       Authorization: "Bearer " + env.MCP_DISPATCH_TOKEN,
@@ -477,6 +478,7 @@ async function dispatchL4Validation(env) {
     },
     body: JSON.stringify({ task_id: taskId, request_id: requestId })
   });
+  const response = await env.GATEWAY.fetch(gatewayRequest);
   const raw = await response.text();
   let data = null;
   try { data = raw ? JSON.parse(raw) : null; } catch {}

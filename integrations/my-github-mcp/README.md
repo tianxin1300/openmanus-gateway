@@ -70,15 +70,17 @@ a caller-supplied Gateway context. Its complete argument contract is exactly:
 
 The MCP Worker generates the task_id and request_id itself, then signs a short-lived
 service context with the existing shared service secret for the Gateway's dedicated
-`/api/internal/mcp/l4-dispatch` endpoint. Gateway verifies the bearer token and HMAC
+`/api/internal/mcp/l4-dispatch` endpoint. It reaches Gateway only through the dedicated
+`GATEWAY` Service Binding (not a public URL). Gateway verifies the bearer token and HMAC
 context, binds the configured `AGENT_USER`, and dispatches through the existing
 `MY_GITHUB_MCP` Service Binding. The Relay independently requires the GitHub App
 Installation actor, exact main/ref/authorization inputs, and Gateway-generated IDs.
 
 No caller-provided task identity or extra input is accepted by this adapter. It does
 not authorize other workflows, refs, merge operations, or production deployments.
-All ordinary MCP operations continue to require their existing signed Gateway
-authorization context; this exception does not disable or weaken that validation.
+The `GATEWAY` Service Binding is restricted to this internal Gateway endpoint by code;
+all ordinary MCP operations continue to require their existing signed Gateway
+authorization context. This exception does not disable or weaken that validation.
 In particular, `get_task_status` must only be invoked with its intended
 service-authenticated context. If Gateway authorization-context validation fails,
 fix the legitimate server-side context injection; never bypass authorization or
