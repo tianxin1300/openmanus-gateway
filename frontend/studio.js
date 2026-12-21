@@ -35,7 +35,7 @@
   } catch (e) {}
   var mcpMissingAttempts = 0;
   var panelState = "";   // "" | "pending"（等你点推/不推）| "result"（已出结果，等你关掉）
-  var autoDebugTimer = null, mcpPollTimer = 0, mcpLastNotice = "";
+  var autoDebugTimer = null, mcpPollTimer = 0, mcpLastNotice = "", mcpResumeInFlight = false, mcpResumeLastKey = "", mcpResumeLastAt = 0;
   var runnerEventController = null, runnerEventKey = "", runnerLastSeq = 0;
 
   function ls(k, v) {
@@ -1634,7 +1634,31 @@
         refreshPersistedTaskDetail(taskId, j.repo || requestedTaskRepo || state.project);
         var terminalPage = document.getElementById("runner-terminal-page");
         if (j.request_id && (j.repo || state.project) && terminalPage && !terminalPage.hidden) connectRunnerTerminal(j.request_id, taskId, j.repo || state.project);
-        if (["queued", "pending", "submitting", "requested", "waiting", "running", "in_progress", "cancelling"].includes(String(j.status || "").toLowerCase())) {
+        if (j.needs_resume === true && !mcpResumeInFlight) {
+          var resumeRepo = String(j.repo || requestedTaskRepo || state.project || "");
+          var resumeKey = taskId + ":" + String(j.resume_phase || j.operation || "") + ":" + String(j.task_stage || j.stage || "") + ":" + String(j.commit_sha || j.head_sha || "");
+          if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(resumeRepo) && (resumeKey !== mcpResumeLastKey || (Date.now() - mcpResumeLastAt) >= 5000)) {
+            mcpResumeInFlight = true;
+            mcpResumeLastKey = resumeKey;
+            mcpResumeLastAt = Date.now();
+            api("/api/code/tasks/resume", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ repo: resumeRepo, task_id: taskId })
+            })
+              .then(function (rr) { return rr.json().catch(function () { return { ok: false }; }); })
+              .then(function (rj) {
+                if (rj && rj.ok && rj.task) {
+                  renderPersistedTaskDetail(rj.task);
+                } else if (rj && !rj.pending && rj.status === "failed") {
+                  toast("自动续跑失败：" + String(rj.msg || rj.error_code || "未知错误"));
+                }
+              })
+              .catch(function () {})
+              .finally(function () { mcpResumeInFlight = false; });
+          }
+        }
+        if (j.needs_resume === true || ["queued", "pending", "submitting", "requested", "waiting", "running", "in_progress", "cancelling"].includes(String(j.status || "").toLowerCase()) || ["running", "verifying"].includes(String(j.task_status || "").toLowerCase())) {
           if (!mcpPollTimer) mcpPollTimer = setTimeout(function () { mcpPollTimer = 0; refreshMcpStatus(); }, 2500);
           return j;
         }
@@ -1645,7 +1669,7 @@
           if (j.workflow === "test-project.yml" || (requestedTaskId && j.conclusion && !j.tool)) {
             if (j.conclusion) toast("任务已结束 · conclusion=" + String(j.conclusion));
           } else if (j.status === "completed") {
-            toast(String(j.message || "MCP Relay 写入已完成") + " · commit " + String(j.commit_sha || "").slice(0, 12) + (j.needs_resume ? "；原多文件请求的后续阶段尚未自动恢复。" : ""));
+            toast(String(j.message || "MCP Relay 写入已完成") + " · commit " + String(j.commit_sha || "").slice(0, 12) + (j.needs_resume ? "；正在自动续跑后续阶段…" : ""));
           } else {
             toast(String(j.message || "MCP Relay 写入失败"));
           }
