@@ -4251,15 +4251,68 @@ function codeShow(path, text, pk) {
 }
 const CODE_BLOCK_RE = /(?<!<)<{5,9}(?!<) SEARCH[ \t]*(\S*)[ \t]*\r?\n([\s\S]*?)\r?\n(?<![=])={5,9}(?![=])[ \t]*\r?\n([\s\S]*?)\r?\n?(?<!>)>{5,9}(?!>) REPLACE/g;
 function codeParseEdits(reply) { const out = []; let m; const re = new RegExp(CODE_BLOCK_RE.source, "g"); while ((m = re.exec(String(reply)))) out.push({ path: m[1] || "", old: m[2], new: m[3] }); return out; }
+function codeEditProposalDiagnose(reply) {
+  const text = String(reply || "");
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const startRe = /^(?<!<)<{5,9}(?!<) SEARCH[ \t]*(\S*)[ \t]*$/;
+  const sepRe = /^(?<![=])={5,9}(?![=])[ \t]*$/;
+  const endRe = /^(?<!>)>{5,9}(?!>) REPLACE[ \t]*$/;
+  const blocks = [];
+  let state = "idle", cur = null, starts = 0, ends = 0, missingPath = 0, unclosed = 0, orphanEnd = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const sm = startRe.exec(line);
+    if (state === "idle") {
+      if (sm) {
+        starts++;
+        if (!sm[1]) missingPath++;
+        cur = { path: String(sm[1] || "").replace(/^\.\//, "").trim(), oldLines: [], newLines: [] };
+        state = "search";
+      } else if (endRe.test(line)) {
+        orphanEnd++;
+      }
+      continue;
+    }
+    if (state === "search") {
+      if (sm) { unclosed++; starts++; if (!sm[1]) missingPath++; cur = { path: String(sm[1] || "").replace(/^\.\//, "").trim(), oldLines: [], newLines: [] }; continue; }
+      if (sepRe.test(line)) { state = "replace"; continue; }
+      if (endRe.test(line)) { unclosed++; cur = null; state = "idle"; continue; }
+      cur.oldLines.push(line);
+      continue;
+    }
+    if (state === "replace") {
+      if (endRe.test(line)) {
+        ends++;
+        blocks.push({ path: cur.path, old: cur.oldLines.join("\n"), new: cur.newLines.join("\n") });
+        cur = null; state = "idle";
+      } else if (sm) {
+        unclosed++; starts++; if (!sm[1]) missingPath++; cur = { path: String(sm[1] || "").replace(/^\.\//, "").trim(), oldLines: [], newLines: [] }; state = "search";
+      } else {
+        // Lines like Markdown "=====" inside REPLACE body are preserved verbatim and NOT miscounted as separators.
+        cur.newLines.push(line);
+      }
+    }
+  }
+  if (state !== "idle") unclosed++;
+  const counts = { starts, ends, parsed: blocks.length, missing_path: missingPath, unclosed, orphan_end: orphanEnd };
+  if (!blocks.length || starts !== blocks.length || ends !== blocks.length || missingPath > 0 || unclosed > 0 || orphanEnd > 0) {
+    const reason = missingPath > 0 ? "missing_search_path" : (unclosed > 0 || starts !== ends) ? "unclosed_or_mismatched_block" : orphanEnd > 0 ? "orphan_replace_end" : "no_valid_block";
+    return { ok: false, proposal: null, reason, counts, invalid_paths: [] };
+  }
+  const invalidPaths = [];
+  let emptyOld = 0;
+  for (const b of blocks) {
+    if (!b.path || !codePathOk(b.path) || codePathProtected(b.path)) invalidPaths.push(b.path || "(empty)");
+    if (!b.old.trim()) emptyOld++;
+  }
+  if (invalidPaths.length || emptyOld > 0) {
+    return { ok: false, proposal: null, reason: invalidPaths.length ? "invalid_or_protected_path" : "empty_search_body", counts: { ...counts, empty_old: emptyOld }, invalid_paths: invalidPaths };
+  }
+  return { ok: true, proposal: { schema_version: 1, edits: blocks }, reason: "", counts, invalid_paths: [] };
+}
 function codeEditProposalNormalize(reply) {
-  const text = String(reply || ""), edits = codeParseEdits(text);
-  const starts = text.match(/^(?<!<)<{5,9}(?!<) SEARCH[ \t]*\S+[ \t]*\r?$/gm) || [];
-  const separators = text.match(/^(?<![=])={5,9}(?![=])[ \t]*\r?$/gm) || [];
-  const ends = text.match(/^(?<!>)>{5,9}(?!>) REPLACE[ \t]*\r?$/gm) || [];
-  if (!edits.length || starts.length !== edits.length || separators.length !== edits.length || ends.length !== edits.length) return null;
-  const normalized = edits.map(edit => ({ path: String(edit.path || "").replace(/^\.\//, "").trim(), old: String(edit.old || ""), new: String(edit.new == null ? "" : edit.new) }));
-  if (normalized.some(edit => !edit.path || !codePathOk(edit.path) || codePathProtected(edit.path) || !edit.old.trim())) return null;
-  return { schema_version: 1, edits: normalized };
+  const diag = codeEditProposalDiagnose(reply);
+  return diag.ok ? diag.proposal : null;
 }
 
 function codePatchDiffOperations(oldLines, newLines) {
@@ -5205,7 +5258,7 @@ async function codeSearchRecordUsage(env, user, repo, taskId, entries, answer) {
   return { ok: true, citations: used.map(item => "- [" + item.title + "](" + item.url + ")（" + item.time + "）").join("\n") };
 }
 
-async function codeProject(env, user, proj, req, history, ui, taskIdValue, parentTaskIdValue, attemptValue, onTaskAttempt) {
+async function codeProject(env, user, proj, req, history, ui, taskIdValue, parentTaskIdValue, attemptValue, onTaskAttempt, onTaskEvidence) {
   const branch = String(env.CODE_BASE_BRANCH || "main"), deadline = Date.now() + 170000, tag = proj.names[0], scopeRepo = codePendingRepo(env, proj.repo);
   if (!scopeRepo) return { ok: false, reply: "当前项目不在 CODE_REPOS 授权名单内，拒绝读取或写入待处理修改。" };
   const readAccess = await codeRepoReadAccess(env, user, scopeRepo);
@@ -5222,6 +5275,11 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     console.error("[code_task_manifest]", JSON.stringify({ task_id: taskId, repo: scopeRepo, reason, stage: "task_record_create" }));
     return { ok: false, status: 503, task_id: taskId, error_code: reason, reply: "❌ 任务记录未能持久化，已停止模型调用（" + reason + "）。" };
   }
+  const emitEv = async (ev = {}) => {
+    if (typeof onTaskEvidence !== "function") return;
+    try { await onTaskEvidence({ evidence_task_id: taskId, ...ev }); } catch {}
+  };
+  let lastStagedCommitSha = "";
   if (parentTaskId && attempt > 1 && typeof onTaskAttempt === "function") {
     try { await onTaskAttempt({ task_id: taskId, parent_task_id: parentTaskId, attempt }); } catch {}
   }
@@ -5322,9 +5380,31 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       msgs = msgs.concat([{ role: "assistant", content: r.text }, { role: "user", content: "[只读 Search Pool 结果；证据已保存在用户/项目/任务隔离的私有 KV 中]\n" + evidenceText + "\n\n请依据这些来源继续完成代码分析；如果还需要另一项外部事实，可再输出 NEED_SEARCH: ...（最多一次），否则输出修改块。最终说明引用实际使用的来源 URL。" }]);
       continue;
     }
-    const proposal = codeEditProposalNormalize(r.text), fresh = proposal ? proposal.edits : [], malformedEditProposal = /[<=>]{5,}/.test(r.text) && !proposal;
+    const proposalDiag = typeof codeEditProposalDiagnose === "function" ? codeEditProposalDiagnose(r.text) : { ok: !!codeEditProposalNormalize(r.text), proposal: codeEditProposalNormalize(r.text), reason: "invalid_format", counts: {}, invalid_paths: [] };
+    const proposal = proposalDiag.proposal, fresh = proposal ? proposal.edits : [], malformedEditProposal = /[<=>]{5,}/.test(r.text) && !proposal;
     const ask = /(?:^|\n)\s*ASK\s*[:：]\s*([\s\S]+)/i.exec(r.text), need = /NEED_MORE\s*[:：]\s*(.+)/.exec(r.text);
-    if (malformedEditProposal) return { ok: false, task_id: taskId, partial: false, reply: "❌ 修改提案结构不完整或包含非法路径；本轮未创建临时分支、未写入文件，请重新生成完整修改块。" };
+    if (malformedEditProposal) {
+      if (fixes < 2 && Date.now() < deadline - 20000) {
+        fixes++;
+        const diagDetail = "原因：" + (proposalDiag.reason || "invalid_format") +
+          (proposalDiag.invalid_paths && proposalDiag.invalid_paths.length ? ("；非法路径：" + proposalDiag.invalid_paths.join(", ")) : "") +
+          (proposalDiag.counts ? ("；结构统计：" + JSON.stringify(proposalDiag.counts)) : "");
+        await codeTaskRecord(env, user, scopeRepo, taskId, {
+          status: "running", stage: "proposal_repair_retry",
+          event: { type: "proposal_repair_retry", attempt: fixes, reason: proposalDiag.reason || "invalid_format", counts: proposalDiag.counts || {}, invalid_paths: (proposalDiag.invalid_paths || []).slice(0, 10) }
+        }).catch(() => null);
+        msgs = msgs.concat([
+          { role: "assistant", content: r.text },
+          { role: "user", content: "上一轮修改提案格式校验未通过（第 " + fixes + "/2 次自修复）。" + diagDetail + "\n请严格使用完整修改块重新输出：\n<<<<<<< SEARCH 仓库相对路径\n原文或新建占位符\n=======\n完整新内容\n>>>>>>> REPLACE\n确保每个块都有路径、配对的 ======= 与 >>>>>>> REPLACE。" }
+        ]);
+        continue;
+      }
+      await codeTaskRecord(env, user, scopeRepo, taskId, {
+        status: "failed", stage: "proposal_validation_failed", error_code: "proposal_validation_failed",
+        event: { type: "proposal_validation_failed", reason: proposalDiag.reason || "invalid_format", counts: proposalDiag.counts || {}, invalid_paths: (proposalDiag.invalid_paths || []).slice(0, 10), repair_attempts: fixes }
+      }).catch(() => null);
+      return { ok: false, task_id: taskId, partial: false, error_code: "proposal_validation_failed", reason: proposalDiag.reason || "invalid_format", reply: "❌ 修改提案经 " + fixes + " 次自修复后仍未通过格式校验（" + (proposalDiag.reason || "invalid_format") + "）；本轮未创建临时分支、未写入文件。" };
+    }
     if (!proposal && good.length && res.errs.length) return { ok: false, task_id: taskId, partial: false, reply: "❌ 修改提案未能修复全部失败块；为避免部分交付，本轮全部拒绝，未创建临时分支或待处理记录。" };
     if (!fresh.length && !good.length && ask) return { ok: true, ask: true, model, reply: "❓ " + codeCut(ask[1].trim(), 700) + "\n\n（还在代码模式里，直接回答就行，我接着改。）" };
     if (!fresh.length && need && more < 2) {   // 片段不够：按它点的名字再找一轮，重新给片段
@@ -5384,7 +5464,27 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   const temp = await codeCreateTempBranch(env, proj.repo, proj.repo.split("/").pop(), branch, {
     user, taskId, manifest: taskManifest, checkpointFiles, stage: "chat_branch_creation_pending"
   });
-  if (!temp.ok) return { ok: !!temp.pending, pending: !!temp.pending, task_id: taskId, request_id: temp.request_id || "", branch: temp.branch || "", reply: temp.pending ? "临时分支创建已进入受控 Relay，目标 Job 仍在运行；请保留当前任务，不要重复发起。" : "❌ 不能为「" + tag + "」创建独立临时分支：" + temp.msg };
+  if (!temp.ok) {
+    if (temp.pending) {
+      const pendingPaths = [...new Set(final.done.map((d) => d.path))];
+      await codeTaskRecord(env, user, scopeRepo, taskId, {
+        status: "running", stage: "branch_creation_pending", branch: temp.branch || "", base_branch: temp.base || branch, base_sha: temp.sha || "",
+        ...(temp.relay_run_id ? { relay_run_id: temp.relay_run_id, relay_run_url: temp.relay_run_url || "" } : {}),
+        ...(temp.target_run_id ? { target_run_id: temp.target_run_id, target_run_url: temp.target_run_url || "" } : {}),
+        resume_state: { phase: "create_branch", request_id: temp.request_id || "", branch: temp.branch || "", base_ref: temp.base || branch, base_sha: temp.sha || "", paths: pendingPaths, summary, checkpoint_files: checkpointFiles }
+      }).catch(() => null);
+      await emitEv({ branch: temp.branch || "", base_sha: temp.sha || "", relay_run_id: temp.relay_run_id || "", relay_run_url: temp.relay_run_url || "", target_run_id: temp.target_run_id || "", target_run_url: temp.target_run_url || "", stage: "branch_creation_pending" });
+    }
+    return {
+      ok: !!temp.pending, pending: !!temp.pending, status: temp.pending ? "running" : "failed",
+      stage: temp.pending ? "branch_creation_pending" : "branch_creation_failed",
+      task_id: taskId, request_id: temp.request_id || "", branch: temp.branch || "", base_sha: temp.sha || "",
+      relay_run_id: temp.relay_run_id || "", relay_run_url: temp.relay_run_url || "",
+      target_run_id: temp.target_run_id || "", target_run_url: temp.target_run_url || "",
+      reply: temp.pending ? "临时分支创建已进入受控 Relay，目标 Job 仍在运行；请保留当前任务，不要重复发起。" : "❌ 不能为「" + tag + "」创建独立临时分支：" + temp.msg
+    };
+  }
+  await emitEv({ branch: temp.branch || "", base_sha: temp.sha || "", stage: "branch_created" });
   let checkpointRecord = null;
   try {
     checkpointRecord = await codeTaskRecord(env, user, scopeRepo, taskId, {
@@ -5474,6 +5574,9 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       const commitSha = String(lastPatch && lastPatch.commit_sha || "");
       if (lastPatch && lastPatch.status === "completed" && lastPatch.conclusion === "success" && /^[0-9a-f]{40}$/i.test(commitSha)) {
         completedPatch = lastPatch;
+        lastStagedCommitSha = commitSha;
+        const okPatchIds = typeof codeExtractRunIdsFromPayload === "function" ? codeExtractRunIdsFromPayload(lastPatch, proj.repo) : { relay_run_id: "", relay_run_url: "", target_run_id: "", target_run_url: "" };
+        await emitEv({ branch: temp.branch, base_sha: temp.sha || "", head_sha: commitSha, sha: commitSha, relay_run_id: okPatchIds.relay_run_id || "", relay_run_url: okPatchIds.relay_run_url || "", target_run_id: okPatchIds.target_run_id || "", target_run_url: okPatchIds.target_run_url || "", stage: "patch_file_completed" });
         break;
       }
       if (lastPatch && lastPatch.status === "completed" && lastPatch.conclusion === "success" && !/^[0-9a-f]{40}$/i.test(commitSha)) {
@@ -5487,17 +5590,28 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 900));
     }
     if (!completedPatch) {
+      const pIds = typeof codeExtractRunIdsFromPayload === "function" ? codeExtractRunIdsFromPayload(lastPatch || {}, proj.repo) : { relay_run_id: String(lastPatch && (lastPatch.relay_run_id || lastPatch.run_id) || ""), relay_run_url: "", target_run_id: String(lastPatch && lastPatch.target_run_id || ""), target_run_url: "" };
+      const remainingPaths = stagedPaths.slice(stagedPaths.indexOf(path) + 1);
+      const pendingMcpReq = {
+        request_id: requestId, task_id: taskId, repo: proj.repo, tool: "dispatch_workflow",
+        target_workflow: "workbench-github-write.yml", target_ref: "main",
+        target_inputs: dispatchArgs.target_inputs, status: "running",
+        ...(pIds.relay_run_id ? { relay_run_id: pIds.relay_run_id, relay_run_url: pIds.relay_run_url || "" } : {}),
+        ...(pIds.target_run_id ? { target_run_id: pIds.target_run_id, target_run_url: pIds.target_run_url || "" } : {})
+      };
       await codeTaskRecord(env, user, scopeRepo, taskId, {
-        status: "running", stage: "patch_file_pending", branch: temp.branch, mcp_request_id: requestId,
-        mcp_request: {
-          request_id: requestId, task_id: taskId, repo: proj.repo, tool: "dispatch_workflow",
-          target_workflow: "workbench-github-write.yml", target_ref: "main",
-          target_inputs: dispatchArgs.target_inputs, status: "running"
-        },
-        event: { type: "patch_file_pending", request_id: requestId, path, relay_run_id: lastPatch && lastPatch.run_id || "", target_run_id: lastPatch && lastPatch.target_run_id || "" }
+        status: "running", stage: "patch_file_pending", branch: temp.branch, base_branch: temp.base, base_sha: temp.sha || "", mcp_request_id: requestId,
+        ...(pIds.relay_run_id ? { relay_run_id: pIds.relay_run_id, relay_run_url: pIds.relay_run_url || "" } : {}),
+        ...(pIds.target_run_id ? { target_run_id: pIds.target_run_id, target_run_url: pIds.target_run_url || "" } : {}),
+        resume_state: { phase: "patch_file", request_id: requestId, branch: temp.branch, base_ref: temp.base, base_sha: temp.sha || "", path, remaining_paths: remainingPaths, paths: stagedPaths, summary },
+        mcp_request: pendingMcpReq,
+        event: { type: "patch_file_pending", request_id: requestId, path, relay_run_id: pIds.relay_run_id || "", target_run_id: pIds.target_run_id || "" }
       }).catch(() => null);
+      await emitEv({ branch: temp.branch, base_sha: temp.sha || "", relay_run_id: pIds.relay_run_id || "", relay_run_url: pIds.relay_run_url || "", target_run_id: pIds.target_run_id || "", target_run_url: pIds.target_run_url || "", stage: "patch_file_pending" });
       return {
-        ok: true, pending: true, task_id: taskId, request_id: requestId, branch: temp.branch,
+        ok: true, pending: true, status: "running", stage: "patch_file_pending", task_id: taskId, request_id: requestId, branch: temp.branch, base_sha: temp.sha || "",
+        relay_run_id: pIds.relay_run_id || "", relay_run_url: pIds.relay_run_url || "",
+        target_run_id: pIds.target_run_id || "", target_run_url: pIds.target_run_url || "",
         reply: "patch_file 已通过受保护 Relay 接受，目标 Job 仍在运行；当前没有报告提交成功。请保留任务，不要重复创建写入。"
       };
     }
@@ -5528,15 +5642,22 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   };
   const created = await codePendingCreate(env, user, scopeRepo, pending);
   if (!created.ok) { await codeDeleteBranch(env, proj.repo, temp.branch, user, taskId); await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "pending_create_failed", event: { type: "pending_create_failed", error: created.msg || "" } }); return { ok: false, task_id: taskId, pending: !!created.pending, reply: created.msg || "已有待推送修改，请先处理完成" }; }
-  await codeTaskRecord(env, user, scopeRepo, taskId, { status: pendingStatus, stage: "awaiting_review", pending_id: pendingId, branch: temp.branch, model, event: { type: "changes_staged", pending_id: pendingId, branch: temp.branch } });
+  const stagedHeadSha = String((autoDebug && autoDebug.head_sha) || lastStagedCommitSha || "").trim();
+  await codeTaskRecord(env, user, scopeRepo, taskId, {
+    status: pendingStatus, stage: "awaiting_review", pending_id: pendingId, branch: temp.branch, base_sha: temp.sha || "",
+    ...(stagedHeadSha ? { head_sha: stagedHeadSha, commit_sha: stagedHeadSha } : {}),
+    model, event: { type: "changes_staged", pending_id: pendingId, branch: temp.branch, base_sha: temp.sha || "", head_sha: stagedHeadSha }
+  });
+  await emitEv({ branch: temp.branch, base_sha: temp.sha || "", head_sha: stagedHeadSha, sha: stagedHeadSha, stage: "awaiting_review" });
   const explain = String(last).replace(new RegExp(CODE_BLOCK_RE.source, "g"), "").replace(/```[^\n]*\n?/g, "").trim() + (searchCitations ? "\\n\\n搜索来源：\\n" + searchCitations : "");
   const tail = (warn.length ? "\n\n⚠️ " + warn.join("；") + "（可能是括号写漏了，推之前请留意）" : "") + (res.errs.length ? "\n\n⚠️ 另有 " + res.errs.length + " 处没能应用，已跳过。" : "");
   const head = explain ? codeCut(explain, 300) + "\n\n" : "";
   const validationNote = pending.auto_debug
     ? "正在自动测试；失败时 Agent 最多修复 2 次，通过后才开放审核推送。"
     : "该仓库尚未配置自动验证/修复流程，请人工核验临时分支后再决定推送。";
-  if (ui) return { ok: true, pending: true, task_id: taskId, pending_id: pendingId, model, reply: head + "已生成 " + final.done.length + " 处改动（" + tag + "）。" + validationNote + tail };
-  return { ok: true, pending: true, task_id: taskId, pending_id: pendingId, model, reply: head + "已生成改动预览（" + tag + "，共 " + final.done.length + " 处）。" + validationNote + tail };
+  const stagedMeta = { ok: true, pending: true, awaiting_approval: pendingStatus === "awaiting_approval", status: pendingStatus, stage: "awaiting_review", task_id: taskId, pending_id: pendingId, branch: temp.branch, base_sha: temp.sha || "", ...(stagedHeadSha ? { head_sha: stagedHeadSha, commit_sha: stagedHeadSha } : {}), model };
+  if (ui) return { ...stagedMeta, reply: head + "已生成 " + final.done.length + " 处改动（" + tag + "）。" + validationNote + tail };
+  return { ...stagedMeta, reply: head + "已生成改动预览（" + tag + "，共 " + final.done.length + " 处）。" + validationNote + tail };
 }
 async function codeConfirm(env, user, yes, input = {}) {
   const scopeRepo = codePendingRepo(env, input.repo);
@@ -5761,7 +5882,7 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
         }
       }
     }
-    const result = await codeProject(env, user, proj, req, history, !!o.ui, taskId, parentTaskId, attempt, o.onTaskAttempt);
+    const result = await codeProject(env, user, proj, req, history, !!o.ui, taskId, parentTaskId, attempt, o.onTaskAttempt, o.onTaskEvidence);
     if (!result || result.ok !== true) {
       const prior = await codeTaskLoad(env, user, proj.repo, taskId, { strictRead: true }).catch(() => null);
       const priorStatus = String(prior && prior.status || "").toLowerCase();
@@ -16413,6 +16534,71 @@ async function handle(request, env, ctx) {
       }
       return json({ ok: true, task: codeEnrichTaskEvidenceView(task) });
     }
+    if (path === "/api/code/tasks/resume" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const user = await userFromReq(request, env, url, String(body.token || ""));
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const ownerGuard = codeOwnerGuard(env, user, "续跑待处理代码任务");
+      if (ownerGuard) return json({ ok: false, msg: ownerGuard }, 403);
+      const repo = String(body.repo || "").trim();
+      const taskId = codeTaskId(body.task_id);
+      if (!repo || !taskId) return json({ ok: false, msg: "缺少有效的 repo 或 task_id" }, 400);
+      const access = await codeRepoReadAccess(env, user, repo);
+      if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
+      let task;
+      try { task = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
+      catch { return json({ ok: false, msg: "读取持久化任务记录失败" }, 503); }
+      if (!task) return json({ ok: false, msg: "未找到该任务记录" }, 404);
+      const enriched = codeEnrichTaskEvidenceView(task);
+      const curStatus = String(enriched.status || "").toLowerCase();
+      if (["awaiting_approval", "verifying", "completed"].includes(curStatus)) {
+        return json({ ok: true, resumed: false, already_resumed: true, status: curStatus, stage: enriched.stage || curStatus, task_id: taskId, branch: enriched.branch || "", base_sha: enriched.base_sha || "", head_sha: enriched.head_sha || "", task: enriched });
+      }
+      const rs = task.resume_state && typeof task.resume_state === "object" ? task.resume_state : null;
+      const mcp = task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
+      const mcpInputs = mcp && mcp.target_inputs && typeof mcp.target_inputs === "object" ? mcp.target_inputs : {};
+      const phase = String((rs && rs.phase) || mcpInputs.operation || "").trim();
+      const targetBranch = String((rs && rs.branch) || enriched.branch || mcpInputs.branch || "").trim();
+      const baseSha = String((rs && rs.base_sha) || enriched.base_sha || (task.checkpoint && task.checkpoint.base_sha) || "").trim();
+      if (phase === "create_branch" && targetBranch) {
+        const refRes = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + targetBranch));
+        const refSha = String(refRes && refRes.data && refRes.data.object && refRes.data.object.sha || "");
+        if (!refRes.ok || !/^[0-9a-f]{40}$/i.test(refSha)) {
+          return json({ ok: false, pending: true, error_code: "branch_not_ready", stage: "branch_creation_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, msg: "临时分支尚未落盘，请等待 Relay Job 完成。" }, 409);
+        }
+        if (baseSha && refSha !== baseSha) {
+          return json({ ok: false, error_code: "branch_sha_mismatch", task_id: taskId, branch: targetBranch, expected_sha: baseSha, actual_sha: refSha, msg: "临时分支 SHA 与检查点基线不一致，已拒绝续跑。" }, 409);
+        }
+        const nextResume = { ...(rs || {}), phase: "save_file", branch: targetBranch, base_sha: refSha, paths: Array.isArray(rs && rs.paths) ? rs.paths : [] };
+        const updated = await codeTaskRecord(env, user, repo, taskId, {
+          status: "running", stage: "branch_ready_for_write", branch: targetBranch, base_sha: refSha, resume_state: nextResume,
+          event: { type: "task_resumed", phase: "create_branch", next_phase: "save_file", branch: targetBranch, base_sha: refSha }
+        });
+        return json({ ok: true, resumed: true, needs_write: true, status: "running", stage: "branch_ready_for_write", task_id: taskId, branch: targetBranch, base_sha: refSha, task: codeEnrichTaskEvidenceView(updated || task) });
+      }
+      if (phase === "patch_file" && targetBranch) {
+        const commitSha = String(enriched.commit_sha || enriched.head_sha || (mcp && mcp.commit_sha) || "").trim();
+        if (!/^[0-9a-f]{40}$/i.test(commitSha)) {
+          return json({ ok: false, pending: true, error_code: "patch_commit_pending", stage: "patch_file_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, msg: "patch_file 尚未取得可核验 commit SHA，请等待 Job 完成。" }, 409);
+        }
+        const remaining = Array.isArray(rs && rs.remaining_paths) ? rs.remaining_paths.filter(Boolean) : [];
+        if (remaining.length > 0) {
+          const nextResume = { ...(rs || {}), phase: "save_file", branch: targetBranch, base_sha: baseSha, last_commit_sha: commitSha, remaining_paths: remaining };
+          const updated = await codeTaskRecord(env, user, repo, taskId, {
+            status: "running", stage: "save_file_pending", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, commit_sha: commitSha, resume_state: nextResume,
+            event: { type: "task_resumed", phase: "patch_file", next_phase: "save_file", remaining_paths: remaining, head_sha: commitSha }
+          });
+          return json({ ok: true, resumed: true, needs_write: true, status: "running", stage: "save_file_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, remaining_paths: remaining, next_path: remaining[0], task: codeEnrichTaskEvidenceView(updated || task) });
+        }
+        const updated = await codeTaskRecord(env, user, repo, taskId, {
+          status: "awaiting_approval", stage: "awaiting_approval", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, commit_sha: commitSha,
+          resume_state: { ...(rs || {}), phase: "awaiting_approval", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, remaining_paths: [] },
+          event: { type: "task_resumed", phase: "patch_file", next_phase: "awaiting_approval", branch: targetBranch, head_sha: commitSha }
+        });
+        return json({ ok: true, resumed: true, needs_write: false, awaiting_approval: true, status: "awaiting_approval", stage: "awaiting_approval", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, remaining_paths: [], task: codeEnrichTaskEvidenceView(updated || task) });
+      }
+      return json({ ok: false, error_code: "no_resumable_state", task_id: taskId, stage: enriched.stage || "", msg: "当前任务没有可续跑的 pending 状态。" }, 409);
+    }
     if (path === "/api/code/history" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
@@ -17065,7 +17251,12 @@ async function handle(request, env, ctx) {
         run_id: nextTargetRunId || nextRelayRunId || null, run_url: nextTargetRunUrl || nextRelayRunUrl || null,
         relay_run_id: nextRelayRunId || null, relay_run_url: nextRelayRunUrl || null,
         target_run_id: nextTargetRunId || null, target_run_url: nextTargetRunUrl || null,
-        needs_resume: status === "completed" && tool === "dispatch_workflow" && info && info.operation === "patch_file",
+        branch: task.branch || (task.checkpoint && task.checkpoint.branch) || "",
+        base_sha: task.base_sha || (task.checkpoint && task.checkpoint.base_sha) || "",
+        head_sha: nextCommitSha || task.head_sha || task.commit_sha || "",
+        stage: nextStage,
+        needs_resume: status === "completed" && tool === "dispatch_workflow" && info && (info.operation === "patch_file" || info.operation === "create_branch"),
+        resume_phase: (tool === "dispatch_workflow" && info && (info.operation === "patch_file" || info.operation === "create_branch")) ? info.operation : "",
         message: status === "completed"
           ? (tool === "update_file" ? "update_file 已通过 Relay 完成并取得 commit SHA。" : (saved.target_inputs && saved.target_inputs.operation === "delete_file" ? "delete_file 已通过 Relay 完成并取得 commit SHA。" : "patch_file 已完成并取得 commit SHA；若原多文件请求在 pending 时提前返回，剩余文件阶段尚未自动恢复。"))
           : status === "failed" ? "MCP 写入已终止且没有可核验的成功证据。" : "MCP 写入仍在运行；可以安全重复回查同一 request_id。"
@@ -17384,6 +17575,25 @@ async function handle(request, env, ctx) {
                     if (!switched) throw new Error(apiAttemptAuditError || "execution_audit_unavailable");
                     await emitTaskEvent("task_attempt", { parent_task_id: parentTaskId, attempt: attemptNumber, status: "running" });
                   },
+                  onTaskEvidence: async ev => {
+                    if (!ev || typeof ev !== "object") return;
+                    await emitTaskEvent("task_evidence", {
+                      evidence_task_id: String(ev.evidence_task_id || ev.task_id || apiTaskId || ""),
+                      branch: String(ev.branch || ""),
+                      base_sha: String(ev.base_sha || ""),
+                      run_id: String(ev.target_run_id || ev.run_id || ev.relay_run_id || ""),
+                      run_url: String(ev.target_run_url || ev.run_url || ev.relay_run_url || ""),
+                      relay_run_id: String(ev.relay_run_id || ""),
+                      relay_run_url: String(ev.relay_run_url || ""),
+                      target_run_id: String(ev.target_run_id || ""),
+                      target_run_url: String(ev.target_run_url || ""),
+                      pr_number: String(ev.pr_number || ""),
+                      pr_url: String(ev.pr_url || ""),
+                      head_sha: String(ev.head_sha || ""),
+                      sha: String(ev.sha || ev.head_sha || ""),
+                      stage: String(ev.stage || "")
+                    });
+                  },
                   budgetMs: Math.min(420000, Math.max(15000, Number(b.code_budget_ms) || 110000))
                 });
                 if (codeResult) {
@@ -17412,15 +17622,23 @@ async function handle(request, env, ctx) {
                       ["failure", "failed", "timed_out", "cancelled", "canceled"].includes(codeResultConclusion)
                     )) apiOutcome = "failed";
                     if (codeResult.ok !== true) apiFailureCode = String(codeResult.error_code || codeResult.reason || "code_task_failed").slice(0, 100);
-                    if (codeResult.branch || codeResult.pr_number || codeResult.pr_url || codeResult.target_run_id || codeResult.target_run_url || codeResult.diff_head_sha || codeResult.execution_sha || codeResult.head_sha || codeResult.commit_sha) {
+                    if (codeResult.branch || codeResult.base_sha || codeResult.relay_run_id || codeResult.pr_number || codeResult.pr_url || codeResult.target_run_id || codeResult.target_run_url || codeResult.diff_head_sha || codeResult.execution_sha || codeResult.head_sha || codeResult.commit_sha) {
+                      const finalHeadSha = String(codeResult.pr_head_sha || codeResult.execution_sha || codeResult.diff_head_sha || codeResult.head_sha || codeResult.commit_sha || "");
                       await emitTaskEvent("task_evidence", {
                         evidence_task_id: String(codeResult.task_id || apiTaskId || ""),
                         branch: String(codeResult.branch || ""),
-                        run_id: String(codeResult.target_run_id || codeResult.run_id || ""),
-                        run_url: String(codeResult.target_run_url || codeResult.run_url || ""),
+                        base_sha: String(codeResult.base_sha || ""),
+                        run_id: String(codeResult.target_run_id || codeResult.run_id || codeResult.relay_run_id || ""),
+                        run_url: String(codeResult.target_run_url || codeResult.run_url || codeResult.relay_run_url || ""),
+                        relay_run_id: String(codeResult.relay_run_id || ""),
+                        relay_run_url: String(codeResult.relay_run_url || ""),
+                        target_run_id: String(codeResult.target_run_id || ""),
+                        target_run_url: String(codeResult.target_run_url || ""),
                         pr_number: String(codeResult.pr_number || ""),
                         pr_url: String(codeResult.pr_url || ""),
-                        sha: String(codeResult.pr_head_sha || codeResult.execution_sha || codeResult.diff_head_sha || codeResult.head_sha || codeResult.commit_sha || "")
+                        head_sha: finalHeadSha,
+                        sha: finalHeadSha,
+                        stage: String(codeResult.stage || "")
                       });
                     }
                     await emit(codeResult.reply);
@@ -17594,15 +17812,22 @@ async function handle(request, env, ctx) {
           } catch {}
           { const cognitive = await agentContextBuild(env, { user: lmUser, channel: "openai_api", includeProjectMemory: false, includePreferences: false }); if (cognitive.systemPrompt) msgs2 = mergeSys(msgs2, cognitive.systemPrompt); }   // 统一上下文构建器：OpenAI 协议保留原始消息/工具结构，记忆读取与其他入口同源
           const knownEvidence = await collectKnownTaskEvidence(env, apiPrincipal || lmUser, { taskId: b.task_id, parentTaskId: b.parent_task_id, repo: String(b.code_project || ""), messages: msgs2 });
-          if (knownEvidence && knownEvidence.latest && (knownEvidence.latest.task_id || knownEvidence.latest.branch || knownEvidence.latest.run_id || knownEvidence.latest.pr_number || knownEvidence.latest.sha)) {
+          if (knownEvidence && knownEvidence.latest && (knownEvidence.latest.task_id || knownEvidence.latest.branch || knownEvidence.latest.base_sha || knownEvidence.latest.run_id || knownEvidence.latest.relay_run_id || knownEvidence.latest.pr_number || knownEvidence.latest.sha)) {
             await emitTaskEvent("task_evidence", {
               evidence_task_id: knownEvidence.latest.task_id || "",
               branch: knownEvidence.latest.branch || "",
+              base_sha: knownEvidence.latest.base_sha || "",
               run_id: knownEvidence.latest.run_id || "",
               run_url: knownEvidence.latest.run_url || "",
+              relay_run_id: knownEvidence.latest.relay_run_id || "",
+              relay_run_url: knownEvidence.latest.relay_run_url || "",
+              target_run_id: knownEvidence.latest.target_run_id || "",
+              target_run_url: knownEvidence.latest.target_run_url || "",
               pr_number: knownEvidence.latest.pr_number || "",
               pr_url: knownEvidence.latest.pr_url || "",
-              sha: knownEvidence.latest.sha || ""
+              head_sha: knownEvidence.latest.head_sha || knownEvidence.latest.sha || "",
+              sha: knownEvidence.latest.sha || "",
+              stage: knownEvidence.latest.stage || ""
             });
           }
           const historyCheck = sanitizeHistoryMessagesForModel(msgs2, knownEvidence);

@@ -2004,29 +2004,101 @@ function dispatchReceiptStatusLabel(status, awaitingTerminalConfirmation = false
 }
 function normalizeTaskEvidence(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
+  const cp = r.checkpoint && typeof r.checkpoint === "object" ? r.checkpoint : {};
+  const mcp = r.mcp_request && typeof r.mcp_request === "object" ? r.mcp_request : {};
+  const repoCand = String(r.repo || mcp.repo || "").trim();
+  const repo = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repoCand) ? repoCand : "";
+  const ghRun = id => (repo && /^\d{4,}$/.test(id)) ? ("https://github.com/" + repo + "/actions/runs/" + id) : "";
+  const runIdOk = v => /^\d{4,}$/.test(String(v || "").trim()) ? String(v).trim() : "";
+  const runUrlOk = v => /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+/.test(String(v || "").trim()) ? String(v).trim() : "";
+  const shaOk = v => /^[0-9a-f]{7,40}$/i.test(String(v || "").trim()) ? String(v).trim() : "";
   const tid = String(r.evidence_task_id || r.task_id || r.id || "").trim();
-  const branch = /^code\/[A-Za-z0-9._\/-]{3,}$/.test(String(r.branch || r.target_ref || "").trim()) ? String(r.branch || r.target_ref || "").trim() : "";
-  const runId = /^\d{4,}$/.test(String(r.target_run_id || r.run_id || r.preview_run_id || "").trim()) ? String(r.target_run_id || r.run_id || r.preview_run_id || "").trim() : "";
-  const runUrl = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+/.test(String(r.target_run_url || r.run_url || r.preview_run_url || "").trim()) ? String(r.target_run_url || r.run_url || r.preview_run_url || "").trim() : "";
+  const branchCand = String(r.branch || r.target_ref || cp.branch || (mcp.target_inputs && mcp.target_inputs.branch) || "").trim();
+  const branch = /^code\/[A-Za-z0-9._\/-]{3,}$/.test(branchCand) ? branchCand : "";
+  const baseSha = shaOk(r.base_sha) || shaOk(cp.base_sha) || shaOk(r.baseCommit) || "";
+  const relayRunId = runIdOk(r.relay_run_id) || runIdOk(mcp.relay_run_id) || "";
+  const relayRunUrl = runUrlOk(r.relay_run_url) || runUrlOk(mcp.relay_run_url) || ghRun(relayRunId);
+  const targetRunId = runIdOk(r.target_run_id) || runIdOk(mcp.target_run_id) || runIdOk(r.preview_run_id) || "";
+  const targetRunUrl = runUrlOk(r.target_run_url) || runUrlOk(mcp.target_run_url) || runUrlOk(r.preview_run_url) || ghRun(targetRunId);
+  const runId = targetRunId || runIdOk(r.run_id) || relayRunId;
+  const runUrl = targetRunUrl || runUrlOk(r.run_url) || relayRunUrl || ghRun(runId);
   const prNumber = /^\d{1,7}$/.test(String(r.pr_number || "").trim()) ? String(r.pr_number || "").trim() : "";
   const prUrl = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/\d+/.test(String(r.pr_url || "").trim()) ? String(r.pr_url || "").trim() : "";
-  const shaCandidate = [r.sha, r.pr_head_sha, r.execution_sha, r.diff_head_sha, r.head_sha, r.commit_sha].find((x) => /^[0-9a-f]{7,40}$/i.test(String(x || "").trim()));
-  const sha = shaCandidate ? String(shaCandidate).trim() : "";
-  return { task_id: tid, branch, run_id: runId, run_url: runUrl, pr_number: prNumber, pr_url: prUrl, sha };
+  const headSha = [r.head_sha, r.pr_head_sha, r.execution_sha, r.diff_head_sha, r.commit_sha, r.sha, mcp.commit_sha].map(shaOk).find(Boolean) || "";
+  const stage = String(r.stage || r.task_stage || "").trim();
+  return {
+    task_id: tid, repo, branch, base_sha: baseSha,
+    relay_run_id: relayRunId, relay_run_url: relayRunUrl,
+    target_run_id: targetRunId, target_run_url: targetRunUrl,
+    run_id: runId, run_url: runUrl,
+    pr_number: prNumber, pr_url: prUrl,
+    head_sha: headSha, sha: headSha, stage
+  };
 }
-
 function mergeTaskEvidence(prev, patch) {
   const a = normalizeTaskEvidence(prev);
   const b = normalizeTaskEvidence(patch);
+  const relayRunId = b.relay_run_id || a.relay_run_id;
+  const targetRunId = b.target_run_id || a.target_run_id;
+  const runId = targetRunId || b.run_id || a.run_id || relayRunId;
+  const relayRunUrl = b.relay_run_url || a.relay_run_url;
+  const targetRunUrl = b.target_run_url || a.target_run_url;
+  const runUrl = targetRunUrl || b.run_url || a.run_url || relayRunUrl;
+  const headSha = b.head_sha || a.head_sha || b.sha || a.sha;
   return {
     task_id: b.task_id || a.task_id,
+    repo: b.repo || a.repo,
     branch: b.branch || a.branch,
-    run_id: b.run_id || a.run_id,
-    run_url: b.run_url || a.run_url,
+    base_sha: b.base_sha || a.base_sha,
+    relay_run_id: relayRunId,
+    relay_run_url: relayRunUrl,
+    target_run_id: targetRunId,
+    target_run_url: targetRunUrl,
+    run_id: runId,
+    run_url: runUrl,
     pr_number: b.pr_number || a.pr_number,
     pr_url: b.pr_url || a.pr_url,
-    sha: b.sha || a.sha
+    head_sha: headSha,
+    sha: headSha,
+    stage: b.stage || a.stage
   };
+}
+function evidenceMissingText(field, ev, stateObj) {
+  const e = ev || {};
+  const st = String((stateObj && (stateObj.state || stateObj.status)) || "").toLowerCase();
+  const stage = String(e.stage || (stateObj && stateObj.stage) || "").toLowerCase();
+  if (field === "task_id") return "未获取（未分配）";
+  if (field === "branch") return st === "failed" ? "未获取（失败前未建分支）" : "未获取（待建分支）";
+  if (field === "base_sha") return e.branch ? "未获取（待读取基线）" : "未获取（待拉取基线）";
+  if (field === "relay_run") return st === "failed" ? "未获取（未触发 Relay）" : "未获取（待派发）";
+  if (field === "write_run" || field === "run") {
+    if (e.relay_run_id) return "未获取（等待 Relay 调度）";
+    if (stage.includes("pending")) return "未获取（等待派发）";
+    return st === "failed" ? "未获取（未派发 Write Run）" : "未获取（待派发）";
+  }
+  if (field === "head_sha" || field === "sha") {
+    if (e.branch || e.target_run_id || e.relay_run_id) return st === "failed" ? "未获取（未产生提交）" : "未获取（待提交）";
+    return "未获取（待建分支）";
+  }
+  if (field === "pr") {
+    if (e.head_sha || e.sha) return "未获取（未创建）";
+    return "未获取（待提交后创建）";
+  }
+  return "未获取";
+}
+function resolveTaskEvidenceRepo(m, state) {
+  const cands = [
+    state && state.repo,
+    state && state.evidence && state.evidence.repo,
+    m && m.repo,
+    m && m.dispatchReceipt && m.dispatchReceipt.repo,
+    typeof window !== "undefined" && window.omStudio && window.omStudio.state && window.omStudio.state.project
+  ];
+  for (const c of cands) {
+    const s = String(c || "").trim();
+    if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(s)) return s;
+  }
+  return "";
 }
 
 function summarizeTaskStatus(state) {
@@ -2132,6 +2204,8 @@ function createDispatchReceiptUI(m) {
   task.value.textContent = taskId || "未获取";
   const phase = row("阶段", "dispatch-receipt-phase");
   const branchRow = row("分支", "dispatch-receipt-branch");
+  const baseShaRow = row("base SHA", "dispatch-receipt-base-sha");
+  const relayRunRow = row("Relay Run", "dispatch-receipt-relay-run");
   const run = row("Run", "dispatch-receipt-run");
   const prRow = row("PR", "dispatch-receipt-pr");
   const commitRow = row("SHA", "dispatch-receipt-commit");
@@ -2170,6 +2244,9 @@ function createDispatchReceiptUI(m) {
       receipt.branch !== (data.branch || receipt.branch || "") ||
       receipt.pr_number !== (data.pr_number || receipt.pr_number || "") ||
       receipt.pr_url !== (data.pr_url || receipt.pr_url || "") ||
+      receipt.base_sha !== (data.base_sha || receipt.base_sha || "") ||
+      receipt.relay_run_id !== (data.relay_run_id || receipt.relay_run_id || "") ||
+      receipt.relay_run_url !== (data.relay_run_url || receipt.relay_run_url || "") ||
       receipt.target_run_id !== (data.target_run_id || receipt.target_run_id || "") ||
       receipt.target_run_url !== (data.target_run_url || receipt.target_run_url || "") ||
       receipt.head_sha !== (data.head_sha || receipt.head_sha || "") ||
@@ -2189,6 +2266,9 @@ function createDispatchReceiptUI(m) {
     receipt.diff_head_sha = data.diff_head_sha || receipt.diff_head_sha || "";
     receipt.execution_sha = data.execution_sha || receipt.execution_sha || "";
     receipt.commit_sha = data.commit_sha || receipt.commit_sha || "";
+    receipt.base_sha = data.base_sha || receipt.base_sha || "";
+    receipt.relay_run_id = data.relay_run_id || receipt.relay_run_id || "";
+    receipt.relay_run_url = data.relay_run_url || receipt.relay_run_url || "";
     receipt.target_run_id = data.target_run_id || receipt.target_run_id || "";
     receipt.target_run_url = data.target_run_url || receipt.target_run_url || "";
     receipt.head_sha = data.head_sha || receipt.head_sha || "";
@@ -2210,7 +2290,26 @@ function createDispatchReceiptUI(m) {
     phase.node.hidden = !stage;
     phase.value.textContent = stage;
     task.value.textContent = taskId || "未获取";
-    branchRow.value.textContent = receipt.branch ? String(receipt.branch) : "未获取";
+    const recEv = {
+      branch: receipt.branch || "", base_sha: receipt.base_sha || "",
+      relay_run_id: receipt.relay_run_id || "", target_run_id: receipt.target_run_id || "",
+      head_sha: receipt.pr_head_sha || receipt.execution_sha || receipt.diff_head_sha || receipt.head_sha || receipt.commit_sha || "",
+      stage
+    };
+    branchRow.value.textContent = receipt.branch ? String(receipt.branch) : evidenceMissingText("branch", recEv, receipt);
+    baseShaRow.value.textContent = receipt.base_sha ? String(receipt.base_sha) : evidenceMissingText("base_sha", recEv, receipt);
+    const relayUrl = String(receipt.relay_run_url || "");
+    const relayId = String(receipt.relay_run_id || "");
+    relayRunRow.value.replaceChildren();
+    if (relayUrl && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+$/.test(relayUrl)) {
+      const rlink = document.createElement("a");
+      rlink.href = relayUrl; rlink.target = "_blank"; rlink.rel = "noopener noreferrer";
+      rlink.textContent = relayId ? "Relay #" + relayId : "打开 Relay Run";
+      rlink.addEventListener("click", event => event.stopPropagation());
+      rlink.addEventListener("keydown", event => event.stopPropagation());
+      relayRunRow.value.appendChild(rlink);
+    } else if (relayId) relayRunRow.value.textContent = "#" + relayId;
+    else relayRunRow.value.textContent = evidenceMissingText("relay_run", recEv, receipt);
     const runUrl = String(receipt.target_run_url || "");
     const runId = String(receipt.target_run_id || "");
     run.node.hidden = false;
@@ -2223,7 +2322,7 @@ function createDispatchReceiptUI(m) {
       link.addEventListener("keydown", event => event.stopPropagation());
       run.value.appendChild(link);
     } else if (runId) run.value.textContent = "#" + runId;
-    else run.value.textContent = "未获取";
+    else run.value.textContent = evidenceMissingText("write_run", recEv, receipt);
     const prUrl = String(receipt.pr_url || "");
     const prNum = String(receipt.pr_number || "");
     prRow.value.replaceChildren();
@@ -2235,9 +2334,9 @@ function createDispatchReceiptUI(m) {
       link.addEventListener("keydown", event => event.stopPropagation());
       prRow.value.appendChild(link);
     } else if (prNum) prRow.value.textContent = "#" + prNum;
-    else prRow.value.textContent = "未获取";
-    const shaVal = String(receipt.pr_head_sha || receipt.execution_sha || receipt.diff_head_sha || receipt.head_sha || receipt.commit_sha || "").trim();
-    commitRow.value.textContent = shaVal || "未获取";
+    else prRow.value.textContent = evidenceMissingText("pr", recEv, receipt);
+    const shaVal = String(recEv.head_sha || "").trim();
+    commitRow.value.textContent = shaVal || evidenceMissingText("head_sha", recEv, receipt);
     window.__omActiveTaskId = taskId;
     window.__omActiveTaskStatus = current;
     if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(current);
@@ -2259,16 +2358,20 @@ function createDispatchReceiptUI(m) {
           const detailData = await detailResponse.json().catch(() => ({}));
           if (detailResponse.ok && detailData.ok && detailData.task && String(detailData.task.task_id || "") === taskId) {
             data.stage = detailData.task.stage || data.stage || "";
-            data.branch = detailData.task.branch || data.branch || "";
-            data.pr_number = detailData.task.pr_number || data.pr_number || "";
-            data.pr_url = detailData.task.pr_url || data.pr_url || "";
+            const det = normalizeTaskEvidence(detailData.task);
+            data.branch = det.branch || data.branch || "";
+            data.base_sha = det.base_sha || data.base_sha || "";
+            data.relay_run_id = det.relay_run_id || data.relay_run_id || "";
+            data.relay_run_url = det.relay_run_url || data.relay_run_url || "";
+            data.pr_number = det.pr_number || data.pr_number || "";
+            data.pr_url = det.pr_url || data.pr_url || "";
             data.pr_head_sha = detailData.task.pr_head_sha || data.pr_head_sha || "";
             data.diff_head_sha = detailData.task.diff_head_sha || data.diff_head_sha || "";
             data.execution_sha = detailData.task.execution_sha || data.execution_sha || "";
-            data.commit_sha = detailData.task.commit_sha || data.commit_sha || "";
-            data.head_sha = detailData.task.head_sha || data.head_sha || "";
-            data.target_run_id = detailData.task.target_run_id || data.target_run_id || "";
-            data.target_run_url = detailData.task.target_run_url || data.target_run_url || "";
+            data.commit_sha = detailData.task.commit_sha || det.head_sha || data.commit_sha || "";
+            data.head_sha = det.head_sha || data.head_sha || "";
+            data.target_run_id = det.target_run_id || data.target_run_id || "";
+            data.target_run_url = det.target_run_url || data.target_run_url || "";
           }
         }
         applyServerState(data);
@@ -2322,12 +2425,12 @@ function createTaskStatusUI(m) {
     summary.textContent = String(report.headline || state.summary || "").trim();
     summary.hidden = !summary.textContent;
     const ev = normalizeTaskEvidence({ ...(state.evidence || {}), task_id: (state.evidence && state.evidence.task_id) || state.task_id || m.task_id || "" });
-    const hasTaskSurface = !!(state.task_id || m.task_id || (Array.isArray(state.events) && state.events.length) || state.summary || (state.evidence && (state.evidence.branch || state.evidence.run_id || state.evidence.pr_number || state.evidence.sha)));
+    const hasTaskSurface = !!(state.task_id || m.task_id || (Array.isArray(state.events) && state.events.length) || state.summary || (state.evidence && (state.evidence.branch || state.evidence.base_sha || state.evidence.relay_run_id || state.evidence.run_id || state.evidence.pr_number || state.evidence.sha)));
     evidenceHost.replaceChildren();
     if (hasTaskSurface) {
-      const addEv = (label, text, href) => {
+      const addEv = (label, text, href, cls) => {
         const item = document.createElement("span");
-        item.className = "task-live-evidence-item";
+        item.className = "task-live-evidence-item" + (cls ? (" " + cls) : "");
         const k = document.createElement("span"); k.className = "task-live-evidence-key"; k.textContent = label + "：";
         const v = document.createElement("span"); v.className = "task-live-evidence-val";
         if (href) {
@@ -2337,11 +2440,17 @@ function createTaskStatusUI(m) {
         item.append(k, v);
         evidenceHost.appendChild(item);
       };
-      addEv("task_id", ev.task_id || "未获取");
-      addEv("分支", ev.branch || "未获取");
-      addEv("Run", ev.run_url ? (ev.run_id ? ("Run #" + ev.run_id) : "打开 Run") : (ev.run_id ? ("#" + ev.run_id) : "未获取"), ev.run_url || "");
-      addEv("PR", ev.pr_url ? (ev.pr_number ? ("PR #" + ev.pr_number) : "打开 PR") : (ev.pr_number ? ("#" + ev.pr_number) : "未获取"), ev.pr_url || "");
-      addEv("SHA", ev.sha || "未获取");
+      addEv("task_id", ev.task_id || evidenceMissingText("task_id", ev, state), "", "ev-task-id");
+      addEv("分支", ev.branch || evidenceMissingText("branch", ev, state), "", "ev-branch");
+      addEv("base SHA", ev.base_sha || evidenceMissingText("base_sha", ev, state), "", "ev-base-sha");
+      if (ev.relay_run_id || ev.relay_run_url || ev.target_run_id || ev.branch || ev.base_sha) {
+        addEv("Relay Run", ev.relay_run_url ? (ev.relay_run_id ? ("Relay #" + ev.relay_run_id) : "打开 Relay Run") : (ev.relay_run_id ? ("#" + ev.relay_run_id) : evidenceMissingText("relay_run", ev, state)), ev.relay_run_url || "", "ev-relay-run");
+      }
+      const writeRunId = ev.target_run_id || (!ev.relay_run_id ? ev.run_id : "");
+      const writeRunUrl = ev.target_run_url || (!ev.relay_run_id ? ev.run_url : "");
+      addEv("Run", writeRunUrl ? (writeRunId ? ("Run #" + writeRunId) : "打开 Run") : (writeRunId ? ("#" + writeRunId) : evidenceMissingText("write_run", ev, state)), writeRunUrl || "", "ev-run");
+      addEv("PR", ev.pr_url ? (ev.pr_number ? ("PR #" + ev.pr_number) : "打开 PR") : (ev.pr_number ? ("#" + ev.pr_number) : evidenceMissingText("pr", ev, state)), ev.pr_url || "", "ev-pr");
+      addEv("SHA", ev.head_sha || ev.sha || evidenceMissingText("head_sha", ev, state), "", "ev-sha");
     }
     evidenceHost.hidden = evidenceHost.childElementCount === 0;
 
@@ -2422,8 +2531,46 @@ function createTaskStatusUI(m) {
     root.hidden = summary.hidden && evidenceHost.hidden && toggleBtn.hidden && milestonesHost.hidden && eventsHost.hidden;
   };
   root.append(head, evidenceHost, milestonesHost, eventsHost);
+  let evTimer = 0, evStopped = false, evPolls = 0;
+  const maxEvPolls = 120;
+  const evShouldContinue = () => {
+    if (evStopped || evPolls >= maxEvPolls) return false;
+    const evNow = normalizeTaskEvidence({ ...(state.evidence || {}), task_id: (state.evidence && state.evidence.task_id) || state.task_id || m.task_id || "" });
+    const stNow = String(state.state || "").toLowerCase();
+    if (["done", "completed", "success", "failed", "failure", "cancelled"].includes(stNow)) {
+      return false;
+    }
+    if (stNow === "awaiting_approval" && evNow.pr_url && evNow.head_sha) return false;
+    return true;
+  };
+  const pollNow = async () => {
+    const repoVal = resolveTaskEvidenceRepo(m, state);
+    const tidVal = String((state.evidence && state.evidence.task_id) || state.task_id || m.task_id || "").trim();
+    if (!repoVal || !tidVal || typeof syncTaskEvidenceFromApi !== "function") return null;
+    evPolls++;
+    const updated = await syncTaskEvidenceFromApi({ ...state, task_id: tidVal, evidence: state.evidence }, repoVal, null);
+    if (updated) {
+      state.evidence = mergeTaskEvidence(state.evidence, updated);
+      refresh();
+    }
+    return state.evidence;
+  };
+  const scheduleEvPoll = (delayMs) => {
+    if (evStopped || !evShouldContinue()) return;
+    const repoVal = resolveTaskEvidenceRepo(m, state);
+    const tidVal = String((state.evidence && state.evidence.task_id) || state.task_id || m.task_id || "").trim();
+    if (!repoVal || !tidVal || typeof authFetch !== "function") return;
+    clearTimeout(evTimer);
+    evTimer = setTimeout(async () => {
+      if (evStopped) return;
+      await pollNow();
+      if (evShouldContinue()) scheduleEvPoll(2500);
+    }, delayMs);
+    if (evTimer && typeof evTimer.unref === "function") evTimer.unref();
+  };
   refresh();
-  return { root, refresh };
+  if (state.autoPoll !== false) scheduleEvPoll(1500);
+  return { root, refresh, pollNow, stop: () => { evStopped = true; clearTimeout(evTimer); } };
 }
 function bubble(m) {
   const row = document.createElement("div"); row.className = "row " + m.role;
@@ -3178,7 +3325,8 @@ async function requestReply(c, am) {
   const dispatchIntent = commandMode && /"target_workflow"\s*:\s*"test-project\.yml"/.test(String(taskMessage.text || "")) &&
     /"authorize_l4"\s*:\s*"no"/.test(String(taskMessage.text || ""));
   if (dispatchIntent) am.dispatchReceipt = { task_id: chatTaskId, status: "submitting", statusLabel: "正在提交调度…" };
-  am.taskStatus = {task_id:chatTaskId,state:"running",summary:commandMode ? "正在交给 Agent 工具执行…" : "任务已提交，等待服务器状态…",events:[],expanded:false,warning:false,chars:0,provider:commandMode ? "AgentOS" : "",model:commandMode ? "Tool Hub" : ""};
+  const _initRepo = codeMode ? ((window.omStudio && window.omStudio.state && window.omStudio.state.project) ? String(window.omStudio.state.project) : (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(projKey(c) || "")) ? String(projKey(c)) : "")) : "";
+  am.taskStatus = {task_id:chatTaskId,state:"running",repo:_initRepo,evidence:{task_id:chatTaskId,repo:_initRepo},summary:commandMode ? "正在交给 Agent 工具执行…" : "任务已提交，等待服务器状态…",events:[],expanded:false,warning:false,chars:0,provider:commandMode ? "AgentOS" : "",model:commandMode ? "Tool Hub" : ""};
   const messages = commandMode ? [] : buildMessages(c, am);
   [...ART.seen].forEach(k => { if (k.startsWith(mid(am) + "#")) ART.seen.delete(k); });
   const box = $("msgs");
@@ -3247,8 +3395,9 @@ async function requestReply(c, am) {
     if (type === "model_start") { taskStatus.provider = e.provider || ""; taskStatus.model = e.model || ""; }
     if (chars) taskStatus.chars = chars;
     taskStatus.state = taskState; taskStatus.summary = label;
-    if ((type === "task_done" || type === "task_failed" || type === "task_awaiting_approval") && codeMode && typeof syncTaskEvidenceFromApi === "function" && typeof taskRepo === "function" && taskRepo()) {
-      syncTaskEvidenceFromApi(taskStatus, taskRepo(), refreshTaskUI);
+    if ((type === "task_done" || type === "task_failed" || type === "task_awaiting_approval" || type === "task_evidence") && codeMode && typeof syncTaskEvidenceFromApi === "function") {
+      const _evRepo = resolveTaskEvidenceRepo(am, taskStatus);
+      if (_evRepo) syncTaskEvidenceFromApi(taskStatus, _evRepo, refreshTaskUI);
     }
     if (type === "task_failed") { const errCode = extractTaskErrorCode((e && e.error_code) || (e && e.error) || "") || String((e && e.error_code) || ""); if (errCode) taskStatus.errorCode = errCode; }
     const eventErrorCode = type === "parent_task_downgraded"
