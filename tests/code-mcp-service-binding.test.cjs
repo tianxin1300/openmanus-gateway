@@ -55,7 +55,8 @@ test('Gateway L4 adapter requires signed MCP service context and constructs only
   const verifierEnd = worker.indexOf('async function codeRunnerUpdate(', verifierStart);
   assert.ok(verifierStart >= 0 && verifierEnd > verifierStart);
   const verifier = worker.slice(verifierStart, verifierEnd);
-  assert.match(verifier, /Authorization.*Bearer.*MCP_DISPATCH_TOKEN/s);
+  assert.match(verifier, /env && env\.MCP_DISPATCH_TOKEN/);
+  assert.match(verifier, /request\.headers\.get\("Authorization"\) !== "Bearer " \+ secret/);
   assert.match(verifier, /crypto\.subtle\.verify\("HMAC"/);
   assert.match(verifier, /aud !== "openmanus-gateway-l4-dispatch"/);
   assert.match(verifier, /scope !== "workflow\.dispatch\.l4"/);
