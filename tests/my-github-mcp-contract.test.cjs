@@ -9,6 +9,12 @@ const workerPromise = import('../integrations/my-github-mcp/worker.js').then(m =
 const secret = 'mcp-dispatch-test-secret';
 const requestId = 'mcp-test-req-0001';
 async function workflowContentResponse(url) {
+  if (url.pathname.endsWith('/git/ref/heads/main')) {
+    return new Response(JSON.stringify({ ref: 'refs/heads/main', object: { sha: 'a'.repeat(40) } }), { status: 200 });
+  }
+  if (url.pathname.endsWith('/git/ref/tags/main')) {
+    return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+  }
   const files = {
     ".github/workflows/controlled-workflow-dispatch-relay.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8'),
     ".github/workflows/workbench-github-write.yml": fs.readFileSync(path.join(__dirname, '../.github/workflows/workbench-github-write.yml'), 'utf8'),
