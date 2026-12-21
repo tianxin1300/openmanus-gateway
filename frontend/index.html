@@ -1692,7 +1692,7 @@ function renderArtifactPane() {
   const vs = a.closed ? artVersions(a) : [];
   if (vs.length > 1) {
     const r3 = artEl("div", "art-row"), lab = artEl("span", "art-vlabel", "版本"), sel = document.createElement("select"); sel.className = "art-ver";
-    vs.forEach((x, i) => { const o = document.createElement("option"); o.value = x.id; o.textContent = "v" + (i + 1) + (i === vs.length - 1 ? "（最新）" : "") + (x.msg && x.msg.at ? " · " + new Date(x.msg.at).toLocaleTimeString("zh-CN", {hour: "2-digit", minute: "2-digit"}) : "") + (i ? (d => " · +" + d[0] + " −" + d[1])(artDiff(vs[i - 1], x)) : ""); if (x === a) o.selected = true; sel.appendChild(o); });
+    vs.forEach((x, i) => { const o = document.createElement("option"); o.value = x.id; o.textContent = "v" + (i + 1) + (i === vs.length - 1 ? "（最新）" : "") + (x.msg && x.msg.at ? " · " + formatBeijingTime(x.msg.at, false) : "") + (i ? (d => " · +" + d[0] + " −" + d[1])(artDiff(vs[i - 1], x)) : ""); if (x === a) o.selected = true; sel.appendChild(o); });
     sel.onchange = () => openArtifact(sel.value, {tab: cur.tab});
     r3.append(lab, sel); bar.appendChild(r3);
   }
@@ -2013,13 +2013,17 @@ function dispatchReceiptStageIsError(stage) {
   return s === "mcp_request_reconcile_error" || s === "mcp_request_failed" || s === "branch_creation_failed" || s === "code_task_failed";
 }
 function dispatchReceiptOverallStatus(data, fallback) {
-  const overall = data && data.status;
-  const conclusion = data && data.conclusion;
+  const taskStatus = String(data && data.task_status || "").toLowerCase();
+  const op = String(data && (data.operation || data.resume_phase) || "").toLowerCase();
+  const overall = taskStatus || (data && data.status);
+  const conclusion = taskStatus === "running" ? null : (data && data.conclusion);
   const stage = String(data && (data.stage || data.task_stage) || "").toLowerCase();
   const normalized = normalizeDispatchReceiptStatus(overall, conclusion) ||
     normalizeDispatchReceiptStatus(fallback) || "queued";
   // Never display terminal success while the task stage is an error/reconcile failure.
   if (normalized === "success" && dispatchReceiptStageIsError(stage)) return "failure";
+  if (normalized === "success" && (op === "create_branch" || op === "patch_file" || (data && data.needs_resume === true))) return "running";
+  if (normalized === "awaiting_approval" && !(data && data.pr_url && data.pr_number)) return "running";
   return normalized;
 }
 function dispatchReceiptAwaitingTerminalConfirmation(data) {
@@ -2036,6 +2040,19 @@ function dispatchReceiptStatusLabel(status, awaitingTerminalConfirmation = false
     status === "success" ? "已完成" :
     status === "failure" ? "失败" :
     status === "cancelled" ? "已取消" : status;
+}
+function formatBeijingTime(input, withSeconds = true) {
+  const stamp = input instanceof Date ? input : (input ? new Date(Number.isFinite(Number(input)) && /^\d+$/.test(String(input)) ? Number(input) : input) : null);
+  if (!stamp || !Number.isFinite(stamp.getTime())) return "";
+  try {
+    return stamp.toLocaleTimeString("zh-CN", {
+      timeZone: "Asia/Shanghai", hour12: false,
+      hour: "2-digit", minute: "2-digit", ...(withSeconds ? { second: "2-digit" } : {})
+    });
+  } catch (e) {
+    const bjt = new Date(stamp.getTime() + 8 * 3600000);
+    return bjt.toISOString().slice(11, withSeconds ? 19 : 16);
+  }
 }
 function normalizeTaskEvidence(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
@@ -2168,7 +2185,15 @@ function summarizeTaskStatus(state) {
       if (type === "model_retry") g.retries++;
       if (item.time) g.lastTime = item.time;
     }
-    if (keyMilestoneTypes.has(type)) milestones.push(item);
+    if (keyMilestoneTypes.has(type)) {
+      if (type === "task_evidence") {
+        const existingIdx = milestones.findIndex(x => x && x.status === "task_evidence");
+        if (existingIdx >= 0) milestones[existingIdx] = item;
+        else milestones.push(item);
+      } else {
+        milestones.push(item);
+      }
+    }
   }
   const activeModelText = [lastProvider, lastModel].filter(Boolean).join(":");
   const groups = Array.from(groupsMap.values());
@@ -2668,7 +2693,7 @@ function bubble(m) {
   }
   if (m.at) { const tm = document.createElement("div"); tm.className = "msg-time";
     const d0 = new Date(m.at), now = new Date();
-    tm.textContent = (d0.toDateString() === now.toDateString() ? "" : (d0.getMonth() + 1) + "月" + d0.getDate() + "日 ") + d0.toLocaleTimeString("zh-CN", {hour: "2-digit", minute: "2-digit"});
+    tm.textContent = (d0.toDateString() === now.toDateString() ? "" : (d0.getMonth() + 1) + "月" + d0.getDate() + "日 ") + formatBeijingTime(d0, false);
     b.appendChild(tm); }
   return {row, b, taskStatusUI};
 }
@@ -3424,7 +3449,7 @@ async function requestReply(c, am) {
     else taskState = "running";
     const serverTime = e && typeof e.server_time === "string" && Number.isFinite(Date.parse(e.server_time)) ? e.server_time : "";
     const stamp = serverTime ? new Date(serverTime) : null;
-    const eventTime = stamp ? stamp.toLocaleTimeString("zh-CN",{hour12:false}) : "服务器时间缺失";
+    const eventTime = stamp ? formatBeijingTime(stamp, true) : "服务器时间缺失";
     if (type === "task_done") taskStatus.completedServerTime = serverTime || null;
     const chars = Number(e && (e.chars_written || e.total_chars || e.chars) || taskStatus.chars || 0);
     if (type === "model_start") { taskStatus.provider = e.provider || ""; taskStatus.model = e.model || ""; }
@@ -3438,7 +3463,21 @@ async function requestReply(c, am) {
     const eventErrorCode = type === "parent_task_downgraded"
       ? String((e && e.reason) || "parent_not_found")
       : String((e && e.error_code) || extractTaskErrorCode(e && e.error) || "");
-    taskStatus.events.push({time:eventTime,serverTime:serverTime || null,label,provider:e.provider||"",model:e.model||"",status:type,errorCode:eventErrorCode,severity:e&&e.severity||"",chars});
+    const nextEventRow = {time:eventTime,serverTime:serverTime || null,label,provider:e.provider||"",model:e.model||"",status:type,errorCode:eventErrorCode,severity:e&&e.severity||"",chars};
+    if (type === "task_evidence") {
+      const evSig = JSON.stringify(taskStatus.evidence || {});
+      const prevEvIdx = taskStatus.events.findIndex(item => item && item.status === "task_evidence");
+      if (prevEvIdx >= 0) {
+        if (taskStatus._lastEvidenceSig !== evSig) {
+          taskStatus.events[prevEvIdx] = { ...nextEventRow, evidenceSig: evSig };
+        }
+      } else {
+        taskStatus.events.push({ ...nextEventRow, evidenceSig: evSig });
+      }
+      taskStatus._lastEvidenceSig = evSig;
+    } else {
+      taskStatus.events.push(nextEventRow);
+    }
     if (taskStatus.events.length > 200) taskStatus.events.shift();
     refreshTaskUI();
   };
@@ -3519,8 +3558,8 @@ async function requestReply(c, am) {
         taskUI = live.taskStatusUI;
         if (taskUI) live.b.appendChild(taskUI.root);
       }
-      taskStatus.events.push({time:new Date().toLocaleTimeString("zh-CN",{hour12:false}),label:"Agent 工具执行入口已接收命令",status:"tool_execution",chars:0});
-      for (const step of steps) taskStatus.events.push({time:new Date().toLocaleTimeString("zh-CN",{hour12:false}),label:(step.ok ? "✓ " : "✗ ") + String(step.tool || "工具") + (step.text ? "：" + String(step.text).slice(0, 120) : ""),status:"tool_execution",provider:"AgentOS",model:"Tool Hub",chars:0});
+      taskStatus.events.push({time:formatBeijingTime(new Date(), true),label:"Agent 工具执行入口已接收命令",status:"tool_execution",chars:0});
+      for (const step of steps) taskStatus.events.push({time:formatBeijingTime(new Date(), true),label:(step.ok ? "✓ " : "✗ ") + String(step.tool || "工具") + (step.text ? "：" + String(step.text).slice(0, 120) : ""),status:"tool_execution",provider:"AgentOS",model:"Tool Hub",chars:0});
       taskStatus.summary = payload.awaiting ? "等待用户确认" : ("Agent 工具执行完成，调用 " + steps.length + " 个工具");
       am.commandExecution = {task_id:payload.task_id || chatTaskId,request_id:payload.request_id || "",tools:Array.isArray(payload.tools) ? payload.tools : [],steps};
       am.awaitingConfirmation = !!payload.awaiting;
@@ -3598,7 +3637,7 @@ async function requestReply(c, am) {
       taskStatus.state = am.awaitingConfirmation ? "warning" : "done";
       taskStatus.summary = am.awaitingConfirmation ? "等待用户确认后继续" : (commandMode ? "Agent 工具执行完成" : ("任务完成，共 " + finalChars + (targetChars ? " / " + targetChars : "") + " 字"));
       if (!hasServerDone) {
-        taskStatus.expanded = true;
+        taskStatus.expanded = false;
         taskStatus.completedServerTime = null;
         taskStatus.events.push({time:"服务器完成时间缺失",serverTime:null,label:taskStatus.summary,status:"task_done",chars:finalChars});
       }
@@ -8865,7 +8904,7 @@ function renderWorkbenchTracePane() {
       const row = document.createElement("div"); row.className = "wb-trace-row";
       const b = document.createElement("b"); b.textContent = item.action || item.stage;
       const small = document.createElement("small");
-      small.textContent = [item.tool, item.status, new Date(item.at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })].filter(Boolean).join(" · ");
+      small.textContent = [item.tool, item.status, formatBeijingTime(item.at, true)].filter(Boolean).join(" · ");
       const p = document.createElement("p"); p.textContent = item.detail || "—";
       row.append(b, small, p);
       traceCard.appendChild(row);
@@ -9084,7 +9123,7 @@ async function save() {
     curSha = ns; dirty = false;
     workbenchPreviewSnapshot = null; workbenchPreviewSnapshotKey = ""; workbenchPreviewSnapshotPromise = null;
     renderPreview();
-    say(auditSaved ? ("已保存到临时分支 " + REPO.branch + "（" + new Date().toLocaleTimeString() + "），main 未改变") : ("文件已保存，但操作者审计记录未同步：" + (auditWarning || "请保留当前状态并重试刷新"))); note(auditSaved ? "已保存到临时分支" : "已保存，但审计记录待补写");
+    say(auditSaved ? ("已保存到临时分支 " + REPO.branch + "（" + formatBeijingTime(new Date(), true) + "），main 未改变") : ("文件已保存，但操作者审计记录未同步：" + (auditWarning || "请保留当前状态并重试刷新"))); note(auditSaved ? "已保存到临时分支" : "已保存，但审计记录待补写");
     await Promise.all([loadWorkbenchChanges(), loadWorkbenchTree()]);
   } catch (e) { say("保存失败：" + e.message, true); }
   finally { saving = false; g("wb-save").disabled = !activeBranchRecord; }
@@ -9836,7 +9875,7 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 })();
 })();
 </script>
-<script src="/studio.js?v=c048f2f5edc86c04c2e14e67cedbab0fc299d6e6"></script>
+<script src="/studio.js?v=c70ebb4554b75f6514297c098760c8a4e351b43f"></script>
 <link rel="stylesheet" href="/aggregator-studio.css?v=4500f6e2470459b181d81bfc0f55c2a1ca7439fd">
 <link rel="stylesheet" href="/visual-system.css?v=cb7150fc13a9b758ee808e7a4643ad946115d94f">
 <link rel="stylesheet" href="/studio-components.css?v=2580f535707e84ba9049fe4effbcd9dcb806f024">
