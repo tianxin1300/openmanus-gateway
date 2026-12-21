@@ -282,7 +282,9 @@ test("WORKBENCH-RUNNER-LOG-008: branch-write OIDC uploader has a pre-dispatch im
   assert.match(binding, /target_request_id: requestId/);
   assert.doesNotMatch(binding, /code:mcp-task:/, "Workbench writes keep their existing legacy status route");
   const ingress = worker.slice(worker.indexOf('if (path === "/api/code/runner/logs"'), worker.indexOf('if (path === "/api/code/runner/events"'));
-  assert.match(ingress, /workflow === "workbench-github-write\.yml"/);
+  assert.match(ingress, /codeRunnerExpectedRef\(workflow, index\.target_ref, index\.l4_validation === true\)/);
+  assert.match(worker, /function codeRunnerExpectedRef\(workflow, targetRef, l4Validation\)/);
+  assert.match(worker, /name === "workbench-github-write\.yml" && ref === "main"/);
   assert.match(ingress, /runner_request_not_found/);
   const workbenchWorkflow = fs.readFileSync(path.join(root, ".github/workflows/workbench-github-write.yml"), "utf8");
   assert.match(workbenchWorkflow, /id-token: write/);
