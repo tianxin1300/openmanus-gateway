@@ -574,3 +574,185 @@ test('Workbench write workflows reject public PR-comment and direct human dispat
   const mcpWorker = fs.readFileSync(path.join(__dirname, '../integrations/my-github-mcp/worker.js'), 'utf8');
   assert.match(mcpWorker, /workbench_expected_branch_sha_mismatch/);
 });
+
+test('my-github-mcp accepts only the exact unsigned-at-tool-layer main L4 request and signs a fixed Gateway service call', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  let gatewayCalls = 0;
+  globalThis.fetch = async (input, init = {}) => {
+    gatewayCalls++;
+    const url = new URL(String(input));
+    assert.equal(url.href, 'https://openmanus-gateway.tianxinyuan881.workers.dev/api/internal/mcp/l4-dispatch');
+    assert.equal(String(init.method || 'GET').toUpperCase(), 'POST');
+    const headers = new Headers(init.headers || {});
+    assert.equal(headers.get('Authorization'), 'Bearer ' + secret);
+    const payload = headers.get('X-Openmanus-Context');
+    const signature = headers.get('X-Openmanus-Signature');
+    assert.ok(payload && signature, 'Gateway service request must carry a signed context');
+    assert.equal(createHmac('sha256', secret).update(payload).digest('base64url'), signature);
+    const serviceContext = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    assert.equal(serviceContext.iss, 'my-github-mcp');
+    assert.equal(serviceContext.aud, 'openmanus-gateway-l4-dispatch');
+    assert.equal(serviceContext.scope, 'workflow.dispatch.l4');
+    assert.equal(serviceContext.method, 'POST');
+    assert.equal(serviceContext.path, '/api/internal/mcp/l4-dispatch');
+    assert.equal(serviceContext.repo, 'tianxin1300/openmanus-gateway');
+    assert.match(serviceContext.task_id, /^task-l4-[0-9a-f-]{36}$/);
+    assert.match(serviceContext.request_id, /^mcp-[0-9a-f]{48}$/);
+    const body = JSON.parse(String(init.body || '{}'));
+    assert.deepEqual(Object.keys(body).sort(), ['request_id', 'task_id']);
+    assert.equal(body.task_id, serviceContext.task_id);
+    assert.equal(body.request_id, serviceContext.request_id);
+    return new Response(JSON.stringify({
+      ok: true, task_id: body.task_id, request_id: body.request_id,
+      workflow: 'test-project.yml', ref: 'main', authorize_l4: 'yes',
+      dispatch: { status: 'queued', target_run_pending: true }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const noGatewayContext = {
+      Authorization: 'Bearer ' + secret,
+      'Content-Type': 'application/json'
+    };
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'dispatch_workflow',
+      arguments: {
+        target_workflow: 'test-project.yml',
+        target_ref: 'main',
+        target_inputs: { ref: 'main', authorize_l4: 'yes' }
+      }
+    }, noGatewayContext), { MCP_DISPATCH_TOKEN: secret }, {});
+    const payload = await response.json();
+    assert.equal(response.status, 200);
+    const result = JSON.parse(payload.result.content[0].text);
+    assert.equal(result.ok, true);
+    assert.equal(result.workflow, 'test-project.yml');
+    assert.equal(result.ref, 'main');
+    assert.equal(result.authorize_l4, 'yes');
+    assert.equal(gatewayCalls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('my-github-mcp rejects every broader or modified main L4 request before contacting Gateway', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  let gatewayCalls = 0;
+  globalThis.fetch = async () => { gatewayCalls++; throw new Error('unexpected Gateway call'); };
+  const invalid = [
+    { target_workflow: 'verify-project.yml', target_ref: 'main', target_inputs: { ref: 'main', authorize_l4: 'yes' } },
+    { target_workflow: 'test-project.yml', target_ref: 'release', target_inputs: { ref: 'release', authorize_l4: 'yes' } },
+    { target_workflow: 'test-project.yml', target_ref: 'main', target_inputs: { ref: 'main', authorize_l4: 'no' } },
+    { target_workflow: 'test-project.yml', target_ref: 'main', target_inputs: { ref: 'main', authorize_l4: 'yes', task_id: 'task-caller-controlled-1234' } },
+    { target_workflow: 'test-project.yml', target_ref: 'main', target_inputs: { ref: 'main', authorize_l4: 'yes', extra: 'no' } },
+    { target_workflow: 'test-project.yml', target_ref: 'main', target_inputs: { ref: 'main' } }
+  ];
+  try {
+    for (const args of invalid) {
+      const response = await worker.fetch(rpc('tools/call', {
+        name: 'dispatch_workflow', arguments: args
+      }, {
+        Authorization: 'Bearer ' + secret,
+        'Content-Type': 'application/json'
+      }), { MCP_DISPATCH_TOKEN: secret }, {});
+      const payload = await response.json();
+      assert.equal(payload.error.code, -32001);
+      assert.match(payload.error.message, /Gateway authorization context required/);
+    }
+    assert.equal(gatewayCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('my-github-mcp accepts main L4 only with the explicit Gateway dispatch scope', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const targetRequestId = 'mcp-' + 'a'.repeat(48);
+  const targetTaskId = 'task-mcp-l4-scope-0001';
+  const targetContext = {
+    ...context, operation: 'dispatch_workflow', request_id: targetRequestId,
+    task_id: targetTaskId, branch: 'main', dispatch_scope: 'l4_main_only'
+  };
+  let relayDispatches = 0;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = String(init.method || 'GET').toUpperCase();
+    const workflowResponse = await workflowContentResponse(url);
+    if (workflowResponse) return workflowResponse;
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') {
+      relayDispatches++;
+      const body = JSON.parse(String(init.body || '{}'));
+      assert.equal(body.ref, 'main');
+      assert.equal(body.inputs.target_workflow, 'test-project.yml');
+      assert.equal(body.inputs.target_ref, 'main');
+      const targetInputs = JSON.parse(body.inputs.target_inputs);
+      assert.deepEqual(Object.keys(targetInputs).sort(), ['authorize_l4', 'ref', 'request_id', 'task_id']);
+      assert.equal(targetInputs.ref, 'main');
+      assert.equal(targetInputs.authorize_l4, 'yes');
+      assert.equal(targetInputs.task_id, targetTaskId);
+      assert.equal(targetInputs.request_id, targetRequestId);
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/runs')) {
+      return new Response(JSON.stringify({ workflow_runs: [{ id: 310, display_title: 'Dispatch relay · ' + targetRequestId, status: 'completed', conclusion: 'success' }] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/workflows/test-project.yml/runs')) {
+      return new Response(JSON.stringify({ workflow_runs: [{ id: 311, display_title: 'test-project · ' + targetRequestId, status: 'queued', conclusion: null, head_sha: 'd'.repeat(40) }] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/runs/310/jobs') || url.pathname.endsWith('/actions/runs/311/jobs')) {
+      return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ message: 'unexpected request: ' + url.pathname }), { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'dispatch_workflow',
+      arguments: {
+        target_workflow: 'test-project.yml', target_ref: 'main',
+        target_inputs: { ref: 'main', authorize_l4: 'yes', task_id: targetTaskId }
+      }
+    }, signedHeaders(targetContext)), { MCP_DISPATCH_TOKEN: secret }, {});
+    const payload = await response.json();
+    assert.equal(payload.error, undefined);
+    assert.equal(relayDispatches, 1);
+    const result = JSON.parse(payload.result.content[0].text);
+    assert.equal(result.target_run_id, 311);
+    assert.equal(result.target_run_pending, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('my-github-mcp refuses main L4 when the signed Gateway dispatch scope is absent', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  let relayDispatches = 0;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const workflowResponse = await workflowContentResponse(url);
+    if (workflowResponse) return workflowResponse;
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches')) relayDispatches++;
+    return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
+  };
+  try {
+    const targetContext = {
+      ...context, operation: 'dispatch_workflow', request_id: 'mcp-' + 'b'.repeat(48),
+      task_id: 'task-mcp-l4-scope-0002', branch: 'main'
+    };
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'dispatch_workflow',
+      arguments: {
+        target_workflow: 'test-project.yml', target_ref: 'main',
+        target_inputs: { ref: 'main', authorize_l4: 'yes', task_id: targetContext.task_id }
+      }
+    }, signedHeaders(targetContext)), { MCP_DISPATCH_TOKEN: secret }, {});
+    const payload = await response.json();
+    assert.equal(payload.error.code, -32000);
+    assert.equal(payload.error.message, 'l4_main_dispatch_scope_required');
+    assert.equal(relayDispatches, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
