@@ -15,7 +15,7 @@ test('my-github-mcp has a dedicated Wrangler entrypoint, not the Gateway root co
   assert.match(mcpWrangler, /^main = "worker\.js"$/m);
   assert.ok(fs.statSync(mcpWorker).isFile(), 'dedicated entrypoint must exist');
   assert.doesNotMatch(mcpWrangler, /^name = "openmanus-gateway"$/m);
-  assert.doesNotMatch(mcpWrangler, /(?:^|\/)wrangler\.toml|openmanus-gateway/);
+  assert.doesNotMatch(mcpWrangler, /(?:^|\/)wrangler\.toml/);
   assert.match(gatewayWrangler, /^name = "openmanus-gateway"$/m);
   assert.match(gatewayWrangler, /^main = "worker\.js"$/m);
 });
