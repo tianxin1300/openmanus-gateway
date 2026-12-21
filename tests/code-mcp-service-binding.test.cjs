@@ -3,6 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
+const { webcrypto, createHmac } = require('node:crypto');
 
 const root = path.join(__dirname, '..');
 const worker = fs.readFileSync(path.join(root, 'worker.js'), 'utf8');
@@ -99,4 +101,60 @@ test('test-project manual authorize_l4=yes forces the L4 matrix even when impact
   assert.match(workflow, /WebKit · iPhone 14/);
   assert.match(workflow, /WebKit · iPhone 13 Pro/);
   assert.match(workflow, /WebKit · iPad 9th generation/);
+});
+
+
+test('Gateway L4 service-context verifier accepts only the signed, short-lived fixed-scope identity', async () => {
+  const start = worker.indexOf('async function codeMcpVerifyL4DispatchContext(');
+  const end = worker.indexOf('\nasync function codeRunnerUpdate(', start);
+  assert.ok(start >= 0 && end > start);
+  const source = worker.slice(start, end) + '\nglobalThis.verifyL4Context = codeMcpVerifyL4DispatchContext;';
+  const sandbox = {
+    crypto: webcrypto, TextEncoder, TextDecoder, Uint8Array, JSON, Number, String,
+    atob: value => Buffer.from(value, 'base64').toString('binary'),
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || ''))
+  };
+  vm.runInNewContext(source, sandbox);
+  const secret = 'gateway-l4-context-test-secret';
+  const now = Math.floor(Date.now() / 1000);
+  const baseContext = {
+    iss: 'my-github-mcp', aud: 'openmanus-gateway-l4-dispatch', scope: 'workflow.dispatch.l4',
+    method: 'POST', path: '/api/internal/mcp/l4-dispatch',
+    iat: now, exp: now + 60, repo: 'tianxin1300/openmanus-gateway',
+    task_id: 'task-l4-12345678', request_id: 'mcp-' + 'c'.repeat(48),
+    nonce: 'nonce-123456789012345'
+  };
+  const makeRequest = (context = baseContext, overrides = {}) => {
+    const payload = Buffer.from(JSON.stringify(context)).toString('base64url');
+    const signature = createHmac('sha256', secret).update(payload).digest('base64url');
+    return new Request('https://gateway.test/api/internal/mcp/l4-dispatch', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + secret,
+        'X-Openmanus-Context': payload,
+        'X-Openmanus-Signature': signature,
+        ...overrides
+      }
+    });
+  };
+  const valid = await sandbox.verifyL4Context(makeRequest(), { MCP_DISPATCH_TOKEN: secret });
+  assert.equal(valid.task_id, baseContext.task_id);
+  assert.equal(valid.request_id, baseContext.request_id);
+
+  assert.equal(await sandbox.verifyL4Context(makeRequest(), {}), null, 'missing secret is denied');
+  assert.equal(await sandbox.verifyL4Context(makeRequest(), { MCP_DISPATCH_TOKEN: secret + '-wrong' }), null, 'wrong bearer/HMAC secret is denied');
+  assert.equal(await sandbox.verifyL4Context(makeRequest(baseContext, { 'X-Openmanus-Signature': 'invalid' }), { MCP_DISPATCH_TOKEN: secret }), null, 'invalid HMAC is denied');
+  for (const [field, value] of [
+    ['aud', 'other-audience'], ['scope', 'task.status.read'],
+    ['path', '/api/internal/mcp/task-status'], ['repo', 'another/repository'],
+    ['task_id', 'not-a-task-id'], ['request_id', 'mcp-invalid'],
+    ['nonce', 'short'], ['exp', now - 1], ['iat', now - 120]
+  ]) {
+    const invalid = { ...baseContext, [field]: value };
+    assert.equal(await sandbox.verifyL4Context(makeRequest(invalid), { MCP_DISPATCH_TOKEN: secret }), null, field + ' must be denied');
+  }
+  const getRequest = new Request('https://gateway.test/api/internal/mcp/l4-dispatch', { method: 'GET', headers: {
+    Authorization: 'Bearer ' + secret
+  }});
+  assert.equal(await sandbox.verifyL4Context(getRequest, { MCP_DISPATCH_TOKEN: secret }), null, 'non-POST methods are denied');
 });
