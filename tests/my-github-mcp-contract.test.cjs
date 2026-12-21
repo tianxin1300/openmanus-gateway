@@ -696,10 +696,10 @@ test('my-github-mcp accepts main L4 only with the explicit Gateway dispatch scop
       return new Response(null, { status: 204 });
     }
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/runs')) {
-      return new Response(JSON.stringify({ workflow_runs: [{ id: 310, display_title: 'Dispatch relay · ' + targetRequestId, status: 'completed', conclusion: 'success' }] }), { status: 200 });
+      return new Response(JSON.stringify({ workflow_runs: relayDispatches ? [{ id: 310, display_title: 'Dispatch relay · ' + targetRequestId, status: 'completed', conclusion: 'success' }] : [] }), { status: 200 });
     }
     if (url.pathname.endsWith('/actions/workflows/test-project.yml/runs')) {
-      return new Response(JSON.stringify({ workflow_runs: [{ id: 311, display_title: 'test-project · ' + targetRequestId, status: 'queued', conclusion: null, head_sha: 'd'.repeat(40) }] }), { status: 200 });
+      return new Response(JSON.stringify({ workflow_runs: relayDispatches ? [{ id: 311, display_title: 'test-project · ' + targetRequestId, status: 'queued', conclusion: null, head_sha: 'd'.repeat(40) }] : [] }), { status: 200 });
     }
     if (url.pathname.endsWith('/actions/runs/310/jobs') || url.pathname.endsWith('/actions/runs/311/jobs')) {
       return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
