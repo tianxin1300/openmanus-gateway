@@ -48,3 +48,54 @@ test('Cloudflare Git integration owns Worker main-push deployments; Pages keeps 
   assert.doesNotMatch(pages, /^  push:\s*$/m);
   assert.doesNotMatch(pages, /github\.event_name == 'push'/);
 });
+
+
+test('Gateway L4 adapter requires signed MCP service context and constructs only the fixed main test request', () => {
+  const verifierStart = worker.indexOf('async function codeMcpVerifyL4DispatchContext(');
+  const verifierEnd = worker.indexOf('async function codeRunnerUpdate(', verifierStart);
+  assert.ok(verifierStart >= 0 && verifierEnd > verifierStart);
+  const verifier = worker.slice(verifierStart, verifierEnd);
+  assert.match(verifier, /Authorization.*Bearer.*MCP_DISPATCH_TOKEN/s);
+  assert.match(verifier, /crypto\.subtle\.verify\("HMAC"/);
+  assert.match(verifier, /aud !== "openmanus-gateway-l4-dispatch"/);
+  assert.match(verifier, /scope !== "workflow\.dispatch\.l4"/);
+  assert.match(verifier, /path !== "\/api\/internal\/mcp\/l4-dispatch"/);
+  assert.match(verifier, /mcp-\[0-9a-f\]\{48\}/);
+  assert.match(verifier, /codeTaskId\(context\.task_id\)/);
+
+  const routeStart = worker.indexOf('if (path === "/api/internal/mcp/l4-dispatch"');
+  const routeEnd = worker.indexOf('if (path === "/api/internal/mcp/task-status"', routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  const route = worker.slice(routeStart, routeEnd);
+  assert.match(route, /codeMcpVerifyL4DispatchContext\(request, env\)/);
+  assert.match(route, /Object\.keys\(body\)\.sort\(\)\.join\(", "\)/);
+  assert.match(route, /target_workflow: "test-project\.yml"/);
+  assert.match(route, /target_ref: "main"/);
+  assert.match(route, /ref: "main", authorize_l4: "yes", task_id: service\.task_id/);
+  assert.match(route, /internalL4Validation: true/);
+  assert.match(route, /requestId: service\.request_id/);
+  assert.match(route, /env\.AGENT_USER/);
+});
+
+test('Gateway ordinary MCP dispatch cannot use main L4; only the internal L4 flag can satisfy the exact input contract', () => {
+  const start = worker.indexOf('async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {})');
+  const end = worker.indexOf('\nasync function ', start + 30);
+  assert.ok(start >= 0 && end > start);
+  const codeMcpCall = worker.slice(start, end);
+  assert.match(codeMcpCall, /options\.internalL4Validation === true/);
+  assert.match(codeMcpCall, /options\.entrypoint !== "gateway_internal"/);
+  assert.match(codeMcpCall, /targetRef !== "main"/);
+  assert.match(codeMcpCall, /inputs\.authorize_l4 !== "yes"/);
+  assert.match(codeMcpCall, /Object\.keys\(inputs\)\.sort\(\)\.join\(", "\) !== "authorize_l4,ref,task_id"/);
+  assert.match(codeMcpCall, /targetRef === "main"/);
+  assert.match(codeMcpCall, /dispatch_scope: options\.internalL4Validation === true \? "l4_main_only"/);
+});
+
+test('test-project manual authorize_l4=yes forces the L4 matrix even when impact analysis reports no frontend changes', () => {
+  const workflow = fs.readFileSync(path.join(root, '.github', 'workflows', 'test-project.yml'), 'utf8');
+  assert.match(workflow, /l4_required: \$\{\{ steps\.plan\.outputs\.l4_required == 'true' \|\| \(github\.event_name == 'workflow_dispatch' && inputs\.authorize_l4 == 'yes'\) \}\}/);
+  assert.match(workflow, /Chromium · iPhone 14|Chromium · iPhone 14/);
+  assert.match(workflow, /WebKit · iPhone 14/);
+  assert.match(workflow, /WebKit · iPhone 13 Pro/);
+  assert.match(workflow, /WebKit · iPad 9th generation/);
+});
