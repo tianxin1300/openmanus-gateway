@@ -262,6 +262,7 @@ test('PR2-TASK-CARD-01: task cards render API/structured evidence, show 未获�
   // 1) Task card starts collapsed (even when state=done), summarizes counts, and renders 未获取 for missing fields
   const taskState = {
     task_id: 'task_api_777',
+    task_mode: 'code',
     state: 'done',
     summary: '任务完成',
     chars: 320,
