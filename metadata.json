@@ -1,8 +1,12 @@
 {
   "name": "openmanus-gateway",
+  "description": "聚合体 · AI 工作空间 - OpenManus Gateway multi-agent work system",
   "product": "聚合体",
   "runtime": "nodejs",
   "node": ">=22",
   "local": { "host": "127.0.0.1", "port": 3000, "health": "/healthz" },
-  "entrypoints": { "server": "server.js", "worker": "worker.js", "frontend": "frontend/index.html" }
+  "entrypoints": { "server": "server.js", "worker": "worker.js", "frontend": "frontend/index.html" },
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
