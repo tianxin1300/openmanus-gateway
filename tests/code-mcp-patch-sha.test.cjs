@@ -30,6 +30,7 @@ const allowedPath = "src/app.js";
 
 function makeSubject(overrides = {}) {
   const calls = { github: [], fetch: [], binding: [], runner: [] };
+  const kv = new Map();
   const sandbox = {
     URL, Request, Response, TextEncoder, TextDecoder, Date, console, Buffer,
     crypto: webcrypto,
@@ -119,9 +120,18 @@ function makeSubject(overrides = {}) {
     ...env,
     MY_GITHUB_MCP: Object.prototype.hasOwnProperty.call(env || {}, "MY_GITHUB_MCP")
       ? env.MY_GITHUB_MCP : serviceBinding,
-    ...(Object.prototype.hasOwnProperty.call(env || {}, "KV") ? {} : { KV: { get: async () => null, put: async () => undefined } })
+    ...(Object.prototype.hasOwnProperty.call(env || {}, "KV") ? {} : {
+      KV: {
+        get: async (key, type) => {
+          const value = kv.get(String(key));
+          if (value === undefined) return null;
+          return type === "json" ? JSON.parse(value) : value;
+        },
+        put: async (key, value) => { kv.set(String(key), String(value)); }
+      }
+    })
   }, ...args);
-  return { subject, calls, serviceBinding };
+  return { subject, calls, serviceBinding, kv };
 }
 
 function patchArgs(extra = {}) {
@@ -157,7 +167,7 @@ function deleteArgs(extra = {}) {
 }
 
 test("MCP-PATCH-SHA-01: internal patch_file dispatch signs live branch HEAD and file Blob SHA", async () => {
-  const { subject, calls } = makeSubject();
+  const { subject, calls, kv } = makeSubject();
   const result = await subject(
     { MCP_DISPATCH_TOKEN: "test-dispatch-secret" },
     user, repo, taskId, "dispatch_workflow", patchArgs(),
@@ -165,6 +175,14 @@ test("MCP-PATCH-SHA-01: internal patch_file dispatch signs live branch HEAD and 
   );
 
   assert.equal(result.ok, true);
+  const persistedIndex = JSON.parse(kv.get("code:mcp-runner:" + result.request_id));
+  assert.equal(persistedIndex.owner_user, user);
+  assert.equal(persistedIndex.repo, repo);
+  assert.equal(persistedIndex.task_id, taskId);
+  assert.equal(persistedIndex.request_id, result.request_id);
+  assert.equal(persistedIndex.target_workflow, "workbench-github-write.yml");
+  assert.equal(persistedIndex.target_ref, "main");
+  assert.equal(persistedIndex.target_request_id, result.request_id);
   assert.equal(calls.github.length, 2);
   assert.match(calls.github[0], new RegExp("/git/ref/heads/" + branch.replace("/", "\\/")));
   assert.ok(calls.github[1].includes("/contents/src/app.js?ref=" + encodeURIComponent(branch)));
