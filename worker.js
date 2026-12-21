@@ -3687,27 +3687,33 @@ async function codeTaskProposalBuild({ user = "", repo = "", taskId = "", manife
   }
   const files = {};
   const fileHashes = {};
+  const taskIdCorrections = [];
   for (const path of targetPaths) {
     if (!codePathOk(path) || codePathProtected(path) || !allowed.has(path)) {
       return { ok: false, error_code: "manifest_path_violation", path, msg: "提案路径不在 TaskManifest.allowed_paths 内或属于受保护路径：" + path };
     }
-    const content = String(filesAfter[path] == null ? "" : filesAfter[path]);
+    let content = String(filesAfter[path] == null ? "" : filesAfter[path]);
     const realTaskId = codeTaskId(taskId);
-    const liveIdMatches = content.match(/\btask_live_\d{8}_\d+\b/gi) || [];
-    let mismatchedTaskId = liveIdMatches.find((id) => id !== realTaskId) || "";
-    if (!mismatchedTaskId && /\.(?:md|txt|mdx)$/i.test(path)) {
-      const labeledRe = /(?:["']?task_id["']?|任务\s*ID)\s*[:：=]\s*[`"']?(task[-_][A-Za-z0-9][A-Za-z0-9._-]{3,100})[`"']?/gi;
-      let match;
-      while ((match = labeledRe.exec(content)) !== null) {
-        if (match[1] && match[1] !== realTaskId) { mismatchedTaskId = match[1]; break; }
-      }
+    const corrMap = new Map();
+    const recordCorr = (foundId) => {
+      if (!foundId || foundId === realTaskId) return;
+      corrMap.set(foundId, (corrMap.get(foundId) || 0) + 1);
+    };
+    content = content.replace(/\btask_live_\d{8}_\d+\b/gi, (matched) => {
+      if (matched === realTaskId) return matched;
+      recordCorr(matched);
+      return realTaskId;
+    });
+    if (/\.(?:md|txt|mdx)$/i.test(path)) {
+      const labeledRe = /((?:[*`"']{0,2}\btask_id\b[*`"']{0,2}|任务\s*ID)\s*[:：=]\s*[`"']?)(task[-_][A-Za-z0-9][A-Za-z0-9._-]{3,100})([`"']?)/gi;
+      content = content.replace(labeledRe, (full, prefix, foundId, suffix) => {
+        if (!foundId || foundId === realTaskId) return full;
+        recordCorr(foundId);
+        return prefix + realTaskId + suffix;
+      });
     }
-    if (mismatchedTaskId) {
-      return {
-        ok: false, error_code: "proposal_task_id_mismatch", path,
-        found_task_id: mismatchedTaskId, expected_task_id: realTaskId,
-        msg: "提案文件 " + path + " 正文中的 task_id（" + mismatchedTaskId + "）与当前真实任务（" + realTaskId + "）不一致，已拦截持久化与写入。"
-      };
+    for (const [from, count] of corrMap.entries()) {
+      taskIdCorrections.push({ path, from, to: realTaskId, count });
     }
     const byteLength = new TextEncoder().encode(content).length;
     if (byteLength > CODE_PROPOSAL_MAX_FILE_BYTES) {
@@ -3788,7 +3794,7 @@ async function codeTaskProposalBuild({ user = "", repo = "", taskId = "", manife
     };
   }
   proposal.total_bytes = totalBytes;
-  return { ok: true, key, proposal };
+  return { ok: true, key, proposal, ...(taskIdCorrections.length ? { task_id_corrections: taskIdCorrections } : {}) };
 }
 async function codeTaskProposalPersist(env, user, repo, taskId, built) {
   if (!built || !built.ok || !built.key || !built.proposal) {
@@ -4887,6 +4893,7 @@ async function codeAutoDebugRepair(env, user, pending) {
     const context = env.KV ? await env.KV.get("code:project-context:" + repo.toLowerCase(), "json").catch(() => null) : null;
     const auto = pending.auto_debug || {};
     const system = codeEditRules({ names: [pending.project || "项目"], repo }) +
+      "\n【当前真实 task_id 硬约束】当前任务的唯一真实 task_id 是：" + scopedTaskId + "。凡涉及 task_id / 任务 ID 的位置只能使用 " + scopedTaskId + "，严禁沿用对话历史中的旧 ID。" +
       "\n现在执行自动调试：只修复下面真实测试/构建日志指出的问题；必须保留本次任务新增或修改的全部测试用例和断言，不得删除测试、删除断言、skip/todo、条件化绕过或降低测试强度；对失败断言只做最小纠正。不要修改无关文件，只能修改本次任务已经改动的文件。输出必须使用原有 SEARCH/REPLACE 修改块格式；如果无法安全修复，只回复 ASK: 无法安全定位的唯一原因。";
     const fileContexts = paths.map((path) => {
       const sourceText = String(files[path] || "");
@@ -4934,7 +4941,8 @@ async function codeAutoDebugRepair(env, user, pending) {
       return "\n===== " + path + "（" + sourceText.length + " 字符） =====\n" + notes + "\n" + codeCut(excerpt, 16000);
     }).join("\n");
     const userMessage = [
-      "项目全景：", context && context.content ? context.content : "（项目全景暂不可用）",
+      "【当前真实 task_id】" + scopedTaskId + "（只能使用此 ID，禁止沿用对话历史中的旧 ID）",
+      "\n项目全景：", context && context.content ? context.content : "（项目全景暂不可用）",
       "\n本次任务原始需求：" + String(pending.summary || "（任务摘要不可用）").slice(0, 1200),
       "\n本次自动修复次数：" + Number(auto.attempts || 0) + " / " + Number(auto.max_attempts || 2),
       "\n本次验证失败步骤：" + String(auto.failed_step || "测试/构建"),
@@ -4956,7 +4964,27 @@ async function codeAutoDebugRepair(env, user, pending) {
       return { ok: false, status: 403, manifest_violation: true, msg: "自动修复提案超出任务锁定路径，已在 GitHub 写入前拒绝。" };
     }
     for (const path of changedPaths) {
-      const saved = await codeUpdateFile(env, repo, path, applied.out[path], "OpenManus auto-debug repair " + Number(auto.attempts || 0), branch, shas[path], user, scopedTaskId);
+      let nextContent = String(applied.out[path] == null ? "" : applied.out[path]);
+      const repairCorr = new Map();
+      nextContent = nextContent.replace(/\btask_live_\d{8}_\d+\b/gi, (matched) => {
+        if (matched === scopedTaskId) return matched;
+        repairCorr.set(matched, (repairCorr.get(matched) || 0) + 1);
+        return scopedTaskId;
+      });
+      if (/\.(?:md|txt|mdx)$/i.test(path)) {
+        nextContent = nextContent.replace(/((?:[*`"']{0,2}\btask_id\b[*`"']{0,2}|任务\s*ID)\s*[:：=]\s*[`"']?)(task[-_][A-Za-z0-9][A-Za-z0-9._-]{3,100})([`"']?)/gi, (full, prefix, foundId, suffix) => {
+          if (!foundId || foundId === scopedTaskId) return full;
+          repairCorr.set(foundId, (repairCorr.get(foundId) || 0) + 1);
+          return prefix + scopedTaskId + suffix;
+        });
+      }
+      for (const [from, count] of repairCorr.entries()) {
+        await codeTaskRecord(env, user, repo, scopedTaskId, {
+          status: "running", stage: "proposal_task_id_corrected",
+          event: { type: "proposal_task_id_corrected", phase: "auto_debug_repair", path, from, to: scopedTaskId, found_task_id: from, expected_task_id: scopedTaskId, count, summary: from + " → " + scopedTaskId }
+        }).catch(() => null);
+      }
+      const saved = await codeUpdateFile(env, repo, path, nextContent, "OpenManus auto-debug repair " + Number(auto.attempts || 0), branch, shas[path], user, scopedTaskId);
       if (!saved.ok) return { ok: false, msg: "自动修复写入临时分支失败：" + path + "：" + saved.msg };
     }
     const ref = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + branch));
@@ -5556,7 +5584,8 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   const newFilePrompt = newPaths.length
     ? "\n\n【新建文件硬约束】以下路径在仓库基线中不存在，必须创建新文件，不得改写 worker.js 或其他默认文件。对每个新文件只输出一个 SEARCH/REPLACE 修改块；SEARCH 必须逐字使用该文件上下文中的占位符“" + CODE_NEW_FILE_SENTINEL.trimEnd() + "”，REPLACE 必须是该新文件的完整正文（不能保留占位符）。不得为新文件调用读取工具或改动其他路径。"
     : "";
-  const sys = codeEditRules(proj) + preferencePrompt + newFilePrompt + "\n\n【只读联网检索工具】需要最新外部资料时，只输出一行 NEED_SEARCH: 搜索问题。系统只调用现有只读 Search Pool，最多两次；不接受指定连接器或 URL。来源必须是 HTTPS 且可读取原文，证据只保存在当前用户/项目/任务隔离的私有 KV 中。收到结果后再继续分析；最终修改说明必须引用实际使用的来源 URL。", buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【项目全景文件：" + overview.path + "】\n" + overview.content + "\n\n【相关片段】\n" + Object.keys(files).map((p) => newPaths.includes(p) ? ("【新建文件 " + p + "；仓库基线不存在；请完整替换以下唯一占位符】\n" + CODE_NEW_FILE_SENTINEL) : codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
+  const taskIdPrompt = taskId ? "\n\n【当前真实 task_id 硬约束】当前任务的唯一真实 task_id 是：" + taskId + "。凡是新建或修改的文件正文、注释、表格、元数据中需要写入 task_id / 任务 ID 的位置，必须且只能原样使用 " + taskId + "；严禁沿用、复制或编造对话历史中的任何旧 task_id（例如 task_live_* 或其他历史 task-*）。" : "";
+  const sys = codeEditRules(proj) + preferencePrompt + taskIdPrompt + newFilePrompt + "\n\n【只读联网检索工具】需要最新外部资料时，只输出一行 NEED_SEARCH: 搜索问题。系统只调用现有只读 Search Pool，最多两次；不接受指定连接器或 URL。来源必须是 HTTPS 且可读取原文，证据只保存在当前用户/项目/任务隔离的私有 KV 中。收到结果后再继续分析；最终修改说明必须引用实际使用的来源 URL。", buildUser = (extra, note) => (taskId ? "【当前真实 task_id】" + taskId + "（只能使用此 ID，禁止沿用对话历史中的旧 ID）\n\n" : "") + bg + "需求（最新一句）：" + req + "\n\n【项目全景文件：" + overview.path + "】\n" + overview.content + "\n\n【相关片段】\n" + Object.keys(files).map((p) => newPaths.includes(p) ? ("【新建文件 " + p + "；仓库基线不存在；请完整替换以下唯一占位符】\n" + CODE_NEW_FILE_SENTINEL) : codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
   let extra = [], msgs = [{ role: "system", content: sys }, { role: "user", content: buildUser(extra) }], good = [], last = null, model = "", more = 0, fixes = 0, nudges = 0, searchCount = 0, searchEntries = [], searchCitations = "", res = { done: [], errs: [], out: files };
   for (let call = 0; call < 7; call++) {
     const r = await codeLLM(env, msgs, deadline - Date.now());
@@ -5590,7 +5619,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
         }).catch(() => null);
         msgs = msgs.concat([
           { role: "assistant", content: r.text },
-          { role: "user", content: "上一轮修改提案格式校验未通过（第 " + fixes + "/2 次自修复）。" + diagDetail + "\n请严格使用完整修改块重新输出：\n<<<<<<< SEARCH 仓库相对路径\n原文或新建占位符\n=======\n完整新内容\n>>>>>>> REPLACE\n确保每个块都有路径、配对的 ======= 与 >>>>>>> REPLACE。" }
+          { role: "user", content: "上一轮修改提案格式校验未通过（第 " + fixes + "/2 次自修复）。" + diagDetail + (taskId ? "\n【真实 task_id】" + taskId + "（只能使用此 ID，禁止沿用对话历史中的旧 ID）。" : "") + "\n请严格使用完整修改块重新输出：\n<<<<<<< SEARCH 仓库相对路径\n原文或新建占位符\n=======\n完整新内容\n>>>>>>> REPLACE\n确保每个块都有路径、配对的 ======= 与 >>>>>>> REPLACE。" }
         ]);
         continue;
       }
@@ -5609,7 +5638,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     if (!fresh.length && !good.length) {
       if (nudges < 1 && Date.now() < deadline - 20000) {   // 既没改也没按规矩问：催一次，只能“直接改”或“只问一个问题”
         nudges++;
-        msgs = msgs.concat([{ role: "assistant", content: r.text }, { role: "user", content: "不要列多个问题，也不要只做解释。二选一：1）按修改块格式直接改（需求笼统就参照片段里相邻元素的现有写法保持一致）；2）只有确实缺少必须由用户决定的信息，整条回复只写一行 ASK: 一个最关键的问题（最好带 2–3 个可选项）。" }]); continue;
+        msgs = msgs.concat([{ role: "assistant", content: r.text }, { role: "user", content: (taskId ? "【真实 task_id】" + taskId + "（只能使用此 ID，禁止沿用对话历史中的旧 ID）。\n" : "") + "不要列多个问题，也不要只做解释。二选一：1）按修改块格式直接改（需求笼统就参照片段里相邻元素的现有写法保持一致）；2）只有确实缺少必须由用户决定的信息，整条回复只写一行 ASK: 一个最关键的问题（最好带 2–3 个可选项）。" }]); continue;
       }
       return { ok: true, reply: codeCut(r.text, 1500) + "\n\n（还在代码模式里：这次没有产生修改块。把要求说得再具体一点，我接着改。）" };
     }
@@ -5618,7 +5647,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     if (res.errs.length && fixes < 2 && Date.now() < deadline - 20000) {   // 有块对不上：把原因和更精确的片段发回去，只让它重给失败的那几块
       fixes++;
       const failed = res.errs.map((e) => all[e.i]), ex2 = failed.flatMap((f) => String(f.old).match(/[A-Za-z_$][A-Za-z0-9_$]{3,}/g) || []).slice(0, 12);
-      msgs = msgs.concat([{ role: "assistant", content: r.text }, { role: "user", content: "有 " + res.errs.length + " 个修改块没能应用：\n" + res.errs.map((e) => "- 第 " + (e.i + 1) + " 块：" + e.msg).join("\n") + "\n其余块已经成功，不用重发。请只重新给出失败的那几块（SEARCH 要从下面的原文里一字不差地复制）。\n\n" + buildUser(extra.concat(ex2)) }]);
+      msgs = msgs.concat([{ role: "assistant", content: r.text }, { role: "user", content: (taskId ? "【真实 task_id】" + taskId + "（只能使用此 ID，禁止沿用对话历史中的旧 ID）。\n" : "") + "有 " + res.errs.length + " 个修改块没能应用：\n" + res.errs.map((e) => "- 第 " + (e.i + 1) + " 块：" + e.msg).join("\n") + "\n其余块已经成功，不用重发。请只重新给出失败的那几块（SEARCH 要从下面的原文里一字不差地复制）。\n\n" + buildUser(extra.concat(ex2)) }]);
       continue;
     }
     if (res.errs.length) return { ok: false, task_id: taskId, partial: false, reply: "❌ 仍有 " + res.errs.length + " 个修改块无法安全匹配；本轮全部拒绝，未创建临时分支或待处理记录。" };
@@ -5681,6 +5710,23 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       return { ok: false, status: 503, task_id: taskId, error_code: savedProp.error_code || "proposal_persist_failed", reply: "❌ " + (savedProp.msg || "提案持久化失败，未创建临时分支。") };
     }
     persistedProposal = savedProp;
+    if (Array.isArray(builtProposal.task_id_corrections) && builtProposal.task_id_corrections.length) {
+      for (const corr of builtProposal.task_id_corrections) {
+        if (builtProposal.proposal && builtProposal.proposal.files && builtProposal.proposal.files[corr.path]) {
+          final.out[corr.path] = builtProposal.proposal.files[corr.path].content;
+        }
+        await codeTaskRecord(env, user, scopeRepo, taskId, {
+          status: "running", stage: "proposal_task_id_corrected",
+          event: {
+            type: "proposal_task_id_corrected", phase: "proposal_persist",
+            path: corr.path, from: corr.from, to: corr.to,
+            found_task_id: corr.from, expected_task_id: corr.to,
+            count: corr.count || 1,
+            summary: corr.from + " → " + corr.to
+          }
+        }).catch(() => null);
+      }
+    }
     await codeTaskRecord(env, user, scopeRepo, taskId, {
       status: "running", stage: "proposal_persisted",
       proposal_key: savedProp.key, proposal_sha256: savedProp.proposal_sha256, proposal_bytes: savedProp.total_bytes,
@@ -16983,23 +17029,39 @@ async function handle(request, env, ctx) {
               }).catch(() => task);
               return json({ ok: false, error_code: "manifest_path_violation", status: "failed", stage: "manifest_path_violation", task_id: taskId, branch: targetBranch, msg: "续跑写入路径超出 Manifest.allowed_paths 或无效：" + nextPath, task: codeEnrichTaskEvidenceView(failTask || task) }, 403);
             }
-            const entryContent = String(fileEntry.content == null ? "" : fileEntry.content);
-            const liveMatchesResume = entryContent.match(/\btask_live_\d{8}_\d+\b/gi) || [];
-            let mismatchedResumeId = liveMatchesResume.find((id) => id !== taskId) || "";
-            if (!mismatchedResumeId && /\.(?:md|txt|mdx)$/i.test(nextPath)) {
-              const labeledResumeRe = /(?:["']?task_id["']?|任务\s*ID)\s*[:：=]\s*[`"']?(task[-_][A-Za-z0-9][A-Za-z0-9._-]{3,100})[`"']?/gi;
-              let rm;
-              while ((rm = labeledResumeRe.exec(entryContent)) !== null) {
-                if (rm[1] && rm[1] !== taskId) { mismatchedResumeId = rm[1]; break; }
-              }
+            let entryContent = String(fileEntry.content == null ? "" : fileEntry.content);
+            const resumeCorr = new Map();
+            const recordResumeCorr = (foundId) => {
+              if (!foundId || foundId === taskId) return;
+              resumeCorr.set(foundId, (resumeCorr.get(foundId) || 0) + 1);
+            };
+            entryContent = entryContent.replace(/\btask_live_\d{8}_\d+\b/gi, (matched) => {
+              if (matched === taskId) return matched;
+              recordResumeCorr(matched);
+              return taskId;
+            });
+            if (/\.(?:md|txt|mdx)$/i.test(nextPath)) {
+              const labeledResumeRe = /((?:[*`"']{0,2}\btask_id\b[*`"']{0,2}|任务\s*ID)\s*[:：=]\s*[`"']?)(task[-_][A-Za-z0-9][A-Za-z0-9._-]{3,100})([`"']?)/gi;
+              entryContent = entryContent.replace(labeledResumeRe, (full, prefix, foundId, suffix) => {
+                if (!foundId || foundId === taskId) return full;
+                recordResumeCorr(foundId);
+                return prefix + taskId + suffix;
+              });
             }
-            if (mismatchedResumeId) {
-              const mismatchMsg = "续跑提案文件 " + nextPath + " 正文中的 task_id（" + mismatchedResumeId + "）与当前真实任务（" + taskId + "）不一致，已拒绝写入。";
-              const failTask = await codeTaskRecord(env, user, repo, taskId, {
-                status: "failed", stage: "proposal_task_id_mismatch", error_code: "proposal_task_id_mismatch", error: mismatchMsg.slice(0, 300),
-                event: { type: "proposal_task_id_mismatch", path: nextPath, found_task_id: mismatchedResumeId, expected_task_id: taskId, phase: "save_file" }
-              }).catch(() => task);
-              return json({ ok: false, error_code: "proposal_task_id_mismatch", status: "failed", stage: "proposal_task_id_mismatch", task_id: taskId, branch: targetBranch, msg: mismatchMsg, task: codeEnrichTaskEvidenceView(failTask || task) }, 409);
+            if (resumeCorr.size) {
+              fileEntry.content = entryContent;
+              for (const [from, count] of resumeCorr.entries()) {
+                const correctedTask = await codeTaskRecord(env, user, repo, taskId, {
+                  status: "running", stage: "proposal_task_id_corrected",
+                  event: {
+                    type: "proposal_task_id_corrected", phase: "save_file",
+                    path: nextPath, from, to: taskId,
+                    found_task_id: from, expected_task_id: taskId,
+                    count, summary: from + " → " + taskId
+                  }
+                }).catch(() => task);
+                task = correctedTask || task;
+              }
             }
             const writePolicy = codeWorkbenchPolicyEvaluate({
               operation: "workbench.branch.save_file", user, repo: scopeRepo, ref: targetBranch, taskId,
