@@ -3692,6 +3692,23 @@ async function codeTaskProposalBuild({ user = "", repo = "", taskId = "", manife
       return { ok: false, error_code: "manifest_path_violation", path, msg: "提案路径不在 TaskManifest.allowed_paths 内或属于受保护路径：" + path };
     }
     const content = String(filesAfter[path] == null ? "" : filesAfter[path]);
+    const realTaskId = codeTaskId(taskId);
+    const liveIdMatches = content.match(/\btask_live_\d{8}_\d+\b/gi) || [];
+    let mismatchedTaskId = liveIdMatches.find((id) => id !== realTaskId) || "";
+    if (!mismatchedTaskId && /\.(?:md|txt|mdx)$/i.test(path)) {
+      const labeledRe = /(?:["']?task_id["']?|任务\s*ID)\s*[:：=]\s*[`"']?(task[-_][A-Za-z0-9][A-Za-z0-9._-]{3,100})[`"']?/gi;
+      let match;
+      while ((match = labeledRe.exec(content)) !== null) {
+        if (match[1] && match[1] !== realTaskId) { mismatchedTaskId = match[1]; break; }
+      }
+    }
+    if (mismatchedTaskId) {
+      return {
+        ok: false, error_code: "proposal_task_id_mismatch", path,
+        found_task_id: mismatchedTaskId, expected_task_id: realTaskId,
+        msg: "提案文件 " + path + " 正文中的 task_id（" + mismatchedTaskId + "）与当前真实任务（" + realTaskId + "）不一致，已拦截持久化与写入。"
+      };
+    }
     const byteLength = new TextEncoder().encode(content).length;
     if (byteLength > CODE_PROPOSAL_MAX_FILE_BYTES) {
       return {
@@ -14445,9 +14462,20 @@ function codeMcpClaimReplay(claim, requestId, options = {}) {
   }
   if (options.reconcile === true && status !== "completed" && status !== "failed" && status !== "failure") return null;
   if (status === "failed" || status === "failure") {
+    const rawPriorText = String(prior.text || "").trim();
+    const safePriorText = rawPriorText && !/^[\[{]/.test(rawPriorText) ? rawPriorText : "";
+    const failReason = String(
+      prior.error ||
+      prior.evidence_error ||
+      prior.watch_error ||
+      prior.conclusion ||
+      safePriorText ||
+      "The original MCP request failed; no new dispatch was created."
+    ).slice(0, 300);
     return {
       ok: false, status: 502, request_id: requestId, replayed: true,
-      msg: String(prior.error || prior.text || "The original MCP request failed; no new dispatch was created.").slice(0, 300)
+      error_code: String(prior.conclusion || prior.error_code || ""),
+      msg: failReason
     };
   }
   return {
@@ -14941,6 +14969,16 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     if (!claim || claim.ok !== true) return { ok: false, status: 503, msg: claim && claim.msg || "MCP 幂等 Durable Object 不可用，拒绝无锁 dispatch。" };
     const replay = codeMcpClaimReplay(claim, requestId, options);
     if (replay) return replay;
+    if (options.reconcile === true && name === "dispatch_workflow") {
+      const claimRunner = claim && claim.runner && typeof claim.runner === "object" ? claim.runner : null;
+      const claimStatus = String(claimRunner && claimRunner.status || "").toLowerCase();
+      const savedStatus = String(savedMcpRequest && savedMcpRequest.status || "").toLowerCase();
+      const hasActiveOrRecordedRelay =
+        !!(savedMcpRequest && (savedMcpRequest.relay_run_id || ["queued", "running", "pending", "in_progress"].includes(savedStatus))) ||
+        !!(claimRunner && (claimRunner.relay_run_id || ["queued", "running", "pending", "in_progress"].includes(claimStatus))) ||
+        claim.dispatching === true;
+      if (hasActiveOrRecordedRelay) context.reconcile_only = true;
+    }
     if (name === "dispatch_workflow" && options.reconcile !== true) {
       const initialRunner = await codeRunnerCall(env, principal, requestId, "update", {
         kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId,
@@ -16945,6 +16983,24 @@ async function handle(request, env, ctx) {
               }).catch(() => task);
               return json({ ok: false, error_code: "manifest_path_violation", status: "failed", stage: "manifest_path_violation", task_id: taskId, branch: targetBranch, msg: "续跑写入路径超出 Manifest.allowed_paths 或无效：" + nextPath, task: codeEnrichTaskEvidenceView(failTask || task) }, 403);
             }
+            const entryContent = String(fileEntry.content == null ? "" : fileEntry.content);
+            const liveMatchesResume = entryContent.match(/\btask_live_\d{8}_\d+\b/gi) || [];
+            let mismatchedResumeId = liveMatchesResume.find((id) => id !== taskId) || "";
+            if (!mismatchedResumeId && /\.(?:md|txt|mdx)$/i.test(nextPath)) {
+              const labeledResumeRe = /(?:["']?task_id["']?|任务\s*ID)\s*[:：=]\s*[`"']?(task[-_][A-Za-z0-9][A-Za-z0-9._-]{3,100})[`"']?/gi;
+              let rm;
+              while ((rm = labeledResumeRe.exec(entryContent)) !== null) {
+                if (rm[1] && rm[1] !== taskId) { mismatchedResumeId = rm[1]; break; }
+              }
+            }
+            if (mismatchedResumeId) {
+              const mismatchMsg = "续跑提案文件 " + nextPath + " 正文中的 task_id（" + mismatchedResumeId + "）与当前真实任务（" + taskId + "）不一致，已拒绝写入。";
+              const failTask = await codeTaskRecord(env, user, repo, taskId, {
+                status: "failed", stage: "proposal_task_id_mismatch", error_code: "proposal_task_id_mismatch", error: mismatchMsg.slice(0, 300),
+                event: { type: "proposal_task_id_mismatch", path: nextPath, found_task_id: mismatchedResumeId, expected_task_id: taskId, phase: "save_file" }
+              }).catch(() => task);
+              return json({ ok: false, error_code: "proposal_task_id_mismatch", status: "failed", stage: "proposal_task_id_mismatch", task_id: taskId, branch: targetBranch, msg: mismatchMsg, task: codeEnrichTaskEvidenceView(failTask || task) }, 409);
+            }
             const writePolicy = codeWorkbenchPolicyEvaluate({
               operation: "workbench.branch.save_file", user, repo: scopeRepo, ref: targetBranch, taskId,
               taskRecord: task, manifest, paths: [nextPath]
@@ -17738,6 +17794,10 @@ async function handle(request, env, ctx) {
       if (!dispatched.ok) {
         const errText = String(dispatched.msg || "MCP 回查失败");
         const recovered = codeExtractRunIdsFromPayload(errText, repo);
+        const isRawJsonErr = /^\s*[\[{]/.test(errText);
+        const cleanErrText = isRawJsonErr
+          ? String(dispatched.error_code || (recovered.relay_run_id && !recovered.target_run_id ? "target_run_not_correlated" : "mcp_request_reconcile_error"))
+          : errText;
         const relayRunId = recovered.relay_run_id || String(saved.relay_run_id || "");
         const relayRunUrl = recovered.relay_run_url || String(saved.relay_run_url || "");
         const targetRunId = recovered.target_run_id || String(saved.target_run_id || "");
@@ -17746,23 +17806,25 @@ async function handle(request, env, ctx) {
           ...saved, status: "failed",
           relay_run_id: relayRunId, relay_run_url: relayRunUrl,
           target_run_id: targetRunId, target_run_url: targetRunUrl,
-          error: errText.slice(0, 300), checked_at: new Date().toISOString()
+          error: cleanErrText.slice(0, 300), checked_at: new Date().toISOString()
         };
         await codeTaskRecord(env, user, repo, taskId, {
           status: "failed", stage: "mcp_request_reconcile_error",
           error_code: "mcp_request_reconcile_error",
+          error: cleanErrText.slice(0, 300),
           ...(relayRunId ? { relay_run_id: relayRunId, relay_run_url: relayRunUrl } : {}),
           ...(targetRunId ? { target_run_id: targetRunId, target_run_url: targetRunUrl } : {}),
           mcp_request: errReq,
           mcp_requests: codeUpsertMcpRequestHistory(task.mcp_requests, errReq),
           event: { type: "mcp_request_reconcile_error", request_id: saved.request_id,
-            relay_run_id: relayRunId, target_run_id: targetRunId, error: errText.slice(0, 180) }
+            relay_run_id: relayRunId, target_run_id: targetRunId, error: cleanErrText.slice(0, 180) }
         }).catch(() => null);
         return json({ ok: true, found: true, request_id: saved.request_id, status: "failed",
           stage: "mcp_request_reconcile_error", error_code: "mcp_request_reconcile_error",
+          error: cleanErrText.slice(0, 300),
           relay_run_id: relayRunId || null, relay_run_url: relayRunUrl || null,
           target_run_id: targetRunId || null, target_run_url: targetRunUrl || null,
-          message: errText.slice(0, 300) });
+          message: cleanErrText.slice(0, 300) });
       }
       const firstLine = String(dispatched.text || "").split("\n")[0].trim();
       let info = null, commitSha = "";
@@ -19203,6 +19265,7 @@ export class CodeRunnerDO {
     record.state = "failure";
     record.evidence_valid = false;
     record.evidence_error = String(reason || "target_run_monitor_timeout").slice(0, 300);
+    record.error = record.evidence_error;
     record.updated_at = new Date().toISOString();
     await this.storage.put("runner", record);
     await this.storage.delete("active");
@@ -19258,6 +19321,7 @@ export class CodeRunnerDO {
           record.state = "failure";
           record.evidence_valid = false;
           record.evidence_error = "target_run_not_found_after_40_polls";
+          record.error = "target_run_not_found_after_40_polls";
           record.updated_at = new Date().toISOString();
           await this.storage.put("runner", record);
           await this.storage.delete("active");
@@ -19432,6 +19496,7 @@ export class CodeRunnerDO {
         record.state = "failure";
         record.evidence_valid = false;
         record.evidence_error = "target_run_not_terminal_after_120_polls";
+        record.error = record.evidence_error;
         terminal = true;
       }
       if (!terminal && workbenchEvidenceRequired && record.watch_attempts >= 40) {
@@ -19440,6 +19505,7 @@ export class CodeRunnerDO {
         record.state = "failure";
         record.evidence_valid = false;
         record.evidence_error = "target_result_artifact_or_commit_diff_unavailable";
+        record.error = record.evidence_error;
         terminal = true;
       }
       if (record.diff && (!Array.isArray(record.changed_paths) || !record.changed_paths.length)) {

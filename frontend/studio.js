@@ -1154,6 +1154,7 @@
       };
     });
     var stepHasSuccessEvent = new Array(steps.length).fill(false);
+    var step0HasTaskCreatedTime = false;
     var failedIdx = -1;
     var lastMappedIdx = -1;
     var maxReachedIdx = -1;
@@ -1175,14 +1176,33 @@
       lastMappedIdx = idx;
       if (idx > maxReachedIdx) maxReachedIdx = idx;
       var step = steps[idx];
-      var tStr = shortEventTime(ev.at || ev.server_time || ev.time);
-      if (tStr) step.time = tStr;
-      var detail = [tStr, evType || evStage, ev.path || "", ev.branch || "", ev.reason || ev.error || ev.error_code || ev.conclusion || ""].filter(Boolean).join(" · ");
-      step.logs.push(detail);
       var evNameLc = String(evType || evStage || "").toLowerCase();
+      var tStr = shortEventTime(ev.at || ev.server_time || ev.time);
+      if (tStr) {
+        if (idx === 0) {
+          if (evNameLc === "task_created") {
+            step.time = tStr;
+            step0HasTaskCreatedTime = true;
+          } else if (evNameLc === "created" && !step0HasTaskCreatedTime && !step.time) {
+            step.time = tStr;
+          }
+        } else {
+          step.time = tStr;
+        }
+      }
+      var rawEvErr = String(ev.error || "").trim();
+      var cleanEvErr = rawEvErr && !/^[\[{]/.test(rawEvErr) ? rawEvErr : "";
+      var detail = [tStr, evType || evStage, ev.path || "", ev.branch || "", ev.reason || cleanEvErr || ev.error_code || ev.conclusion || ""].filter(Boolean).join(" · ");
+      step.logs.push(detail);
       if (isStepFailureName(evType) || isStepFailureName(evStage) || (ev.conclusion && String(ev.conclusion).toLowerCase() !== "success")) {
         step.status = "failed";
-        step.reason = String(ev.reason || ev.error || ev.error_code || ev.conclusion || evType || evStage || "执行失败");
+        var evReasonPrimary = String(ev.reason || cleanEvErr || ev.conclusion || "").trim();
+        var evReasonCode = String(ev.error_code || evType || evStage || "").trim();
+        step.reason = evReasonPrimary && evReasonCode && evReasonPrimary !== evReasonCode && evReasonCode !== "mcp_request_reconcile_error"
+          ? evReasonPrimary
+          : (evReasonPrimary && evReasonPrimary !== evReasonCode
+            ? (evReasonPrimary + "（" + evReasonCode + "）")
+            : (evReasonPrimary || evReasonCode || "执行失败"));
         failedIdx = idx;
       } else if (step.status !== "failed") {
         // Strict per-step evidence: pending/reconcile events leave the step running unless it is a concrete completion event (and PR exists for awaiting_approval)
@@ -1275,16 +1295,26 @@
       var tearIdx = mappedStageIdx >= 0 ? mappedStageIdx : 2;
       currentIdx = tearIdx;
       steps[tearIdx].status = "failed";
+      var rawReconcileErr = String(t.error || (mcp && mcp.error) || t.evidence_error || (mcp && mcp.evidence_error) || t.conclusion || "").trim();
+      var cleanReconcileErr = (rawReconcileErr && !/^[\[{]/.test(rawReconcileErr)) ? rawReconcileErr : "";
+      var reconcileCode = String(t.error_code || rawStage || "mcp_request_reconcile_error").trim();
       steps[tearIdx].reason = tearDetected
         ? ("状态撕裂：" + (rawStage || "mcp_request_reconcile_error") + " 与 status=" + (rawStatus || "unknown") + " 并存" + ((!relayRunId && !targetRunId) ? "，Run ID 空白" : ""))
-        : String(t.error_code || t.error || (mcp && mcp.error) || rawStage || "mcp_request_reconcile_error");
+        : (cleanReconcileErr && cleanReconcileErr !== reconcileCode
+          ? (cleanReconcileErr + "（" + reconcileCode + "）")
+          : (cleanReconcileErr || reconcileCode));
       for (var k = tearIdx + 1; k < steps.length; k++) {
         if (steps[k].status !== "failed") steps[k].status = "pending";
       }
     } else if (isTerminalFail) {
       steps[currentIdx].status = "failed";
       if (!steps[currentIdx].reason) {
-        steps[currentIdx].reason = String(t.error_code || t.error || rawConclusion || rawStage || "任务失败");
+        var rawFailErr = String(t.error || (mcp && mcp.error) || t.evidence_error || rawConclusion || "").trim();
+        var cleanFailErr = (rawFailErr && !/^[\[{]/.test(rawFailErr)) ? rawFailErr : "";
+        var failCode = String(t.error_code || rawStage || "").trim();
+        steps[currentIdx].reason = cleanFailErr && failCode && cleanFailErr !== failCode
+          ? (cleanFailErr + "（" + failCode + "）")
+          : (cleanFailErr || failCode || "任务失败");
       }
       for (var f = currentIdx + 1; f < steps.length; f++) {
         steps[f].status = "pending";
