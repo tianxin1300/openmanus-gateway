@@ -235,7 +235,7 @@ test("Runner terminal folds job/step prefixes and colors each line by semantic s
   assert.ok(studio.includes("runner-log-lines"));
   assert.ok(index.includes('id="wb-terminal-output" role="log"'));
   assert.ok(index.includes('id="runner-terminal-inspector"'));
-  assert.ok(index.includes('openButton.textContent = "打开终端"'));
+  assert.ok(index.includes('openButton.textContent = isTerminal ? "查看详情" : "查看任务"'));
   assert.ok(!index.includes('row("目标结论"') && !index.includes('row("测试结论"') && !index.includes('row("投递结论"'));
   assert.ok(studio.includes('add("Diff SHA", task.diff_head_sha)'));
   assert.ok(studio.includes("openTaskApproval"));
@@ -254,10 +254,11 @@ test("inline task status is unboxed, updates phase and opens the same-page termi
   const end = index.indexOf("\nfunction ", start);
   assert.ok(start >= 0 && end > start);
   const card = index.slice(start, end);
+  assert.ok(card.includes("isLiveSessionTaskMessage(m)"));
   assert.ok(card.includes("dispatch-receipt-status"));
   assert.ok(card.includes("dispatch-receipt-id"));
-  assert.ok(card.includes("dispatch-receipt-phase"));
-  assert.ok(card.includes("dispatch-receipt-run"));
+  assert.ok(card.includes("dispatch-receipt-branch"));
+  assert.ok(card.includes("dispatch-receipt-pr"));
   assert.ok(card.includes("/api/code/tasks"));
   assert.ok(card.includes('(taskRepo() ? "&repo=" + encodeURIComponent(taskRepo()) : "")'), "status polling sends the repository string, not the taskRepo function object");
   assert.ok(card.includes("window.omStudio.openTerminal(taskId, taskRepo())"));

@@ -87,15 +87,15 @@ test("DISPATCH-CLOSURE-04: inline chat task status replaces cards and polls the 
   const start = chat.indexOf("function createDispatchReceiptUI(m)");
   const end = chat.indexOf("\nfunction ", start);
   const card = chat.slice(start, end);
-  for (const token of ["dispatch-receipt-status", "dispatch-receipt-id", "dispatch-receipt-phase", "dispatch-receipt-run", "openTerminal(taskId, taskRepo())"]) {
-    assert.ok(card.includes(token), "chat task card contains " + token);
+  for (const token of ["isLiveSessionTaskMessage(m)", "dispatch-receipt-status", "dispatch-receipt-id", "dispatch-receipt-branch", "dispatch-receipt-pr", "openTerminal(taskId, taskRepo())"]) {
+    assert.ok(card.includes(token), "chat task line contains " + token);
   }
   assert.ok(card.includes('document.createElement("div")'), "task status is a plain chat-flow element, not a card section");
   assert.ok(card.includes('root.setAttribute("role", "group")'));
   assert.ok(card.includes('root.setAttribute("tabindex", "0")'));
   assert.ok(card.includes('root.addEventListener("click"'));
   assert.ok(card.includes('root.addEventListener("keydown"'));
-  assert.ok(card.includes('openButton.textContent = "打开终端"'));
+  assert.ok(card.includes('openButton.textContent = isTerminal ? "查看详情" : "查看任务"'));
   assert.ok(!card.includes("Agent 任务卡"));
   assert.ok(!card.includes('document.createElement("button")'), "no boxed action button inside the chat status row");
   assert.ok(chat.includes("#msgs .assistant .bub .dispatch-receipt {"), "dispatch status uses the final flat chat style");
@@ -108,6 +108,7 @@ test("CHAT-FLAT-01: chat messages and task events render as unboxed native conve
   const end = chat.indexOf("\nfunction bubble(m) {", start);
   assert.ok(start >= 0 && end > start, "task status renderer exists");
   const renderer = chat.slice(start, end);
+  assert.ok(renderer.includes("isLiveSessionTaskMessage(m)"), "historical messages hide task status cards");
   assert.ok(renderer.includes('document.createElement("div")'));
   assert.ok(renderer.includes('className = "task-live-evidence"'));
   assert.ok(renderer.includes('className = "task-live-milestones"'));
@@ -121,7 +122,7 @@ test("CHAT-FLAT-01: chat messages and task events render as unboxed native conve
   assert.ok(!renderer.includes("task-live-panel"));
   assert.ok(renderer.includes('state.expanded = false'), "details default to collapsed");
   assert.ok(renderer.includes('aria-expanded'));
-  assert.ok(renderer.includes('"未获取"'));
+  assert.ok(!renderer.includes('"未获取"'), "minimal chat task line does not dump 未获取 evidence fields");
   assert.ok(renderer.includes('eventsHost.setAttribute("aria-live", "polite")'));
   const flat = chat.indexOf('<style id="om-flat-chat-no-boxes">');
   assert.ok(flat > chat.indexOf('href="/studio-components.css'), "flat overrides load after shared stylesheets");

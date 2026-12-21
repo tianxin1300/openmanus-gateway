@@ -176,7 +176,7 @@ test('PR3A-UI-COLLAPSE-AND-WRAP-01: milestones collapse by default in terminal a
         { status: stateName === 'done' ? 'task_done' : 'task_continue', provider: 'Groq', model: 'llama-3.3-70b', label: '阶段更新', time: '16:39:10' }
       ]
     };
-    const ui = sandbox.api.createTaskStatusUI({ role: 'assistant', task_id: taskState.task_id, taskStatus: taskState });
+    const ui = sandbox.api.createTaskStatusUI({ role: 'assistant', task_id: taskState.task_id, _liveSessionTask: true, taskStatus: taskState });
     const milestones = ui.root.querySelectorAll('.task-live-milestones')[0];
     const events = ui.root.querySelectorAll('.task-live-events')[0];
     const toggle = ui.root.querySelectorAll('.task-live-toggle')[0];

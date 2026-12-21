@@ -214,42 +214,42 @@ test('PR3B-LIVE-EVIDENCE-01: evidence card progressively populates dispatch -> c
     autoPoll: false,
     evidence: { task_id: taskId, repo }
   };
-  const ui = ctx.createTaskStatusUI({ role: 'assistant', task_id: taskId, repo, taskStatus: taskState });
+  const ui = ctx.createTaskStatusUI({ role: 'assistant', task_id: taskId, repo, _liveSessionTask: true, taskStatus: taskState });
   const evBox = ui.root.querySelectorAll('.task-live-evidence')[0];
 
-  // Initial state: task_id known, missing fields explain WHY they are absent
+  // Initial state: single-line running task_id + branch placeholder + task page link
   let txt = evBox.allText();
   assert.ok(txt.includes(`task_id：${taskId}`));
-  assert.ok(txt.includes('分支：未获取（待建分支）'));
-  assert.ok(txt.includes('base SHA：未获取（待拉取基线）'));
-  assert.ok(txt.includes('Run：未获取（待派发）'));
-  assert.ok(txt.includes('PR：未获取（待提交后创建）'));
-  assert.ok(txt.includes('SHA：未获取（待建分支）'));
+  assert.ok(txt.includes('分支：创建中'));
+  assert.ok(txt.includes('查看任务'));
+  assert.ok(!txt.includes('base SHA'));
+  assert.ok(!txt.includes('未获取'));
 
-  // Stage 1: Dispatch
+  // Stage 1: Dispatch — branch populated on the same single line
   await ui.pollNow();
   txt = evBox.allText();
+  assert.ok(txt.includes(`task_id：${taskId}`));
   assert.ok(txt.includes(`分支：${branch}`));
-  assert.ok(txt.includes(`base SHA：${baseSha}`));
-  assert.ok(txt.includes('Relay #50770000001'));
-  assert.ok(txt.includes('Run #50770000002'));
-  assert.ok(txt.includes('PR：未获取（待提交后创建）'));
-  assert.ok(txt.includes('SHA：未获取（待提交）'));
-  const relayLink = evBox.querySelectorAll('.ev-relay-run')[0].querySelectorAll('.task-live-evidence-val')[0].children[0];
-  assert.equal(relayLink.href, `https://github.com/${repo}/actions/runs/50770000001`);
+  assert.ok(txt.includes('查看任务'));
+  assert.ok(!txt.includes('Relay #50770000001'), 'Relay/Run details live in terminal/task detail page');
+  assert.ok(!txt.includes('未获取'));
 
-  // Stage 2: Commit
+  // Stage 2: Awaiting approval before PR created — terminal line shows result + detail link without PR
   taskState.state = 'awaiting_approval';
   await ui.pollNow();
   txt = evBox.allText();
-  assert.ok(txt.includes(`SHA：${headSha}`));
-  assert.ok(txt.includes('PR：未获取（未创建）'));
+  assert.ok(txt.includes('结果：等待审批'));
+  assert.ok(txt.includes('查看详情'));
+  assert.ok(!txt.includes('PR：'));
+  assert.ok(!txt.includes('未获取'));
 
-  // Stage 3: PR created — every field populated, zero 未获取
+  // Stage 3: PR created — clickable PR link appears on the terminal line
   await ui.pollNow();
   txt = evBox.allText();
+  assert.ok(txt.includes('结果：等待审批'));
   assert.ok(txt.includes('PR #2290'));
-  assert.ok(!txt.includes('未获取'), 'all fields must be populated with zero 未获取 after PR creation: ' + txt);
+  assert.ok(txt.includes('查看详情'));
+  assert.ok(!txt.includes('未获取'), 'minimal chat line must never show 未获取: ' + txt);
   const prLink = evBox.querySelectorAll('.ev-pr')[0].querySelectorAll('.task-live-evidence-val')[0].children[0];
   assert.equal(prLink.href, `https://github.com/${repo}/pull/2290`);
 
