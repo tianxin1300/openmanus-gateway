@@ -195,7 +195,10 @@ test("RUNNER-DELIVERY-007: test result and log-delivery failure are reported as 
   assert.match(workflow, /test_result: \$\{\{ steps\.validation\.outputs\.test_result \}\}/);
   assert.match(workflow, /delivery_result: \$\{\{ steps\.validation\.outputs\.delivery_result \}\}/);
   assert.match(workflow, /name: Runner log delivery outcome gate/);
-  assert.match(workflow, /needs\.runner-log-stream\.outputs\.delivery_result == 'failed'/);
+  assert.match(workflow, /if: \$\{\{ always\(\).*workflow_dispatch.*inputs\.task_id != ''/);
+  assert.match(workflow, /DELIVERY_RESULT: \$\{\{ needs\.runner-log-stream\.outputs\.delivery_result \}\}/);
+  assert.match(workflow, /if \[\[ "\$\{DELIVERY_RESULT:-unknown\}" != "success" \]\]/);
+  assert.doesNotMatch(workflow, /needs\.runner-log-stream\.outputs\.delivery_result == 'failed'/);
   assert.doesNotMatch(workflow, /needs\.runner-log-stream\.outputs\.test_result == 'passed'/);
   const gate = worker.slice(worker.indexOf("const deliveryGate ="), worker.indexOf("} else if (runnerStream", worker.indexOf("const deliveryGate =")));
   assert.match(worker, /record\.conclusion = live\.conclusion \|\| null/);
@@ -282,7 +285,9 @@ test("WORKBENCH-RUNNER-LOG-008: branch-write OIDC uploader has a pre-dispatch im
   assert.match(binding, /target_request_id: requestId/);
   assert.doesNotMatch(binding, /code:mcp-task:/, "Workbench writes keep their existing legacy status route");
   const ingress = worker.slice(worker.indexOf('if (path === "/api/code/runner/logs"'), worker.indexOf('if (path === "/api/code/runner/events"'));
-  assert.match(ingress, /workflow === "workbench-github-write\.yml"/);
+  assert.match(ingress, /codeRunnerExpectedRef\(workflow, index\.target_ref, index\.l4_validation === true\)/);
+  assert.match(worker, /function codeRunnerExpectedRef\(workflow, targetRef, l4Validation\)/);
+  assert.match(worker, /name === "workbench-github-write\.yml" && ref === "main"/);
   assert.match(ingress, /runner_request_not_found/);
   const workbenchWorkflow = fs.readFileSync(path.join(root, ".github/workflows/workbench-github-write.yml"), "utf8");
   assert.match(workbenchWorkflow, /id-token: write/);
