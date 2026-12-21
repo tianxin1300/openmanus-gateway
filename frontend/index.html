@@ -2401,6 +2401,57 @@ function createDispatchReceiptUI(m) {
     window.__omActiveTaskStatus = current;
     if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(current);
   };
+  let resumeInFlight = false, lastResumeKey = "", lastResumeAt = 0;
+  const maybeAutoResume = async (data) => {
+    const repoScope = taskRepo();
+    if (!data || data.needs_resume !== true || !repoScope || !taskId || resumeInFlight) return;
+    if (data.pr_number && data.pr_url && String(data.task_status || data.status || "").toLowerCase() === "awaiting_approval") return;
+    if (dispatchReceiptIsTerminal(receipt.status)) return;
+    const key = taskId + ":" + String(data.resume_phase || data.operation || "") + ":" + String(data.task_stage || data.stage || "") + ":" + String(data.commit_sha || data.head_sha || "");
+    const now = Date.now();
+    if (key === lastResumeKey && now - lastResumeAt < 5000) return;
+    resumeInFlight = true;
+    lastResumeKey = key;
+    lastResumeAt = now;
+    try {
+      const r = await authFetch(GATEWAY + "/api/code/tasks/resume", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repo: repoScope, task_id: taskId })
+      });
+      const rj = await r.json().catch(() => ({}));
+      if (stopped) return;
+      if (rj && rj.ok) {
+        data.stage = rj.stage || data.stage || "";
+        data.task_stage = rj.stage || data.task_stage || "";
+        if (rj.status) { data.task_status = rj.status; data.status = rj.status; }
+        if (rj.branch) data.branch = rj.branch;
+        if (rj.base_sha) data.base_sha = rj.base_sha;
+        if (rj.head_sha) { data.head_sha = rj.head_sha; data.commit_sha = rj.head_sha; }
+        if (rj.pr_number) data.pr_number = rj.pr_number;
+        if (rj.pr_url) data.pr_url = rj.pr_url;
+        if (rj.relay_run_id) data.relay_run_id = rj.relay_run_id;
+        if (rj.target_run_id) data.target_run_id = rj.target_run_id;
+        if (rj.awaiting_approval && rj.pr_number && rj.pr_url) data.needs_resume = false;
+      } else if (rj && !rj.pending && r.status >= 400 && r.status !== 409) {
+        data.stage = rj.stage || "resume_failed";
+        data.task_stage = data.stage;
+        data.status = "failure";
+        data.task_status = "failed";
+        data.needs_resume = false;
+      } else if (rj && !rj.pending && rj.status === "failed") {
+        data.stage = rj.stage || "resume_failed";
+        data.task_stage = data.stage;
+        data.status = "failure";
+        data.task_status = "failed";
+        data.needs_resume = false;
+      }
+    } catch {
+      // Transient network errors will be retried on the next poll after cooldown.
+    } finally {
+      resumeInFlight = false;
+    }
+  };
   const poll = async () => {
     if (stopped) return;
     try {
@@ -2436,6 +2487,11 @@ function createDispatchReceiptUI(m) {
         }
         applyServerState(data);
         refresh();
+        if (data.needs_resume === true && !dispatchReceiptIsTerminal(receipt.status)) {
+          await maybeAutoResume(data);
+          applyServerState(data);
+          refresh();
+        }
         if (dispatchReceiptIsTerminal(receipt.status)) { stopped = true; clearTimeout(timer); return; }
       }
     } catch (error) {
@@ -9875,7 +9931,7 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 })();
 })();
 </script>
-<script src="/studio.js?v=c70ebb4554b75f6514297c098760c8a4e351b43f"></script>
+<script src="/studio.js?v=f245e843f0fec7e24e61cb20b1ffe3f8fb4b8a24"></script>
 <link rel="stylesheet" href="/aggregator-studio.css?v=4500f6e2470459b181d81bfc0f55c2a1ca7439fd">
 <link rel="stylesheet" href="/visual-system.css?v=cb7150fc13a9b758ee808e7a4643ad946115d94f">
 <link rel="stylesheet" href="/studio-components.css?v=2580f535707e84ba9049fe4effbcd9dcb806f024">
