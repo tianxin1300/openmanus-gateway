@@ -2138,13 +2138,44 @@ function evidenceMissingText(field, ev, stateObj) {
   }
   return "未获取";
 }
+function resolveMessageTaskMode(m, state) {
+  const valid = new Set(["code", "writing", "chat", "agent"]);
+  const stateMode = String((state && state.task_mode) || "").trim().toLowerCase();
+  if (valid.has(stateMode)) return stateMode;
+  const msgMode = String((m && m.task_mode) || "").trim().toLowerCase();
+  if (valid.has(msgMode)) return msgMode;
+  if ((state && state.code_mode === true) || (m && m.code_mode === true)) return "code";
+  if (typeof chats !== "undefined" && Array.isArray(chats) && m) {
+    const boundId = String((state && state.evidence && state.evidence.task_id) || (state && state.task_id) || m.task_id || "").trim();
+    const chat = chats.find(item => item && Array.isArray(item.msgs) && item.msgs.includes(m));
+    if (chat) {
+      const idx = chat.msgs.indexOf(m);
+      const prev = idx > 0 ? chat.msgs[idx - 1] : null;
+      if (prev && prev.role === "user") {
+        const prevId = String(prev.task_id || "").trim();
+        if (!boundId || !prevId || prevId === boundId) {
+          const prevMode = String(prev.task_mode || "").trim().toLowerCase();
+          if (valid.has(prevMode)) return prevMode;
+          if (prev.code_mode === true) return "code";
+        }
+      }
+    }
+  }
+  return "";
+}
+function isCodeExecutionEvidenceTask(m, state) {
+  const boundTaskId = String((state && state.evidence && state.evidence.task_id) || (state && state.task_id) || (m && m.task_id) || "").trim();
+  if (!boundTaskId) return false;
+  return resolveMessageTaskMode(m, state) === "code";
+}
 function resolveTaskEvidenceRepo(m, state) {
+  const allowGlobalProject = isCodeExecutionEvidenceTask(m, state) || !!(m && m.dispatchReceipt);
   const cands = [
     state && state.repo,
     state && state.evidence && state.evidence.repo,
     m && m.repo,
     m && m.dispatchReceipt && m.dispatchReceipt.repo,
-    typeof window !== "undefined" && window.omStudio && window.omStudio.state && window.omStudio.state.project
+    allowGlobalProject && typeof window !== "undefined" && window.omStudio && window.omStudio.state && window.omStudio.state.project
   ];
   for (const c of cands) {
     const s = String(c || "").trim();
@@ -2540,10 +2571,12 @@ function createTaskStatusUI(m) {
     const report = summarizeTaskStatus(state);
     summary.textContent = String(report.headline || state.summary || "").trim();
     summary.hidden = !summary.textContent;
-    const ev = normalizeTaskEvidence({ ...(state.evidence || {}), task_id: (state.evidence && state.evidence.task_id) || state.task_id || m.task_id || "" });
-    const hasTaskSurface = !!(state.task_id || m.task_id || (Array.isArray(state.events) && state.events.length) || state.summary || (state.evidence && (state.evidence.branch || state.evidence.base_sha || state.evidence.relay_run_id || state.evidence.run_id || state.evidence.pr_number || state.evidence.sha)));
+    const showCodeEvidence = isCodeExecutionEvidenceTask(m, state);
+    const ev = showCodeEvidence
+      ? normalizeTaskEvidence({ ...(state.evidence || {}), task_id: (state.evidence && state.evidence.task_id) || state.task_id || m.task_id || "" })
+      : normalizeTaskEvidence({});
     evidenceHost.replaceChildren();
-    if (hasTaskSurface) {
+    if (showCodeEvidence) {
       const addEv = (label, text, href, cls) => {
         const item = document.createElement("span");
         item.className = "task-live-evidence-item" + (cls ? (" " + cls) : "");
@@ -2650,7 +2683,7 @@ function createTaskStatusUI(m) {
   let evTimer = 0, evStopped = false, evPolls = 0;
   const maxEvPolls = 120;
   const evShouldContinue = () => {
-    if (evStopped || evPolls >= maxEvPolls) return false;
+    if (evStopped || evPolls >= maxEvPolls || !isCodeExecutionEvidenceTask(m, state)) return false;
     const evNow = normalizeTaskEvidence({ ...(state.evidence || {}), task_id: (state.evidence && state.evidence.task_id) || state.task_id || m.task_id || "" });
     const stNow = String(state.state || "").toLowerCase();
     if (["done", "completed", "success", "failed", "failure", "cancelled"].includes(stNow)) {
@@ -2660,6 +2693,7 @@ function createTaskStatusUI(m) {
     return true;
   };
   const pollNow = async () => {
+    if (!isCodeExecutionEvidenceTask(m, state)) return null;
     const repoVal = resolveTaskEvidenceRepo(m, state);
     const tidVal = String((state.evidence && state.evidence.task_id) || state.task_id || m.task_id || "").trim();
     if (!repoVal || !tidVal || typeof syncTaskEvidenceFromApi !== "function") return null;
@@ -3076,14 +3110,14 @@ async function send() {
   if (window.__omCtxExtra) { um.ctx = (um.ctx || um.text) + window.__omCtxExtra; window.__omCtxExtra = ""; }   // v71：提取全部链接模式
   c.msgs.push(um);
   if (c.title === "新对话") c.title = (text || pending[0]?.name || "新对话").slice(0, 20);
-  const am = {at: Date.now(), role: "assistant", task_id: taskId, text: ""};
+  const am = {at: Date.now(), role: "assistant", task_id: taskId, task_mode: resolvedMode.taskMode, ...(codeMode ? {code_mode: true} : {}), text: ""};
   c.msgs.push(am);
   pending = []; renderAtt(); $("inp").value = ""; updateInputUI();
   if (PREFS.haptic && navigator.vibrate) navigator.vibrate(8);
   save(); render();
   if (dispatchError || routeClarification) {
     am.text = dispatchError ? dispatchError.message : routeClarification;
-    am.taskStatus = {state: "awaiting_input", error_code: dispatchError ? dispatchError.errorCode : "", summary: dispatchError ? "JSON dispatch 校验失败，未执行" : "Agent 等待必要参数，未调用工具", events: [], expanded: false, warning: false, chars: 0};
+    am.taskStatus = {task_id: taskId, task_mode: resolvedMode.taskMode, code_mode: !!codeMode, state: "awaiting_input", error_code: dispatchError ? dispatchError.errorCode : "", summary: dispatchError ? "JSON dispatch 校验失败，未执行" : "Agent 等待必要参数，未调用工具", events: [], expanded: false, warning: false, chars: 0};
     save(); render(); return;
   }
 
@@ -3139,12 +3173,12 @@ async function resendEdited(um, t) {
   if (editedMode.codeMode) um.code_mode = true;
   if (editedMode.writingMode) um.mode = "route";
   c.msgs.splice(idx + 1);
-  const am = {at: Date.now(), role: "assistant", text: ""}; c.msgs.push(am);
+  const am = {at: Date.now(), role: "assistant", task_id: um.task_id, task_mode: editedMode.taskMode, ...(editedMode.codeMode ? {code_mode: true} : {}), text: ""}; c.msgs.push(am);
   if (idx === 0) c.title = (t || c.title).slice(0, 20);
   save(); render();
   if (editDispatchError || editClarification) {
     am.text = editDispatchError ? editDispatchError.message : editClarification;
-    am.taskStatus = {state: "awaiting_input", error_code: editDispatchError ? editDispatchError.errorCode : "", summary: editDispatchError ? "JSON dispatch 校验失败，未执行" : "Agent 等待必要参数，未调用工具", events: [], expanded: false, warning: false, chars: 0};
+    am.taskStatus = {task_id: um.task_id, task_mode: editedMode.taskMode, code_mode: !!editedMode.codeMode, state: "awaiting_input", error_code: editDispatchError ? editDispatchError.errorCode : "", summary: editDispatchError ? "JSON dispatch 校验失败，未执行" : "Agent 等待必要参数，未调用工具", events: [], expanded: false, warning: false, chars: 0};
     save(); render(); return;
   }
   const live = bubble(am), box = $("msgs");
@@ -3441,8 +3475,10 @@ async function requestReply(c, am) {
   const dispatchIntent = commandMode && /"target_workflow"\s*:\s*"test-project\.yml"/.test(String(taskMessage.text || "")) &&
     /"authorize_l4"\s*:\s*"no"/.test(String(taskMessage.text || ""));
   if (dispatchIntent) am.dispatchReceipt = { task_id: chatTaskId, status: "submitting", statusLabel: "正在提交调度…" };
+  am.task_mode = taskMode;
+  if (codeMode) am.code_mode = true; else delete am.code_mode;
   const _initRepo = codeMode ? ((window.omStudio && window.omStudio.state && window.omStudio.state.project) ? String(window.omStudio.state.project) : (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(projKey(c) || "")) ? String(projKey(c)) : "")) : "";
-  am.taskStatus = {task_id:chatTaskId,state:"running",repo:_initRepo,evidence:{task_id:chatTaskId,repo:_initRepo},summary:commandMode ? "正在交给 Agent 工具执行…" : "任务已提交，等待服务器状态…",events:[],expanded:false,warning:false,chars:0,provider:commandMode ? "AgentOS" : "",model:commandMode ? "Tool Hub" : ""};
+  am.taskStatus = {task_id:chatTaskId,state:"running",task_mode:taskMode,code_mode:!!codeMode,repo:_initRepo,...(codeMode ? {evidence:{task_id:chatTaskId,repo:_initRepo}} : {}),summary:commandMode ? "正在交给 Agent 工具执行…" : "任务已提交，等待服务器状态…",events:[],expanded:false,warning:false,chars:0,provider:commandMode ? "AgentOS" : "",model:commandMode ? "Tool Hub" : ""};
   const messages = commandMode ? [] : buildMessages(c, am);
   [...ART.seen].forEach(k => { if (k.startsWith(mid(am) + "#")) ART.seen.delete(k); });
   const box = $("msgs");
@@ -3494,7 +3530,7 @@ async function requestReply(c, am) {
     taskLastEventAt = Date.now(); taskStatus.warning = false;
     if (type === "task_done" || type === "task_failed" || type === "task_awaiting_approval") { taskTerminal = true; if (taskWatch) clearInterval(taskWatch); }
     if (type === "task_done" || type === "task_awaiting_approval") taskStatus.completed = true;
-    if (type === "task_evidence") taskStatus.evidence = mergeTaskEvidence(taskStatus.evidence, e || {});
+    if (type === "task_evidence" && codeMode) taskStatus.evidence = mergeTaskEvidence(taskStatus.evidence, e || {});
     if (type === "warning") taskStatus.hallucinationWarning = (e && e.message) || "检测到未经系统验证的引用，已替换为「未获取」";
     const label = taskEventLabel(type, e || {});
     if (type === "model_retry" || type === "model_timeout" || type === "model_error") taskState = "retry";

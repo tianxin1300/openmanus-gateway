@@ -205,6 +205,7 @@ test('PR3B-LIVE-EVIDENCE-01: evidence card progressively populates dispatch -> c
 
   const taskState = {
     task_id: taskId,
+    task_mode: 'code',
     repo,
     state: 'running',
     summary: '正在执行代码任务…',
