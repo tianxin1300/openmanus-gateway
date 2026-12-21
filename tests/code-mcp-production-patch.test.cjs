@@ -289,7 +289,7 @@ test("pending Workbench branch creation is reconciled without dispatching a seco
   assert.ok(start >= 0 && end > start);
   const route = worker.slice(start, end);
   assert.match(route, /"patch_file", "create_branch", "delete_branch", "delete_file"/);
-  assert.match(route, /task\.stage === "branch_creation_pending"/);
+  assert.match(route, /branchActivationStages\.includes\(String\(task\.stage \|\| ""\)\)/);
   assert.match(route, /codeWorkbenchBranchKey\(user, repo\)/);
   const helperStart = worker.indexOf("async function codeCreateTempBranch(");
   const helperEnd = worker.indexOf("\nasync function codeDeleteBranch(", helperStart);

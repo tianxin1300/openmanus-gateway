@@ -114,8 +114,9 @@ test("CHAT-FLAT-01: chat messages and task events render as unboxed native conve
   assert.ok(renderer.includes('className = "task-live-events"'));
   assert.ok(renderer.includes("groups.forEach"));
   assert.ok(renderer.includes("eventsHost.appendChild(row)"));
-  assert.ok(renderer.includes("eventsHost.hidden = !state.expanded || !hasDetails"));
-  assert.ok(renderer.includes("root.hidden = summary.hidden && evidenceHost.hidden && milestonesHost.hidden && eventsHost.hidden"), "empty task activity does not occupy chat space");
+  assert.ok(renderer.includes("eventsHost.hidden = !state.expanded || eventsHost.childElementCount === 0;"));
+  assert.ok(renderer.includes("milestonesHost.hidden = !state.expanded || milestonesHost.childElementCount === 0;"), "milestones collapse by default with events");
+  assert.ok(renderer.includes("root.hidden = summary.hidden && evidenceHost.hidden && toggleBtn.hidden && milestonesHost.hidden && eventsHost.hidden"), "empty task activity does not occupy chat space");
   assert.ok(!renderer.includes("任务已提交，等待服务器状态"));
   assert.ok(!renderer.includes("task-live-panel"));
   assert.ok(renderer.includes('state.expanded = false'), "details default to collapsed");

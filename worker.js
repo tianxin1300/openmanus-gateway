@@ -634,6 +634,126 @@ function codeTempPreview(branch, repo) {
   if (String(repo || "") !== "tianxin1300/openmanus-gateway") return "";
   return "https://zhineng-et5.pages.dev";
 }
+function codeExtractRunIdsFromPayload(payload, repo = "") {
+  const out = { relay_run_id: "", relay_run_url: "", target_run_id: "", target_run_url: "", commit_sha: "" };
+  const ghRunUrl = (id) => repo && /^\d{1,20}$/.test(String(id || ""))
+    ? "https://github.com/" + repo + "/actions/runs/" + String(id)
+    : "";
+  const take = (obj) => {
+    if (!obj || typeof obj !== "object") return;
+    const relay = String(obj.relay_run_id || "").trim();
+    const runId = String(obj.run_id || "").trim();
+    const target = String(obj.target_run_id || "").trim();
+    if (!out.relay_run_id && /^\d{1,20}$/.test(relay)) out.relay_run_id = relay;
+    else if (!out.relay_run_id && /^\d{1,20}$/.test(runId) && runId !== target) out.relay_run_id = runId;
+    if (!out.target_run_id && /^\d{1,20}$/.test(target) && target !== out.relay_run_id) out.target_run_id = target;
+    if (!out.relay_run_url && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+/.test(String(obj.relay_run_url || ""))) out.relay_run_url = String(obj.relay_run_url);
+    else if (!out.relay_run_url && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+/.test(String(obj.run_url || "")) && (!out.target_run_id || String(obj.run_url).endsWith("/" + out.relay_run_id))) out.relay_run_url = String(obj.run_url);
+    if (!out.target_run_url && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+/.test(String(obj.target_run_url || ""))) out.target_run_url = String(obj.target_run_url);
+    const sha = String(obj.commit_sha || obj.head_sha || "").trim();
+    if (!out.commit_sha && /^[0-9a-f]{40}$/i.test(sha)) out.commit_sha = sha;
+  };
+  if (typeof payload === "object" && payload) take(payload);
+  const raw = typeof payload === "string" ? payload : "";
+  if (raw) {
+    try { take(JSON.parse(raw.trim())); } catch {
+      const mRelay = raw.match(/"relay_run_id"\s*:\s*"?(\d{1,20})"?/) || raw.match(/"run_id"\s*:\s*"?(\d{1,20})"?/);
+      const mTarget = raw.match(/"target_run_id"\s*:\s*"?(\d{1,20})"?/);
+      const mSha = raw.match(/"commit_sha"\s*:\s*"([0-9a-f]{40})"/i);
+      if (!out.relay_run_id && mRelay) out.relay_run_id = mRelay[1];
+      if (!out.target_run_id && mTarget && mTarget[1] !== out.relay_run_id) out.target_run_id = mTarget[1];
+      if (!out.commit_sha && mSha) out.commit_sha = mSha[1];
+    }
+  }
+  if (!out.relay_run_url && out.relay_run_id) out.relay_run_url = ghRunUrl(out.relay_run_id);
+  if (!out.target_run_url && out.target_run_id) out.target_run_url = ghRunUrl(out.target_run_id);
+  return out;
+}
+
+function codeUpsertMcpRequestHistory(existing, entry) {
+  const list = Array.isArray(existing) ? existing.filter((item) => item && typeof item === "object" && item.request_id) : [];
+  if (!entry || !entry.request_id) return list.slice(-20);
+  const idx = list.findIndex((item) => item.request_id === entry.request_id);
+  if (idx >= 0) {
+    const prev = list[idx];
+    list[idx] = {
+      ...prev,
+      ...entry,
+      relay_run_id: entry.relay_run_id || prev.relay_run_id || "",
+      relay_run_url: entry.relay_run_url || prev.relay_run_url || "",
+      target_run_id: entry.target_run_id || prev.target_run_id || "",
+      target_run_url: entry.target_run_url || prev.target_run_url || "",
+      commit_sha: entry.commit_sha || prev.commit_sha || ""
+    };
+  } else {
+    list.push(entry);
+  }
+  return list.slice(-20);
+}
+
+function codeEnrichTaskEvidenceView(task) {
+  if (!task || typeof task !== "object") return task;
+  const repo = String(task.repo || "");
+  const mcp = task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : {};
+  const hist = Array.isArray(task.mcp_requests) ? task.mcp_requests : [];
+  const events = Array.isArray(task.events) ? task.events : [];
+  const cp = task.checkpoint && typeof task.checkpoint === "object" ? task.checkpoint : {};
+  const ghRunUrl = (id) => repo && /^\d{1,20}$/.test(String(id || ""))
+    ? "https://github.com/" + repo + "/actions/runs/" + String(id)
+    : "";
+  let relayRunId = String(task.relay_run_id || mcp.relay_run_id || "").trim();
+  let relayRunUrl = String(task.relay_run_url || mcp.relay_run_url || "").trim();
+  let targetRunId = String(task.target_run_id || mcp.target_run_id || "").trim();
+  let targetRunUrl = String(task.target_run_url || mcp.target_run_url || "").trim();
+  if ((!relayRunId || !targetRunId) && mcp.error) {
+    const recovered = codeExtractRunIdsFromPayload(mcp.error, repo);
+    if (!relayRunId && recovered.relay_run_id) relayRunId = recovered.relay_run_id;
+    if (!relayRunUrl && recovered.relay_run_url) relayRunUrl = recovered.relay_run_url;
+    if (!targetRunId && recovered.target_run_id) targetRunId = recovered.target_run_id;
+    if (!targetRunUrl && recovered.target_run_url) targetRunUrl = recovered.target_run_url;
+  }
+  for (let i = hist.length - 1; i >= 0 && (!relayRunId || !targetRunId); i--) {
+    const h = hist[i] || {};
+    if (!relayRunId && h.relay_run_id) relayRunId = String(h.relay_run_id);
+    if (!relayRunUrl && h.relay_run_url) relayRunUrl = String(h.relay_run_url);
+    if (!targetRunId && h.target_run_id) targetRunId = String(h.target_run_id);
+    if (!targetRunUrl && h.target_run_url) targetRunUrl = String(h.target_run_url);
+  }
+  for (let i = events.length - 1; i >= 0 && (!relayRunId || !targetRunId); i--) {
+    const ev = events[i] || {};
+    if (!relayRunId && ev.relay_run_id) relayRunId = String(ev.relay_run_id);
+    if (!targetRunId && ev.target_run_id) targetRunId = String(ev.target_run_id);
+    if ((!relayRunId || !targetRunId) && ev.error) {
+      const recovered = codeExtractRunIdsFromPayload(ev.error, repo);
+      if (!relayRunId && recovered.relay_run_id) relayRunId = recovered.relay_run_id;
+      if (!targetRunId && recovered.target_run_id) targetRunId = recovered.target_run_id;
+    }
+  }
+  if (!relayRunUrl && relayRunId) relayRunUrl = ghRunUrl(relayRunId);
+  if (!targetRunUrl && targetRunId) targetRunUrl = ghRunUrl(targetRunId);
+  const baseSha = String(task.base_sha || cp.base_sha || "").trim();
+  const branch = String(task.branch || cp.branch || "").trim();
+  const headSha = String(task.head_sha || task.commit_sha || mcp.commit_sha || "").trim();
+  const prNumber = String(task.pr_number || "").trim();
+  const prUrl = String(task.pr_url || "").trim();
+  const runId = targetRunId || relayRunId;
+  const runUrl = targetRunUrl || relayRunUrl;
+  return {
+    ...task,
+    ...(branch ? { branch } : {}),
+    ...(baseSha ? { base_sha: baseSha } : {}),
+    ...(headSha ? { head_sha: headSha, commit_sha: task.commit_sha || headSha } : {}),
+    ...(relayRunId ? { relay_run_id: relayRunId } : {}),
+    ...(relayRunUrl ? { relay_run_url: relayRunUrl } : {}),
+    ...(targetRunId ? { target_run_id: targetRunId } : {}),
+    ...(targetRunUrl ? { target_run_url: targetRunUrl } : {}),
+    ...(runId ? { run_id: task.run_id || runId } : {}),
+    ...(runUrl ? { run_url: task.run_url || runUrl } : {}),
+    ...(prNumber ? { pr_number: prNumber } : {}),
+    ...(prUrl ? { pr_url: prUrl } : {})
+  };
+}
+
 async function codeCreateTempBranch(env, repo, project, base = "main", options = {}) {
   const scopeRepo = String(repo || "").trim().toLowerCase();
   const safeBase = codeVerifyRef(base);
@@ -702,14 +822,45 @@ async function codeCreateTempBranch(env, repo, project, base = "main", options =
     if (priorRequest && ["failed", "failure"].includes(priorRequestStatus)) {
       return { ok: false, status: 409, error_code: "terminal_task_requires_new_attempt", msg: "终态失败任务必须先分配新的 task_id/attempt，拒绝复用旧 MCP request_id。" };
     }
+    const upsertMcpHist = typeof codeUpsertMcpRequestHistory === "function"
+      ? codeUpsertMcpRequestHistory
+      : (existing, entry) => [...(Array.isArray(existing) ? existing.filter((item) => item && item.request_id !== (entry && entry.request_id)) : []), ...(entry && entry.request_id ? [entry] : [])].slice(-20);
+    const extractRunIds = typeof codeExtractRunIdsFromPayload === "function"
+      ? codeExtractRunIdsFromPayload
+      : (payload) => ({ relay_run_id: String(payload && (payload.relay_run_id || payload.run_id) || ""), relay_run_url: String(payload && (payload.relay_run_url || payload.run_url) || ""), target_run_id: String(payload && payload.target_run_id || ""), target_run_url: String(payload && payload.target_run_url || ""), commit_sha: String(payload && payload.commit_sha || "") });
+    // Idempotency pre-check: if the task branch already exists on GitHub, verify its SHA against checkpoint base_sha.
+    const preExistingRef = await codeGhApi(env, codeGitRefUrl(scopeRepo, "heads/" + branch), {}, options.access || null).catch(() => ({ ok: false }));
+    const preExistingSha = String(preExistingRef && preExistingRef.data && preExistingRef.data.object && preExistingRef.data.object.sha || "");
+    if (preExistingRef && preExistingRef.ok && /^[0-9a-f]{40}$/i.test(preExistingSha)) {
+      if (preExistingSha !== sha) {
+        return { ok: false, status: 409, error_code: "branch_sha_mismatch", msg: "目标分支已存在但 HEAD SHA 与基线不一致；拒绝覆盖或复用。" };
+      }
+      const previewConfig = typeof codePreviewConfig === "function" ? codePreviewConfig(scopeRepo) : null;
+      await env.KV.put(codeWorkbenchBranchKey(principal, scopeRepo), JSON.stringify({
+        task_id: taskId, project: String(project || scopeRepo.split("/").pop()).slice(0, 80),
+        repo: scopeRepo, branch, baseBranch: safeBase, baseCommit: sha,
+        created_by: String(principal), created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+        status: "active", preview_mode: previewConfig ? previewConfig.mode : "none",
+        preview_supported: !!previewConfig, preview_status: "idle", preview_url: ""
+      }), { expirationTtl: 2592000 }).catch(() => null);
+      const preservedReq = priorRequest && priorRequest.request_id ? { ...priorRequest, status: "completed", commit_sha: preExistingSha } : null;
+      await codeTaskRecord(env, principal, scopeRepo, taskId, {
+        status: "running", stage: "branch_created", branch, base_branch: safeBase, base_sha: sha,
+        ...(preservedReq ? { mcp_request: preservedReq, mcp_requests: upsertMcpHist(saved.mcp_requests, preservedReq) } : {}),
+        event: { type: "branch_created_idempotent", branch, base_ref: safeBase, base_sha: sha, request_id: preservedReq ? preservedReq.request_id : "" }
+      }).catch(() => null);
+      return { ok: true, branch, base: safeBase, sha, idempotent_existing: true, request_id: preservedReq ? preservedReq.request_id : "" };
+    }
     const requestId = priorRequest && priorRequest.request_id || await codeMcpRequestId(principal, taskId, "dispatch_workflow", dispatchArgs);
     const attemptNumber = Math.min(100000, Math.max(1, Math.floor(Number(saved.attempt) || 1)));
     const attemptDispatchArgs = { ...dispatchArgs, target_inputs: { ...dispatchArgs.target_inputs, task_id: taskId, request_id: requestId } };
+    const queuedRequest = { request_id: requestId, attempt: attemptNumber, task_id: taskId, repo: scopeRepo,
+      tool: "dispatch_workflow", target_workflow: attemptDispatchArgs.target_workflow,
+      target_ref: attemptDispatchArgs.target_ref, target_inputs: attemptDispatchArgs.target_inputs, status: "queued" };
     const attemptRecord = await codeTaskRecord(env, principal, scopeRepo, taskId, {
       status: "running", stage, attempt: attemptNumber,
-      mcp_request: { request_id: requestId, attempt: attemptNumber, task_id: taskId, repo: scopeRepo,
-        tool: "dispatch_workflow", target_workflow: attemptDispatchArgs.target_workflow,
-        target_ref: attemptDispatchArgs.target_ref, target_inputs: attemptDispatchArgs.target_inputs, status: "queued" },
+      mcp_request: queuedRequest,
+      mcp_requests: upsertMcpHist(saved.mcp_requests, queuedRequest),
       event: { type: "mcp_request_attempt_started", request_id: requestId, attempt: attemptNumber }
     }).catch(() => null);
     if (!attemptRecord || !attemptRecord.mcp_request || attemptRecord.mcp_request.request_id !== requestId ||
@@ -758,15 +909,24 @@ async function codeCreateTempBranch(env, repo, project, base = "main", options =
       return { ok: false, status: 502, request_id: requestId, msg: "受控 Relay 创建分支目标 Job 失败：" + relayResult.conclusion };
     }
     if (relayResult && ["queued", "running", "in_progress"].includes(String(relayResult.status || "").toLowerCase())) {
+      const pendingIds = extractRunIds(relayResult, scopeRepo);
+      const pendingRequest = { request_id: requestId, attempt: attemptNumber, task_id: taskId, repo: scopeRepo,
+        tool: "dispatch_workflow", target_workflow: "workbench-github-write.yml", target_ref: "main",
+        target_inputs: attemptDispatchArgs.target_inputs, status: "running",
+        relay_run_id: pendingIds.relay_run_id, relay_run_url: pendingIds.relay_run_url,
+        target_run_id: pendingIds.target_run_id, target_run_url: pendingIds.target_run_url };
       await codeTaskRecord(env, principal, scopeRepo, taskId, {
         status: "running", stage: "branch_creation_pending",
-        mcp_request: { request_id: requestId, attempt: attemptNumber, task_id: taskId, repo: scopeRepo,
-          tool: "dispatch_workflow", target_workflow: "workbench-github-write.yml", target_ref: "main",
-          target_inputs: attemptDispatchArgs.target_inputs, status: "running" },
+        ...(pendingIds.relay_run_id ? { relay_run_id: pendingIds.relay_run_id, relay_run_url: pendingIds.relay_run_url } : {}),
+        ...(pendingIds.target_run_id ? { target_run_id: pendingIds.target_run_id, target_run_url: pendingIds.target_run_url } : {}),
+        mcp_request: pendingRequest,
+        mcp_requests: upsertMcpHist(saved.mcp_requests, pendingRequest),
         event: { type: "branch_creation_pending", request_id: requestId, attempt: attemptNumber, branch,
-          relay_run_id: relayResult.run_id || "", target_run_id: relayResult.target_run_id || "" }
+          relay_run_id: pendingIds.relay_run_id || "", target_run_id: pendingIds.target_run_id || "" }
       }).catch(() => null);
       return { ok: false, pending: true, status: 202, request_id: requestId, branch, base: safeBase, sha,
+        relay_run_id: pendingIds.relay_run_id, relay_run_url: pendingIds.relay_run_url,
+        target_run_id: pendingIds.target_run_id, target_run_url: pendingIds.target_run_url,
         msg: "Relay 已接受本次 attempt；目标 Job 尚未完成。保留任务关联，不重复派发。" };
     }
     await codeTaskRecord(env, principal, scopeRepo, taskId, {
@@ -14187,17 +14347,35 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       return { ok: false, status: 409, msg: "Workbench request_id 已绑定其他操作，拒绝覆盖。" };
     }
     await env.KV.put(operationKey, JSON.stringify({ ...(priorOperation || {}), ...operationRecord }), { expirationTtl: 2592000 });
-    if (reusedRunnerDispatch) {
+    if (reusedRunnerDispatch || (options.reconcile !== true && typeof codeTaskRecord === "function" && (!savedMcpRequest || !savedMcpRequest.request_id || savedMcpRequest.request_id === requestId))) {
+      const priorReqIds = typeof codeExtractRunIdsFromPayload === "function"
+        ? codeExtractRunIdsFromPayload(savedMcpRequest || {}, scope)
+        : {
+            relay_run_id: String(savedMcpRequest && savedMcpRequest.relay_run_id || ""),
+            relay_run_url: String(savedMcpRequest && savedMcpRequest.relay_run_url || ""),
+            target_run_id: String(savedMcpRequest && savedMcpRequest.target_run_id || ""),
+            target_run_url: String(savedMcpRequest && savedMcpRequest.target_run_url || "")
+          };
       const operationTaskRequest = {
-        request_id: requestId, task_id: taskId, repo: scope, tool: "dispatch_workflow",
+        ...(savedMcpRequest && savedMcpRequest.request_id === requestId ? savedMcpRequest : {}),
+        request_id: requestId, attempt: Number(savedMcpRequest && savedMcpRequest.attempt) || Number(task && task.attempt) || 1,
+        task_id: taskId, repo: scope, tool: "dispatch_workflow",
         target_workflow: operationRecord.target_workflow, target_ref: operationRecord.target_ref,
-        target_inputs: workbenchInputs, status: "running", created_at: operationRecord.created_at
+        target_inputs: workbenchInputs, status: "running", created_at: operationRecord.created_at,
+        relay_run_id: priorReqIds.relay_run_id || "", relay_run_url: priorReqIds.relay_run_url || "",
+        target_run_id: priorReqIds.target_run_id || "", target_run_url: priorReqIds.target_run_url || ""
       };
+      const nextHistory = typeof codeUpsertMcpRequestHistory === "function"
+        ? codeUpsertMcpRequestHistory(task && task.mcp_requests, operationTaskRequest)
+        : [...(Array.isArray(task && task.mcp_requests) ? task.mcp_requests.filter(item => item && item.request_id !== requestId) : []), operationTaskRequest].slice(-20);
       const savedOperationTask = await codeTaskRecord(env, principal, scope, taskId, {
-        status: "running", stage: "workbench_operation_pending", mcp_request: operationTaskRequest,
-        event: { type: "workbench_operation_started", request_id: requestId, operation: workbenchOperation }
+        status: "running", stage: reusedRunnerDispatch ? "workbench_operation_pending" : String(task && task.stage || "workbench_operation_pending"),
+        mcp_request: operationTaskRequest,
+        mcp_requests: nextHistory,
+        event: { type: "workbench_operation_started", request_id: requestId, operation: workbenchOperation,
+          relay_run_id: operationTaskRequest.relay_run_id, target_run_id: operationTaskRequest.target_run_id }
       }).catch(() => null);
-      if (!savedOperationTask || !savedOperationTask.mcp_request || savedOperationTask.mcp_request.request_id !== requestId) {
+      if (reusedRunnerDispatch && (!savedOperationTask || !savedOperationTask.mcp_request || savedOperationTask.mcp_request.request_id !== requestId)) {
         return { ok: false, status: 503, msg: "Workbench 独立操作关联未能持久化；拒绝复用 Runner request_id。" };
       }
     }
@@ -16233,7 +16411,7 @@ async function handle(request, env, ctx) {
           });
         }
       }
-      return json({ ok: true, task });
+      return json({ ok: true, task: codeEnrichTaskEvidenceView(task) });
     }
     if (path === "/api/code/history" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
@@ -16778,12 +16956,33 @@ async function handle(request, env, ctx) {
         internalWorkbench: tool === "dispatch_workflow", requestId: saved.request_id, reconcile: true
       });
       if (!dispatched.ok) {
+        const errText = String(dispatched.msg || "MCP 回查失败");
+        const recovered = codeExtractRunIdsFromPayload(errText, repo);
+        const relayRunId = recovered.relay_run_id || String(saved.relay_run_id || "");
+        const relayRunUrl = recovered.relay_run_url || String(saved.relay_run_url || "");
+        const targetRunId = recovered.target_run_id || String(saved.target_run_id || "");
+        const targetRunUrl = recovered.target_run_url || String(saved.target_run_url || "");
+        const errReq = {
+          ...saved, status: "failed",
+          relay_run_id: relayRunId, relay_run_url: relayRunUrl,
+          target_run_id: targetRunId, target_run_url: targetRunUrl,
+          error: errText.slice(0, 300), checked_at: new Date().toISOString()
+        };
         await codeTaskRecord(env, user, repo, taskId, {
-          status: "running", stage: "mcp_request_reconcile_error",
-          mcp_request: { ...saved, status: "failed", error: String(dispatched.msg || "MCP 回查失败").slice(0, 300), checked_at: new Date().toISOString() },
-          event: { type: "mcp_request_reconcile_error", request_id: saved.request_id, error: String(dispatched.msg || "").slice(0, 180) }
+          status: "failed", stage: "mcp_request_reconcile_error",
+          error_code: "mcp_request_reconcile_error",
+          ...(relayRunId ? { relay_run_id: relayRunId, relay_run_url: relayRunUrl } : {}),
+          ...(targetRunId ? { target_run_id: targetRunId, target_run_url: targetRunUrl } : {}),
+          mcp_request: errReq,
+          mcp_requests: codeUpsertMcpRequestHistory(task.mcp_requests, errReq),
+          event: { type: "mcp_request_reconcile_error", request_id: saved.request_id,
+            relay_run_id: relayRunId, target_run_id: targetRunId, error: errText.slice(0, 180) }
         }).catch(() => null);
-        return json({ ok: true, found: true, request_id: saved.request_id, status: "failed", message: String(dispatched.msg || "MCP 回查失败").slice(0, 300) });
+        return json({ ok: true, found: true, request_id: saved.request_id, status: "failed",
+          stage: "mcp_request_reconcile_error", error_code: "mcp_request_reconcile_error",
+          relay_run_id: relayRunId || null, relay_run_url: relayRunUrl || null,
+          target_run_id: targetRunId || null, target_run_url: targetRunUrl || null,
+          message: errText.slice(0, 300) });
       }
       const firstLine = String(dispatched.text || "").split("\n")[0].trim();
       let info = null, commitSha = "";
@@ -16801,8 +17000,9 @@ async function handle(request, env, ctx) {
           ? (info.conclusion === "success" && /^[0-9a-f]{40}$/i.test(commitSha) ? "completed" : "failed")
           : "running");
       const runInfo = info && typeof info === "object" ? info : {};
+      const branchActivationStages = ["branch_creation_pending", "chat_branch_creation_pending", "relay_running", "runner_executing", "mcp_request_pending", "mcp_request_reconcile_error"];
       if (status === "completed" && tool === "dispatch_workflow" && runInfo.operation === "create_branch" &&
-          task.stage === "branch_creation_pending" && runInfo.branch === checkpoint.branch) {
+          branchActivationStages.includes(String(task.stage || "")) && runInfo.branch === checkpoint.branch) {
         const createdRef = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + checkpoint.branch));
         const createdSha = String(createdRef.data && createdRef.data.object && createdRef.data.object.sha || "");
         if (!createdRef.ok || createdSha !== String(checkpoint.base_sha || "")) {
@@ -16819,13 +17019,22 @@ async function handle(request, env, ctx) {
         try { await env.KV.put(codeWorkbenchBranchKey(user, repo), JSON.stringify(branchRecord), { expirationTtl: 2592000 }); }
         catch { return json({ ok: false, msg: "分支已创建且 SHA 已核验，但 Workbench 分支记录持久化失败；任务检查点已保留，请重试回查。" }, 503); }
       }
-      const nextCommitSha = status === "completed" ? commitSha : "";
-      const nextRelayRunId = String(runInfo.run_id || "");
-      const nextTargetRunId = String(runInfo.target_run_id || "");
+      const nextIds = codeExtractRunIdsFromPayload(runInfo, repo);
+      const nextCommitSha = status === "completed" ? (commitSha || nextIds.commit_sha) : "";
+      const nextRelayRunId = nextIds.relay_run_id || String(saved.relay_run_id || "");
+      const nextRelayRunUrl = nextIds.relay_run_url || String(saved.relay_run_url || "");
+      const nextTargetRunId = nextIds.target_run_id || String(saved.target_run_id || "");
+      const nextTargetRunUrl = nextIds.target_run_url || String(saved.target_run_url || "");
       const nextStage = status === "running"
         ? (nextTargetRunId ? "runner_executing" : nextRelayRunId ? "relay_running" : "mcp_request_pending")
         : "mcp_request_" + status;
+      const nextTaskStatus = status === "failed"
+        ? "failed"
+        : status === "completed"
+          ? (runInfo.operation === "create_branch" || runInfo.operation === "patch_file" ? "running" : "completed")
+          : "running";
       const reconciliationChanged = String(task.stage || "") !== nextStage ||
+        String(task.status || "") !== nextTaskStatus ||
         String(saved.status || "") !== status ||
         String(saved.commit_sha || "") !== nextCommitSha ||
         String(saved.relay_run_id || "") !== nextRelayRunId ||
@@ -16833,17 +17042,29 @@ async function handle(request, env, ctx) {
       // Status polling may run repeatedly while Actions is active. Persist a
       // reconciliation event only when its stage or authoritative run evidence changes.
       if (reconciliationChanged) {
+        const reconciledReq = {
+          ...saved, status, commit_sha: nextCommitSha,
+          relay_run_id: nextRelayRunId, relay_run_url: nextRelayRunUrl,
+          target_run_id: nextTargetRunId, target_run_url: nextTargetRunUrl,
+          checked_at: new Date().toISOString()
+        };
         await codeTaskRecord(env, user, repo, taskId, {
-          status: "running", stage: nextStage,
-          mcp_request: { ...saved, status, commit_sha: nextCommitSha, relay_run_id: nextRelayRunId, target_run_id: nextTargetRunId, checked_at: new Date().toISOString() },
-          event: { type: "mcp_request_reconciled", request_id: saved.request_id, status, stage: nextStage, commit_sha: nextCommitSha, relay_run_id: nextRelayRunId, target_run_id: nextTargetRunId }
+          status: nextTaskStatus, stage: nextStage,
+          ...(nextRelayRunId ? { relay_run_id: nextRelayRunId, relay_run_url: nextRelayRunUrl } : {}),
+          ...(nextTargetRunId ? { target_run_id: nextTargetRunId, target_run_url: nextTargetRunUrl } : {}),
+          ...(nextCommitSha ? { commit_sha: nextCommitSha, head_sha: nextCommitSha } : {}),
+          mcp_request: reconciledReq,
+          mcp_requests: codeUpsertMcpRequestHistory(task.mcp_requests, reconciledReq),
+          event: { type: "mcp_request_reconciled", request_id: saved.request_id, status, stage: nextStage,
+            commit_sha: nextCommitSha, relay_run_id: nextRelayRunId, target_run_id: nextTargetRunId }
         }).catch(() => null);
       }
       return json({
         ok: true, found: true, request_id: saved.request_id, tool, status,
         conclusion: runInfo.conclusion || null, commit_sha: status === "completed" ? commitSha : "",
-        run_id: runInfo.run_id || null, run_url: runInfo.run_url || null,
-        target_run_id: runInfo.target_run_id || null, target_run_url: runInfo.target_run_url || null,
+        run_id: nextTargetRunId || nextRelayRunId || null, run_url: nextTargetRunUrl || nextRelayRunUrl || null,
+        relay_run_id: nextRelayRunId || null, relay_run_url: nextRelayRunUrl || null,
+        target_run_id: nextTargetRunId || null, target_run_url: nextTargetRunUrl || null,
         needs_resume: status === "completed" && tool === "dispatch_workflow" && info && info.operation === "patch_file",
         message: status === "completed"
           ? (tool === "update_file" ? "update_file 已通过 Relay 完成并取得 commit SHA。" : (saved.target_inputs && saved.target_inputs.operation === "delete_file" ? "delete_file 已通过 Relay 完成并取得 commit SHA。" : "patch_file 已完成并取得 commit SHA；若原多文件请求在 pending 时提前返回，剩余文件阶段尚未自动恢复。"))
