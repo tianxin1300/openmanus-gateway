@@ -13149,21 +13149,39 @@ function codeChannelExecutionContext(channel, principal, taskId, requestId, sess
   return { version: 1, user, repo, ref, task_id: id, operation: 'channel.' + String(channel || '').toLowerCase() + '.event', session: String(session || ''), policy, request_id: req, trace_id: req,
     ueap: { actor: user, tenant: '', project: '', parent_task_id: '', agent_run_id: id, deadline: null, budget: null, cancel: false, timeout: false, recovery: '', approval_ref: '', evidence_refs: [], ...ueapOverrides }, at: new Date().toISOString() };
 }
+function humanizeOpenAiError(code) {
+  const key = String(code || '').trim();
+  const map = {
+    parent_task_forbidden: '关联的原任务无法访问或已失效，请重新发起任务。',
+    parent_task_invalid: '关联的原任务编号无效，请重新发起任务。',
+    parent_task_lookup_unavailable: '暂时无法读取原任务记录，请稍后再试。',
+    execution_audit_unavailable: '执行记录保存失败，本次请求已中止，请稍后再试。',
+    execution_context_rejected: '请求上下文校验未通过，请刷新页面后重试。',
+    authentication_required: '登录状态已失效，请先登录后再试。',
+    code_task_failed: '代码任务执行失败，请查看详情后重试。',
+    code_mode_exception: '代码助手执行出错，请稍后再试。'
+  };
+  return map[key] || '';
+}
 async function codeChannelExecutionParentTaskResolve(env, channel, principal, parentTaskId, childTaskId) {
   if (parentTaskId == null || String(parentTaskId).trim() === '') return { ok: true, parent_task_id: '' };
   const parentId = codeTaskId(parentTaskId), childId = codeTaskId(childTaskId);
-  if (!parentId || !childId || parentId === childId) return { ok: false, status: 400, error: 'parent_task_invalid' };
-  const user = String(principal || '').trim(), expectedRepo = 'channel/' + String(channel || '').trim().toLowerCase();
-  if (!user || user === 'anonymous') return { ok: false, status: 403, error: 'parent_task_forbidden' };
-  if (!env.KV || typeof env.KV.get !== 'function') return { ok: false, status: 503, error: 'parent_task_lookup_unavailable' };
+  if (!parentId || !childId || parentId === childId) return { ok: false, status: 400, error: 'parent_task_invalid', reason: 'parent_invalid' };
+  const ch = String(channel || '').trim().toLowerCase();
+  const user = String(principal || '').trim(), expectedRepo = 'channel/' + ch;
+  if (!user || user === 'anonymous') return { ok: false, status: 403, error: 'parent_task_forbidden', reason: 'parent_unauthorized' };
+  if (!env.KV || typeof env.KV.get !== 'function') return { ok: false, status: 503, error: 'parent_task_lookup_unavailable', reason: 'parent_lookup_unavailable' };
   let record;
   try { record = await env.KV.get('execution:channel:' + expectedRepo.slice('channel/'.length) + ':' + parentId, 'json'); }
-  catch { return { ok: false, status: 503, error: 'parent_task_lookup_unavailable' }; }
-  const parent = record && codeExecutionContextNormalize(record.execution_context);
-  if (!record || String(record.task_id || '') !== parentId || record.audit_status !== 'complete' || !parent ||
-      parent.task_id !== parentId || parent.repo !== expectedRepo || parent.operation !== 'channel.' + String(channel || '').trim().toLowerCase() + '.event' ||
+  catch { return { ok: false, status: 503, error: 'parent_task_lookup_unavailable', reason: 'parent_lookup_unavailable' }; }
+  if (!record) return { ok: false, status: 403, error: 'parent_task_forbidden', reason: 'parent_not_found' };
+  const parent = codeExecutionContextNormalize(record.execution_context);
+  if (String(record.task_id || '') !== parentId || record.audit_status !== 'complete' || !parent || parent.task_id !== parentId) {
+    return { ok: false, status: 403, error: 'parent_task_forbidden', reason: 'parent_incomplete' };
+  }
+  if (parent.repo !== expectedRepo || parent.operation !== 'channel.' + String(channel || '').trim().toLowerCase() + '.event' ||
       parent.policy.scope.channel !== String(channel || '').trim().toLowerCase() || parent.user !== user || parent.ueap.actor !== user) {
-    return { ok: false, status: 403, error: 'parent_task_forbidden' };
+    return { ok: false, status: 403, error: 'parent_task_forbidden', reason: 'parent_mismatch' };
   }
   return { ok: true, parent_task_id: parentId };
 }
@@ -16890,25 +16908,32 @@ async function handle(request, env, ctx) {
       let apiTaskMode = b.writing_rotation === true || b.task_mode === "writing" ? "writing" : "chat";
       env = { ...env, __codeTaskId: apiTaskId };
       const apiRequestId = String(request.headers.get("x-request-id") || b.request_id || ("openai-" + apiTaskId)).slice(0, 160);
-      let apiPrincipal = "anonymous", apiExecution = null, apiAuditReady = false, apiFailureCode = "";
+      let apiPrincipal = "anonymous", apiExecution = null, apiAuditReady = false, apiFailureCode = "", apiAttemptAuditError = "";
       let apiOutcome = "completed";
       const msgs = (Array.isArray(b.messages) ? b.messages : [{ role: "user", content: String(b.prompt || "") }])
         .map((m) => m && m.role === "tool" ? { role: "user", content: "【工具返回】" + (typeof m.content === "string" ? m.content : textOf(m.content)) } : m)   // v91：只有“工具都失败、退回纯文本”时才用到；正常 Function Calling 走下面的 b.messages 原样转发
         .filter((m) => m && ["system", "user", "assistant"].includes(m.role)).slice(-40);
 
       // SSE 请求先建立流并立即报告 task_created；身份/父任务/审计检查仍在任何模型或工具执行之前完成。
-      // 非流式兼容路径保持原有的同步拒绝语义。
+      // 非流式兼容路径保持原有的同步拒绝语义；仅已认证且非严格续跑时，缺失的 parent_task_id 降级为新根任务并记 warning。
       const wantStream = b.stream === true;
+      const strictParentTask = b.strict_parent_task === true || b.parent_task_mode === "strict" || (!wantStream && b.parent_task_mode !== "followup");
       if (!wantStream) {
         apiPrincipal = (await userFromReq(request, env, url, String(b.token || "")).catch(() => "")) || "anonymous";
-        const apiParent = await codeChannelExecutionParentTaskResolve(env, "openai_api", apiPrincipal, b.parent_task_id, apiTaskId);
-        if (!apiParent.ok) return json({ error: apiParent.error }, apiParent.status);
+        let apiParent = await codeChannelExecutionParentTaskResolve(env, "openai_api", apiPrincipal, b.parent_task_id, apiTaskId);
+        let parentDowngradedFrom = "";
+        if (!apiParent.ok && apiParent.reason === "parent_not_found" && apiPrincipal && apiPrincipal !== "anonymous" && !strictParentTask) {
+          parentDowngradedFrom = codeTaskId(b.parent_task_id) || String(b.parent_task_id || "").slice(0, 120);
+          apiParent = { ok: true, parent_task_id: "" };
+        }
+        if (!apiParent.ok) return json({ error: apiParent.error, message: humanizeOpenAiError(apiParent.error) || apiParent.error }, apiParent.status);
         apiExecution = codeChannelExecutionContext("openai_api", apiPrincipal, apiTaskId, apiRequestId, "openai:" + apiRequestId,
           apiParent.parent_task_id ? { parent_task_id: apiParent.parent_task_id } : {});
-        if (!apiExecution) return json({ error: "execution_context_rejected" }, 503);
+        if (!apiExecution) return json({ error: "execution_context_rejected", message: humanizeOpenAiError("execution_context_rejected") }, 503);
         if (!(await codeChannelExecutionRecord(env, apiExecution, { type: "request_received", path }, { status: "accepted", stage: "request_received" })) ||
             !(await codeChannelExecutionRecord(env, apiExecution, { type: "intent_declared", intent: "chat_completion" }, { status: "accepted", stage: "intent_declared" })) ||
-            !(await codeChannelExecutionRecord(env, apiExecution, { type: "authorization_decided", decision: "allow" }, { status: "accepted", stage: "authorization_decided" }))) return json({ error: "execution_audit_unavailable" }, 503);
+            !(await codeChannelExecutionRecord(env, apiExecution, { type: "authorization_decided", decision: "allow" }, { status: "accepted", stage: "authorization_decided" })) ||
+            (parentDowngradedFrom && !(await codeChannelExecutionRecord(env, apiExecution, { type: "parent_task_downgraded", severity: "warning", reason: "parent_not_found", dropped_parent_task_id: parentDowngradedFrom }, { status: "accepted", stage: "parent_task_downgraded" })))) return json({ error: "execution_audit_unavailable", message: humanizeOpenAiError("execution_audit_unavailable") }, 503);
         apiAuditReady = true;
       }
       const { readable, writable } = new TransformStream();
@@ -16978,15 +17003,24 @@ async function handle(request, env, ctx) {
           await emitTaskEvent("task_queued", { status: "running", queue: "chat_completion" });
           if (wantStream) {
             apiPrincipal = (await userFromReq(request, env, url, String(b.token || "")).catch(() => "")) || "anonymous";
-            const apiParent = await codeChannelExecutionParentTaskResolve(env, "openai_api", apiPrincipal, b.parent_task_id, apiTaskId);
+            let apiParent = await codeChannelExecutionParentTaskResolve(env, "openai_api", apiPrincipal, b.parent_task_id, apiTaskId);
+            let parentDowngradedFrom = "";
+            if (!apiParent.ok && apiParent.reason === "parent_not_found" && apiPrincipal && apiPrincipal !== "anonymous" && !strictParentTask) {
+              parentDowngradedFrom = codeTaskId(b.parent_task_id) || String(b.parent_task_id || "").slice(0, 120);
+              apiParent = { ok: true, parent_task_id: "" };
+            }
             if (!apiParent.ok) throw new Error(apiParent.error || "parent_task_forbidden");
             apiExecution = codeChannelExecutionContext("openai_api", apiPrincipal, apiTaskId, apiRequestId, "openai:" + apiRequestId,
               apiParent.parent_task_id ? { parent_task_id: apiParent.parent_task_id } : {});
             if (!apiExecution) throw new Error("execution_context_rejected");
             if (!(await codeChannelExecutionRecord(env, apiExecution, { type: "request_received", path }, { status: "accepted", stage: "request_received" })) ||
                 !(await codeChannelExecutionRecord(env, apiExecution, { type: "intent_declared", intent: "chat_completion" }, { status: "accepted", stage: "intent_declared" })) ||
-                !(await codeChannelExecutionRecord(env, apiExecution, { type: "authorization_decided", decision: "allow" }, { status: "accepted", stage: "authorization_decided" }))) throw new Error("execution_audit_unavailable");
+                !(await codeChannelExecutionRecord(env, apiExecution, { type: "authorization_decided", decision: "allow" }, { status: "accepted", stage: "authorization_decided" })) ||
+                (parentDowngradedFrom && !(await codeChannelExecutionRecord(env, apiExecution, { type: "parent_task_downgraded", severity: "warning", reason: "parent_not_found", dropped_parent_task_id: parentDowngradedFrom }, { status: "accepted", stage: "parent_task_downgraded" })))) throw new Error("execution_audit_unavailable");
             apiAuditReady = true;
+            if (parentDowngradedFrom) {
+              await emitTaskEvent("parent_task_downgraded", { severity: "warning", reason: "parent_not_found", dropped_parent_task_id: parentDowngradedFrom, message: "原任务记录不存在，已自动作为新任务继续处理" });
+            }
           }
           // v91：长期记忆的用户（登录用户 > AGENT_USER）+ 原生 Function Calling。Dify 的 FunctionCalling 策略会带 tools 过来：
           // 4 种 role 原样转给 Groq，Groq 回 tool_calls 就按 OpenAI 格式（content:null）回给 Dify；Groq 全部失败才退回下面原来的纯文本流程
@@ -17028,30 +17062,78 @@ async function handle(request, env, ctx) {
                   await emit("❌ 请先登录后再用代码助手。"); handled = true;
                 }
               } else {
+                const ensureAttemptExecution = async (nextTaskIdValue, parentHintValue, attemptNumber) => {
+                  const nextTaskId = codeTaskId(nextTaskIdValue);
+                  if (!nextTaskId) { apiAttemptAuditError = "execution_context_rejected"; apiAuditReady = false; return false; }
+                  if (apiExecution && apiExecution.task_id === nextTaskId && apiAuditReady) {
+                    apiTaskId = nextTaskId;
+                    env = { ...env, __codeTaskId: nextTaskId };
+                    return true;
+                  }
+                  const previousExecution = apiExecution;
+                  const previousTaskId = apiTaskId;
+                  const parentTaskId = codeTaskId(parentHintValue) || previousTaskId;
+                  if (apiAuditReady && previousExecution && previousExecution.task_id !== nextTaskId) {
+                    const superseded = await codeChannelExecutionRecord(env, previousExecution, { type: "attempt_superseded", next_task_id: nextTaskId, attempt: attemptNumber }, { status: "superseded", stage: "attempt_superseded" });
+                    if (!superseded) { apiAttemptAuditError = "execution_audit_unavailable"; apiAuditReady = false; return false; }
+                  }
+                  const nextExecution = codeChannelExecutionContext("openai_api", apiPrincipal, nextTaskId, apiRequestId, "openai:" + apiRequestId, parentTaskId ? { parent_task_id: parentTaskId } : {});
+                  if (!nextExecution) { apiAttemptAuditError = "execution_context_rejected"; apiAuditReady = false; return false; }
+                  const persisted =
+                    await codeChannelExecutionRecord(env, nextExecution, { type: "request_received", path, attempt: attemptNumber, parent_task_id: parentTaskId || "" }, { status: "accepted", stage: "request_received" }) &&
+                    await codeChannelExecutionRecord(env, nextExecution, { type: "intent_declared", intent: "chat_completion" }, { status: "accepted", stage: "intent_declared" }) &&
+                    await codeChannelExecutionRecord(env, nextExecution, { type: "authorization_decided", decision: "allow" }, { status: "accepted", stage: "authorization_decided" });
+                  if (!persisted) { apiAttemptAuditError = "execution_audit_unavailable"; apiAuditReady = false; return false; }
+                  apiTaskId = nextTaskId;
+                  apiExecution = nextExecution;
+                  apiAuditReady = true;
+                  env = { ...env, __codeTaskId: nextTaskId };
+                  return true;
+                };
                 env = { ...env, __codeGithubUser: String(cu), __codeTaskId: apiTaskId };
                 codeResult = await codeChatEntry(env, cu, (codeForced || codeKind) ? rawMsg : lastText, msgs, {
                   inCode: codeIn || codeForced, forced: codeForced, project: String(b.code_project || ""),
                   ui: codeForced, task_id: apiTaskId, parent_task_id: codeTaskId(b.parent_task_id) || "",
-                  onTaskAttempt: async attemptInfo => { const previousTaskId = apiTaskId; apiTaskId = String(attemptInfo && attemptInfo.task_id || apiTaskId); env = { ...env, __codeTaskId: apiTaskId }; await emitTaskEvent("task_attempt", { parent_task_id: String(attemptInfo && attemptInfo.parent_task_id || previousTaskId), attempt: Number(attemptInfo && attemptInfo.attempt) || 2, status: "running" }); },
+                  onTaskAttempt: async attemptInfo => {
+                    const previousTaskId = apiTaskId;
+                    const nextTaskId = String(attemptInfo && attemptInfo.task_id || apiTaskId);
+                    const attemptNumber = Number(attemptInfo && attemptInfo.attempt) || 2;
+                    const parentTaskId = String(attemptInfo && attemptInfo.parent_task_id || previousTaskId);
+                    const switched = await ensureAttemptExecution(nextTaskId, parentTaskId, attemptNumber);
+                    if (!switched) throw new Error(apiAttemptAuditError || "execution_audit_unavailable");
+                    await emitTaskEvent("task_attempt", { parent_task_id: parentTaskId, attempt: attemptNumber, status: "running" });
+                  },
                   budgetMs: Math.min(420000, Math.max(15000, Number(b.code_budget_ms) || 110000))
                 });
                 if (codeResult) {
-                  if (codeResult.task_id && String(codeResult.task_id) !== apiTaskId) { const previousTaskId = apiTaskId; apiTaskId = String(codeResult.task_id); env = { ...env, __codeTaskId: apiTaskId }; await emitTaskEvent("task_attempt", { parent_task_id: previousTaskId, attempt: Number(codeResult.task_attempt) || 2, status: "running" }); }
-                  apiOutcome = codeResult.ok === true ? "completed" : "failed";
-                  const codeResultStatus = String(codeResult.status || "").toLowerCase();
-                  const codeResultConclusion = String(codeResult.conclusion || "").toLowerCase();
-                  if (codeResult.ok === true && (codeResult.awaiting_approval === true || codeResultStatus === "awaiting_approval" || codeResult.pending_id)) apiOutcome = "awaiting_approval";
-                  else if (codeResult.ok === true && (
-                    codeResult.pending === true ||
-                    ["pending", "queued", "submitting", "running", "in_progress", "cancelling", "cancel_requested", "mcp_request_pending", "runner_executing"].includes(codeResultStatus)
-                  )) apiOutcome = "running";
-                  else if (codeResult.ok === true && (
-                    ["failed", "failure", "error", "timed_out", "cancelled", "canceled"].includes(codeResultStatus) ||
-                    ["failure", "failed", "timed_out", "cancelled", "canceled"].includes(codeResultConclusion)
-                  )) apiOutcome = "failed";
-                  if (codeResult.ok !== true) apiFailureCode = String(codeResult.error_code || codeResult.reason || "code_task_failed").slice(0, 100);
-                  await emit(codeResult.reply);
-                  handled = true;
+                  if (codeResult.task_id && String(codeResult.task_id) !== apiTaskId) {
+                    const previousTaskId = apiTaskId;
+                    const attemptNumber = Number(codeResult.task_attempt) || 2;
+                    const switched = await ensureAttemptExecution(String(codeResult.task_id), previousTaskId, attemptNumber);
+                    if (switched) await emitTaskEvent("task_attempt", { parent_task_id: previousTaskId, attempt: attemptNumber, status: "running" });
+                  }
+                  if (apiAttemptAuditError) {
+                    apiOutcome = "failed";
+                    apiFailureCode = apiAttemptAuditError;
+                    await emit("❌ " + (humanizeOpenAiError(apiAttemptAuditError) || "执行记录保存失败，请稍后再试。"));
+                    handled = true;
+                  } else {
+                    apiOutcome = codeResult.ok === true ? "completed" : "failed";
+                    const codeResultStatus = String(codeResult.status || "").toLowerCase();
+                    const codeResultConclusion = String(codeResult.conclusion || "").toLowerCase();
+                    if (codeResult.ok === true && (codeResult.awaiting_approval === true || codeResultStatus === "awaiting_approval" || codeResult.pending_id)) apiOutcome = "awaiting_approval";
+                    else if (codeResult.ok === true && (
+                      codeResult.pending === true ||
+                      ["pending", "queued", "submitting", "running", "in_progress", "cancelling", "cancel_requested", "mcp_request_pending", "runner_executing"].includes(codeResultStatus)
+                    )) apiOutcome = "running";
+                    else if (codeResult.ok === true && (
+                      ["failed", "failure", "error", "timed_out", "cancelled", "canceled"].includes(codeResultStatus) ||
+                      ["failure", "failed", "timed_out", "cancelled", "canceled"].includes(codeResultConclusion)
+                    )) apiOutcome = "failed";
+                    if (codeResult.ok !== true) apiFailureCode = String(codeResult.error_code || codeResult.reason || "code_task_failed").slice(0, 100);
+                    await emit(codeResult.reply);
+                    handled = true;
+                  }
                 }
               }
             } catch (e) {
@@ -17241,8 +17323,12 @@ async function handle(request, env, ctx) {
           else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
         } catch (e) {
           apiOutcome = "failed";
-          if (wantStream) await write(sse("❌ " + e.message));
-          else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: "❌ " + e.message } }] }));
+          const rawErr = String((e && e.message) || e || "");
+          const friendly = humanizeOpenAiError(rawErr);
+          if (friendly && !apiFailureCode) apiFailureCode = rawErr;
+          const displayErr = friendly || rawErr || "执行未能完成";
+          if (wantStream) await write(sse("❌ " + displayErr));
+          else await write(JSON.stringify({ ...(friendly ? { error: rawErr } : {}), choices: [{ message: { role: "assistant", content: "❌ " + displayErr } }] }));
         } finally {
           clearInterval(ping);
           const terminalType = apiOutcome === "completed" ? "response_ready" : apiOutcome === "awaiting_approval" ? "awaiting_approval" : apiOutcome === "running" ? "in_progress" : "handler_failed";
@@ -17263,7 +17349,7 @@ async function handle(request, env, ctx) {
             else if (apiOutcome === "completed") await emitTaskEvent("task_continue", { chars_written: progressChars, status: "continuing", reason: "长文模型轮换请求结束，等待前端判断是否续写" });
             else if (apiOutcome === "awaiting_approval") await emitTaskEvent("task_awaiting_approval", { chars_written: progressChars, status: "awaiting_approval", conclusion: null, delivery_conclusion: "awaiting_approval" });
             else if (apiOutcome === "running") await emitTaskEvent("task_continue", { chars_written: progressChars, total_chars: progressChars, status: "running", conclusion: null, delivery_conclusion: "in_progress" });
-            else await emitTaskEvent("task_failed", { chars_written: progressChars, status: apiOutcome, error: "执行未能完成", error_code: apiFailureCode || undefined, conclusion: "failure", delivery_conclusion: "not_delivered" });
+            else await emitTaskEvent("task_failed", { chars_written: progressChars, status: apiOutcome, error: (apiFailureCode && humanizeOpenAiError(apiFailureCode)) || "执行未能完成", error_code: apiFailureCode || undefined, conclusion: "failure", delivery_conclusion: "not_delivered" });
             if (streamDoneRequested) await rawWrite("data: [DONE]\n\n");
           } else {
             responseFlushed = true;

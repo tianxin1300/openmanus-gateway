@@ -2294,15 +2294,16 @@ function createTaskStatusUI(m) {
       row.className = "task-live-event";
       if (item.serverTime) row.dataset.serverTime = item.serverTime;
       const failed = /^(model_error|model_timeout|task_failed)$/.test(item.status || "");
-      const completed = index < events.length - 1 || state.state === "done";
+      const warned = item.status === "parent_task_downgraded" || item.severity === "warning";
+      const completed = !warned && (index < events.length - 1 || state.state === "done");
       const marker = document.createElement("span");
-      marker.className = "task-live-check" + (failed ? " error" : !completed ? " pending" : "");
+      marker.className = "task-live-check" + (failed ? " error" : (!completed || warned) ? " pending" : "");
       marker.setAttribute("aria-hidden", "true");
-      marker.textContent = failed ? "!" : completed ? "✓" : "·";
+      marker.textContent = (failed || warned) ? "!" : completed ? "✓" : "·";
       const detail = document.createElement("span");
       detail.className = "task-live-detail";
       detail.textContent = String(item.label || "");
-      const metadata = [item.time, item.provider, item.model, item.status, item.chars ? (item.chars + " 字") : ""].filter(Boolean).join(" · ");
+      const metadata = [item.time, item.provider, item.model, item.status, item.errorCode, item.chars ? (item.chars + " 字") : ""].filter(Boolean).join(" · ");
       if (metadata) {
         const small = document.createElement("small");
         small.textContent = metadata;
@@ -2631,8 +2632,9 @@ async function send() {
     if (p.kind === "image") { if (useVision) imgs.push(p.url); else notes.push(p.name + ": 已关闭看图，仅作前端预览"); }
   });
 
-  const priorTask = [...c.msgs].reverse().find(m => m && m.role === "user" && m.task_id);
-  const um = {at: Date.now(), role: "user", task_id: newTaskId(), text: text || "(仅上传文件)", parent_task_id: priorTask ? priorTask.task_id : "", ctx, files: pending.map(p => ({name: p.name, kind: p.kind, type: p.type, size: p.size, thumb: p.thumb, serverId: p.serverId || null, expiresDays: p.serverExpiresDays || null, uploadWarn: p.uploadWarn || null, transferred: !p.uploadWarn})), notes};
+  const explicitParentTaskId = (typeof window.__omExplicitParentTaskId === "string" && window.__omExplicitParentTaskId.trim()) ? window.__omExplicitParentTaskId.trim() : "";
+  if (explicitParentTaskId) window.__omExplicitParentTaskId = "";
+  const um = {at: Date.now(), role: "user", task_id: newTaskId(), text: text || "(仅上传文件)", parent_task_id: explicitParentTaskId, explicit_parent_link: !!explicitParentTaskId, ctx, files: pending.map(p => ({name: p.name, kind: p.kind, type: p.type, size: p.size, thumb: p.thumb, serverId: p.serverId || null, expiresDays: p.serverExpiresDays || null, uploadWarn: p.uploadWarn || null, transferred: !p.uploadWarn})), notes};
   const taskId = um.task_id;
   window.__omActiveTaskId = taskId;
   if (window.WorkspaceStores) {
@@ -2941,7 +2943,7 @@ async function readSSE(r, onDelta, extra = {}, onTaskEvent = () => {}) {
     const raw = data.join("\n"); if (!raw || raw === "[DONE]") return;
     try {
       const j = JSON.parse(raw);
-      if (name || (j.type && /^(task_|model_|token_)/.test(j.type))) { onTaskEvent(name || j.type, j); return; }
+      if (name || (j.type && /^(task_|model_|token_|parent_task_)/.test(j.type))) { onTaskEvent(name || j.type, j); return; }
       accept(j);
     } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
   };
@@ -2966,6 +2968,37 @@ function dispatchReceiptRawDetails(reply, dispatchStep) {
     .map(value => String(value || "").trim())
     .filter(Boolean);
   return [...new Set(values)].join("\n\n");
+}
+const TASK_ERROR_MESSAGES = {
+  parent_task_forbidden: "关联的原任务无法访问或已失效，请重新发起任务。",
+  parent_task_invalid: "关联的原任务编号无效，请重新发起任务。",
+  parent_task_lookup_unavailable: "暂时无法读取原任务记录，请稍后再试。",
+  execution_audit_unavailable: "执行记录保存失败，本次请求已中止，请稍后再试。",
+  execution_context_rejected: "请求上下文校验未通过，请刷新页面后重试。",
+  authentication_required: "登录状态已失效，请先登录后再试。",
+  code_task_failed: "代码任务执行失败，请查看详情后重试。",
+  code_mode_exception: "代码助手执行出错，请稍后再试。"
+};
+function extractTaskErrorCode(raw) {
+  const text = String(raw || "").trim().replace(/^❌\s*/, "");
+  if (!text) return "";
+  if (TASK_ERROR_MESSAGES[text]) return text;
+  const jsonStart = text.indexOf("{");
+  if (jsonStart >= 0) {
+    try {
+      const parsed = JSON.parse(text.slice(jsonStart));
+      const code = parsed && (parsed.error_code || (typeof parsed.error === "string" ? parsed.error : (parsed.error && parsed.error.code)));
+      if (code && TASK_ERROR_MESSAGES[String(code)]) return String(code);
+    } catch {}
+  }
+  const matched = text.match(/\b(parent_task_forbidden|parent_task_invalid|parent_task_lookup_unavailable|execution_audit_unavailable|execution_context_rejected|authentication_required|code_task_failed|code_mode_exception)\b/);
+  return matched ? matched[1] : "";
+}
+function humanizeTaskError(codeOrText, fallback) {
+  const code = extractTaskErrorCode(codeOrText);
+  if (code && TASK_ERROR_MESSAGES[code]) return TASK_ERROR_MESSAGES[code];
+  const cleaned = String(fallback || codeOrText || "").trim().replace(/^❌\s*/, "");
+  return cleaned || "执行未能完成";
 }
 
 async function requestReply(c, am) {
@@ -3006,8 +3039,9 @@ async function requestReply(c, am) {
     if (type === "model_error") return provider + " " + model + " 失败：" + (e.error_code || "unknown");
     if (type === "token_progress") { const phase = taskMode === "writing" ? "正在写作，" : taskMode === "code" ? "正在生成代码，" : taskMode === "agent" ? "Agent 正在处理，" : "正在生成回复，"; return (provider && model ? "正在用 " + provider + " " + model + " " + phase : phase) + "已生成 " + count + target + " 字"; }
     if (type === "task_continue") return taskMode === "writing" ? "正在续写，已写 " + count + target + " 字" : "正在继续生成，已生成 " + count + " 字";
+    if (type === "parent_task_downgraded") return e.message || "原任务记录不存在，已自动作为新任务继续处理";
     if (type === "task_done") return "任务完成，共 " + count + (targetChars ? " / " + targetChars : "") + " 字";
-    if (type === "task_failed") return "任务失败：" + (e.error_code || e.error || "执行未完成");
+    if (type === "task_failed") return "任务失败：" + humanizeTaskError(e.error_code || e.error || "执行未完成", e.error || "执行未完成");
     if (type === "task_awaiting_approval") return "等待审批：修改预览已生成，尚未合并或交付";
     return type;
   };
@@ -3031,6 +3065,7 @@ async function requestReply(c, am) {
     if (type === "task_done" || type === "task_awaiting_approval") taskStatus.expanded = true;
     const label = taskEventLabel(type, e || {});
     if (type === "model_retry" || type === "model_timeout" || type === "model_error") taskState = "retry";
+    else if (type === "parent_task_downgraded") { taskState = "running"; }
     else if (type === "task_failed") { taskState = "failed"; am.failed = true; taskStatus.conclusion = "failure"; }
     else if (type === "task_done") { taskState = "done"; taskStatus.conclusion = "success"; taskStatus.delivery_conclusion = "completed"; }
     else if (type === "task_awaiting_approval") { taskState = "awaiting_approval"; am.awaitingConfirmation = true; taskStatus.conclusion = null; taskStatus.delivery_conclusion = "awaiting_approval"; }
@@ -3043,7 +3078,11 @@ async function requestReply(c, am) {
     if (type === "model_start") { taskStatus.provider = e.provider || ""; taskStatus.model = e.model || ""; }
     if (chars) taskStatus.chars = chars;
     taskStatus.state = taskState; taskStatus.summary = label;
-    taskStatus.events.push({time:eventTime,serverTime:serverTime || null,label,provider:e.provider||"",model:e.model||"",status:type,chars});
+    if (type === "task_failed") { const errCode = extractTaskErrorCode((e && e.error_code) || (e && e.error) || "") || String((e && e.error_code) || ""); if (errCode) taskStatus.errorCode = errCode; }
+    const eventErrorCode = type === "parent_task_downgraded"
+      ? String((e && e.reason) || "parent_not_found")
+      : String((e && e.error_code) || extractTaskErrorCode(e && e.error) || "");
+    taskStatus.events.push({time:eventTime,serverTime:serverTime || null,label,provider:e.provider||"",model:e.model||"",status:type,errorCode:eventErrorCode,severity:e&&e.severity||"",chars});
     if (taskStatus.events.length > 200) taskStatus.events.shift();
     refreshTaskUI();
   };
@@ -3088,7 +3127,7 @@ async function requestReply(c, am) {
   }
   const post = stream => authFetch(GATEWAY + "/v1/chat/completions", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(Object.assign({model: modelField(), messages, message: taskMessage.text || "", project_id: projKey(c), code_project: codeMode && window.omStudio && window.omStudio.state && window.omStudio.state.project ? String(window.omStudio.state.project) : (String(projKey(c) || "").split("/").length === 2 && String(projKey(c) || "").split("/").every(part => /^[A-Za-z0-9_.-]+$/.test(part)) ? projKey(c) : ""), location_context: requestLocation, task_id: chatTaskId, parent_task_id: taskMessage.parent_task_id || "", execution_mode: execMode, task_mode: taskMode, code_mode: codeMode}, stream ? {stream: true} : {}, providerField())),
+    body: JSON.stringify(Object.assign({model: modelField(), messages, message: taskMessage.text || "", project_id: projKey(c), code_project: codeMode && window.omStudio && window.omStudio.state && window.omStudio.state.project ? String(window.omStudio.state.project) : (String(projKey(c) || "").split("/").length === 2 && String(projKey(c) || "").split("/").every(part => /^[A-Za-z0-9_.-]+$/.test(part)) ? projKey(c) : ""), location_context: requestLocation, task_id: chatTaskId, parent_task_id: taskMessage.parent_task_id || "", parent_task_mode: taskMessage.explicit_parent_link ? "strict" : "followup", execution_mode: execMode, task_mode: taskMode, code_mode: codeMode}, stream ? {stream: true} : {}, providerField())),
     signal: ctrl.signal
   });
   let reply = "", extra = {}, commandPayload = null;
@@ -3162,7 +3201,10 @@ async function requestReply(c, am) {
       am.notes = ["⏹ 已停止生成（可点击重试重新生成）"];
     } else {
       am.failed = true;
-      am.text = (partial ? partial + "\n\n" : "") + "❌ " + (e.name === "AbortError" ? "已停止或超过 5 分钟没有回复" : (e.message === "Failed to fetch" ? "网络连接失败" : e.message));
+      const errCode = extractTaskErrorCode(e && e.message);
+      if (errCode) taskStatus.errorCode = errCode;
+      const errText = e.name === "AbortError" ? "已停止或超过 5 分钟没有回复" : (e.message === "Failed to fetch" ? "网络连接失败" : humanizeTaskError(e && e.message, e && e.message));
+      am.text = (partial ? partial + "\n\n" : "") + "❌ " + errText;
     }
   } finally {
     clearInterval(tick); clearTimeout(killer); clearInterval(taskWatch); if (raf) cancelAnimationFrame(raf);
@@ -3180,15 +3222,37 @@ async function requestReply(c, am) {
   await autoContinuePartial(c, am);
   if (!am.failed && !am.stopped) {
     const finalChars = Array.from(String(am.text || "")).length;
-    taskStatus.state = am.awaitingConfirmation ? "warning" : "done"; taskStatus.warning = false; taskStatus.chars = finalChars;
-    taskStatus.summary = am.awaitingConfirmation ? "等待用户确认后继续" : (commandMode ? "Agent 工具执行完成" : ("任务完成，共 " + finalChars + (targetChars ? " / " + targetChars : "") + " 字"));
-    if (!taskStatus.events.some(item => item.status === "task_done")) {
-      taskStatus.expanded = true;
-      taskStatus.completedServerTime = null;
-      taskStatus.events.push({time:"服务器完成时间缺失",serverTime:null,label:taskStatus.summary,status:"task_done",chars:finalChars});
+    const statusEvents = Array.isArray(taskStatus.events) ? taskStatus.events : [];
+    const hasServerDone = statusEvents.some(item => item && item.status === "task_done");
+    let lastContinueIdx = -1, lastDoneIdx = -1;
+    statusEvents.forEach((item, idx) => {
+      if (item && item.status === "task_continue") lastContinueIdx = idx;
+      if (item && item.status === "task_done") lastDoneIdx = idx;
+    });
+    const stillRunning = lastContinueIdx > lastDoneIdx;
+    const awaitingApproval = taskStatus.state === "awaiting_approval" || statusEvents.some(item => item && item.status === "task_awaiting_approval");
+    taskStatus.warning = false; taskStatus.chars = finalChars;
+    if (awaitingApproval) {
+      taskStatus.state = "awaiting_approval";
+      taskStatus.summary = "等待审批：修改预览已生成，尚未合并或交付";
+    } else if (stillRunning && !hasServerDone) {
+      taskStatus.state = "running";
+      taskStatus.summary = am.awaitingConfirmation ? "等待用户确认后继续" : "后台任务仍在运行，尚未完成";
+    } else {
+      taskStatus.state = am.awaitingConfirmation ? "warning" : "done";
+      taskStatus.summary = am.awaitingConfirmation ? "等待用户确认后继续" : (commandMode ? "Agent 工具执行完成" : ("任务完成，共 " + finalChars + (targetChars ? " / " + targetChars : "") + " 字"));
+      if (!hasServerDone) {
+        taskStatus.expanded = true;
+        taskStatus.completedServerTime = null;
+        taskStatus.events.push({time:"服务器完成时间缺失",serverTime:null,label:taskStatus.summary,status:"task_done",chars:finalChars});
+      }
     }
   } else {
-    taskStatus.state = "failed"; taskStatus.summary = am.stopped ? "任务已停止，已保留 " + Array.from(String(am.text || "")).length + " 字" : "任务失败：" + String(am.text || "").slice(-100);
+    const failedEvent = [...(taskStatus.events || [])].reverse().find(item => item && item.status === "task_failed");
+    taskStatus.state = "failed";
+    taskStatus.summary = am.stopped
+      ? "任务已停止，已保留 " + Array.from(String(am.text || "")).length + " 字"
+      : (failedEvent && failedEvent.label ? failedEvent.label : ("任务失败：" + humanizeTaskError(taskStatus.errorCode || am.text, String(am.text || "").slice(-100))));
   }
   refreshTaskUI();
   save(); render(); autoOpenArtifacts(am); notifyDone(am);

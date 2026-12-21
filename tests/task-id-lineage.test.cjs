@@ -79,7 +79,8 @@ test('TASK-LINEAGE-07: preview and discard audit are bound to the Workbench task
 
 test('TASK-LINEAGE-08: user messages own stable task ids and edits create a new task identity', () => {
   assert.ok(frontend.includes('role: "user", task_id: newTaskId()'), "new user messages get a fresh task_id");
-  assert.ok(frontend.includes('parent_task_id: priorTask ? priorTask.task_id : ""'), "new messages retain parent_task_id independent of object field order");
+  assert.ok(frontend.includes('parent_task_id: explicitParentTaskId'), "ordinary follow-up messages do not force-bind a previous failed task_id");
+  assert.ok(frontend.includes('explicit_parent_link: !!explicitParentTaskId'), "only explicit subtasks send strict parent linkage");
   assert.match(frontend, /um\.task_id = newTaskId\(\)/);
   assert.match(frontend, /let chatTaskId = taskMessage\.task_id \|\| \(taskMessage\.task_id = newTaskId\(\)\)/);
   assert.match(frontend, /function currentChatTaskId\(\)/);
