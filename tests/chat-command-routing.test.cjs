@@ -168,20 +168,20 @@ test('CHAT-COMPOSITE-001: combined work starts with Agent evidence, then explici
   assert.match(relay, /if ref != "main"/);
 });
 
-test('CHAT-MODEL-001: 413 shrinks context and output budget before one changed retry', async () => {
+test('CHAT-MODEL-001: 413 never retries the same model and signals fallback to switch with compacted context', async () => {
   const start = worker.indexOf('function compactModelMessages(messages) {');
   const end = worker.indexOf('// ================= 信息查询', start);
   assert.ok(start >= 0 && end > start, 'compact helper and callOAI source exist');
   const source = worker.slice(start, end);
   const calls = [];
+  const failureMeta = {};
   const sandbox = {
     TOKEN_ERR: /max_tokens|max_completion_tokens|tokens|limit/i,
     Date, Number, String, JSON, Object, Array,
     streamWithContinue: async () => { throw new Error('unexpected stream'); },
     chatOpenAI: async (_url, _key, body) => {
       calls.push(JSON.parse(JSON.stringify(body)));
-      if (calls.length === 1) return {ok:false,status:413,text:async()=>'payload too large'};
-      return {ok:true,json:async()=>({choices:[{message:{content:'ok'},finish_reason:'stop'}]})};
+      return {ok:false,status:413,text:async()=>'payload too large'};
     }
   };
   vm.runInNewContext(source + '\nglobalThis.testCallOAI = callOAI;', sandbox);
@@ -191,12 +191,11 @@ test('CHAT-MODEL-001: 413 shrinks context and output budget before one changed r
     {role:'assistant',content:'previous assistant answer'},
     {role:'user',content:'{"target_workflow":"verify-project.yml"}'}
   ];
-  const result = await sandbox.testCallOAI({url:'https://example.invalid',ms:5000,body:(model,rows)=>({model,messages:rows,max_tokens:8192})},'test-key','test-model',messages,false,async()=>{});
-  assert.equal(result.text,'ok');
-  assert.equal(calls.length,2);
-  assert.notDeepEqual(calls[0],calls[1],'the retry must not resend the identical request');
-  assert.equal(calls[1].messages.length,3,'old conversation history is removed');
-  assert.equal(calls[1].max_tokens,2048);
+  const result = await sandbox.testCallOAI({url:'https://example.invalid',ms:5000,body:(model,rows)=>({model,messages:rows,max_tokens:8192})},'test-key','test-model',messages,false,async()=>{},{failureMeta});
+  assert.equal(result, null, '413 must stop same model immediately');
+  assert.equal(calls.length, 1, '413 must not retry the same model');
+  assert.equal(failureMeta.payload_too_large, true);
+  assert.equal(failureMeta.error_code, 413);
 });
 
 test('CHAT-MODEL-002: token-related 400 uses one compact changed request; generic 400 immediately falls through', async () => {
@@ -241,7 +240,7 @@ test('CHAT-MODEL-003: Agent tool failure reports the actual provider HTTP/timeou
   assert.match(worker, /if \(!raw && !commandMode && !cx\.steps\.length/);
   assert.match(worker, /else if \(modelFail\) reply = "❌ 这次没处理成：" \+ String\(modelFail\)\.slice\(0, 320\)/);
 });
-test('CHAT-MODEL-004: Gemini 413 retries only with compacted content and a lower output budget', async () => {
+test('CHAT-MODEL-004: Gemini 413 never retries the same model and reports payload_too_large for fallback switch', async () => {
   const geminiStart = worker.indexOf('async function tryGemini(messages, key, preferred, options = {}) {');
   const geminiEnd = worker.indexOf('// v32：Claude 模型', geminiStart);
   const helperStart = worker.indexOf('function compactModelMessages(messages) {');
@@ -258,19 +257,17 @@ test('CHAT-MODEL-004: Gemini 413 retries only with compacted content and a lower
     T: ms => ({timeoutMs:ms}),
     modelProviderFetch: async (_url,options) => {
       const body=JSON.parse(options.body); calls.push(body);
-      if(calls.length===1) return {ok:false,status:413,text:async()=>'payload too large'};
-      return {ok:true,json:async()=>({candidates:[{content:{parts:[{text:'Gemini recovered'}]},finishReason:'STOP'}]})};
+      return {ok:false,status:413,text:async()=>'payload too large'};
     }
   };
   vm.runInNewContext(source+'\nglobalThis.testTryGemini = tryGemini;',sandbox);
   const messages=[{role:'system',content:'tool contract'},{role:'user',content:'old'.repeat(100)},{role:'user',content:'current command'}];
   const result=await sandbox.testTryGemini(messages,'test-key','gemini-test',{details:true,modelOnly:true,maxTokens:8192,timeoutMs:5000});
-  assert.equal(result.text,'Gemini recovered');
-  assert.equal(calls.length,2);
-  assert.notDeepEqual(calls[0],calls[1]);
-  assert.equal(calls[1].generationConfig.maxOutputTokens,2048);
+  assert.equal(result.text,'');
+  assert.equal(result.status,413);
+  assert.equal(result.payload_too_large,true);
+  assert.equal(calls.length,1,'Gemini 413 must not retry the same model');
 });
-
 
 test('CHAT-CMD-005: command mode never enters the outer Agent fallback with duplicated tool context', () => {
   const start = worker.indexOf('async function runWorkChat(o) {');
