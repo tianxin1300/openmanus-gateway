@@ -304,18 +304,30 @@ jobs:
           if lower == "test-project.yml":
               if not {"ref", "authorize_l4"}.issubset(inputs) or set(inputs) - {"ref", "authorize_l4", "request_id", "task_id"}:
                   raise SystemExit("test-project requires ref/authorize_l4 and optional request_id/task_id inputs through the relay")
-              workbench_ref_parts = ref.split("/")
-              task_bound_workbench_ref = bool(inputs.get("task_id")) and bool(re.fullmatch(r"code/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*", ref)) and all(part not in {".", ".."} for part in workbench_ref_parts[1:])
-              if inputs.get("ref") != ref or not (ref.startswith("fix/p0-") or ref.startswith("ci/") or task_bound_workbench_ref):
-                  raise SystemExit("test-project dispatch is restricted to matching ci/*, fix/p0-* or task-bound code/* refs")
-              if inputs.get("authorize_l4") not in {"no", "yes"}:
-                  raise SystemExit("test-project authorize_l4 must be the explicit no/yes choice")
-              if "request_id" in inputs and not re.fullmatch(r"[A-Za-z0-9._:-]{8,160}", str(inputs["request_id"])):
-                  raise SystemExit("test-project request_id is invalid")
-              if "task_id" in inputs and not re.fullmatch(r"task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}", str(inputs["task_id"])):
-                  raise SystemExit("test-project task_id is invalid")
-              if request_id.startswith("mcp-") and "task_id" not in inputs:
-                  raise SystemExit("Gateway MCP test-project dispatch requires the authenticated task_id")
+              if ref == "main":
+                  if os.environ["EVENT_NAME"] != "workflow_dispatch":
+                      raise SystemExit("main L4 dispatch is workflow_dispatch only")
+                  if os.environ.get("TRIGGER_ACTOR") != "openmanus-gateway-app[bot]":
+                      raise SystemExit("main L4 dispatch requires the OpenManus GitHub App Installation identity")
+                  if set(inputs) != {"ref", "authorize_l4", "request_id", "task_id"} or inputs.get("ref") != "main" or inputs.get("authorize_l4") != "yes":
+                      raise SystemExit("main L4 dispatch requires the exact ref/main, authorize_l4/yes, request_id and task_id input contract")
+                  if not re.fullmatch(r"mcp-[0-9a-f]{48}", request_id) or inputs.get("request_id") != request_id:
+                      raise SystemExit("main L4 dispatch requires the signed Gateway-generated MCP request_id")
+                  if not re.fullmatch(r"task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}", str(inputs.get("task_id", ""))):
+                      raise SystemExit("main L4 dispatch requires the Gateway-generated task_id")
+              else:
+                  workbench_ref_parts = ref.split("/")
+                  task_bound_workbench_ref = bool(inputs.get("task_id")) and bool(re.fullmatch(r"code/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*", ref)) and all(part not in {".", ".."} for part in workbench_ref_parts[1:])
+                  if inputs.get("ref") != ref or not (ref.startswith("fix/p0-") or ref.startswith("ci/") or task_bound_workbench_ref):
+                      raise SystemExit("test-project dispatch is restricted to matching ci/*, fix/p0-* or task-bound code/* refs")
+                  if inputs.get("authorize_l4") not in {"no", "yes"}:
+                      raise SystemExit("test-project authorize_l4 must be the explicit no/yes choice")
+                  if "request_id" in inputs and not re.fullmatch(r"[A-Za-z0-9._:-]{8,160}", str(inputs["request_id"])):
+                      raise SystemExit("test-project request_id is invalid")
+                  if "task_id" in inputs and not re.fullmatch(r"task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}", str(inputs["task_id"])):
+                      raise SystemExit("test-project task_id is invalid")
+                  if request_id.startswith("mcp-") and "task_id" not in inputs:
+                      raise SystemExit("Gateway MCP test-project dispatch requires the authenticated task_id")
           encoded = base64.b64encode(json.dumps({"workflow": filename, "ref": ref, "inputs": inputs, "request_id": request_id}, separators=(",", ":")).encode()).decode()
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write("request_b64=" + encoded + "\n")
