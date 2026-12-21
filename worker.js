@@ -733,7 +733,9 @@ function codeEnrichTaskEvidenceView(task) {
   if (!targetRunUrl && targetRunId) targetRunUrl = ghRunUrl(targetRunId);
   const baseSha = String(task.base_sha || cp.base_sha || "").trim();
   const branch = String(task.branch || cp.branch || "").trim();
-  const headSha = String(task.head_sha || task.commit_sha || mcp.commit_sha || "").trim();
+  const mcpOp = String(mcp.target_inputs && mcp.target_inputs.operation || "").trim();
+  const rawHeadCand = String(task.head_sha || task.commit_sha || (mcpOp !== "create_branch" ? mcp.commit_sha : "") || "").trim();
+  const headSha = rawHeadCand && (!baseSha || rawHeadCand.toLowerCase() !== baseSha.toLowerCase()) ? rawHeadCand : "";
   const prNumber = String(task.pr_number || "").trim();
   const prUrl = String(task.pr_url || "").trim();
   const runId = targetRunId || relayRunId;
@@ -16551,7 +16553,8 @@ async function handle(request, env, ctx) {
       if (!task) return json({ ok: false, msg: "未找到该任务记录" }, 404);
       const enriched = codeEnrichTaskEvidenceView(task);
       const curStatus = String(enriched.status || "").toLowerCase();
-      if (["awaiting_approval", "verifying", "completed"].includes(curStatus)) {
+      const hasRealPrAlready = !!(enriched.pr_number && enriched.pr_url);
+      if (["verifying", "completed"].includes(curStatus) || (curStatus === "awaiting_approval" && hasRealPrAlready)) {
         return json({ ok: true, resumed: false, already_resumed: true, status: curStatus, stage: enriched.stage || curStatus, task_id: taskId, branch: enriched.branch || "", base_sha: enriched.base_sha || "", head_sha: enriched.head_sha || "", task: enriched });
       }
       const rs = task.resume_state && typeof task.resume_state === "object" ? task.resume_state : null;
@@ -16578,8 +16581,9 @@ async function handle(request, env, ctx) {
       }
       if (phase === "patch_file" && targetBranch) {
         const commitSha = String(enriched.commit_sha || enriched.head_sha || (mcp && mcp.commit_sha) || "").trim();
-        if (!/^[0-9a-f]{40}$/i.test(commitSha)) {
-          return json({ ok: false, pending: true, error_code: "patch_commit_pending", stage: "patch_file_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, msg: "patch_file 尚未取得可核验 commit SHA，请等待 Job 完成。" }, 409);
+        const hasRealCommit = /^[0-9a-f]{40}$/i.test(commitSha) && (!baseSha || commitSha.toLowerCase() !== baseSha.toLowerCase());
+        if (!hasRealCommit) {
+          return json({ ok: false, pending: true, error_code: "patch_commit_pending", stage: "patch_file_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, msg: "patch_file 尚未取得不同于基线的新 commit SHA，请等待写入完成。" }, 409);
         }
         const remaining = Array.isArray(rs && rs.remaining_paths) ? rs.remaining_paths.filter(Boolean) : [];
         if (remaining.length > 0) {
@@ -16589,6 +16593,16 @@ async function handle(request, env, ctx) {
             event: { type: "task_resumed", phase: "patch_file", next_phase: "save_file", remaining_paths: remaining, head_sha: commitSha }
           });
           return json({ ok: true, resumed: true, needs_write: true, status: "running", stage: "save_file_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, remaining_paths: remaining, next_path: remaining[0], task: codeEnrichTaskEvidenceView(updated || task) });
+        }
+        const hasRealPr = !!(enriched.pr_number && enriched.pr_url && /^[1-9][0-9]*$/.test(String(enriched.pr_number)));
+        if (!hasRealPr) {
+          const nextResume = { ...(rs || {}), phase: "create_pr", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, remaining_paths: [] };
+          const updated = await codeTaskRecord(env, user, repo, taskId, {
+            status: "running", stage: "patch_file_completed", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, commit_sha: commitSha,
+            resume_state: nextResume,
+            event: { type: "patch_file_completed", phase: "patch_file", next_phase: "create_pr", branch: targetBranch, head_sha: commitSha }
+          });
+          return json({ ok: true, resumed: true, needs_write: false, needs_pr: true, awaiting_approval: false, status: "running", stage: "patch_file_completed", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, remaining_paths: [], task: codeEnrichTaskEvidenceView(updated || task) });
         }
         const updated = await codeTaskRecord(env, user, repo, taskId, {
           status: "awaiting_approval", stage: "awaiting_approval", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, commit_sha: commitSha,
@@ -17206,30 +17220,40 @@ async function handle(request, env, ctx) {
         catch { return json({ ok: false, msg: "分支已创建且 SHA 已核验，但 Workbench 分支记录持久化失败；任务检查点已保留，请重试回查。" }, 503); }
       }
       const nextIds = codeExtractRunIdsFromPayload(runInfo, repo);
-      const nextCommitSha = status === "completed" ? (commitSha || nextIds.commit_sha) : "";
+      const mcpOp = String(runInfo.operation || (saved.target_inputs && saved.target_inputs.operation) || "").trim();
+      const rawCommitSha = status === "completed" ? (commitSha || nextIds.commit_sha) : "";
+      const taskBaseSha = String(task.base_sha || (task.checkpoint && task.checkpoint.base_sha) || "").trim();
+      const isCreateBranchOp = mcpOp === "create_branch";
+      const hasNewCommit = !!rawCommitSha && !isCreateBranchOp && (!taskBaseSha || rawCommitSha.toLowerCase() !== taskBaseSha.toLowerCase());
+      const nextCommitSha = hasNewCommit ? rawCommitSha : "";
       const nextRelayRunId = nextIds.relay_run_id || String(saved.relay_run_id || "");
       const nextRelayRunUrl = nextIds.relay_run_url || String(saved.relay_run_url || "");
       const nextTargetRunId = nextIds.target_run_id || String(saved.target_run_id || "");
       const nextTargetRunUrl = nextIds.target_run_url || String(saved.target_run_url || "");
       const nextStage = status === "running"
         ? (nextTargetRunId ? "runner_executing" : nextRelayRunId ? "relay_running" : "mcp_request_pending")
-        : "mcp_request_" + status;
+        : (status === "completed" && mcpOp === "create_branch")
+          ? "branch_created"
+          : (status === "completed" && mcpOp === "patch_file")
+            ? "patch_file_completed"
+            : "mcp_request_" + status;
       const nextTaskStatus = status === "failed"
         ? "failed"
         : status === "completed"
-          ? (runInfo.operation === "create_branch" || runInfo.operation === "patch_file" ? "running" : "completed")
+          ? (mcpOp === "create_branch" || mcpOp === "patch_file" ? "running" : "completed")
           : "running";
+      const persistedReqCommitSha = status === "completed" ? rawCommitSha : "";
       const reconciliationChanged = String(task.stage || "") !== nextStage ||
         String(task.status || "") !== nextTaskStatus ||
         String(saved.status || "") !== status ||
-        String(saved.commit_sha || "") !== nextCommitSha ||
+        String(saved.commit_sha || "") !== persistedReqCommitSha ||
         String(saved.relay_run_id || "") !== nextRelayRunId ||
         String(saved.target_run_id || "") !== nextTargetRunId;
       // Status polling may run repeatedly while Actions is active. Persist a
       // reconciliation event only when its stage or authoritative run evidence changes.
       if (reconciliationChanged) {
         const reconciledReq = {
-          ...saved, status, commit_sha: nextCommitSha,
+          ...saved, status, commit_sha: persistedReqCommitSha,
           relay_run_id: nextRelayRunId, relay_run_url: nextRelayRunUrl,
           target_run_id: nextTargetRunId, target_run_url: nextTargetRunUrl,
           checked_at: new Date().toISOString()
@@ -17241,19 +17265,21 @@ async function handle(request, env, ctx) {
           ...(nextCommitSha ? { commit_sha: nextCommitSha, head_sha: nextCommitSha } : {}),
           mcp_request: reconciledReq,
           mcp_requests: codeUpsertMcpRequestHistory(task.mcp_requests, reconciledReq),
-          event: { type: "mcp_request_reconciled", request_id: saved.request_id, status, stage: nextStage,
+          event: { type: isCreateBranchOp && status === "completed" ? "branch_created" : "mcp_request_reconciled",
+            request_id: saved.request_id, operation: mcpOp, status, stage: nextStage,
             commit_sha: nextCommitSha, relay_run_id: nextRelayRunId, target_run_id: nextTargetRunId }
         }).catch(() => null);
       }
       return json({
-        ok: true, found: true, request_id: saved.request_id, tool, status,
-        conclusion: runInfo.conclusion || null, commit_sha: status === "completed" ? commitSha : "",
+        ok: true, found: true, request_id: saved.request_id, tool, operation: mcpOp, status,
+        task_status: nextTaskStatus, task_stage: nextStage,
+        conclusion: runInfo.conclusion || null, commit_sha: nextCommitSha,
         run_id: nextTargetRunId || nextRelayRunId || null, run_url: nextTargetRunUrl || nextRelayRunUrl || null,
         relay_run_id: nextRelayRunId || null, relay_run_url: nextRelayRunUrl || null,
         target_run_id: nextTargetRunId || null, target_run_url: nextTargetRunUrl || null,
         branch: task.branch || (task.checkpoint && task.checkpoint.branch) || "",
-        base_sha: task.base_sha || (task.checkpoint && task.checkpoint.base_sha) || "",
-        head_sha: nextCommitSha || task.head_sha || task.commit_sha || "",
+        base_sha: taskBaseSha,
+        head_sha: nextCommitSha || (task.head_sha && task.head_sha !== taskBaseSha ? task.head_sha : "") || "",
         stage: nextStage,
         needs_resume: status === "completed" && tool === "dispatch_workflow" && info && (info.operation === "patch_file" || info.operation === "create_branch"),
         resume_phase: (tool === "dispatch_workflow" && info && (info.operation === "patch_file" || info.operation === "create_branch")) ? info.operation : "",
@@ -17414,9 +17440,26 @@ async function handle(request, env, ctx) {
       const responseBuffer = [];
       let responseFlushed = false, streamDoneRequested = false;
       let progressChars = 0, nextProgressChars = 200;
+      let lastTaskEvidenceSig = "";
       const emitTaskEvent = async (type, detail = {}) => {
         if (type === "model_start" || type === "model_timeout" || type === "model_error" || type === "model_retry") console.info("[chat_model_event]", JSON.stringify({ task_id: apiTaskId, request_id: apiRequestId, task_mode: apiTaskMode, event: type, provider: String(detail.provider || ""), model: String(detail.model || ""), error_code: String(detail.error_code || ""), status: Number(detail.status || 0), error: safeModelLogText(detail.error || detail.message || "") }));
         if (!wantStream) return;
+        if (type === "task_evidence") {
+          const evSig = JSON.stringify({
+            evidence_task_id: String(detail.evidence_task_id || ""),
+            branch: String(detail.branch || ""),
+            base_sha: String(detail.base_sha || ""),
+            relay_run_id: String(detail.relay_run_id || ""),
+            target_run_id: String(detail.target_run_id || ""),
+            run_id: String(detail.run_id || ""),
+            pr_number: String(detail.pr_number || ""),
+            pr_url: String(detail.pr_url || ""),
+            head_sha: String(detail.head_sha || detail.sha || ""),
+            stage: String(detail.stage || "")
+          });
+          if (evSig === lastTaskEvidenceSig) return;
+          lastTaskEvidenceSig = evSig;
+        }
         const payload = { type, task_id: apiTaskId, server_time: new Date().toISOString(), ...detail };
         await rawWrite("event: " + type + "\ndata: " + JSON.stringify(payload) + "\n\n");
       };

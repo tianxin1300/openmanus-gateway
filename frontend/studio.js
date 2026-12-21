@@ -1017,10 +1017,10 @@
     proposal_validation_failed: "created", no_changes: "created", manifest_path_violation: "created",
     queued: "queued", task_queued: "queued", mcp_request_queued: "queued", mcp_request_attempt_started: "queued",
     create_branch: "create_branch", branch_creation_pending: "create_branch", chat_branch_creation_pending: "create_branch",
-    branch_created: "create_branch", branch_creation_failed: "create_branch", branch_ready_for_write: "create_branch",
-    checkpoint_created: "create_branch", checkpoint_conflict: "create_branch", checkpoint_failed: "create_branch",
-    relay_running: "create_branch", mcp_request_pending: "create_branch", mcp_request_reconciled: "create_branch",
-    mcp_request_reconcile_error: "create_branch", reconcile_error: "create_branch",
+    branch_created: "create_branch", branch_created_idempotent: "create_branch", branch_creation_failed: "create_branch",
+    branch_ready_for_write: "create_branch", checkpoint_created: "create_branch", checkpoint_conflict: "create_branch",
+    checkpoint_failed: "create_branch", relay_running: "create_branch", mcp_request_pending: "create_branch",
+    mcp_request_reconciled: "create_branch", mcp_request_reconcile_error: "create_branch", reconcile_error: "create_branch",
     write_file: "write_commit", save_file: "write_commit", save_file_pending: "write_commit",
     patch_file: "write_commit", patch_file_pending: "write_commit", patch_file_completed: "write_commit",
     write_policy_denied: "write_commit", update_file: "write_commit", file_committed: "write_commit",
@@ -1030,15 +1030,31 @@
     verify_pending: "dispatch_verify", verify_started: "dispatch_verify", verify_passed: "dispatch_verify",
     verify_failed: "dispatch_verify", repairing: "dispatch_verify", preview_pending: "dispatch_verify",
     preview_ready: "dispatch_verify", preview_failed: "dispatch_verify",
-    mcp_request_completed: "dispatch_verify", mcp_request_failed: "dispatch_verify",
     diff_sha: "diff_sha", diff_ready: "diff_sha", sha_verified: "diff_sha", sha_mismatch: "diff_sha",
     diff_computed: "diff_sha", branch_sha_mismatch: "diff_sha",
-    create_pr: "create_pr", pr_creating: "create_pr", pr_created: "create_pr", pr_create_failed: "create_pr",
-    pr_opened: "create_pr", pr_updated: "create_pr",
+    create_pr: "create_pr", pr_creating: "create_pr", pr_creation_pending: "create_pr",
+    pr_creation_authorized: "create_pr", pr_created: "create_pr", pull_request_created: "create_pr",
+    pr_create_failed: "create_pr", pr_opened: "create_pr", pr_updated: "create_pr",
     awaiting_review: "awaiting_approval", awaiting_approval: "awaiting_approval",
     task_awaiting_approval: "awaiting_approval", approval_pending: "awaiting_approval",
     completed: "awaiting_approval", task_done: "awaiting_approval"
   };
+  var STEP_PENDING_EVENT_NAMES = new Set([
+    "ai_generating", "branch_creation_pending", "chat_branch_creation_pending", "relay_running",
+    "mcp_request_pending", "mcp_request_reconciled", "save_file_pending", "patch_file_pending",
+    "runner_executing", "verifying", "verify_pending", "verify_started", "repairing",
+    "preview_pending", "pr_creating", "pr_creation_pending", "approval_pending"
+  ]);
+  var STEP_SUCCESS_EVENT_NAMES = new Set([
+    "created", "task_created", "request_received", "intent_declared", "authorization_decided",
+    "queued", "task_queued", "mcp_request_queued", "mcp_request_attempt_started",
+    "branch_created", "branch_created_idempotent", "branch_ready_for_write", "checkpoint_created",
+    "patch_file_completed", "file_committed", "changes_staged",
+    "verify_passed", "preview_ready",
+    "diff_ready", "sha_verified", "diff_computed",
+    "pr_created", "pull_request_created", "pr_opened",
+    "awaiting_approval", "task_awaiting_approval"
+  ]);
   var pipelineExpandedState = { taskId: "", openMap: {}, userTouched: false, lastCurrentKey: "" };
   var lastPipelineTask = null;
   function safeGhRunUrl(u) {
@@ -1052,14 +1068,34 @@
   function shortEventTime(raw) {
     var s = String(raw || "").trim();
     if (!s) return "";
-    var m = /T(\d{2}:\d{2}:\d{2})/.exec(s);
-    if (m) return m[1];
+    if (/^\d{2}:\d{2}:\d{2}$/.test(s)) return s;
+    var parsed = Date.parse(s);
+    if (Number.isFinite(parsed)) {
+      try {
+        return new Intl.DateTimeFormat("zh-CN", {
+          timeZone: "Asia/Shanghai", hour12: false,
+          hour: "2-digit", minute: "2-digit", second: "2-digit"
+        }).format(new Date(parsed));
+      } catch (e) {
+        var bjt = new Date(parsed + 8 * 3600000);
+        return bjt.toISOString().slice(11, 19);
+      }
+    }
     var m2 = /\b(\d{2}:\d{2}:\d{2})\b/.exec(s);
     return m2 ? m2[1] : s.slice(0, 19);
   }
-  function mapStageToPipelineStep(stage) {
+  function mapStageToPipelineStep(stage, context) {
     var key = String(stage || "").trim().toLowerCase();
     if (!key) return "";
+    if (key === "mcp_request_completed" || key === "mcp_request_failed") {
+      var op = String(context && context.operation || "").trim().toLowerCase();
+      var wf = String(context && context.workflow || "").trim().toLowerCase();
+      if (op === "create_branch") return "create_branch";
+      if (op === "patch_file" || op === "update_file" || op === "delete_file") return "write_commit";
+      if (op === "create_pr") return "create_pr";
+      if (wf === "test-project.yml" || op === "dispatch_verify") return "dispatch_verify";
+      return key === "mcp_request_failed" ? "create_branch" : "create_branch";
+    }
     return STAGE_TO_PIPELINE_STEP[key] || "";
   }
   function stepIndexByKey(key) {
@@ -1077,28 +1113,33 @@
     var cp = t.checkpoint && typeof t.checkpoint === "object" ? t.checkpoint : {};
     var mcp = t.mcp_request && typeof t.mcp_request === "object" ? t.mcp_request : {};
     var events = Array.isArray(t.events) ? t.events : [];
-    var rawStage = String(t.stage || "").trim();
-    var rawStatus = String(t.status || "").trim().toLowerCase();
+    var rawStage = String(t.stage || t.task_stage || "").trim();
+    var rawStatus = String(t.task_status || t.status || "").trim().toLowerCase();
     var rawConclusion = String(t.conclusion || "").trim().toLowerCase();
+    var mcpOperation = String(t.operation || t.resume_phase || (mcp.target_inputs && mcp.target_inputs.operation) || "").trim().toLowerCase();
+    var mcpWorkflow = String(t.workflow || mcp.target_workflow || "").trim().toLowerCase();
+    var stageContext = { operation: mcpOperation, workflow: mcpWorkflow };
     var branch = String(t.branch || cp.branch || (mcp.target_inputs && mcp.target_inputs.branch) || "").trim();
     var baseSha = String(t.base_sha || cp.base_sha || "").trim();
-    var commitSha = String(t.commit_sha || t.execution_sha || t.head_sha || mcp.commit_sha || "").trim();
-    var headSha = String(t.diff_head_sha || t.pr_head_sha || t.head_sha || t.commit_sha || t.execution_sha || "").trim();
+    var rawCommitSha = String(t.commit_sha || t.execution_sha || (t.head_sha || "") || (mcpOperation !== "create_branch" ? mcp.commit_sha || "" : "")).trim();
+    var hasDistinctCommit = !!(rawCommitSha && mcpOperation !== "create_branch" && (!baseSha || rawCommitSha.toLowerCase() !== baseSha.toLowerCase()));
+    var commitSha = hasDistinctCommit ? rawCommitSha : "";
+    var rawHeadSha = String(t.diff_head_sha || t.pr_head_sha || t.execution_sha || t.head_sha || commitSha || "").trim();
+    var hasDistinctHead = !!(rawHeadSha && (!baseSha || rawHeadSha.toLowerCase() !== baseSha.toLowerCase()));
+    var headSha = hasDistinctHead ? rawHeadSha : "";
     var relayRunId = String(t.relay_run_id || mcp.relay_run_id || "").trim();
     var relayRunUrl = safeGhRunUrl(t.relay_run_url || mcp.relay_run_url || "");
     var targetRunId = String(t.target_run_id || mcp.target_run_id || t.execution_run_id || "").trim();
     var targetRunUrl = safeGhRunUrl(t.target_run_url || mcp.target_run_url || "");
     var prNumber = String(t.pr_number || "").trim();
     var prUrl = safeGhPrUrl(t.pr_url || "");
+    var hasRealPr = !!(prUrl && /^[1-9]\d*$/.test(prNumber));
     var stageLc = rawStage.toLowerCase();
     var hasReconcileError = stageLc === "mcp_request_reconcile_error" || stageLc === "reconcile_error" ||
       stageLc.indexOf("reconcile_error") >= 0;
     var tearDetected = hasReconcileError && (rawStatus === "success" || rawStatus === "completed" || rawConclusion === "success" || (!relayRunId && !targetRunId));
     var isTerminalFail = hasReconcileError || ["failed", "failure", "error", "timed_out", "cancelled", "canceled"].indexOf(rawStatus) >= 0 ||
       ["failure", "failed", "timed_out", "cancelled", "canceled"].indexOf(rawConclusion) >= 0;
-    var isTerminalSuccess = !isTerminalFail && !tearDetected &&
-      (["completed", "success", "awaiting_approval"].indexOf(rawStatus) >= 0 || rawConclusion === "success" ||
-        stageLc === "awaiting_approval" || stageLc === "awaiting_review" || stageLc === "task_done");
 
     var steps = TASK_PIPELINE_STEPS.map(function (def) {
       return {
@@ -1112,15 +1153,17 @@
         logs: []
       };
     });
-    var highestSeen = -1;
+    var stepHasSuccessEvent = new Array(steps.length).fill(false);
     var failedIdx = -1;
     var lastMappedIdx = -1;
+    var maxReachedIdx = -1;
 
     events.forEach(function (ev) {
       if (!ev || typeof ev !== "object") return;
       var evType = String(ev.type || ev.status || "").trim();
       var evStage = String(ev.stage || "").trim();
-      var targetKey = mapStageToPipelineStep(evType) || mapStageToPipelineStep(evStage);
+      var evCtx = { operation: ev.operation || mcpOperation, workflow: ev.workflow || mcpWorkflow };
+      var targetKey = mapStageToPipelineStep(evType, evCtx) || mapStageToPipelineStep(evStage, evCtx);
       if (!targetKey) {
         var bucketIdx = lastMappedIdx >= 0 ? lastMappedIdx : 0;
         var line = [shortEventTime(ev.at || ev.server_time || ev.time), evType || evStage || "event", ev.reason || ev.error || ev.error_code || ""].filter(Boolean).join(" · ");
@@ -1130,52 +1173,104 @@
       var idx = stepIndexByKey(targetKey);
       if (idx < 0) return;
       lastMappedIdx = idx;
-      if (idx > highestSeen) highestSeen = idx;
+      if (idx > maxReachedIdx) maxReachedIdx = idx;
       var step = steps[idx];
       var tStr = shortEventTime(ev.at || ev.server_time || ev.time);
       if (tStr) step.time = tStr;
       var detail = [tStr, evType || evStage, ev.path || "", ev.branch || "", ev.reason || ev.error || ev.error_code || ev.conclusion || ""].filter(Boolean).join(" · ");
       step.logs.push(detail);
+      var evNameLc = String(evType || evStage || "").toLowerCase();
       if (isStepFailureName(evType) || isStepFailureName(evStage) || (ev.conclusion && String(ev.conclusion).toLowerCase() !== "success")) {
         step.status = "failed";
         step.reason = String(ev.reason || ev.error || ev.error_code || ev.conclusion || evType || evStage || "执行失败");
         failedIdx = idx;
       } else if (step.status !== "failed") {
-        step.status = "success";
+        // Strict per-step evidence: pending/reconcile events leave the step running unless it is a concrete completion event (and PR exists for awaiting_approval)
+        var isPrGateBlocked = (targetKey === "create_pr" || targetKey === "awaiting_approval") && !hasRealPr;
+        var isWriteGateBlocked = (targetKey === "write_commit" || targetKey === "diff_sha") && !hasDistinctCommit && !hasDistinctHead && evNameLc === "mcp_request_reconciled";
+        var isExplicitSuccess = STEP_SUCCESS_EVENT_NAMES.has(evNameLc) || (!STEP_PENDING_EVENT_NAMES.has(evNameLc) && evType !== "mcp_request_reconciled");
+        if (evNameLc === "mcp_request_reconciled" && String(ev.status || "").toLowerCase() === "completed") {
+          isExplicitSuccess = (idx === 2 && !!branch) || (idx === 3 && hasDistinctCommit) || (idx === 4 && String(ev.conclusion || "").toLowerCase() === "success");
+        }
+        if (isExplicitSuccess && !isPrGateBlocked && !isWriteGateBlocked) {
+          step.status = "success";
+          stepHasSuccessEvent[idx] = true;
+        } else if (step.status === "pending") {
+          step.status = "running";
+        }
       }
     });
 
-    // Evidence-backed step completion (only authoritative recorded fields, never guessing)
-    if (branch || relayRunId || targetRunId) {
-      highestSeen = Math.max(highestSeen, 2);
+    // Authoritative step-level evidence checks (NEVER backfill unstarted/unverified earlier steps!)
+    if (!stepHasSuccessEvent[0] && (t.created_at || t.task_id)) {
+      if (steps[0].status === "pending" && failedIdx !== 0) {
+        steps[0].status = "success";
+        stepHasSuccessEvent[0] = true;
+      }
+      if (!steps[0].time && t.created_at) steps[0].time = shortEventTime(t.created_at);
     }
-    if (commitSha && !hasReconcileError) {
-      highestSeen = Math.max(highestSeen, 3);
+    if (branch && (stageLc === "branch_created" || stageLc === "branch_ready_for_write" || stageLc === "checkpoint_created" ||
+        hasDistinctCommit || (mcpOperation === "create_branch" && rawStatus === "completed" && rawConclusion === "success"))) {
+      if (steps[2].status !== "failed" && !hasReconcileError) {
+        steps[2].status = "success";
+        stepHasSuccessEvent[2] = true;
+        if (!steps[2].time && t.updated_at) steps[2].time = shortEventTime(t.updated_at);
+      }
+      maxReachedIdx = Math.max(maxReachedIdx, 2);
     }
-    if (prUrl || prNumber) {
-      highestSeen = Math.max(highestSeen, 6);
+    if (hasDistinctCommit && !hasReconcileError) {
+      if (steps[3].status !== "failed") {
+        steps[3].status = "success";
+        stepHasSuccessEvent[3] = true;
+      }
+      maxReachedIdx = Math.max(maxReachedIdx, 3);
+    }
+    if ((String(t.test_conclusion || "").toLowerCase() === "success" ||
+        (mcpWorkflow === "test-project.yml" && rawConclusion === "success")) && !hasReconcileError) {
+      if (steps[4].status !== "failed") {
+        steps[4].status = "success";
+        stepHasSuccessEvent[4] = true;
+      }
+      maxReachedIdx = Math.max(maxReachedIdx, 4);
+    }
+    if (t.diff_head_sha && t.diff_base_sha && String(t.diff_head_sha).toLowerCase() !== String(t.diff_base_sha).toLowerCase() &&
+        (!t.execution_sha || String(t.execution_sha).toLowerCase() === String(t.diff_head_sha).toLowerCase()) && !hasReconcileError) {
+      if (steps[5].status !== "failed") {
+        steps[5].status = "success";
+        stepHasSuccessEvent[5] = true;
+      }
+      maxReachedIdx = Math.max(maxReachedIdx, 5);
+    }
+    if (hasRealPr && !hasReconcileError) {
+      if (steps[6].status !== "failed") {
+        steps[6].status = "success";
+        stepHasSuccessEvent[6] = true;
+      }
+      maxReachedIdx = Math.max(maxReachedIdx, 6);
     }
 
-    var mappedStageKey = mapStageToPipelineStep(rawStage);
+    var mappedStageKey = mapStageToPipelineStep(rawStage, stageContext);
     var mappedStageIdx = mappedStageKey ? stepIndexByKey(mappedStageKey) : -1;
     var unmappedStage = rawStage && !mappedStageKey ? rawStage : "";
 
     if (mappedStageIdx >= 0) {
-      highestSeen = Math.max(highestSeen, mappedStageIdx);
-      if (!steps[mappedStageIdx].time && t.updated_at) steps[mappedStageIdx].time = shortEventTime(t.updated_at);
-    }
-
-    if (highestSeen < 0 && (t.task_id || rawStatus || rawStage)) highestSeen = 0;
-
-    // Backfill earlier steps as success when a later step is explicitly reached
-    for (var i = 0; i < steps.length; i++) {
-      if (i < highestSeen && steps[i].status === "pending") {
-        steps[i].status = "success";
+      // Never let awaiting_approval/completed stage promote past PR gate when PR does not exist
+      if ((mappedStageIdx === 7 || mappedStageIdx === 6) && !hasRealPr && !isTerminalFail) {
+        mappedStageIdx = hasDistinctCommit ? (steps[4].status === "success" ? (steps[5].status === "success" ? 6 : 5) : 4) : (branch ? 2 : Math.max(0, maxReachedIdx));
+      }
+      maxReachedIdx = Math.max(maxReachedIdx, mappedStageIdx);
+      if (!steps[mappedStageIdx].time && t.updated_at && steps[mappedStageIdx].status === "success") {
+        steps[mappedStageIdx].time = shortEventTime(t.updated_at);
       }
     }
 
-    // Apply authoritative terminal / active state to the current step
-    var currentIdx = failedIdx >= 0 ? failedIdx : (mappedStageIdx >= 0 ? mappedStageIdx : Math.max(0, highestSeen));
+    var canEnterAwaitingApproval = !isTerminalFail && !tearDetected && hasRealPr && hasDistinctCommit &&
+      (rawStatus === "awaiting_approval" || stageLc === "awaiting_approval" || stageLc === "awaiting_review" ||
+        stageLc === "task_awaiting_approval" || stepHasSuccessEvent[7]);
+    var isRealTaskCompleted = !isTerminalFail && !tearDetected && hasRealPr && hasDistinctCommit &&
+      (rawStatus === "completed" || rawStatus === "success") && !canEnterAwaitingApproval && mcpOperation !== "create_branch";
+
+    var currentIdx = failedIdx >= 0 ? failedIdx : (mappedStageIdx >= 0 ? mappedStageIdx : Math.max(0, maxReachedIdx));
     if (hasReconcileError || tearDetected) {
       var tearIdx = mappedStageIdx >= 0 ? mappedStageIdx : 2;
       currentIdx = tearIdx;
@@ -1194,19 +1289,19 @@
       for (var f = currentIdx + 1; f < steps.length; f++) {
         steps[f].status = "pending";
       }
-    } else if (isTerminalSuccess) {
-      var doneEnd = (rawStatus === "awaiting_approval" || stageLc === "awaiting_approval" || stageLc === "awaiting_review" || stageLc === "task_awaiting_approval" || stageLc === "completed" || stageLc === "task_done" || rawStatus === "completed" || rawStatus === "success")
-        ? steps.length - 1
-        : currentIdx;
-      for (var s = 0; s <= doneEnd; s++) {
-        if (steps[s].status !== "failed") {
-          steps[s].status = "success";
-          if (!steps[s].time && s === doneEnd && t.updated_at) steps[s].time = shortEventTime(t.updated_at);
-        }
+    } else if (canEnterAwaitingApproval || isRealTaskCompleted) {
+      if (steps[7].status !== "failed") {
+        steps[7].status = "success";
+        if (!steps[7].time && t.updated_at) steps[7].time = shortEventTime(t.updated_at);
       }
-      currentIdx = doneEnd;
+      currentIdx = 7;
     } else {
-      if (steps[currentIdx].status !== "failed") {
+      // Never mark unverified steps as success; if the active step already succeeded with evidence (e.g. branch_created),
+      // keep it green or advance highlight to the next pending step without falsely checking off missing steps.
+      if (steps[currentIdx].status === "success" && currentIdx < steps.length - 1 && steps[currentIdx + 1].status === "pending") {
+        currentIdx = currentIdx + 1;
+      }
+      if (steps[currentIdx].status === "pending") {
         steps[currentIdx].status = "running";
       }
     }
@@ -1228,7 +1323,8 @@
 
     var overallStatus = (hasReconcileError || tearDetected || isTerminalFail)
       ? "failed"
-      : (isTerminalSuccess ? (rawStatus === "awaiting_approval" || stageLc === "awaiting_approval" || stageLc === "awaiting_review" ? "awaiting_approval" : "success") : "running");
+      : canEnterAwaitingApproval ? "awaiting_approval"
+      : isRealTaskCompleted ? "success" : "running";
 
     return {
       taskId: String(t.task_id || ""),
@@ -1457,8 +1553,10 @@
       bodyNode.appendChild(diffButton);
       bodyNode.appendChild(diffOutput);
     }
+    var hasRealPrForApproval = !!(prUrl && /^[1-9]\d*$/.test(String(task.pr_number || "")));
     var approvalStatus = String(task.approval_status || task.status || "");
-    if (approvalStatus === "awaiting_approval") {
+    var showApprovalBtn = approvalStatus === "awaiting_approval" && hasRealPrForApproval;
+    if (showApprovalBtn) {
       var approvalButton = document.createElement("button");
       approvalButton.type = "button";
       approvalButton.textContent = "打开审批操作";
@@ -1469,7 +1567,8 @@
       });
       bodyNode.appendChild(approvalButton);
     }
-    inspector.hidden = !(evidence.childNodes.length || prUrl || !diffButton.disabled || approvalStatus === "awaiting_approval");
+    inspector.hidden = !(evidence.childNodes.length || prUrl || !diffButton.disabled || showApprovalBtn);
+    if (!inspector.dataset.userToggled) inspector.open = false;
     if (inspector.hidden) inspector.open = false;
   }
 
@@ -1514,7 +1613,24 @@
         mcpMissingAttempts = 0;
         if (j.repo) state.project = String(j.repo);
         renderMcpTaskStatus(j);
-        renderTaskPipeline(Object.assign({}, lastPipelineTask || {}, { task_id: taskId, repo: j.repo || requestedTaskRepo || state.project, status: j.status || (lastPipelineTask && lastPipelineTask.status) || "", conclusion: j.conclusion || (lastPipelineTask && lastPipelineTask.conclusion) || null, stage: j.stage || (lastPipelineTask && lastPipelineTask.stage) || "", branch: j.branch || j.ref || (lastPipelineTask && lastPipelineTask.branch) || "", base_sha: j.base_sha || (lastPipelineTask && lastPipelineTask.base_sha) || "", relay_run_id: j.relay_run_id || (lastPipelineTask && lastPipelineTask.relay_run_id) || "", relay_run_url: j.relay_run_url || (lastPipelineTask && lastPipelineTask.relay_run_url) || "", target_run_id: j.target_run_id || (lastPipelineTask && lastPipelineTask.target_run_id) || "", target_run_url: j.target_run_url || (lastPipelineTask && lastPipelineTask.target_run_url) || "", commit_sha: j.commit_sha || (lastPipelineTask && lastPipelineTask.commit_sha) || "", head_sha: j.head_sha || (lastPipelineTask && lastPipelineTask.head_sha) || "" }));
+        var subOp = String(j.operation || j.resume_phase || (lastPipelineTask && lastPipelineTask.operation) || "");
+        var isSubRequestRunningTask = (j.task_status === "running") || (j.status === "completed" && (subOp === "create_branch" || subOp === "patch_file" || j.needs_resume));
+        var mergedPipeStatus = j.task_status || (isSubRequestRunningTask ? "running" : (j.status || (lastPipelineTask && lastPipelineTask.status) || ""));
+        renderTaskPipeline(Object.assign({}, lastPipelineTask || {}, {
+          task_id: taskId, repo: j.repo || requestedTaskRepo || state.project,
+          operation: subOp, workflow: j.workflow || (lastPipelineTask && lastPipelineTask.workflow) || "",
+          status: mergedPipeStatus,
+          conclusion: isSubRequestRunningTask ? null : (j.conclusion || (lastPipelineTask && lastPipelineTask.conclusion) || null),
+          stage: j.task_stage || j.stage || (lastPipelineTask && lastPipelineTask.stage) || "",
+          branch: j.branch || j.ref || (lastPipelineTask && lastPipelineTask.branch) || "",
+          base_sha: j.base_sha || (lastPipelineTask && lastPipelineTask.base_sha) || "",
+          relay_run_id: j.relay_run_id || (lastPipelineTask && lastPipelineTask.relay_run_id) || "",
+          relay_run_url: j.relay_run_url || (lastPipelineTask && lastPipelineTask.relay_run_url) || "",
+          target_run_id: j.target_run_id || (lastPipelineTask && lastPipelineTask.target_run_id) || "",
+          target_run_url: j.target_run_url || (lastPipelineTask && lastPipelineTask.target_run_url) || "",
+          commit_sha: j.commit_sha || (lastPipelineTask && lastPipelineTask.commit_sha) || "",
+          head_sha: j.head_sha || (lastPipelineTask && lastPipelineTask.head_sha) || ""
+        }));
         refreshPersistedTaskDetail(taskId, j.repo || requestedTaskRepo || state.project);
         var terminalPage = document.getElementById("runner-terminal-page");
         if (j.request_id && (j.repo || state.project) && terminalPage && !terminalPage.hidden) connectRunnerTerminal(j.request_id, taskId, j.repo || state.project);
@@ -1582,6 +1698,7 @@
     if (output && !runnerEventController) output.textContent = "正在读取真实 GitHub Actions Runner 日志…";
     refreshPersistedTaskDetail(id, requestedTaskRepo || state.project).then(function (task) {
       if (task && (task.approval_status === "awaiting_approval" || task.status === "awaiting_approval") &&
+          task.pr_url && task.pr_number &&
           window.omStudio && typeof window.omStudio.openTaskApproval === "function") {
         window.omStudio.openTaskApproval(id, task.repo || requestedTaskRepo || state.project);
       }
@@ -1621,6 +1738,12 @@
   }
 
   function bindRunnerTerminalControls() {
+    var insp = document.getElementById("runner-terminal-inspector");
+    if (insp && !insp.__omToggleBound) {
+      insp.__omToggleBound = true;
+      insp.open = false;
+      insp.addEventListener("toggle", function () { insp.dataset.userToggled = "1"; });
+    }
     ["wb-terminal-open"].forEach(function (id) {
       var button = document.getElementById(id);
       if (button && !button.__runnerTerminalBound) {
@@ -1677,7 +1800,7 @@
             return false;
           }
           host.appendChild(panel); panel.hidden = false;
-          var inspector = document.getElementById("runner-terminal-inspector"); if (inspector) inspector.open = true;
+          var inspector = document.getElementById("runner-terminal-inspector"); if (inspector && inspector.dataset.userToggled) inspector.open = true;
           return true;
         });
       },
