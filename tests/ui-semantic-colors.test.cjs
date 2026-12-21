@@ -37,13 +37,15 @@ test('diff renderer classifies each complete line and preserves line text safely
 
 test('dispatch completion is appended as ordinary chat text, not a separate conclusion panel', () => {
   const start = html.indexOf("function appendDispatchCompletionReceipt(receipt)");
-  const end = html.indexOf("\\nfunction normalizeDispatchReceiptStatus", start);
+  const end = html.indexOf("\nfunction normalizeDispatchReceiptStatus", start);
   const source = html.slice(start, end);
   assert.ok(start >= 0 && end > start, "completion receipt source exists");
   for (const token of ['"整体结论："', '"测试结论："', '"投递结论："']) {
     assert.ok(source.includes(token), "completion text retains " + token);
   }
-  assert.doesNotMatch(source, /row\\(["'](?:目标|测试|投递)结论/);
+  assert.ok(!source.includes('row("目标结论"'));
+  assert.ok(!source.includes('row("测试结论"'));
+  assert.ok(!source.includes('row("投递结论"'));
   assert.doesNotMatch(source, /dispatch-receipt-conclusion/);
 });
 
