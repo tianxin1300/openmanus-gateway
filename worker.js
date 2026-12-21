@@ -2449,6 +2449,34 @@ async function codeMcpVerifyTaskStatusContext(request, env) {
     return context;
   } catch { return null; }
 }
+async function codeMcpVerifyL4DispatchContext(request, env) {
+  const secret = String(env && env.MCP_DISPATCH_TOKEN || "");
+  if (!secret || request.method !== "POST" || request.headers.get("Authorization") !== "Bearer " + secret) return null;
+  const payload = request.headers.get("X-Openmanus-Context") || "";
+  const signature = request.headers.get("X-Openmanus-Signature") || "";
+  if (!payload || payload.length > 8192 || !signature || signature.length > 512) return null;
+  try {
+    const decode = value => {
+      const normalized = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+      const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+      return Uint8Array.from(atob(padded), char => char.charCodeAt(0));
+    };
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    if (!await crypto.subtle.verify("HMAC", key, decode(signature), new TextEncoder().encode(payload))) return null;
+    const context = JSON.parse(new TextDecoder().decode(decode(payload)));
+    const now = Math.floor(Date.now() / 1000);
+    if (!context || context.iss !== "my-github-mcp" || context.aud !== "openmanus-gateway-l4-dispatch" ||
+        context.scope !== "workflow.dispatch.l4" || context.method !== "POST" ||
+        context.path !== "/api/internal/mcp/l4-dispatch" ||
+        !Number.isInteger(context.iat) || context.iat > now + 10 || now - context.iat > 90 ||
+        !Number.isInteger(context.exp) || context.exp < now || context.exp > now + 90 ||
+        context.repo !== "tianxin1300/openmanus-gateway" || !codeTaskId(context.task_id) ||
+        typeof context.request_id !== "string" || !/^mcp-[0-9a-f]{48}$/.test(context.request_id) ||
+        typeof context.nonce !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(context.nonce)) return null;
+    return context;
+  } catch { return null; }
+}
 async function codeRunnerUpdate(env, user, record) {
   if (!record || !record.request_id) return { ok: false, msg: "runner record missing request_id" };
   const result = await codeRunnerCall(env, user, record.request_id, "update", { ...record, owner_user: String(user || "") });
@@ -13932,17 +13960,29 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       return { ok: false, status: 403, direct_main_write_denied: true, msg: "Gateway 已封禁 merge_branch/rollback 直写 main；必须生成 PR 并等待仓库所有者批准。" };
     }
   }
+  if (options.internalL4Validation === true &&
+      (name !== "dispatch_workflow" || args.target_workflow !== "test-project.yml" || String(args.target_ref || "") !== "main")) {
+    return { ok: false, status: 403, msg: "L4 dispatch adapter is fixed to test-project.yml on main." };
+  }
   if (name === "dispatch_workflow" && args.target_workflow === "test-project.yml") {
     const targetRef = String(args.target_ref || "");
     const inputs = args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : {};
-    const taskBoundWorkbenchRef = /^code\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(targetRef) &&
-      (!inputs.task_id || String(inputs.task_id) === taskId);
-    if (scope !== "tianxin1300/openmanus-gateway" ||
-        !codeVerifyRef(targetRef) || !(/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+)$/.test(targetRef) || taskBoundWorkbenchRef) ||
-        targetRef === "main" || String(inputs.ref || "") !== targetRef ||
-        String(inputs.authorize_l4 || "") !== "no" ||
-        (inputs.task_id && String(inputs.task_id) !== taskId)) {
-      return { ok: false, status: 403, msg: "test-project.yml 仅允许本仓库 ci/*、fix/p0-* 或显式绑定同一 task_id 的 code/* 分支；ref 必须匹配，authorize_l4 必须为 no，且不得调度 main。" };
+    if (options.internalL4Validation === true) {
+      if (options.entrypoint !== "gateway_internal" || scope !== "tianxin1300/openmanus-gateway" ||
+          targetRef !== "main" || Object.keys(inputs).sort().join(",") !== "authorize_l4,ref,task_id" ||
+          inputs.ref !== "main" || inputs.authorize_l4 !== "yes" || String(inputs.task_id || "") !== taskId) {
+        return { ok: false, status: 403, msg: "L4 dispatch requires the exact Gateway service scope: test-project.yml, main, authorize_l4=yes and the signed task_id." };
+      }
+    } else {
+      const taskBoundWorkbenchRef = /^code\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(targetRef) &&
+        (!inputs.task_id || String(inputs.task_id) === taskId);
+      if (scope !== "tianxin1300/openmanus-gateway" ||
+          !codeVerifyRef(targetRef) || !(/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+)$/.test(targetRef) || taskBoundWorkbenchRef) ||
+          targetRef === "main" || String(inputs.ref || "") !== targetRef ||
+          String(inputs.authorize_l4 || "") !== "no" ||
+          (inputs.task_id && String(inputs.task_id) !== taskId)) {
+        return { ok: false, status: 403, msg: "test-project.yml 仅允许本仓库 ci/*、fix/p0-* 或显式绑定同一 task_id 的 code/* 分支；ref 必须匹配，authorize_l4 必须为 no，且不得调度 main。" };
+      }
     }
     args = { ...args, target_inputs: { ...inputs, task_id: taskId } };
   }
@@ -14208,7 +14248,8 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     expected_base_sha: expectedBaseSha,
     expected_blob_sha: expectedBlobSha,
     confirmed: options.confirmed === true,
-    internal_workbench: options.internalWorkbench === true
+    internal_workbench: options.internalWorkbench === true,
+    dispatch_scope: options.internalL4Validation === true ? "l4_main_only" : undefined
   };
   if (!context.installation_id) return { ok: false, status: 503, msg: "当前用户 Installation ID 不可用，已拒绝 MCP 转发。" };
   const runnerWorkflow = name === "dispatch_workflow" ? String(args.target_workflow || "") : "";
@@ -16356,6 +16397,28 @@ async function handle(request, env, ctx) {
           "X-Accel-Buffering": "no"
         }
       });
+    }
+    if (path === "/api/internal/mcp/l4-dispatch" && request.method === "POST") {
+      const service = await codeMcpVerifyL4DispatchContext(request, env);
+      if (!service) return json({ ok: false, code: "SERVICE_AUTH_REQUIRED", msg: "Authenticated MCP L4 dispatch identity required." }, 401);
+      const body = await request.json().catch(() => ({}));
+      if (!body || Object.keys(body).sort().join(",") !== "request_id,task_id" ||
+          String(body.task_id || "") !== service.task_id || String(body.request_id || "") !== service.request_id) {
+        return json({ ok: false, code: "L4_DISPATCH_CONTEXT_MISMATCH", msg: "Signed L4 dispatch identity does not match the request body." }, 400);
+      }
+      const user = String(env.AGENT_USER || "").trim();
+      if (!user) return json({ ok: false, code: "L4_DISPATCH_OWNER_UNCONFIGURED", msg: "Configured GitHub App owner is unavailable." }, 503);
+      const dispatched = await codeMcpCall(env, user, service.repo, service.task_id, "dispatch_workflow", {
+        target_workflow: "test-project.yml",
+        target_ref: "main",
+        target_inputs: { ref: "main", authorize_l4: "yes", task_id: service.task_id }
+      }, { entrypoint: "gateway_internal", internalL4Validation: true, requestId: service.request_id });
+      if (!dispatched.ok) return json({ ok: false, code: dispatched.code || "L4_DISPATCH_FAILED",
+        task_id: service.task_id, request_id: service.request_id, msg: dispatched.msg || "L4 dispatch failed." }, dispatched.status || 502);
+      let evidence = {};
+      try { evidence = JSON.parse(String(dispatched.text || "{}").split("\n")[0] || "{}"); } catch {}
+      return json({ ok: true, task_id: service.task_id, request_id: service.request_id,
+        workflow: "test-project.yml", ref: "main", authorize_l4: "yes", dispatch: evidence }, 200);
     }
     if (path === "/api/internal/mcp/task-status" && request.method === "POST") {
       const service = await codeMcpVerifyTaskStatusContext(request, env);
