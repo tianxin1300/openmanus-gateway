@@ -1994,6 +1994,94 @@ function dispatchReceiptStatusLabel(status, awaitingTerminalConfirmation = false
     status === "failure" ? "失败" :
     status === "cancelled" ? "已取消" : status;
 }
+function normalizeTaskEvidence(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const tid = String(r.evidence_task_id || r.task_id || r.id || "").trim();
+  const branch = /^code\/[A-Za-z0-9._\/-]{3,}$/.test(String(r.branch || r.target_ref || "").trim()) ? String(r.branch || r.target_ref || "").trim() : "";
+  const runId = /^\d{4,}$/.test(String(r.target_run_id || r.run_id || r.preview_run_id || "").trim()) ? String(r.target_run_id || r.run_id || r.preview_run_id || "").trim() : "";
+  const runUrl = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+/.test(String(r.target_run_url || r.run_url || r.preview_run_url || "").trim()) ? String(r.target_run_url || r.run_url || r.preview_run_url || "").trim() : "";
+  const prNumber = /^\d{1,7}$/.test(String(r.pr_number || "").trim()) ? String(r.pr_number || "").trim() : "";
+  const prUrl = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/\d+/.test(String(r.pr_url || "").trim()) ? String(r.pr_url || "").trim() : "";
+  const shaCandidate = [r.sha, r.pr_head_sha, r.execution_sha, r.diff_head_sha, r.head_sha, r.commit_sha].find((x) => /^[0-9a-f]{7,40}$/i.test(String(x || "").trim()));
+  const sha = shaCandidate ? String(shaCandidate).trim() : "";
+  return { task_id: tid, branch, run_id: runId, run_url: runUrl, pr_number: prNumber, pr_url: prUrl, sha };
+}
+
+function mergeTaskEvidence(prev, patch) {
+  const a = normalizeTaskEvidence(prev);
+  const b = normalizeTaskEvidence(patch);
+  return {
+    task_id: b.task_id || a.task_id,
+    branch: b.branch || a.branch,
+    run_id: b.run_id || a.run_id,
+    run_url: b.run_url || a.run_url,
+    pr_number: b.pr_number || a.pr_number,
+    pr_url: b.pr_url || a.pr_url,
+    sha: b.sha || a.sha
+  };
+}
+
+function summarizeTaskStatus(state) {
+  const st = state && typeof state === "object" ? state : {};
+  const events = Array.isArray(st.events) ? st.events : [];
+  const groupsMap = new Map();
+  const milestones = [];
+  let failCount = 0;
+  let switchCount = 0;
+  let lastModel = st.winningModel || st.model || "";
+  let lastProvider = st.winningProvider || st.provider || "";
+  const keyMilestoneTypes = new Set(["task_created", "task_queued", "task_attempt", "task_evidence", "parent_task_downgraded", "warning", "task_continue", "task_awaiting_approval", "task_done", "task_failed"]);
+
+  for (const item of events) {
+    if (!item || typeof item !== "object") continue;
+    const type = String(item.status || "");
+    const p = String(item.provider || "").trim();
+    const m = String(item.model || "").trim();
+    if (p || m) { lastProvider = p || lastProvider; lastModel = m || lastModel; }
+    if (type === "model_error" || type === "model_timeout") failCount++;
+    if (type === "model_retry" || type === "task_continue") switchCount++;
+    if (p || m) {
+      const gk = (p || "默认") + "|" + (m || "默认模型");
+      let g = groupsMap.get(gk);
+      if (!g) {
+        g = { key: gk, provider: p || "", model: m || "", attempts: 0, failures: 0, timeouts: 0, retries: 0, lastErrorCode: "", lastTime: "" };
+        groupsMap.set(gk, g);
+      }
+      if (type === "model_start") g.attempts++;
+      if (type === "model_error") { g.failures++; if (item.errorCode) g.lastErrorCode = item.errorCode; }
+      if (type === "model_timeout") { g.failures++; g.timeouts++; if (item.errorCode) g.lastErrorCode = item.errorCode; }
+      if (type === "model_retry") g.retries++;
+      if (item.time) g.lastTime = item.time;
+    }
+    if (keyMilestoneTypes.has(type)) milestones.push(item);
+  }
+  const activeModelText = [lastProvider, lastModel].filter(Boolean).join(":");
+  const groups = Array.from(groupsMap.values());
+  let headline = String(st.summary || "").trim();
+  if (st.state === "done" && (activeModelText || groups.length || failCount || switchCount)) {
+    headline = "成功模型：" + (activeModelText || "系统结构化响应") + " · 失败 " + failCount + " 次 · 切换 " + switchCount + " 次" + (st.chars ? (" · 共 " + st.chars + " 字") : "");
+  } else if (st.state === "failed" && (groups.length || failCount || switchCount)) {
+    headline = "任务失败 · 失败 " + failCount + " 次 · 切换 " + switchCount + " 次" + (st.errorCode ? (" · " + st.errorCode) : "");
+  } else if ((st.state === "running" || st.state === "retry") && (groups.length || failCount || switchCount)) {
+    headline = "执行中" + (activeModelText ? ("（" + activeModelText + "）") : "") + " · 失败 " + failCount + " 次 · 切换 " + switchCount + " 次";
+  }
+  return { headline, failCount, switchCount, activeModel: activeModelText, groups, milestones };
+}
+
+async function syncTaskEvidenceFromApi(state, repo, onUpdate) {
+  if (!state || !state.task_id || !repo || typeof authFetch !== "function") return null;
+  try {
+    const r = await authFetch(GATEWAY + "/api/code/tasks?repo=" + encodeURIComponent(repo) + "&task_id=" + encodeURIComponent(state.task_id), { cache: "no-store" });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok && d && d.ok && d.task && String(d.task.task_id || "") === state.task_id) {
+      state.evidence = mergeTaskEvidence(state.evidence, d.task);
+      if (typeof onUpdate === "function") onUpdate();
+      return state.evidence;
+    }
+  } catch {}
+  return null;
+}
+
 function createDispatchReceiptUI(m) {
   const receipt = m.dispatchReceipt;
   if (!receipt || !receipt.task_id) return null;
@@ -2033,10 +2121,12 @@ function createDispatchReceiptUI(m) {
   };
   const status = row("状态", "dispatch-receipt-status");
   const task = row("task_id", "dispatch-receipt-id");
-  task.value.textContent = taskId;
+  task.value.textContent = taskId || "未获取";
   const phase = row("阶段", "dispatch-receipt-phase");
+  const branchRow = row("分支", "dispatch-receipt-branch");
   const run = row("Run", "dispatch-receipt-run");
-  run.node.hidden = true;
+  const prRow = row("PR", "dispatch-receipt-pr");
+  const commitRow = row("SHA", "dispatch-receipt-commit");
   const openButton = document.createElement("span");
   openButton.className = "dispatch-receipt-open";
   openButton.textContent = "打开终端";
@@ -2069,9 +2159,14 @@ function createDispatchReceiptUI(m) {
     const nextStage = String(data.stage || data.task_stage || receipt.stage || "");
     const changed = receipt.status !== nextStatus || receipt.conclusion !== conclusion ||
       receipt.stage !== nextStage ||
+      receipt.branch !== (data.branch || receipt.branch || "") ||
+      receipt.pr_number !== (data.pr_number || receipt.pr_number || "") ||
+      receipt.pr_url !== (data.pr_url || receipt.pr_url || "") ||
       receipt.target_run_id !== (data.target_run_id || receipt.target_run_id || "") ||
       receipt.target_run_url !== (data.target_run_url || receipt.target_run_url || "") ||
       receipt.head_sha !== (data.head_sha || receipt.head_sha || "") ||
+      receipt.execution_sha !== (data.execution_sha || receipt.execution_sha || "") ||
+      receipt.diff_head_sha !== (data.diff_head_sha || receipt.diff_head_sha || "") ||
       receipt.statusLabel !== nextStatusLabel;
     receipt.overall_status = data.status || receipt.overall_status || "";
     receipt.target_status = data.target_status || receipt.target_status || "";
@@ -2079,6 +2174,13 @@ function createDispatchReceiptUI(m) {
     receipt.stage = nextStage;
     receipt.status = nextStatus;
     receipt.conclusion = conclusion || (nextStatus === "success" ? "success" : nextStatus === "failure" ? "failure" : nextStatus === "cancelled" ? "cancelled" : null);
+    receipt.branch = data.branch || receipt.branch || "";
+    receipt.pr_number = data.pr_number || receipt.pr_number || "";
+    receipt.pr_url = data.pr_url || receipt.pr_url || "";
+    receipt.pr_head_sha = data.pr_head_sha || receipt.pr_head_sha || "";
+    receipt.diff_head_sha = data.diff_head_sha || receipt.diff_head_sha || "";
+    receipt.execution_sha = data.execution_sha || receipt.execution_sha || "";
+    receipt.commit_sha = data.commit_sha || receipt.commit_sha || "";
     receipt.target_run_id = data.target_run_id || receipt.target_run_id || "";
     receipt.target_run_url = data.target_run_url || receipt.target_run_url || "";
     receipt.head_sha = data.head_sha || receipt.head_sha || "";
@@ -2099,9 +2201,11 @@ function createDispatchReceiptUI(m) {
     const stage = String(receipt.stage || receipt.stage_label || "");
     phase.node.hidden = !stage;
     phase.value.textContent = stage;
+    task.value.textContent = taskId || "未获取";
+    branchRow.value.textContent = receipt.branch ? String(receipt.branch) : "未获取";
     const runUrl = String(receipt.target_run_url || "");
     const runId = String(receipt.target_run_id || "");
-    run.node.hidden = !(runUrl || runId);
+    run.node.hidden = false;
     run.value.replaceChildren();
     if (runUrl && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+$/.test(runUrl)) {
       const link = document.createElement("a");
@@ -2111,6 +2215,21 @@ function createDispatchReceiptUI(m) {
       link.addEventListener("keydown", event => event.stopPropagation());
       run.value.appendChild(link);
     } else if (runId) run.value.textContent = "#" + runId;
+    else run.value.textContent = "未获取";
+    const prUrl = String(receipt.pr_url || "");
+    const prNum = String(receipt.pr_number || "");
+    prRow.value.replaceChildren();
+    if (prUrl && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/\d+/.test(prUrl)) {
+      const link = document.createElement("a");
+      link.href = prUrl; link.target = "_blank"; link.rel = "noopener noreferrer";
+      link.textContent = prNum ? "PR #" + prNum : "打开 PR";
+      link.addEventListener("click", event => event.stopPropagation());
+      link.addEventListener("keydown", event => event.stopPropagation());
+      prRow.value.appendChild(link);
+    } else if (prNum) prRow.value.textContent = "#" + prNum;
+    else prRow.value.textContent = "未获取";
+    const shaVal = String(receipt.pr_head_sha || receipt.execution_sha || receipt.diff_head_sha || receipt.head_sha || receipt.commit_sha || "").trim();
+    commitRow.value.textContent = shaVal || "未获取";
     window.__omActiveTaskId = taskId;
     window.__omActiveTaskStatus = current;
     if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(current);
@@ -2132,9 +2251,16 @@ function createDispatchReceiptUI(m) {
           const detailData = await detailResponse.json().catch(() => ({}));
           if (detailResponse.ok && detailData.ok && detailData.task && String(detailData.task.task_id || "") === taskId) {
             data.stage = detailData.task.stage || data.stage || "";
-            data.branch = detailData.task.branch || "";
-            data.diff_head_sha = detailData.task.diff_head_sha || "";
-            data.execution_sha = detailData.task.execution_sha || "";
+            data.branch = detailData.task.branch || data.branch || "";
+            data.pr_number = detailData.task.pr_number || data.pr_number || "";
+            data.pr_url = detailData.task.pr_url || data.pr_url || "";
+            data.pr_head_sha = detailData.task.pr_head_sha || data.pr_head_sha || "";
+            data.diff_head_sha = detailData.task.diff_head_sha || data.diff_head_sha || "";
+            data.execution_sha = detailData.task.execution_sha || data.execution_sha || "";
+            data.commit_sha = detailData.task.commit_sha || data.commit_sha || "";
+            data.head_sha = detailData.task.head_sha || data.head_sha || "";
+            data.target_run_id = detailData.task.target_run_id || data.target_run_id || "";
+            data.target_run_url = detailData.task.target_run_url || data.target_run_url || "";
           }
         }
         applyServerState(data);
@@ -2156,11 +2282,27 @@ function createTaskStatusUI(m) {
   if (!m || m.role !== "assistant" || !m.taskStatus) return null;
   if (m.dispatchReceipt) return createDispatchReceiptUI(m);
   const state = m.taskStatus;
+  if (typeof state.expanded !== "boolean") state.expanded = false;
   const root = document.createElement("div");
   root.className = "task-live";
   root.dataset.state = state.state || "running";
+  const head = document.createElement("div");
+  head.className = "task-live-head";
   const summary = document.createElement("div");
   summary.className = "task-live-text";
+  const toggleBtn = document.createElement("button");
+  toggleBtn.type = "button";
+  toggleBtn.className = "task-live-toggle";
+  toggleBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    state.expanded = !state.expanded;
+    refresh();
+  });
+  head.append(summary, toggleBtn);
+  const evidenceHost = document.createElement("div");
+  evidenceHost.className = "task-live-evidence";
+  const milestonesHost = document.createElement("div");
+  milestonesHost.className = "task-live-milestones";
   const eventsHost = document.createElement("div");
   eventsHost.className = "task-live-events";
   eventsHost.setAttribute("role", "log");
@@ -2168,44 +2310,108 @@ function createTaskStatusUI(m) {
   eventsHost.setAttribute("aria-relevant", "additions text");
   const refresh = () => {
     root.dataset.state = state.state || "running";
-    summary.textContent = String(state.summary || "").trim();
+    const report = summarizeTaskStatus(state);
+    summary.textContent = String(report.headline || state.summary || "").trim();
     summary.hidden = !summary.textContent;
-    eventsHost.replaceChildren();
-    const events = Array.isArray(state.events) ? state.events : [];
-    events.forEach((item, index) => {
+    const ev = normalizeTaskEvidence({ ...(state.evidence || {}), task_id: (state.evidence && state.evidence.task_id) || state.task_id || m.task_id || "" });
+    const hasTaskSurface = !!(state.task_id || m.task_id || (Array.isArray(state.events) && state.events.length) || state.summary || (state.evidence && (state.evidence.branch || state.evidence.run_id || state.evidence.pr_number || state.evidence.sha)));
+    evidenceHost.replaceChildren();
+    if (hasTaskSurface) {
+      const addEv = (label, text, href) => {
+        const item = document.createElement("span");
+        item.className = "task-live-evidence-item";
+        const k = document.createElement("span"); k.className = "task-live-evidence-key"; k.textContent = label + "：";
+        const v = document.createElement("span"); v.className = "task-live-evidence-val";
+        if (href) {
+          const a = document.createElement("a"); a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = text;
+          v.appendChild(a);
+        } else v.textContent = text || "未获取";
+        item.append(k, v);
+        evidenceHost.appendChild(item);
+      };
+      addEv("task_id", ev.task_id || "未获取");
+      addEv("分支", ev.branch || "未获取");
+      addEv("Run", ev.run_url ? (ev.run_id ? ("Run #" + ev.run_id) : "打开 Run") : (ev.run_id ? ("#" + ev.run_id) : "未获取"), ev.run_url || "");
+      addEv("PR", ev.pr_url ? (ev.pr_number ? ("PR #" + ev.pr_number) : "打开 PR") : (ev.pr_number ? ("#" + ev.pr_number) : "未获取"), ev.pr_url || "");
+      addEv("SHA", ev.sha || "未获取");
+    }
+    evidenceHost.hidden = evidenceHost.childElementCount === 0;
+
+    milestonesHost.replaceChildren();
+    const milestones = report.milestones;
+    milestones.forEach((item, index) => {
       const row = document.createElement("div");
       row.className = "task-live-event";
       if (item.serverTime) row.dataset.serverTime = item.serverTime;
-      const failed = /^(model_error|model_timeout|task_failed)$/.test(item.status || "");
-      const completed = index < events.length - 1 || state.state === "done";
+      const failed = item.status === "task_failed";
+      const warned = item.status === "parent_task_downgraded" || item.status === "warning" || item.severity === "warning";
+      const completed = !warned && !failed && (index < milestones.length - 1 || state.state === "done");
       const marker = document.createElement("span");
-      marker.className = "task-live-check" + (failed ? " error" : !completed ? " pending" : "");
+      marker.className = "task-live-check" + (failed ? " error" : (!completed || warned) ? " pending" : "");
       marker.setAttribute("aria-hidden", "true");
-      marker.textContent = failed ? "!" : completed ? "✓" : "·";
+      marker.textContent = (failed || warned) ? "!" : completed ? "✓" : "·";
       const detail = document.createElement("span");
       detail.className = "task-live-detail";
       detail.textContent = String(item.label || "");
-      const metadata = [item.time, item.provider, item.model, item.status, item.chars ? (item.chars + " 字") : ""].filter(Boolean).join(" · ");
+      const metadata = [item.time, item.provider, item.model, item.status, item.errorCode, item.chars ? (item.chars + " 字") : ""].filter(Boolean).join(" · ");
       if (metadata) {
         const small = document.createElement("small");
         small.textContent = metadata;
         detail.append(document.createTextNode(" "), small);
       }
       row.append(marker, detail);
-      eventsHost.appendChild(row);
+      milestonesHost.appendChild(row);
     });
+    if (state.hallucinationWarning) {
+      const warnEl = document.createElement("div");
+      warnEl.className = "task-live-warning";
+      warnEl.textContent = String(state.hallucinationWarning);
+      milestonesHost.appendChild(warnEl);
+    }
     if (state.warning) {
       const warning = document.createElement("div");
       warning.className = "task-live-warning";
       warning.textContent = String(state.warning);
-      eventsHost.appendChild(warning);
+      milestonesHost.appendChild(warning);
     }
-    eventsHost.hidden = eventsHost.childElementCount === 0;
-    root.hidden = summary.hidden && eventsHost.hidden;
+    milestonesHost.hidden = milestonesHost.childElementCount === 0;
+
+    eventsHost.replaceChildren();
+    const groups = report.groups;
+    groups.forEach((g) => {
+      const row = document.createElement("div");
+      row.className = "task-live-event task-live-group";
+      const marker = document.createElement("span");
+      marker.className = "task-live-check" + (g.failures > 0 && g.attempts <= g.failures ? " error" : "");
+      marker.setAttribute("aria-hidden", "true");
+      marker.textContent = g.failures > 0 && g.attempts <= g.failures ? "!" : "·";
+      const detail = document.createElement("span");
+      detail.className = "task-live-detail";
+      detail.textContent = [g.provider, g.model].filter(Boolean).join(" / ") || "模型调用";
+      const parts = [
+        "尝试 " + g.attempts + " 次",
+        "失败 " + g.failures + " 次",
+        g.timeouts ? ("超时 " + g.timeouts + " 次") : "",
+        g.retries ? ("切换/重试 " + g.retries + " 次") : "",
+        g.lastErrorCode ? ("最后错误码 " + g.lastErrorCode) : "",
+        g.lastTime || ""
+      ].filter(Boolean).join(" · ");
+      const small = document.createElement("small");
+      small.textContent = parts;
+      detail.append(document.createTextNode(" "), small);
+      row.append(marker, detail);
+      eventsHost.appendChild(row);
+    });
+    const hasDetails = eventsHost.childElementCount > 0;
+    toggleBtn.hidden = !hasDetails;
+    toggleBtn.setAttribute("aria-expanded", state.expanded ? "true" : "false");
+    toggleBtn.textContent = state.expanded ? "收起明细" : "展开明细（" + groups.length + " 组）";
+    eventsHost.hidden = !state.expanded || !hasDetails;
+    root.hidden = summary.hidden && evidenceHost.hidden && milestonesHost.hidden && eventsHost.hidden;
   };
-  root.append(summary, eventsHost);
+  root.append(head, evidenceHost, milestonesHost, eventsHost);
   refresh();
-  return {root, refresh};
+  return { root, refresh };
 }
 function bubble(m) {
   const row = document.createElement("div"); row.className = "row " + m.role;
@@ -2271,62 +2477,6 @@ function bubble(m) {
     tm.textContent = (d0.toDateString() === now.toDateString() ? "" : (d0.getMonth() + 1) + "月" + d0.getDate() + "日 ") + d0.toLocaleTimeString("zh-CN", {hour: "2-digit", minute: "2-digit"});
     b.appendChild(tm); }
   return {row, b, taskStatusUI};
-}
-function createTaskStatusUI(m) {
-  if (!m || m.role !== "assistant" || !m.taskStatus) return null;
-  if (m.dispatchReceipt) return createDispatchReceiptUI(m);
-  const state = m.taskStatus;
-  const root = document.createElement("div");
-  root.className = "task-live";
-  root.dataset.state = state.state || "running";
-  const summary = document.createElement("div");
-  summary.className = "task-live-text";
-  const eventsHost = document.createElement("div");
-  eventsHost.className = "task-live-events";
-  eventsHost.setAttribute("role", "log");
-  eventsHost.setAttribute("aria-live", "polite");
-  eventsHost.setAttribute("aria-relevant", "additions text");
-  const refresh = () => {
-    root.dataset.state = state.state || "running";
-    summary.textContent = String(state.summary || "").trim();
-    summary.hidden = !summary.textContent;
-    eventsHost.replaceChildren();
-    const events = Array.isArray(state.events) ? state.events : [];
-    events.forEach((item, index) => {
-      const row = document.createElement("div");
-      row.className = "task-live-event";
-      if (item.serverTime) row.dataset.serverTime = item.serverTime;
-      const failed = /^(model_error|model_timeout|task_failed)$/.test(item.status || "");
-      const warned = item.status === "parent_task_downgraded" || item.severity === "warning";
-      const completed = !warned && (index < events.length - 1 || state.state === "done");
-      const marker = document.createElement("span");
-      marker.className = "task-live-check" + (failed ? " error" : (!completed || warned) ? " pending" : "");
-      marker.setAttribute("aria-hidden", "true");
-      marker.textContent = (failed || warned) ? "!" : completed ? "✓" : "·";
-      const detail = document.createElement("span");
-      detail.className = "task-live-detail";
-      detail.textContent = String(item.label || "");
-      const metadata = [item.time, item.provider, item.model, item.status, item.errorCode, item.chars ? (item.chars + " 字") : ""].filter(Boolean).join(" · ");
-      if (metadata) {
-        const small = document.createElement("small");
-        small.textContent = metadata;
-        detail.append(document.createTextNode(" "), small);
-      }
-      row.append(marker, detail);
-      eventsHost.appendChild(row);
-    });
-    if (state.warning) {
-      const warning = document.createElement("div");
-      warning.className = "task-live-warning";
-      warning.textContent = String(state.warning);
-      eventsHost.appendChild(warning);
-    }
-    eventsHost.hidden = eventsHost.childElementCount === 0;
-    root.hidden = summary.hidden && eventsHost.hidden;
-  };
-  root.append(summary, eventsHost);
-  refresh();
-  return {root, refresh};
 }
 let JUMP = null;
 function jumpToHit(c, box) {
@@ -2946,7 +3096,7 @@ async function readSSE(r, onDelta, extra = {}, onTaskEvent = () => {}) {
     const raw = data.join("\n"); if (!raw || raw === "[DONE]") return;
     try {
       const j = JSON.parse(raw);
-      if (name || (j.type && /^(task_|model_|token_|parent_task_)/.test(j.type))) { onTaskEvent(name || j.type, j); return; }
+      if (name || (j.type && /^(task_|model_|token_|parent_task_|warning$)/.test(j.type))) { onTaskEvent(name || j.type, j); return; }
       accept(j);
     } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
   };
@@ -3043,6 +3193,8 @@ async function requestReply(c, am) {
     if (type === "token_progress") { const phase = taskMode === "writing" ? "正在写作，" : taskMode === "code" ? "正在生成代码，" : taskMode === "agent" ? "Agent 正在处理，" : "正在生成回复，"; return (provider && model ? "正在用 " + provider + " " + model + " " + phase : phase) + "已生成 " + count + target + " 字"; }
     if (type === "task_continue") return taskMode === "writing" ? "正在续写，已写 " + count + target + " 字" : "正在继续生成，已生成 " + count + " 字";
     if (type === "parent_task_downgraded") return e.message || "原任务记录不存在，已自动作为新任务继续处理";
+    if (type === "task_evidence") return "已获取系统持久化任务证据";
+    if (type === "warning") return e.message || "检测到未验证引用，已自动替换为「未获取」";
     if (type === "task_done") return "任务完成，共 " + count + (targetChars ? " / " + targetChars : "") + " 字";
     if (type === "task_failed") return "任务失败：" + humanizeTaskError(e.error_code || e.error || "执行未完成", e.error || "执行未完成");
     if (type === "task_awaiting_approval") return "等待审批：修改预览已生成，尚未合并或交付";
@@ -3065,12 +3217,14 @@ async function requestReply(c, am) {
     } else if (e && e.task_id && e.task_id !== chatTaskId) return;
     taskLastEventAt = Date.now(); taskStatus.warning = false;
     if (type === "task_done" || type === "task_failed" || type === "task_awaiting_approval") { taskTerminal = true; if (taskWatch) clearInterval(taskWatch); }
-    if (type === "task_done" || type === "task_awaiting_approval") taskStatus.expanded = true;
+    if (type === "task_done" || type === "task_awaiting_approval") taskStatus.completed = true;
+    if (type === "task_evidence") taskStatus.evidence = mergeTaskEvidence(taskStatus.evidence, e || {});
+    if (type === "warning") taskStatus.hallucinationWarning = (e && e.message) || "检测到未经系统验证的引用，已替换为「未获取」";
     const label = taskEventLabel(type, e || {});
     if (type === "model_retry" || type === "model_timeout" || type === "model_error") taskState = "retry";
-    else if (type === "parent_task_downgraded") { taskState = "running"; }
+    else if (type === "parent_task_downgraded" || type === "warning" || type === "task_evidence") { taskState = taskStatus.state === "done" || taskStatus.state === "failed" || taskStatus.state === "awaiting_approval" ? taskStatus.state : "running"; }
     else if (type === "task_failed") { taskState = "failed"; am.failed = true; taskStatus.conclusion = "failure"; }
-    else if (type === "task_done") { taskState = "done"; taskStatus.conclusion = "success"; taskStatus.delivery_conclusion = "completed"; }
+    else if (type === "task_done") { taskState = "done"; taskStatus.conclusion = "success"; taskStatus.delivery_conclusion = "completed"; if (e && e.provider) taskStatus.winningProvider = e.provider; if (e && e.model) taskStatus.winningModel = e.model; }
     else if (type === "task_awaiting_approval") { taskState = "awaiting_approval"; am.awaitingConfirmation = true; taskStatus.conclusion = null; taskStatus.delivery_conclusion = "awaiting_approval"; }
     else taskState = "running";
     const serverTime = e && typeof e.server_time === "string" && Number.isFinite(Date.parse(e.server_time)) ? e.server_time : "";
@@ -3081,6 +3235,9 @@ async function requestReply(c, am) {
     if (type === "model_start") { taskStatus.provider = e.provider || ""; taskStatus.model = e.model || ""; }
     if (chars) taskStatus.chars = chars;
     taskStatus.state = taskState; taskStatus.summary = label;
+    if ((type === "task_done" || type === "task_failed" || type === "task_awaiting_approval") && codeMode && typeof syncTaskEvidenceFromApi === "function" && typeof taskRepo === "function" && taskRepo()) {
+      syncTaskEvidenceFromApi(taskStatus, taskRepo(), refreshTaskUI);
+    }
     if (type === "task_failed") { const errCode = extractTaskErrorCode((e && e.error_code) || (e && e.error) || "") || String((e && e.error_code) || ""); if (errCode) taskStatus.errorCode = errCode; }
     const eventErrorCode = type === "parent_task_downgraded"
       ? String((e && e.reason) || "parent_not_found")
@@ -9542,7 +9699,15 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
   background:transparent!important;
   font-weight:600!important;
 }
-#msgs .assistant .bub .task-live-events { display:block!important; margin:0!important; padding:0!important; }
+#msgs .assistant .bub .task-live-head { display:flex!important; flex-wrap:wrap!important; align-items:baseline!important; gap:6px 10px!important; margin:0 0 3px!important; padding:0!important; border:0!important; background:transparent!important; }
+#msgs .assistant .bub .task-live-toggle { display:inline!important; min-height:0!important; width:auto!important; margin:0!important; padding:0!important; border:0!important; border-radius:0!important; background:transparent!important; box-shadow:none!important; color:var(--om-info-ink,#7dd3fc)!important; font-size:12px!important; cursor:pointer!important; }
+#msgs .assistant .bub .task-live-toggle[hidden] { display:none!important; }
+#msgs .assistant .bub .task-live-evidence { display:flex!important; flex-wrap:wrap!important; gap:3px 12px!important; margin:2px 0 4px!important; padding:0!important; border:0!important; background:transparent!important; color:var(--om-muted,#a1a1aa)!important; font-size:12px!important; overflow-wrap:anywhere!important; }
+#msgs .assistant .bub .task-live-evidence[hidden] { display:none!important; }
+#msgs .assistant .bub .task-live-evidence-item { display:inline-flex!important; align-items:baseline!important; gap:2px!important; min-width:0!important; max-width:100%!important; overflow-wrap:anywhere!important; }
+#msgs .assistant .bub .task-live-milestones { display:block!important; margin:2px 0!important; padding:0!important; border:0!important; background:transparent!important; }
+#msgs .assistant .bub .task-live-milestones[hidden] { display:none!important; }
+#msgs .assistant .bub .task-live-events { display:block!important; margin:2px 0 0 0!important; padding:0!important; }
 #msgs .assistant .bub .task-live-events[hidden] { display:none!important; }
 #msgs .assistant .bub .task-live-event {
   display:block!important;

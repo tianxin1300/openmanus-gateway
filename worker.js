@@ -6280,7 +6280,9 @@ async function tryGemini(messages, key, preferred, options = {}) {
           lastStatus = res.status;
           lastError = String(await res.text().catch(() => "HTTP " + res.status)).slice(0, 180);
           lastDuration = Date.now() - attemptStartedAt;
-          if (!compactRetried && (lastStatus === 413 || (lastStatus === 400 && TOKEN_ERR.test(lastError)))) {
+          if (lastStatus === 413) break;
+          if (lastStatus === 429) break;
+          if (!compactRetried && (lastStatus === 400 && TOKEN_ERR.test(lastError))) {
             const compacted = toGemini(compactModelMessages(messages));
             const nextMax = Math.min(maxOutputTokens, 2048);
             if (JSON.stringify(compacted) !== JSON.stringify(contents) || nextMax !== maxOutputTokens) {
@@ -6310,7 +6312,7 @@ async function tryGemini(messages, key, preferred, options = {}) {
       }
     }
   }
-  return options.details ? { text: "", status: lastStatus, error: lastError || "Gemini 模型请求失败", duration_ms: lastDuration || Date.now() - startedAt } : null;
+  return options.details ? { text: "", status: lastStatus, error: lastError || "Gemini 模型请求失败", duration_ms: lastDuration || Date.now() - startedAt, payload_too_large: lastStatus === 413, rate_limited: lastStatus === 429 } : null;
 }
 // v32：Claude 模型（Sonnet 5 = 目前最强的 Sonnet，用来做代码逻辑梳理）
 const CLAUDE_MODELS = ["claude-sonnet-5", "claude-haiku-5-5"];
@@ -6447,13 +6449,14 @@ async function callOAI(src, key, model, messages, wantStream, emit, options = {}
     const durationMs = Date.now() - attemptStartedAt;
     const timedOut = status === 408 || status === 504 || /timeout|timed out|超过 .*秒|aborted/i.test(detail) || (!status && /timeout|abort/i.test(detail));
     const errorCode = status || (timedOut ? "timeout" : "network_error");
-    if (options.failureMeta) Object.assign(options.failureMeta, { error_code: errorCode, duration_ms: durationMs });
+    if (options.failureMeta) Object.assign(options.failureMeta, { error_code: errorCode, duration_ms: durationMs, status, payload_too_large: status === 413, rate_limited: status === 429 });
     if (options.onModelEvent) await options.onModelEvent(timedOut ? "model_timeout" : "model_error", {
       provider: options.provider || src.provider || "", model, attempt: attempt + 1,
       error_code: errorCode, duration_ms: durationMs,
       error: String(detail || (timedOut ? "模型请求超时" : "模型请求失败")).replace(/Bearer\s+\S+/gi, "Bearer ***").slice(0, 180)
     });
-    if (!compactRetried && (status === 413 || (status === 400 && TOKEN_ERR.test(detail)))) {
+    if (status === 413 || status === 429) return null;
+    if (!compactRetried && (status === 400 && TOKEN_ERR.test(detail))) {
       const compacted = compactModelMessages(body.messages || []);
       const currentMax = Number(body.max_tokens || body.max_completion_tokens || 0);
       const nextMax = currentMax > 2048 ? 2048 : (currentMax || 2048);
@@ -6887,37 +6890,60 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
     }
     return (name === requested && opts.model) ? [opts.model, ...list.filter((x) => x !== opts.model)] : list;
   };
+  const roundState = opts._roundState || {
+    maxAttempts: Math.max(1, Math.min(24, Number(opts.maxAttempts) || 8)),
+    maxDurationMs: Math.max(2000, Math.min(180000, Number(opts.maxDurationMs) || 55000)),
+    startedAt: Date.now(),
+    cooledProviders: new Set(),
+    compacted413: false,
+    totalAttempts: 0
+  };
+  const deadline = opts.abortAt ? Math.min(opts.abortAt, roundState.startedAt + roundState.maxDurationMs) : (roundState.startedAt + roundState.maxDurationMs);
+  const budgetExhaustReason = () => {
+    if (roundState.totalAttempts >= roundState.maxAttempts) return "attempts_exhausted";
+    if (Date.now() >= deadline) return "deadline_exceeded";
+    return "";
+  };
+  const budgetErrorText = (reason) => reason === "deadline_exceeded"
+    ? "已达到本轮最长等待时间上限，已停止继续切换模型，请稍后再试。"
+    : "已达到本轮最大模型尝试次数上限（" + roundState.maxAttempts + " 次），可用模型均未成功响应，请稍后再试。";
   // 前一个模型失败/中断后，后面的模型带着记忆“接着做”，不是重新开始
-  let attempts = 0, hops = 0, partial = "", all = "", lastFrom = "", lastFinish = "", lastErr = "", skippedCB = false;
+  let attempts = 0, hops = 0, partial = "", all = "", lastFrom = "", lastFinish = "", lastErr = "", skippedCB = false, exhaustedReason = "";
   const emit2 = (t) => { all += t; return emit(t); };
   const build = () => {
-    if (opts.raw || (!attempts && !partial)) return messages;
-    if (!partial && !(opts.memory && (opts.memory.route || opts.memory.progress || (opts.memory.messages || []).length))) return messages;
-    const m2 = mergeSys(messages, resumeNote(opts.memory, partial));
+    const baseMsgs = roundState.compacted413 ? compactModelMessages(messages) : messages;
+    if (opts.raw || (!attempts && !partial)) return baseMsgs;
+    if (!partial && !(opts.memory && (opts.memory.route || opts.memory.progress || (opts.memory.messages || []).length))) return baseMsgs;
+    const m2 = mergeSys(baseMsgs, resumeNote(opts.memory, partial));
     return partial ? [...m2, { role: "assistant", content: partial }, { role: "user", content: "（上一个模型写到这里中断了。你是接着继续，不是重新开始：从断开的地方直接往下写，不要重复上面已写的内容，不要重新开头。）" }] : m2;
   };
   // v32：消息里带「【代码逻辑梳理】」→ 所有免费模型都按代码梳理的步骤交付
   const lastUserText = textOf(([...base].reverse().find((m) => m.role === "user") || {}).content || "");
   const withCode = (ms) => lastUserText.includes(CODE_ANALYZE_TAG) ? mergeSys(ms, CODE_ANALYZE_PROMPT) : ms;
   providerLoop: for (const name of order) {
+    if (roundState.cooledProviders.has(name)) continue;
+    const cap = budgetExhaustReason();
+    if (cap) { exhaustedReason = cap; break; }
     if (oai[name]) {
       const src = { ...oai[name], provider: name };
-        for (const key of getKeys(src.keys === "GROQ_KEYS" ? (env.GROQ_KEYS || env.GROQ_API_KEY) : env[src.keys])) {
+      for (const key of getKeys(src.keys === "GROQ_KEYS" ? (env.GROQ_KEYS || env.GROQ_API_KEY) : env[src.keys])) {
         for (const model of pick(name, src.models)) {
-          if (opts.onModelEvent) await opts.onModelEvent("model_start", { provider: name, model, attempt: attempts + 1 });
+          const capInner = budgetExhaustReason();
+          if (capInner) { exhaustedReason = capInner; break providerLoop; }
+          if (opts.abortAt && Date.now() > opts.abortAt) { exhaustedReason = "deadline_exceeded"; break providerLoop; }
           const ck = cbKey(name, model, key), forced = name === requested && model === opts.model;
-          if (opts.abortAt && Date.now() > opts.abortAt) return null;      // v98e：调用方给的截止时间到了，不再试后面的模型
           if (!opts.noBreaker && !forced && cbDown(ck)) { skippedCB = true; continue; }
+          if (opts.onModelEvent) await opts.onModelEvent("model_start", { provider: name, model, attempt: roundState.totalAttempts + 1 });
           const failureMeta = {};
           try {
-            const r = await callOAI(src, key, model, withCode(build()), wantStream, emit2, { maxTokens: opts.maxTokens, noAutoContinue: opts.providerOnly === true || opts.canonicalRotation === true, onModelEvent: opts.onModelEvent, provider: name, failureMeta, abortAt: opts.abortAt });
+            const r = await callOAI(src, key, model, withCode(build()), wantStream, emit2, { maxTokens: roundState.compacted413 ? Math.min(2048, Number(opts.maxTokens) || 2048) : opts.maxTokens, noAutoContinue: opts.providerOnly === true || opts.canonicalRotation === true, onModelEvent: opts.onModelEvent, provider: name, failureMeta, abortAt: deadline });
             if (r) {
+              roundState.totalAttempts++;
               lastFrom = name + ":" + model; lastFinish = r.finish_reason || ""; lastErr = r.err || ""; dbgStat(name, true);
               if (opts.canonicalRotation && r.finish_reason === "length") {
                 if (!r.streamed) { all += r.text; await emit(r.text); }
                 partial = all || r.text; hops++; attempts++;
                 if (opts.onModelEvent) await opts.onModelEvent("task_continue", { provider: name, model, chars: partial.length, reason: "模型输出达到长度上限，切换模型续写" });
-                if (name === "Groq" && model === "openai/gpt-oss-20b") continue providerLoop;
                 if (name === "Groq" && model === "openai/gpt-oss-20b") continue providerLoop;
                 continue;
               }
@@ -6926,13 +6952,24 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
                 if (opts.onModelEvent) await opts.onModelEvent("task_continue", { provider: name, model, chars: partial.length, reason: "上游中断，保留已生成内容并切换模型续写" });
                 continue;
               }   // 写到一半断了：换下一个模型接着写
-              return { text: (opts.canonicalRotation && (all || r.text)) || r.text, from: lastFrom, streamed: r.streamed || !!(opts.canonicalRotation && wantStream && all), err: r.err, resumed: hops > 0, contRounds: r.rounds || 0, finish_reason: r.finish_reason || "" };
+              return { text: (opts.canonicalRotation && (all || r.text)) || r.text, from: lastFrom, provider: name, model, streamed: r.streamed || !!(opts.canonicalRotation && wantStream && all), err: r.err, resumed: hops > 0, contRounds: r.rounds || 0, finish_reason: r.finish_reason || "" };
             }
           } catch {}
-          dbgStat(name, false, model + " 没返回内容（报错 / 限流 / 超时 / 空回复）");
-          if (opts.onModelEvent) await opts.onModelEvent("model_retry", { provider: name, model, attempt: attempts + 2, reason: "当前模型不可用，准备切换下一个模型", error_code: failureMeta.error_code || "unknown", duration_ms: Number(failureMeta.duration_ms) || 0 });
-          cbMark(ck);
+          roundState.totalAttempts++;
           attempts++;
+          dbgStat(name, false, model + " 没返回内容（报错 / 限流 / 超时 / 空回复）");
+          cbMark(ck);
+          if (failureMeta.payload_too_large || failureMeta.error_code === 413) {
+            roundState.compacted413 = true;
+            if (opts.onModelEvent) await opts.onModelEvent("model_retry", { provider: name, model, attempt: roundState.totalAttempts + 1, reason: "请求体过大（413），禁止同模型重试，已截断上下文并切换下一个模型", error_code: 413, duration_ms: Number(failureMeta.duration_ms) || 0 });
+            continue;
+          }
+          if (failureMeta.rate_limited || failureMeta.error_code === 429) {
+            roundState.cooledProviders.add(name);
+            if (opts.onModelEvent) await opts.onModelEvent("model_retry", { provider: name, model, attempt: roundState.totalAttempts + 1, reason: "供应商触发限流（429），本轮冷却并跳过 " + name, error_code: 429, cooldown_provider: name, duration_ms: Number(failureMeta.duration_ms) || 0 });
+            continue providerLoop;
+          }
+          if (opts.onModelEvent) await opts.onModelEvent("model_retry", { provider: name, model, attempt: roundState.totalAttempts + 1, reason: "当前模型不可用，准备切换下一个模型", error_code: failureMeta.error_code || "unknown", duration_ms: Number(failureMeta.duration_ms) || 0 });
         }
       }
       continue;
@@ -6945,30 +6982,47 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
           : [name === requested && opts.model ? opts.model : ""];
       for (const key of getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY)) {
         for (const geminiModel of geminiModels) {
-          if (opts.abortAt && Date.now() > opts.abortAt) break;
-          if (opts.onModelEvent) await opts.onModelEvent("model_start", { provider: "Gemini", model: geminiModel, attempt: attempts + 1 });
-          const geminiTimeoutMs = opts.abortAt ? Math.max(1000, Math.min(20000, opts.abortAt - Date.now())) : 20000;
-          const r = await tryGemini(withCode(build()), key, geminiModel, { details: true, modelOnly: opts.canonicalRotation || opts.modelOnly, maxTokens: opts.maxTokens, timeoutMs: geminiTimeoutMs, abortAt: opts.abortAt });
-          dbgStat("Gemini", !!r, "没返回内容（过载 / 限流 / 超时）");
+          const capInner = budgetExhaustReason();
+          if (capInner) { exhaustedReason = capInner; break providerLoop; }
+          if (opts.abortAt && Date.now() > opts.abortAt) { exhaustedReason = "deadline_exceeded"; break providerLoop; }
+          if (opts.onModelEvent) await opts.onModelEvent("model_start", { provider: "Gemini", model: geminiModel, attempt: roundState.totalAttempts + 1 });
+          const geminiTimeoutMs = Math.max(1000, Math.min(20000, deadline - Date.now()));
+          const r = await tryGemini(withCode(build()), key, geminiModel, { details: true, modelOnly: opts.canonicalRotation || opts.modelOnly, maxTokens: roundState.compacted413 ? Math.min(2048, Number(opts.maxTokens) || 2048) : opts.maxTokens, timeoutMs: geminiTimeoutMs, abortAt: deadline });
+          dbgStat("Gemini", !!(r && r.text), "没返回内容（过载 / 限流 / 超时）");
+          roundState.totalAttempts++;
           if (r && r.text) {
             if (opts.canonicalRotation && r.finish_reason === "length") {
               if (wantStream) await emit2(r.text); else all += r.text;
               partial = all || r.text; hops++; attempts++; continue;
             }
             if (wantStream && partial) await emit2(r.text);
-            return { text: (opts.canonicalRotation && (all || r.text)) || r.text, from: "Gemini:" + (geminiModel || ""), streamed: !!(wantStream && partial), err: "", resumed: hops > 0, finish_reason: r.finish_reason || "" };
-          }
-          if (!r || !r.text) {
-            const status = r && r.status || 0, detail = r && (r.error || r.why) || "Gemini 模型请求失败";
-            const durationMs = Number(r && r.duration_ms) || 0;
-            const timedOut = /timeout|超时/i.test(detail);
-            const errorCode = status || (timedOut ? "timeout" : "unknown");
-            if (opts.onModelEvent) {
-              await opts.onModelEvent(timedOut ? "model_timeout" : "model_error", { provider: "Gemini", model: geminiModel, attempt: attempts + 1, error_code: errorCode, duration_ms: durationMs, error: String(detail).slice(0, 160) });
-              await opts.onModelEvent("model_retry", { provider: "Gemini", model: geminiModel, attempt: attempts + 2, reason: "当前 Gemini 模型不可用，准备切换下一个模型或供应商", error_code: errorCode, duration_ms: durationMs });
-            }
+            return { text: (opts.canonicalRotation && (all || r.text)) || r.text, from: "Gemini:" + (geminiModel || ""), provider: "Gemini", model: geminiModel || "", streamed: !!(wantStream && partial), err: "", resumed: hops > 0, finish_reason: r.finish_reason || "" };
           }
           attempts++;
+          const status = r && r.status || 0, detail = r && (r.error || r.why) || "Gemini 模型请求失败";
+          const durationMs = Number(r && r.duration_ms) || 0;
+          const timedOut = /timeout|超时/i.test(detail);
+          const errorCode = status || (timedOut ? "timeout" : "unknown");
+          if (r && (r.payload_too_large || status === 413)) {
+            roundState.compacted413 = true;
+            if (opts.onModelEvent) {
+              await opts.onModelEvent("model_error", { provider: "Gemini", model: geminiModel, attempt: roundState.totalAttempts, error_code: 413, duration_ms: durationMs, error: String(detail).slice(0, 160) });
+              await opts.onModelEvent("model_retry", { provider: "Gemini", model: geminiModel, attempt: roundState.totalAttempts + 1, reason: "请求体过大（413），禁止同模型重试，已截断上下文并切换下一个模型", error_code: 413, duration_ms: durationMs });
+            }
+            continue;
+          }
+          if (r && (r.rate_limited || status === 429)) {
+            roundState.cooledProviders.add("Gemini");
+            if (opts.onModelEvent) {
+              await opts.onModelEvent("model_error", { provider: "Gemini", model: geminiModel, attempt: roundState.totalAttempts, error_code: 429, duration_ms: durationMs, error: String(detail).slice(0, 160) });
+              await opts.onModelEvent("model_retry", { provider: "Gemini", model: geminiModel, attempt: roundState.totalAttempts + 1, reason: "Gemini 触发限流（429），本轮冷却跳过", error_code: 429, cooldown_provider: "Gemini", duration_ms: durationMs });
+            }
+            continue providerLoop;
+          }
+          if (opts.onModelEvent) {
+            await opts.onModelEvent(timedOut ? "model_timeout" : "model_error", { provider: "Gemini", model: geminiModel, attempt: roundState.totalAttempts, error_code: errorCode, duration_ms: durationMs, error: String(detail).slice(0, 160) });
+            await opts.onModelEvent("model_retry", { provider: "Gemini", model: geminiModel, attempt: roundState.totalAttempts + 1, reason: "当前 Gemini 模型不可用，准备切换下一个模型或供应商", error_code: errorCode, duration_ms: durationMs });
+          }
         }
       }
       continue;
@@ -6977,22 +7031,25 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
       const ck = cbKey("Coze", "bot", env.COZE_API_TOKEN);
       if (!opts.noBreaker && name !== requested && cbDown(ck)) { skippedCB = true; continue; }
       let r = null; try { r = await cozeChat(env, withCode(build()), wantStream ? emit2 : null); } catch {}
-      dbgStat("Coze", !!(r && r.text), (r && r.err) || "没返回内容"); if (r && r.text) return { text: r.text, from: "Coze", streamed: !!wantStream, err: r.err || "", resumed: hops > 0 };
-      cbMark(ck); attempts++;
+      roundState.totalAttempts++; attempts++;
+      dbgStat("Coze", !!(r && r.text), (r && r.err) || "没返回内容"); if (r && r.text) return { text: r.text, from: "Coze", provider: "Coze", model: "bot", streamed: !!wantStream, err: r.err || "", resumed: hops > 0 };
+      cbMark(ck);
     } else if (name === "CFAI" && env.AI) {
       // Cloudflare Workers AI 文本模型默认 max_tokens 只有 256，必须显式放大
       try {
         const r = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { messages: trimMsgs(withCode(build())).map((m) => ({ role: m.role, content: textOf(m.content) })), max_tokens: 8192 });
         const txt = String(r?.response || "").trim();
-        if (txt) { if (wantStream && partial) await emit2(txt); return { text: txt, from: "CF Workers AI", streamed: !!(wantStream && partial), err: "", resumed: hops > 0 }; }
+        if (txt) { roundState.totalAttempts++; if (wantStream && partial) await emit2(txt); return { text: txt, from: "CF Workers AI", provider: "CFAI", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", streamed: !!(wantStream && partial), err: "", resumed: hops > 0 }; }
       } catch {}
-      attempts++;
+      roundState.totalAttempts++; attempts++;
     } else if (name === "Claude") {
       // v32：Claude。用户主动选 Claude 时按所选模型（默认 Sonnet 5）；只当兜底时仍用便宜的 haiku
       const cms = name === requested ? pick(name, CLAUDE_MODELS) : ["claude-haiku-5-5"];
       let stop = false;
       for (const key of getKeys(env.CLAUDE_KEYS)) {
         for (const cm of cms) {
+          const capInner = budgetExhaustReason();
+          if (capInner) { exhaustedReason = capInner; break providerLoop; }
           try {
             const bm = build();
             let sys = bm.filter((m) => m.role === "system").map((m) => textOf(m.content)).join("\n");
@@ -7000,21 +7057,23 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
             const lastU = [...msgs].reverse().find((m) => m.role === "user");
             if (lastU && lastU.content.includes(CODE_ANALYZE_TAG)) sys = CODE_ANALYZE_PROMPT + "\n\n" + sys;
             const r = await claudeStream(key, cm, sys, msgs, wantStream ? emit2 : null);
-            if (r.denied || r.refusal) { stop = true; if (wantStream) await emit2(r.denied ? "\n\n（Claude 拒绝了这次请求：" + r.denied + "）" : "\n\n（Claude 拒绝回答这个内容）"); return { text: r.text || "（Claude 拒绝了这次请求）", from: "Claude:" + cm, streamed: !!wantStream, err: "", resumed: hops > 0 }; }
-            if (r.text) return { text: r.text, from: "Claude:" + cm, streamed: !!(wantStream && r.streamed), err: r.err || "", resumed: hops > 0 };
-          } catch {}
+            roundState.totalAttempts++; attempts++;
+            if (r.denied || r.refusal) { stop = true; if (wantStream) await emit2(r.denied ? "\n\n（Claude 拒绝了这次请求：" + r.denied + "）" : "\n\n（Claude 拒绝回答这个内容）"); return { text: r.text || "（Claude 拒绝了这次请求）", from: "Claude:" + cm, provider: "Claude", model: cm, streamed: !!wantStream, err: "", resumed: hops > 0 }; }
+            if (r.text) return { text: r.text, from: "Claude:" + cm, provider: "Claude", model: cm, streamed: !!(wantStream && r.streamed), err: r.err || "", resumed: hops > 0 };
+          } catch { roundState.totalAttempts++; attempts++; }
         }
         if (stop) break;
       }
     }
   }
-  // 有模型因为熔断被跳过、而且还什么都没输出：无视熔断再完整试一遍，免得“全在冷却”时直接失败
-  if (skippedCB && !all.trim() && !opts.noBreaker) return tryAllFree(rawMsgs, env, emit, wantStream, requested, { ...opts, noBreaker: true });
+  if (!exhaustedReason) exhaustedReason = budgetExhaustReason();
+  // 有模型因为熔断被跳过、而且还什么都没输出：无视熔断再完整试一遍，免得“全在冷却”时直接失败（但受总尝试次数和限流冷却约束）
+  if (skippedCB && !all.trim() && !opts.noBreaker && !exhaustedReason) return tryAllFree(rawMsgs, env, emit, wantStream, requested, { ...opts, noBreaker: true, _roundState: roundState });
   // 所有模型都用完了，但前面已经写出一部分：把已写的留给用户，不丢
-  if (all.trim()) return { text: all, from: lastFrom, streamed: true, err: lastErr || "上游模型中断，后面的模型也没能接上", resumed: hops > 0, finish_reason: lastFinish };
+  if (all.trim()) return { text: all, from: lastFrom, streamed: true, err: lastErr || (exhaustedReason ? budgetErrorText(exhaustedReason) : "上游模型中断，后面的模型也没能接上"), resumed: hops > 0, finish_reason: lastFinish, exhausted: !!exhaustedReason, reason: exhaustedReason || "" };
+  if (exhaustedReason) return { text: "", from: lastFrom, streamed: false, exhausted: true, reason: exhaustedReason, err: budgetErrorText(exhaustedReason), finish_reason: lastFinish };
   return null;
 }
-
 // ================= v34 连接器（权威组 / 官方接口 / 参考组）=================
 // 原则：每条结果必须带链接，没有链接就丢掉（= 没查到）；不编数据；网页搜索只给标题+链接+摘要，不抄全文。
 // 不碰：登录、HF_TOKEN / BAIDU_MAP_AK 的值（只读取，不改）。
@@ -16910,6 +16969,7 @@ async function handle(request, env, ctx) {
       const apiRequestId = String(request.headers.get("x-request-id") || b.request_id || ("openai-" + apiTaskId)).slice(0, 160);
       let apiPrincipal = "anonymous", apiExecution = null, apiAuditReady = false, apiFailureCode = "", apiAttemptAuditError = "";
       let apiOutcome = "completed";
+      let apiWinningProvider = "", apiWinningModel = "";
       const msgs = (Array.isArray(b.messages) ? b.messages : [{ role: "user", content: String(b.prompt || "") }])
         .map((m) => m && m.role === "tool" ? { role: "user", content: "【工具返回】" + (typeof m.content === "string" ? m.content : textOf(m.content)) } : m)   // v91：只有“工具都失败、退回纯文本”时才用到；正常 Function Calling 走下面的 b.messages 原样转发
         .filter((m) => m && ["system", "user", "assistant"].includes(m.role)).slice(-40);
@@ -17131,6 +17191,17 @@ async function handle(request, env, ctx) {
                       ["failure", "failed", "timed_out", "cancelled", "canceled"].includes(codeResultConclusion)
                     )) apiOutcome = "failed";
                     if (codeResult.ok !== true) apiFailureCode = String(codeResult.error_code || codeResult.reason || "code_task_failed").slice(0, 100);
+                    if (codeResult.branch || codeResult.pr_number || codeResult.pr_url || codeResult.target_run_id || codeResult.target_run_url || codeResult.diff_head_sha || codeResult.execution_sha || codeResult.head_sha || codeResult.commit_sha) {
+                      await emitTaskEvent("task_evidence", {
+                        evidence_task_id: String(codeResult.task_id || apiTaskId || ""),
+                        branch: String(codeResult.branch || ""),
+                        run_id: String(codeResult.target_run_id || codeResult.run_id || ""),
+                        run_url: String(codeResult.target_run_url || codeResult.run_url || ""),
+                        pr_number: String(codeResult.pr_number || ""),
+                        pr_url: String(codeResult.pr_url || ""),
+                        sha: String(codeResult.pr_head_sha || codeResult.execution_sha || codeResult.diff_head_sha || codeResult.head_sha || codeResult.commit_sha || "")
+                      });
+                    }
                     await emit(codeResult.reply);
                     handled = true;
                   }
@@ -17301,24 +17372,104 @@ async function handle(request, env, ctx) {
             }
           } catch {}
           { const cognitive = await agentContextBuild(env, { user: lmUser, channel: "openai_api", includeProjectMemory: false, includePreferences: false }); if (cognitive.systemPrompt) msgs2 = mergeSys(msgs2, cognitive.systemPrompt); }   // 统一上下文构建器：OpenAI 协议保留原始消息/工具结构，记忆读取与其他入口同源
+          const knownEvidence = await collectKnownTaskEvidence(env, apiPrincipal || lmUser, { taskId: b.task_id, parentTaskId: b.parent_task_id, repo: String(b.code_project || ""), messages: msgs2 });
+          if (knownEvidence && knownEvidence.latest && (knownEvidence.latest.task_id || knownEvidence.latest.branch || knownEvidence.latest.run_id || knownEvidence.latest.pr_number || knownEvidence.latest.sha)) {
+            await emitTaskEvent("task_evidence", {
+              evidence_task_id: knownEvidence.latest.task_id || "",
+              branch: knownEvidence.latest.branch || "",
+              run_id: knownEvidence.latest.run_id || "",
+              run_url: knownEvidence.latest.run_url || "",
+              pr_number: knownEvidence.latest.pr_number || "",
+              pr_url: knownEvidence.latest.pr_url || "",
+              sha: knownEvidence.latest.sha || ""
+            });
+          }
+          const historyCheck = sanitizeHistoryMessagesForModel(msgs2, knownEvidence);
+          const historyIssues = historyCheck.historyIssues;
+          if (historyIssues && historyIssues.detected) {
+            await emitTaskEvent("warning", {
+              severity: "warning",
+              error_code: isEvidenceFollowUpQuery(lastText) ? "history_fake_evidence_corrected" : "history_fake_evidence_detected",
+              reasons: historyIssues.reasons,
+              message: "检测到历史助手回复中存在未经系统验证的 SHA/ID/链接/核验标签，已标记纠偏并禁止复述"
+            });
+          }
+          // 证据类追问（链接/ID/SHA/历史真伪）优先系统结构化回答，不走弱模型自由生成
+          if (isEvidenceFollowUpQuery(lastText) && b.writing_rotation !== true) {
+            const structuredReply = formatStructuredEvidenceReply(knownEvidence, historyIssues);
+            await emit(structuredReply);
+            await lmSaveTurn(env, lmUser, b, structuredReply);
+            if (wantStream) await write("data: [DONE]\n\n");
+            else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: structuredReply } }] }));
+            clearInterval(ping); return;
+          }
+          msgs2 = historyCheck.messages;
+          const historyNote = historyIssues && historyIssues.detected ? ("\n" + formatHistoryCorrectionNote(historyIssues)) : "";
+          msgs2 = mergeSys(msgs2, ANTI_HALLUCINATION_SYSTEM_PROMPT + "\n" + formatEvidenceSystemNote(knownEvidence) + historyNote);
+          const interceptReasons = [];
+          const evSan = evidenceSanitizer(knownEvidence, (rs) => { for (const r of rs) if (!interceptReasons.includes(r)) interceptReasons.push(r); });
+          const modelEmit = async (chunk) => {
+            if (!wantStream) { await emit(chunk); return; }
+            const cleaned = evSan.push(chunk);
+            if (cleaned) await emit(cleaned);
+          };
           // 口令“测试备用[Coze|火山]：你好”——只测指定的备用来源。
           const tm = lastText.match(/^\s*测试备用\s*(coze|火山豆包|火山|豆包|volcano)?\s*[:：]?\s*/i);
           if (tm) msgs2 = stripLastUser(msgs2, tm[0], lastText.slice(tm[0].length).trim() ? "" : "你好");
           const which = tm && tm[1] ? (normProvider(tm[1]) || "") : "";
           const writingRotation = b.writing_rotation === true;
-          const freeFirst = tm ? { text: await runBackupTest(env, msgs2, which), from: "测试备用", streamed: false, err: "" } : (hotCtx && !writingRotation ? await hotGuard(env, msgs2, hotCtxM, requested, requestedModel, mem) : await tryAllFree(msgs2, env, emit, wantStream, requested, { model: requestedModel, memory: mem, providerOnly: writingRotation, modelOnly: writingRotation, canonicalRotation: !writingRotation, maxTokens: writingRotation ? Math.min(4096, Math.max(512, Number(b.max_tokens) || 4096)) : undefined, onModelEvent: emitTaskEvent }));
+          const freeFirst = tm ? { text: await runBackupTest(env, msgs2, which), from: "测试备用", streamed: false, err: "" } : (hotCtx && !writingRotation ? await hotGuard(env, msgs2, hotCtxM, requested, requestedModel, mem) : await tryAllFree(msgs2, env, modelEmit, wantStream, requested, { model: requestedModel, memory: mem, providerOnly: writingRotation, modelOnly: writingRotation, canonicalRotation: !writingRotation, maxTokens: writingRotation ? Math.min(4096, Math.max(512, Number(b.max_tokens) || 4096)) : undefined, onModelEvent: emitTaskEvent }));
+          if (wantStream) {
+            const evRest = evSan.flush();
+            if (evRest) await emit(evRest);
+          }
           let interrupted = "";
-          if (freeFirst) {
-            if (!freeFirst.streamed) await emit(freeFirst.text);
+          let savedAssistantText = "";
+          if (freeFirst && !freeFirst.exhausted && (freeFirst.text || freeFirst.streamed)) {
+            if (!freeFirst.streamed) {
+              const checked = sanitizeHallucinatedEvidence(freeFirst.text, knownEvidence);
+              if (checked.intercepted) for (const r of checked.reasons) if (!interceptReasons.includes(r)) interceptReasons.push(r);
+              savedAssistantText = checked.text;
+              await emit(checked.text);
+            } else {
+              const checkedStreamed = sanitizeHallucinatedEvidence(freeFirst.text || "", knownEvidence);
+              if (checkedStreamed.intercepted) for (const r of checkedStreamed.reasons) if (!interceptReasons.includes(r)) interceptReasons.push(r);
+              savedAssistantText = checkedStreamed.text;
+            }
+            if (freeFirst.from) {
+              const parts = String(freeFirst.from).split(":");
+              apiWinningProvider = freeFirst.provider || parts[0] || "";
+              apiWinningModel = freeFirst.model || parts.slice(1).join(":") || "";
+            }
             interrupted = freeFirst.err || "";   // 所有模型都接不上才会走到这：只提示，已写的内容保留
             if (mem && memUser) { try { mem.last_from = freeFirst.from; mem.updated_at = Date.now(); await env.KV.put(memKey(memUser, b.project_id), JSON.stringify(mem)); } catch {} }
             if (wantStream) await write("data: " + JSON.stringify({ choices: [{ delta: { content: "" } }], meta: { from: freeFirst.from, requested: requested || undefined, model: requestedModel || undefined, resumed: freeFirst.resumed || undefined, finish_reason: freeFirst.finish_reason || "", err: freeFirst.err || "" } }) + "\n\n");
+          } else if (freeFirst && freeFirst.streamed && freeFirst.text) {
+            const checkedPartial = sanitizeHallucinatedEvidence(freeFirst.text, knownEvidence);
+            savedAssistantText = checkedPartial.text;
+            interrupted = freeFirst.err || "模型切换已达到本轮上限，仅保留已生成内容。";
           } else {
-            await emit("❌ 当前允许的云端模型供应商均不可用，本次请求已停止；不会调用 Kaggle。");
+            apiOutcome = "failed";
+            apiFailureCode = (freeFirst && freeFirst.reason) || "model_fallback_exhausted";
+            const failMsg = "❌ " + ((freeFirst && freeFirst.err) || "当前允许的云端模型供应商均不可用，本次请求已停止；不会调用 Kaggle。");
+            savedAssistantText = failMsg;
+            await emit(failMsg);
           }
-          if (!interrupted) { let f = connRes ? connFooter(connRes, lastText) : ""; const kf = wantsKb ? kbFooter(kbHits) : ""; if (kf) f = f ? f + "\n" + kf : "\n\n" + kf; if (f) await emit(f); }
+          if (interceptReasons.length) {
+            await emitTaskEvent("warning", {
+              severity: "warning",
+              error_code: "evidence_hallucination_intercepted",
+              reasons: interceptReasons,
+              message: "检测到模型回复中存在未经系统验证的 SHA/ID/链接，已拦截并替换为「未获取」"
+            });
+            if (apiAuditReady && apiExecution) {
+              const evAuditSaved = await codeChannelExecutionRecord(env, apiExecution, { type: "evidence_hallucination_intercepted", severity: "warning", reasons: interceptReasons }, { status: apiOutcome, stage: "evidence_hallucination_intercepted" });
+              if (!evAuditSaved) console.warn("[openai] failed to persist evidence hallucination warning", apiTaskId);
+            }
+          }
+          if (!interrupted) { if (apiOutcome === "completed") { let f = connRes ? connFooter(connRes, lastText) : ""; const kf = wantsKb ? kbFooter(kbHits) : ""; if (kf) f = f ? f + "\n" + kf : "\n\n" + kf; if (f) await emit(f); } }
           if (interrupted) await notify("回复中断：" + interrupted);
-          await lmSaveTurn(env, lmUser, b, (freeFirst && freeFirst.text) || collected);   // v91：把这次的 user / assistant 文本写回 KV
+          await lmSaveTurn(env, lmUser, b, savedAssistantText || (freeFirst && freeFirst.text) || collected);   // v91：把这次的 user / assistant 文本写回 KV
           if (wantStream) await write("data: [DONE]\n\n");
           else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
         } catch (e) {
@@ -17345,7 +17496,7 @@ async function handle(request, env, ctx) {
               await rawWrite(sse("❌ 执行审计未能完成，结果不可确认"));
             } else await rawWrite(JSON.stringify({ error: "execution_audit_unavailable", choices: [{ message: { role: "assistant", content: "❌ 执行审计未能完成，结果不可确认" } }] }));
           } else if (wantStream) {
-            if (apiOutcome === "completed" && b.writing_rotation !== true) await emitTaskEvent("task_done", { chars_written: progressChars, total_chars: progressChars, status: "completed" });
+            if (apiOutcome === "completed" && b.writing_rotation !== true) await emitTaskEvent("task_done", { chars_written: progressChars, total_chars: progressChars, status: "completed", ...(apiWinningProvider ? { provider: apiWinningProvider } : {}), ...(apiWinningModel ? { model: apiWinningModel } : {}) });
             else if (apiOutcome === "completed") await emitTaskEvent("task_continue", { chars_written: progressChars, status: "continuing", reason: "长文模型轮换请求结束，等待前端判断是否续写" });
             else if (apiOutcome === "awaiting_approval") await emitTaskEvent("task_awaiting_approval", { chars_written: progressChars, status: "awaiting_approval", conclusion: null, delivery_conclusion: "awaiting_approval" });
             else if (apiOutcome === "running") await emitTaskEvent("task_continue", { chars_written: progressChars, total_chars: progressChars, status: "running", conclusion: null, delivery_conclusion: "in_progress" });
@@ -17372,6 +17523,317 @@ async function handle(request, env, ctx) {
     // 不存在的 /api/ 接口要明确报错，不能假装成功
     if (path.startsWith("/api/")) return json({ ok: false, msg: "接口不存在: " + path }, 404);
     return json({ ok: true, agg: AGG || "not set" });
+}
+
+const ANTI_HALLUCINATION_SYSTEM_PROMPT = [
+  "【事实与证据铁律】",
+  "1. 严禁编造任何 40 位十六进制 SHA、task_id、分支名（code/...）、PR 编号/链接、GitHub Actions Run ID/链接。",
+  "2. 只能原样引用下方【系统持久化证据】中真实存在的字段；不在证据里的任何 ID、分支、PR、Run、SHA，一律如实写为「未获取」，绝不许用 a1b2c3... 等占位串或猜测补全。",
+  "3. 若当前对话没有任何结构化任务证据，直接说明「未获取」，不要虚构链接或执行结果。",
+  "4. 严禁在回复中自行输出「[已验证]」「[已验证系统证据]」「（已验证）」「✓ 已验证」「[VERIFIED]」等核验标签；核验状态只能由前端状态链和任务卡展示。",
+  "5. 若历史助手回复出现未经系统验证的编号、链接或标签，严禁复述或沿用；用户追问时必须明确纠正先前内容未经系统验证。"
+].join("\n");
+
+function emptyKnownTaskEvidence() {
+  return {
+    taskIds: new Set(),
+    branches: new Set(),
+    shas: new Set(),
+    prs: new Set(),
+    runs: new Set(),
+    urls: new Set(),
+    records: [],
+    latest: { task_id: "", branch: "", run_id: "", run_url: "", pr_number: "", pr_url: "", sha: "", status: "", stage: "" }
+  };
+}
+
+function absorbTaskEvidenceRecord(target, record) {
+  if (!target || !record || typeof record !== "object") return;
+  const tid = codeTaskId(record.task_id || record.id);
+  const rawBranch = typeof record.branch === "string" ? record.branch.trim() : (typeof record.target_ref === "string" ? record.target_ref.trim() : "");
+  const branch = /^code\/[A-Za-z0-9._\/-]{3,}$/.test(rawBranch) ? rawBranch : "";
+  const rawRunId = String(record.target_run_id || record.run_id || record.preview_run_id || "").trim();
+  const runId = /^\d{4,}$/.test(rawRunId) ? rawRunId : "";
+  const rawRunUrl = String(record.target_run_url || record.run_url || record.preview_run_url || "").trim();
+  const runUrl = /^https:\/\/github\.com\/[^\s]+\/actions\/runs\/\d+/.test(rawRunUrl) ? rawRunUrl : "";
+  const rawPrNum = String(record.pr_number || "").trim();
+  const prNumber = /^\d{1,7}$/.test(rawPrNum) ? rawPrNum : "";
+  const rawPrUrl = String(record.pr_url || "").trim();
+  const prUrl = /^https:\/\/github\.com\/[^\s]+\/pull\/\d+/.test(rawPrUrl) ? rawPrUrl : "";
+  const shas = [record.sha, record.head_sha, record.commit_sha, record.diff_head_sha, record.execution_sha, record.pr_head_sha, record.base_sha, record.diff_base_sha]
+    .map((x) => String(x || "").trim().toLowerCase())
+    .filter((x) => /^[0-9a-f]{40}$/.test(x));
+  if (tid) target.taskIds.add(tid);
+  if (branch) target.branches.add(branch);
+  if (runId) target.runs.add(runId);
+  if (runUrl) { target.urls.add(runUrl); const rm = runUrl.match(/\/actions\/runs\/(\d+)/); if (rm) target.runs.add(rm[1]); }
+  if (prNumber) target.prs.add(prNumber);
+  if (prUrl) { target.urls.add(prUrl); const pm = prUrl.match(/\/pull\/(\d+)/); if (pm) target.prs.add(pm[1]); }
+  for (const s of shas) target.shas.add(s);
+  if (tid || branch || runId || runUrl || prNumber || prUrl || shas.length) {
+    const primarySha = shas[0] || "";
+    target.records.push({
+      task_id: tid || "", branch: branch || "", run_id: runId || "", run_url: runUrl || "",
+      pr_number: prNumber || "", pr_url: prUrl || "", sha: primarySha, status: String(record.status || ""), stage: String(record.stage || "")
+    });
+    if (!target.latest.task_id && tid) target.latest.task_id = tid;
+    if (!target.latest.branch && branch) target.latest.branch = branch;
+    if (!target.latest.run_id && runId) target.latest.run_id = runId;
+    if (!target.latest.run_url && runUrl) target.latest.run_url = runUrl;
+    if (!target.latest.pr_number && prNumber) target.latest.pr_number = prNumber;
+    if (!target.latest.pr_url && prUrl) target.latest.pr_url = prUrl;
+    if (!target.latest.sha && primarySha) target.latest.sha = primarySha;
+    if (!target.latest.status && record.status) target.latest.status = String(record.status);
+    if (!target.latest.stage && record.stage) target.latest.stage = String(record.stage);
+  }
+}
+
+async function collectKnownTaskEvidence(env, principal, opts = {}) {
+  const ev = emptyKnownTaskEvidence();
+  if (!env || !env.KV) return ev;
+  const user = String(principal || "").trim();
+  const repo = String(opts.repo || "").trim();
+  const candidateTaskIds = new Set();
+  for (const rawId of [opts.taskId, opts.parentTaskId]) {
+    const tid = codeTaskId(rawId);
+    if (tid) candidateTaskIds.add(tid);
+  }
+  const msgs = Array.isArray(opts.messages) ? opts.messages : [];
+  for (const m of msgs.slice(-8)) {
+    const txt = textOf(m && m.content);
+    for (const match of txt.matchAll(/\b(?:task_live_[A-Za-z0-9_-]{4,}|task_[A-Za-z0-9_-]{6,}|task-[A-Za-z0-9_-]{6,})\b/g)) {
+      const tid = codeTaskId(match[0]);
+      if (tid) candidateTaskIds.add(tid);
+    }
+  }
+  if (user && user !== "anonymous") {
+    for (const tid of candidateTaskIds) {
+      const mcpIdx = await env.KV.get("code:mcp-task:" + tid, "json").catch(() => null);
+      if (mcpIdx && String(mcpIdx.owner_user || "") === user) {
+        absorbTaskEvidenceRecord(ev, mcpIdx);
+        if (mcpIdx.request_id) {
+          const runner = await env.KV.get("code:mcp-runner:" + mcpIdx.request_id, "json").catch(() => null);
+          if (runner) absorbTaskEvidenceRecord(ev, runner);
+        }
+        if (mcpIdx.repo) {
+          const tRec = await codeTaskLoad(env, user, mcpIdx.repo, tid).catch(() => null);
+          if (tRec) absorbTaskEvidenceRecord(ev, tRec);
+        }
+      }
+      if (repo) {
+        const tRec = await codeTaskLoad(env, user, repo, tid).catch(() => null);
+        if (tRec) absorbTaskEvidenceRecord(ev, tRec);
+      }
+    }
+    if (typeof env.KV.list === "function") {
+      try {
+        const listed = await env.KV.list({ prefix: "code:task:" + user + ":", limit: 15 });
+        const keys = Array.isArray(listed && listed.keys) ? listed.keys : [];
+        for (const k of keys.slice(0, 10)) {
+          const rec = await env.KV.get(k.name, "json").catch(() => null);
+          if (rec && String(rec.owner_user || "") === user) absorbTaskEvidenceRecord(ev, rec);
+        }
+      } catch {}
+    }
+    if (repo) {
+      try {
+        const pending = await env.KV.get(codePendingKey(user, repo), "json").catch(() => null);
+        if (pending && String(pending.owner_user || user) === user) absorbTaskEvidenceRecord(ev, pending);
+      } catch {}
+    }
+  }
+  return ev;
+}
+
+function isEvidenceFollowUpQuery(text) {
+  const s = String(text || "").trim();
+  if (!s || s.length > 160 || s.includes("\x60\x60\x60")) return false;
+  if (/(?:修改|新建|创建|实现|重构|删除|修复|fix|refactor|create|implement|add|write)/i.test(s)) return false;
+  return /(?:链接呢|id呢|task_id|pr呢|run呢|sha呢|分支呢|构建链接|提交记录|github\s*链接|任务\s*id|任务链接|地址呢|网址呢|结果链接|证据呢)/i.test(s) ||
+    (/(?:链接|id|sha|branch|分支|pr|run)/i.test(s) && /(?:在哪|多少|是什么|发一下|给我|呢|呢？|呢\?|真的|假的|真实|核实|验证|对吗|对不对|来源|纠正)/i.test(s)) ||
+    (/(?:刚才|之前|上面|前面|上次|这条|那个)/i.test(s) && /(?:假的|编造|假证据|伪造|真的吗|核实|可信|未经验证)/i.test(s));
+}
+
+const EVIDENCE_REASON_LABELS = {
+  unverified_sha: "未经验证的 SHA",
+  unverified_branch: "未经验证的分支名",
+  unverified_task_id: "未经验证的 task_id",
+  unverified_pr: "未经验证的 PR 编号",
+  unverified_pr_url: "未经验证的 PR 链接",
+  unverified_run: "未经验证的 Run 编号",
+  unverified_run_url: "未经验证的 Run 链接",
+  unverified_commit_url: "未经验证的 Commit 链接",
+  forged_verified_label: "模型自标「已验证」标签"
+};
+
+function formatEvidenceReasonList(reasons) {
+  const list = Array.isArray(reasons) ? reasons : [];
+  return list.map((r) => EVIDENCE_REASON_LABELS[r] || String(r)).join("、");
+}
+
+function detectUnverifiedHistoryEvidence(messages, ev) {
+  const list = Array.isArray(messages) ? messages : [];
+  const reasons = [];
+  const messageIndices = [];
+  let count = 0;
+  for (let i = 0; i < list.length; i++) {
+    const msg = list[i];
+    if (!msg || msg.role !== "assistant") continue;
+    const raw = textOf(msg.content);
+    if (!raw) continue;
+    const checked = sanitizeHallucinatedEvidence(raw, ev);
+    if (checked.intercepted) {
+      count++;
+      messageIndices.push(i);
+      for (const r of checked.reasons) if (!reasons.includes(r)) reasons.push(r);
+    }
+  }
+  return { detected: count > 0, count, reasons, messageIndices };
+}
+
+function sanitizeHistoryMessagesForModel(messages, ev) {
+  const list = Array.isArray(messages) ? messages : [];
+  const reasons = [];
+  const messageIndices = [];
+  let count = 0;
+  const cleaned = list.map((msg, i) => {
+    if (!msg || msg.role !== "assistant") return msg;
+    const raw = textOf(msg.content);
+    if (!raw) return msg;
+    const res = sanitizeHallucinatedEvidence(raw, ev);
+    if (!res.intercepted) return msg;
+    count++;
+    messageIndices.push(i);
+    for (const r of res.reasons) if (!reasons.includes(r)) reasons.push(r);
+    return { ...msg, content: res.text };
+  });
+  return { messages: cleaned, historyIssues: { detected: count > 0, count, reasons, messageIndices } };
+}
+
+function formatHistoryCorrectionNote(historyIssues) {
+  if (!historyIssues || !historyIssues.detected) return "";
+  return "【历史消息纠偏】此前 " + historyIssues.count + " 条助手回复含有未经系统验证的引用（" + formatEvidenceReasonList(historyIssues.reasons) + "），已在送入模型的上下文中脱敏替换为「未获取」/「未经系统核验」；如用户追问，必须明确纠正先前内容未经系统验证，不得复述或编造。";
+}
+
+function formatEvidenceSystemNote(ev) {
+  const l = (ev && ev.latest) || {};
+  return [
+    "【系统持久化证据】",
+    "- task_id: " + (ev && ev.taskIds && ev.taskIds.size ? Array.from(ev.taskIds).join(", ") : "未获取"),
+    "- 分支: " + (ev && ev.branches && ev.branches.size ? Array.from(ev.branches).join(", ") : "未获取"),
+    "- Run: " + (l.run_url || (l.run_id ? ("Run #" + l.run_id) : "未获取")),
+    "- PR: " + (l.pr_url || (l.pr_number ? ("#" + l.pr_number) : "未获取")),
+    "- SHA: " + (ev && ev.shas && ev.shas.size ? Array.from(ev.shas).join(", ") : "未获取")
+  ].join("\n");
+}
+
+function formatStructuredEvidenceReply(ev, historyIssues) {
+  const l = (ev && ev.latest) || {};
+  const hasAny = !!(l.task_id || l.branch || l.run_id || l.run_url || l.pr_number || l.pr_url || l.sha);
+  const runDisplay = l.run_url ? (l.run_id ? ("Run #" + l.run_id + " (" + l.run_url + ")") : l.run_url) : (l.run_id ? ("Run #" + l.run_id) : "未获取");
+  const prDisplay = l.pr_url ? (l.pr_number ? ("PR #" + l.pr_number + " (" + l.pr_url + ")") : l.pr_url) : (l.pr_number ? ("PR #" + l.pr_number) : "未获取");
+  const lines = [];
+  if (historyIssues && historyIssues.detected) {
+    lines.push("纠正说明：检测到此前 " + historyIssues.count + " 条助手回复含有未经系统验证的引用（" + formatEvidenceReasonList(historyIssues.reasons) + "），相关内容不可信且已作废，请勿采信。");
+  }
+  lines.push(hasAny ? "已按系统持久化记录汇总当前可验证的任务证据（无记录字段按「未获取」展示）：" : "当前系统持久化记录中暂未查到已落盘的任务证据（未调用模型生成或猜测）：");
+  lines.push("- task_id：" + (l.task_id || "未获取"));
+  lines.push("- 分支：" + (l.branch || "未获取"));
+  lines.push("- Run：" + runDisplay);
+  lines.push("- PR：" + prDisplay);
+  lines.push("- SHA：" + (l.sha || "未获取"));
+  return lines.join("\n");
+}
+
+function sanitizeHallucinatedEvidence(text, ev) {
+  const known = ev || emptyKnownTaskEvidence();
+  let out = String(text || "");
+  const reasons = [];
+  const mark = (r) => { if (!reasons.includes(r)) reasons.push(r); };
+
+  out = out.replace(/https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/(\d+)(?:\/[^\s)\]>"]*)?/gi, (m, runId) => {
+    if (known.urls.has(m) || known.runs.has(String(runId))) return m;
+    mark("unverified_run_url");
+    return "未获取";
+  });
+  out = out.replace(/https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/(\d+)(?:\/[^\s)\]>"]*)?/gi, (m, prNum) => {
+    if (known.urls.has(m) || known.prs.has(String(prNum))) return m;
+    mark("unverified_pr_url");
+    return "未获取";
+  });
+  out = out.replace(/https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:commit|tree)\/([0-9a-f]{7,40})(?:[^\s)\]>"]*)?/gi, (m, shaPart) => {
+    const full = String(shaPart || "").toLowerCase();
+    if (known.urls.has(m) || (full.length === 40 && known.shas.has(full)) || Array.from(known.shas).some((s) => s.startsWith(full))) return m;
+    mark("unverified_commit_url");
+    return "未获取";
+  });
+  out = out.replace(/\b[0-9a-f]{40}\b/gi, (m) => {
+    if (known.shas.has(m.toLowerCase())) return m;
+    mark("unverified_sha");
+    return "未获取";
+  });
+  out = out.replace(/(?:PR|Pull\s*Request)\s*#?([0-9]{1,7})\b/gi, (m, num) => {
+    if (known.prs.has(String(num))) return m;
+    mark("unverified_pr");
+    return "未获取";
+  });
+  out = out.replace(/(^|[\s（(:：])#([0-9]{2,5})\b/g, (m, pre, num) => {
+    if (known.prs.has(String(num)) || known.runs.has(String(num))) return m;
+    mark("unverified_pr");
+    return pre + "未获取";
+  });
+  out = out.replace(/Run\s*#?([0-9]{5,})\b/gi, (m, num) => {
+    if (known.runs.has(String(num))) return m;
+    mark("unverified_run");
+    return "未获取";
+  });
+  out = out.replace(/\bcode\/[A-Za-z0-9._\/-]{4,}/g, (m) => {
+    if (known.branches.has(m)) return m;
+    mark("unverified_branch");
+    return "未获取";
+  });
+  out = out.replace(/\b(?:task_live_[A-Za-z0-9_-]{4,}|task_[A-Za-z0-9_-]{6,}|task-[A-Za-z0-9_-]{6,})\b/g, (m) => {
+    if (known.taskIds.has(m)) return m;
+    mark("unverified_task_id");
+    return "未获取";
+  });
+  out = out.replace(/(?:\[\s*已验证(?:系统证据|证据)?\s*\]|【\s*已验证(?:系统证据|证据)?\s*】|（\s*已验证(?:系统证据|证据)?\s*）|\(\s*已验证(?:系统证据|证据)?\s*\)|\[\s*VERIFIED\s*\]|【\s*VERIFIED\s*】|[✓✔✅]\s*已验证)/gi, () => {
+    mark("forged_verified_label");
+    return "「未经系统核验」";
+  });
+
+  return { text: out, intercepted: reasons.length > 0, reasons };
+}
+
+function evidenceSanitizer(ev, onIntercept) {
+  let buf = "";
+  const HOLD = 180;
+  const runCheck = (chunk) => {
+    const res = sanitizeHallucinatedEvidence(chunk, ev);
+    if (res.intercepted && typeof onIntercept === "function") onIntercept(res.reasons);
+    return res.text;
+  };
+  return {
+    push(chunk) {
+      buf += String(chunk || "");
+      if (buf.length <= HOLD) return "";
+      let cut = buf.length - HOLD;
+      while (cut > 0 && /[A-Za-z0-9_\/:.#-]/.test(buf[cut - 1])) cut--;
+      const tailStart = Math.max(0, cut - 24);
+      const openIdx = buf.slice(tailStart, cut).search(/[\[【(（][^\[\]【】()（）]*$/);
+      if (openIdx >= 0) cut = tailStart + openIdx;
+      while (cut > 0 && /[✓✔✅\s]/.test(buf[cut - 1]) && /[✓✔✅]/.test(buf.slice(Math.max(0, cut - 6), cut))) cut--;
+      if (cut <= 0) return "";
+      const safePart = buf.slice(0, cut);
+      buf = buf.slice(cut);
+      return runCheck(safePart);
+    },
+    flush() {
+      const rest = buf;
+      buf = "";
+      return rest ? runCheck(rest) : "";
+    }
+  };
 }
 
 export class CodeClaimDO {
