@@ -18,12 +18,14 @@ function receiptHelpers(overrides = {}) {
   return sandbox;
 }
 
-test("DISPATCH-RECEIPT-01: queued to running to completed advances monotonically", () => {
+test("DISPATCH-RECEIPT-01: queued to running to completed-success normalizes and advances monotonically", () => {
   const h = receiptHelpers().__helpers;
   let receipt = { task_id: "task-12345678", status: "queued", updated_at: "2026-12-19T08:00:00.000Z" };
   receipt = h.mergeDispatchReceiptValues(receipt, { status: "running", updated_at: "2026-12-19T08:01:00.000Z" });
   assert.equal(receipt.status, "running");
-  receipt = h.mergeDispatchReceiptValues(receipt, { status: "success", conclusion: "success", updated_at: "2026-12-19T08:02:00.000Z" });
+  const normalized = h.dispatchReceiptOverallStatus({ status: "completed", conclusion: "success" }, "queued");
+  assert.equal(normalized, "success");
+  receipt = h.mergeDispatchReceiptValues(receipt, { status: normalized, conclusion: "success", updated_at: "2026-12-19T08:02:00.000Z" });
   assert.equal(receipt.status, "success");
   assert.equal(receipt.conclusion, "success");
   assert.equal(h.dispatchReceiptIsTerminal(receipt.status), true);
@@ -66,9 +68,14 @@ test("DISPATCH-RECEIPT-05: Target success never overrides a still-running overal
     status: "running", target_status: "success", target_conclusion: "success", conclusion: null
   }, "queued"), "running");
 
+  const normalizedCompleted = h.dispatchReceiptOverallStatus(
+    { status: "completed", conclusion: "success" },
+    "running"
+  );
+  assert.equal(normalizedCompleted, "success");
   const completed = h.mergeDispatchReceiptValues(
     { status: "running" },
-    { status: "success", target_status: "success", conclusion: "success" }
+    { status: normalizedCompleted, target_status: "success", conclusion: "success" }
   );
   assert.equal(completed.status, "success");
   assert.equal(completed.target_status, "success");
