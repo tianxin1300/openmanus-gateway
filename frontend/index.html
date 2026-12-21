@@ -1976,6 +1976,21 @@ function dispatchReceiptOverallStatus(data, fallback) {
   return normalizeDispatchReceiptStatus(overall, conclusion) ||
     normalizeDispatchReceiptStatus(fallback) || "queued";
 }
+function dispatchReceiptAwaitingTerminalConfirmation(data) {
+  return String(data && data.status || "").toLowerCase() === "completed" &&
+    !String(data && data.conclusion || "").trim();
+}
+function dispatchReceiptStatusLabel(status, awaitingTerminalConfirmation = false) {
+  if (awaitingTerminalConfirmation) return "等待服务端终态确认";
+  return status === "queued" ? "排队中" :
+    status === "pending" ? "等待执行" :
+    status === "awaiting_approval" ? "等待审批" :
+    status === "cancelling" ? "正在请求停止" :
+    status === "running" ? "执行中" :
+    status === "success" ? "已完成" :
+    status === "failure" ? "失败" :
+    status === "cancelled" ? "已取消" : status;
+}
 function createDispatchReceiptUI(m) {
   const receipt = m.dispatchReceipt;
   if (!receipt || !receipt.task_id) return null;
@@ -1985,9 +2000,9 @@ function createDispatchReceiptUI(m) {
   const taskRepo = () => String(receipt.repo || "").trim();
   window.__omActiveTaskId = taskId;
   window.__omActiveTaskStatus = String(receipt.status || "queued");
-  if (String(receipt.status || "").toLowerCase() === "completed" && !receipt.conclusion) {
+  if (dispatchReceiptAwaitingTerminalConfirmation(receipt) && !dispatchReceiptIsTerminal(receipt.status)) {
     receipt.status = "running";
-    receipt.statusLabel = "等待服务端终态确认";
+    receipt.statusLabel = dispatchReceiptStatusLabel("running", true);
   }
   if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(window.__omActiveTaskStatus);
 
@@ -2032,7 +2047,12 @@ function createDispatchReceiptUI(m) {
   const applyServerState = data => {
     const conclusion = data.conclusion || null;
     const currentStatus = normalizeDispatchReceiptStatus(receipt.status, receipt.conclusion) || "queued";
-    const nextStatus = dispatchReceiptOverallStatus(data, currentStatus);
+    const awaitingTerminalConfirmation = dispatchReceiptAwaitingTerminalConfirmation(data) &&
+      !dispatchReceiptIsTerminal(currentStatus);
+    const nextStatus = awaitingTerminalConfirmation
+      ? currentStatus
+      : dispatchReceiptOverallStatus(data, currentStatus);
+    const nextStatusLabel = dispatchReceiptStatusLabel(nextStatus, awaitingTerminalConfirmation);
     const currentRank = dispatchReceiptStatusRank(currentStatus);
     const nextRank = dispatchReceiptStatusRank(nextStatus);
     const incomingVersion = Number(data.status_version || data.version || 0);
@@ -2048,7 +2068,8 @@ function createDispatchReceiptUI(m) {
       receipt.stage !== nextStage ||
       receipt.target_run_id !== (data.target_run_id || receipt.target_run_id || "") ||
       receipt.target_run_url !== (data.target_run_url || receipt.target_run_url || "") ||
-      receipt.head_sha !== (data.head_sha || receipt.head_sha || "");
+      receipt.head_sha !== (data.head_sha || receipt.head_sha || "") ||
+      receipt.statusLabel !== nextStatusLabel;
     receipt.overall_status = data.status || receipt.overall_status || "";
     receipt.target_status = data.target_status || receipt.target_status || "";
     receipt.updated_at = data.updated_at || receipt.updated_at || "";
@@ -2061,14 +2082,7 @@ function createDispatchReceiptUI(m) {
     receipt.statusVersion = Math.max(currentVersion, incomingVersion);
     receipt.serverUpdatedAt = Math.max(currentAt, incomingAt || 0);
     receipt.serverStatusConfirmed = true;
-    receipt.statusLabel = receipt.status === "queued" ? "排队中" :
-      receipt.status === "pending" ? "等待执行" :
-      receipt.status === "awaiting_approval" ? "等待审批" :
-      receipt.status === "cancelling" ? "正在请求停止" :
-      receipt.status === "running" ? "执行中" :
-      receipt.status === "success" ? "已完成" :
-      receipt.status === "failure" ? "失败" :
-      receipt.status === "cancelled" ? "已取消" : receipt.status;
+    receipt.statusLabel = nextStatusLabel;
     if (changed || !receipt.persistedServerState) { receipt.persistedServerState = true; persist(); }
     return true;
   };
