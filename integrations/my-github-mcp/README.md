@@ -43,7 +43,7 @@ The Worker currently declares these tools in its MCP `tools/list` response:
 
 | Tool | Purpose |
 | --- | --- |
-| `dispatch_workflow` | Dispatch the controlled `controlled-workflow-dispatch-relay.yml` workflow with an explicit target ref and inputs. |
+| `dispatch_workflow` | Dispatch through the controlled Relay using signed Gateway context; the only context-free adapter request is the fixed main L4 validation described below. |
 | `get_task_status` | Read persisted Runner status and log-delivery evidence for the Gateway-configured `AGENT_USER`; read-only and service-authenticated. |
 | `get_file` | Read a file from the allowlisted repository. |
 | `update_file` | Update a file in the allowlisted repository. |
@@ -51,6 +51,34 @@ The Worker currently declares these tools in its MCP `tools/list` response:
 The source declaration is the inventory contract, not proof that a particular
 production deployment is serving it. Verify the deployed Worker version and call
 `tools/list` against the production endpoint after a successful Workers Build.
+
+### Fixed main L4 validation adapter
+
+One deliberately narrow exception is accepted through `dispatch_workflow` without
+a caller-supplied Gateway context. Its complete argument contract is exactly:
+
+```json
+{
+  "target_workflow": "test-project.yml",
+  "target_ref": "main",
+  "target_inputs": {
+    "ref": "main",
+    "authorize_l4": "yes"
+  }
+}
+```
+
+The MCP Worker generates the task_id and request_id itself, then signs a short-lived
+service context with the existing shared service secret for the Gateway's dedicated
+`/api/internal/mcp/l4-dispatch` endpoint. Gateway verifies the bearer token and HMAC
+context, binds the configured `AGENT_USER`, and dispatches through the existing
+`MY_GITHUB_MCP` Service Binding. The Relay independently requires the GitHub App
+Installation actor, exact main/ref/authorization inputs, and Gateway-generated IDs.
+
+No caller-provided task identity or extra input is accepted by this adapter. It does
+not authorize other workflows, refs, merge operations, or production deployments.
+All ordinary MCP operations continue to require their existing signed Gateway
+authorization context; this exception does not disable or weaken that validation.
 In particular, `get_task_status` must only be invoked with its intended
 service-authenticated context. If Gateway authorization-context validation fails,
 fix the legitimate server-side context injection; never bypass authorization or

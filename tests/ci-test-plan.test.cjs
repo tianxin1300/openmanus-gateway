@@ -7,6 +7,8 @@ const allTests = [
   "tests/github-app-installation.test.cjs",
   "tests/github-app-touch-target.test.cjs",
   "tests/my-github-mcp-contract.test.cjs",
+  "tests/code-mcp-service-binding.test.cjs",
+  "tests/controlled-workflow-dispatch-relay-policy.test.cjs",
   "tests/workbench-repo-acl.test.cjs",
   "tests/workbench-worker-runtime-acl.test.cjs",
   "tests/workbench-github-write-runtime-guard.test.cjs",
@@ -188,5 +190,19 @@ test("Workbench Worker runtime ACL test changes do not fan out to the full Workb
   assert.deepEqual(plan.l1Files, ["tests/workbench-worker-runtime-acl.test.cjs"]);
   assert.deepEqual(plan.l2Files, []);
   assert.equal(plan.l3Required, false);
+  assert.equal(plan.l4Required, false);
+});
+
+
+test("my-github-mcp integration worker changes select only MCP, Gateway binding and Relay policy tests", async () => {
+  const plan = await buildTestPlan({ changed: ["integrations/my-github-mcp/worker.js"], allTests });
+  assert.deepEqual(plan.l1Files, [
+    "tests/code-mcp-service-binding.test.cjs",
+    "tests/controlled-workflow-dispatch-relay-policy.test.cjs",
+    "tests/my-github-mcp-contract.test.cjs"
+  ]);
+  assert.deepEqual(plan.l2Files, []);
+  assert.equal(plan.fallbackReason, "");
+  assert.equal(plan.l3Required, true);
   assert.equal(plan.l4Required, false);
 });
