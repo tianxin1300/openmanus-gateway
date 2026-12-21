@@ -52,7 +52,7 @@ function validateWorkbench(inputs, requestId, suppliedRequestId = requestId) {
   }
 }
 
-function validate(targetRef, inputs) {
+function validate(targetRef, inputs, overrides = {}) {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "relay-policy-"));
   try {
     return spawnSync("python3", ["-c", validator], {
@@ -67,7 +67,8 @@ function validate(targetRef, inputs) {
         MANUAL_REQUEST_ID: "relay-policy-test-20261218",
         TRIGGER_ACTOR: "tianxin1300",
         GITHUB_RUN_ID: "50250000001",
-        GITHUB_OUTPUT: path.join(tempDir, "output.txt")
+        GITHUB_OUTPUT: path.join(tempDir, "output.txt"),
+        ...overrides
       }
     });
   } finally {
@@ -113,12 +114,45 @@ test("Relay rejects malformed task_id values for test-project", () => {
   assert.match(result.stderr, /task_id is invalid/i);
 });
 
-test("Relay rejects main for test-project even when ref matches", () => {
+test("Relay rejects main for test-project without the signed Gateway L4 request contract", () => {
   const result = validate("main", { ref: "main", authorize_l4: "yes" });
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /matching ci\/\*, fix\/p0-\* or task-bound code\/\* refs/i);
+  assert.match(result.stderr, /main L4 dispatch requires the OpenManus GitHub App Installation identity|main L4 dispatch requires the exact ref/i);
 });
 
+test("Relay admits only the exact Gateway-authenticated test-project main L4 request", () => {
+  const taskId = "task-12345678-1234-4234-9234-123456789abc";
+  const requestId = "mcp-" + "a".repeat(48);
+  const result = validate("main", { ref: "main", authorize_l4: "yes", task_id: taskId }, {
+    TRIGGER_ACTOR: "openmanus-gateway-app[bot]",
+    MANUAL_REQUEST_ID: requestId
+  });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /passed repository, workflow-category, ref, and input validation/i);
+});
+
+test("Relay main L4 exception rejects missing task identity, wrong authorization, extra inputs and non-Gateway actors", () => {
+  const taskId = "task-12345678-1234-4234-9234-123456789abc";
+  const requestId = "mcp-" + "b".repeat(48);
+  const actor = { TRIGGER_ACTOR: "openmanus-gateway-app[bot]", MANUAL_REQUEST_ID: requestId };
+  const missingTask = validate("main", { ref: "main", authorize_l4: "yes" }, actor);
+  assert.notEqual(missingTask.status, 0);
+  assert.match(missingTask.stderr, /exact ref\/main|Gateway-generated task_id/i);
+  const noAuthorization = validate("main", { ref: "main", authorize_l4: "no", task_id: taskId }, actor);
+  assert.notEqual(noAuthorization.status, 0);
+  const extraInput = validate("main", { ref: "main", authorize_l4: "yes", task_id: taskId, arbitrary: "no" }, actor);
+  assert.notEqual(extraInput.status, 0);
+  const wrongActor = validate("main", { ref: "main", authorize_l4: "yes", task_id: taskId }, {
+    TRIGGER_ACTOR: "tianxin1300", MANUAL_REQUEST_ID: requestId
+  });
+  assert.notEqual(wrongActor.status, 0);
+  assert.match(wrongActor.stderr, /Openmanus GitHub App Installation identity/i);
+  const nonMcpRequest = validate("main", { ref: "main", authorize_l4: "yes", task_id: taskId }, {
+    TRIGGER_ACTOR: "openmanus-gateway-app[bot]", MANUAL_REQUEST_ID: "relay-not-mcp-0001"
+  });
+  assert.notEqual(nonMcpRequest.status, 0);
+  assert.match(nonMcpRequest.stderr, /Gateway-generated MCP request_id/i);
+});
 test("Relay rejects a ref input that differs from target_ref", () => {
   const result = validate("ci/actions-first-phase-20261218", {
     ref: "ci/another-branch",
