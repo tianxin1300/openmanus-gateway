@@ -984,3 +984,87 @@ test("SRES-008: failed test-project.yml marks task verify_failed without creatin
     globalThis.fetch = origFetch;
   }
 });
+
+test("SRES-009: 1407/1407 + stream_complete survives stale watchMcp update and server reconciliation creates PR", async () => {
+  const { CodeRunnerDO } = await workerModulePromise;
+  const kv = makeKV();
+  const envRef = {};
+  const runnerNs = makeCodeRunnerNamespace(CodeRunnerDO, envRef);
+  const taskId = "task-sres-009-9999-4999-8999-999999999999";
+  const verifyReqId = "mcp-" + "a".repeat(48);
+  const branch = "code/openmanus-gateway-1797955944981-dd2506d1e7f287cc";
+  const baseSha = "1".repeat(40);
+  const commitSha = "6aac648a9dfc97bb1a4ba762af75eb6305935df6";
+  const targetRunId = "51106614357";
+  const prNumber = 2498;
+  const { runnerEntry } = await seedRunnerAndTask({
+    kv, runnerNs, taskId, branch, baseSha, commitSha, verifyReqId, targetRunId,
+    runnerInitialState: {
+      status: "in_progress", conclusion: null, test_conclusion: "success",
+      delivery_conclusion: "success", log_delivery_complete: true, log_sequence: 1407
+    }
+  });
+  await runnerEntry.storage.put("log_sequence", 1407);
+  await runnerEntry.storage.put("uploader_confirmed_count", 1407);
+  await runnerEntry.storage.put("last_pushed_sequence", 1407);
+  await runnerEntry.storage.put("last_received_record", {
+    sequence: 1407, source_sequence: 1407, uploader_confirmed_count: 1407,
+    event_type: "stream_complete", received_at: new Date().toISOString()
+  });
+  Object.assign(envRef, appBaseEnv(kv, runnerNs));
+
+  // Reproduce a delayed watchMcp snapshot writing false/zero after stream_complete.
+  await runnerEntry.instance.fetch(new Request("https://runner/update", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      status: "in_progress", conclusion: null, log_delivery_complete: false,
+      log_sequence: 0, uploader_confirmed_count: 0
+    })
+  }));
+  const preserved = await runnerEntry.storage.get("runner");
+  assert.equal(preserved.log_delivery_complete, true);
+  assert.equal(preserved.log_sequence, 1407);
+  assert.equal(preserved.uploader_confirmed_count, 1407);
+
+  const ghMock = makeGithubMockFetch({
+    branch, baseSha, commitSha, targetRunId, prNumber, prOpen: false,
+    runCompleted: true, runConclusion: "success"
+  });
+  const mcpService = makeMcpServiceBinding(async (_toolName, args) => {
+    assert.equal(args.target_inputs.operation, "create_pr");
+    ghMock.setPrOpen(true);
+    return { content: [{ type: "text", text: JSON.stringify({
+      status: "completed", conclusion: "success", operation: "create_pr",
+      branch, commit_sha: commitSha, pr_number: prNumber,
+      pr_url: "https://github.com/tianxin1300/openmanus-gateway/pull/" + prNumber
+    }) }] };
+  });
+  Object.assign(envRef, appBaseEnv(kv, runnerNs, { MY_GITHUB_MCP: mcpService }));
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = ghMock.fetch;
+  try {
+    const reconciled = await runnerEntry.instance.fetch(new Request("https://runner/reconcile-mcp", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        request_id: verifyReqId, owner_user: "19279885917",
+        repo: "tianxin1300/openmanus-gateway", task_id: taskId, workflow: "test-project.yml"
+      })
+    }));
+    const reconcileBody = await reconciled.json();
+    assert.equal(reconciled.status, 200);
+    assert.equal(reconcileBody.delivery_evidence_complete, true);
+    assert.equal(reconcileBody.log_delivery_complete, true);
+    assert.equal(reconcileBody.gateway_received_count, 1407);
+    assert.equal(reconcileBody.uploader_confirmed_count, 1407);
+    assert.equal(reconcileBody.last_pushed_sequence, 1407);
+    const finalTask = await kv.get("code:task:19279885917:tianxin1300/openmanus-gateway:" + taskId, "json");
+    assert.equal(finalTask.status, "awaiting_approval");
+    assert.equal(finalTask.stage, "awaiting_approval");
+    assert.equal(finalTask.pr_number, prNumber);
+    assert.equal(finalTask.pr_url, "https://github.com/tianxin1300/openmanus-gateway/pull/" + prNumber);
+    assert.equal(finalTask.diff_head_sha, commitSha);
+    assert.equal(mcpService.calls.filter(c => c.args.target_inputs.operation === "create_pr").length, 1);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

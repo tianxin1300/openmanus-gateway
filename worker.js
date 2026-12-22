@@ -19496,9 +19496,9 @@ async function handle(request, env, ctx) {
           task_id: taskId, repo, reason: "request_index_mismatch", mismatches: reqMismatches,
           msg: "Runner request index identity fields do not match." }, 409);
       }
-      const snapshot = await codeRunnerCall(env, user, requestId, "state", {}).catch(() => null);
-      const logSnapshot = await codeRunnerCall(env, user, requestId, "events", { after: 0 }).catch(() => null);
-      const runner = snapshot && snapshot.ok === true ? snapshot.runner : null;
+      let snapshot = await codeRunnerCall(env, user, requestId, "state", {}).catch(() => null);
+      let logSnapshot = await codeRunnerCall(env, user, requestId, "events", { after: 0 }).catch(() => null);
+      let runner = snapshot && snapshot.ok === true ? snapshot.runner : null;
       if (!runner || !logSnapshot || logSnapshot.ok !== true) {
         console.warn("task_status_runner_unavailable", { task_id: taskId, repo, request_id: requestId, reason: "runner_state_unavailable" });
         return json({ ok: false, code: "RUNNER_STATUS_UNAVAILABLE", msg: "Runner status or log receipt evidence is unavailable or mismatched." }, 503);
@@ -19515,6 +19515,21 @@ async function handle(request, env, ctx) {
         console.warn("task_status_identity_mismatch", { task_id: taskId, repo, request_id: requestId, reason: "runner_identity_mismatch", mismatches: runnerMismatches });
         return json({ ok: false, code: "RUNNER_STATUS_UNAVAILABLE", identity_mismatch: true, mismatches: runnerMismatches,
           msg: "Runner status or log receipt evidence is unavailable or mismatched." }, 503);
+      }
+      // The service-authenticated get_task_status path also reconciles terminal
+      // Target evidence. It must not depend on a browser poll to advance the task.
+      const taskResumePhase = String(task.resume_state && task.resume_state.phase || "");
+      if (index.target_workflow === "test-project.yml" && runner.target_run_id &&
+          String(task.stage || "") === "verify_pending" && taskResumePhase === "verify" &&
+          !task.pr_number && !task.pr_url) {
+        await codeRunnerCall(env, user, requestId, "reconcile-mcp", {
+          request_id: requestId, owner_user: user, repo, task_id: taskId, workflow: index.target_workflow
+        }).catch(() => null);
+        snapshot = await codeRunnerCall(env, user, requestId, "state", {}).catch(() => null);
+        logSnapshot = await codeRunnerCall(env, user, requestId, "events", { after: 0 }).catch(() => null);
+        runner = snapshot && snapshot.ok === true ? snapshot.runner : null;
+        if (!runner) return json({ ok: false, code: "RUNNER_STATUS_UNAVAILABLE", msg: "Runner reconciliation completed without a readable state snapshot." }, 503);
+        task = await codeTaskLoad(env, user, index.repo, taskId, { strictRead: true }).catch(() => task);
       }
       const received = logSnapshot.last_received_record && typeof logSnapshot.last_received_record === "object"
         ? logSnapshot.last_received_record : null;
@@ -19696,7 +19711,10 @@ async function handle(request, env, ctx) {
           workflow: index.target_workflow, ref: targetRef, target_request_id: targetRequestId,
           status: runner.status || "queued", conclusion: runner.conclusion || null,
           runner_status: runner.status || "queued", runner_conclusion: runner.conclusion || null,
-          task_status: verifyResumeReady ? "running" : effectiveTaskStatus, task_stage: effectiveTaskStage,
+          task_status: String(task.status || effectiveTaskStatus),
+          task_stage: String(task.stage || effectiveTaskStage),
+          ...(task.pr_number && task.pr_url ? { pr_number: String(task.pr_number), pr_url: String(task.pr_url),
+            pr_head_sha: String(task.pr_head_sha || task.diff_head_sha || task.head_sha || "") } : {}),
           cancel_requested: isCancelled,
           needs_resume: verifyResumeReady,
           resume_phase: verifyResumeReady ? "verify" : "",
@@ -22027,6 +22045,57 @@ export class CodeRunnerDO {
       if (result.ok && result.released && this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
       return this.response(result, result.ok ? 200 : 409);
     }
+    if (action === "reconcile-mcp") {
+      const current = await this.load();
+      if (!current || current.kind !== "mcp" || current.request_id !== body.request_id ||
+          current.owner_user !== body.owner_user || current.repo !== body.repo ||
+          current.task_id !== body.task_id || current.target_workflow !== body.workflow ||
+          current.target_workflow !== "test-project.yml") {
+        return this.response({ ok: false, code: "runner_reconcile_identity_mismatch" }, 403);
+      }
+      const currentStatus = String(current.status || "").toLowerCase();
+      if (current.target_run_id && !["completed", "failed", "cancelled", "canceled", "timed_out", "action_required"].includes(currentStatus)) {
+        await this.watchMcp(current);
+      }
+      let runner = await this.load();
+      const lastReceived = await this.storage.get("last_received_record");
+      const total = Number(await this.storage.get("log_sequence") || runner && runner.log_sequence || 0);
+      const confirmed = Number(await this.storage.get("uploader_confirmed_count") ||
+        lastReceived && lastReceived.uploader_confirmed_count || 0);
+      const pushed = Number(await this.storage.get("last_pushed_sequence") || 0);
+      const streamComplete = !!(lastReceived && lastReceived.event_type === "stream_complete" &&
+        Number(lastReceived.sequence || 0) > 0);
+      const deliveryComplete = streamComplete &&
+        confirmed >= Number(lastReceived.source_sequence || 0) &&
+        pushed >= total && total >= Number(lastReceived.sequence || 0);
+      if (deliveryComplete && runner && runner.log_delivery_complete !== true) {
+        runner = await this.storage.transaction(async txn => {
+          const latest = await txn.get("runner") || {};
+          const next = {
+            ...latest,
+            log_sequence: Math.max(Number(latest.log_sequence || 0), total),
+            uploader_confirmed_count: Math.max(Number(latest.uploader_confirmed_count || 0), confirmed),
+            last_received_record: lastReceived,
+            log_delivery_complete: true,
+            updated_at: new Date().toISOString()
+          };
+          await txn.put("runner", next);
+          return next;
+        });
+      }
+      if (runner && String(runner.status || "").toLowerCase() === "completed" &&
+          String(runner.conclusion || "").toLowerCase() === "success" && deliveryComplete &&
+          typeof codeTaskAutoResumeFromRunner === "function") {
+        await codeTaskAutoResumeFromRunner(this.env, runner, "task_status_reconcile", {
+          runnerOverride: { request_id: runner.request_id, runner }
+        }).catch(() => null);
+      }
+      return this.response({
+        ok: true, runner: await this.load(), log_delivery_complete: !!(runner && runner.log_delivery_complete),
+        gateway_received_count: total, uploader_confirmed_count: confirmed, last_pushed_sequence: pushed,
+        stream_complete_received: streamComplete, delivery_evidence_complete: deliveryComplete
+      });
+    }
     if (action === "bind-target") {
       const result = await this.storage.transaction(async (txn) => {
         const current = await txn.get("runner");
@@ -22166,6 +22235,16 @@ export class CodeRunnerDO {
           }
           for (const key of ["jobs", "artifacts", "changed_paths"]) {
             if ((!Array.isArray(body[key]) || !body[key].length) && Array.isArray(previous[key]) && previous[key].length) next[key] = previous[key];
+          }
+          // Delivery evidence is monotonic: a stale watchMcp snapshot must never
+          // erase a persisted stream_complete receipt or roll its counters backwards.
+          for (const key of ["log_sequence", "uploader_confirmed_count"]) {
+            next[key] = Math.max(Number(previous[key] || 0), Number(body[key] || 0));
+          }
+          if (previous.log_delivery_complete === true) next.log_delivery_complete = true;
+          if (previous.last_received_record && (!body.last_received_record ||
+              Number(body.last_received_record.sequence || 0) < Number(previous.last_received_record.sequence || 0))) {
+            next.last_received_record = previous.last_received_record;
           }
           if (previous.status === "running" && body.status === "queued") next.status = "running";
           // Cancel/terminal irreversibility for Runner DO updates.
