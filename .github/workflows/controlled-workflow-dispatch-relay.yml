@@ -153,7 +153,7 @@ jobs:
                   allowed_paths = json.loads(str(inputs.get("allowed_paths_json", "")))
               except Exception:
                   raise SystemExit("Workbench operation requires allowed_paths_json")
-              if not isinstance(allowed_paths, list) or not allowed_paths or len(allowed_paths) > 500 or any(not isinstance(path, str) or not path for path in allowed_paths):
+              if not isinstance(allowed_paths, list) or not allowed_paths or len(allowed_paths) > 500 or any(not isinstance(path, str) or not path for path in allowed_paths) or ("*" in allowed_paths and allowed_paths != ["*"]):
                   raise SystemExit("Workbench allowed_paths_json must be a non-empty bounded path array")
               if operation in {"create_pr", "merge_pr"}:
                   if inputs.get("base_ref") != "main" or not re.fullmatch(r"[0-9a-f]{40}", str(inputs.get("expected_base_sha", ""))):
@@ -162,8 +162,7 @@ jobs:
                   if not str(inputs.get("pr_title", "")).strip() or len(str(inputs.get("pr_title", ""))) > 200 or len(str(inputs.get("pr_body", ""))) > 8000:
                       raise SystemExit("create_pr requires bounded PR title/body")
               if operation == "merge_pr":
-                  if inputs.get("approver") != "tianxin1300" or inputs.get("confirm_main_write") != "yes" or not re.fullmatch(r"[1-9][0-9]{0,8}", str(inputs.get("pr_number", ""))):
-                      raise SystemExit("merge_pr requires explicit repository-owner approval and PR number")
+                  raise SystemExit("PR merge is blocked at the external Relay boundary; create a PR for owner review")
           # Pages retains its separate owner-authorized workflow. Worker production
           # deployment is exclusively owned by Cloudflare Workers Builds Git integration.
           production_deploys = {"deploy-project.yml"}
