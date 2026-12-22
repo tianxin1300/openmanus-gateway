@@ -5,8 +5,6 @@ compatibility_date = "2025-01-01"
 compatibility_flags = ["fetch_redirect_error"]
 keep_vars = true
 
-[vars]
-MCP_EXTERNAL_ALLOWED_PATHS = '["worker.js","tests/code-create-branch-reconcile.test.cjs","tests/external-mcp-bridge.test.cjs"]'
 [[kv_namespaces]]
 binding = "KV"
 id = "b7af651ce05a42049c6da51921ccbcd7"
