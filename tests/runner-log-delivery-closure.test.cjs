@@ -293,3 +293,24 @@ test("WORKBENCH-RUNNER-LOG-008: branch-write OIDC uploader has a pre-dispatch im
   assert.match(workbenchWorkflow, /id-token: write/);
   assert.match(workbenchWorkflow, /python3 scripts\/runner-log-stream\.py --file workbench-run\.log/);
 });
+
+
+test("WORKBENCH-RUNNER-LOG-009: update_file writes create the same immutable OIDC log index before Relay dispatch", () => {
+  const start = worker.indexOf('const runnerWorkflow = name === "dispatch_workflow"');
+  const end = worker.indexOf('if (runnerTracked)', start);
+  assert.ok(start >= 0 && end > start);
+  const binding = worker.slice(start, end);
+  assert.match(binding, /name === "update_file" \? "workbench-github-write\\.yml" : ""/);
+  assert.match(binding, /const workbenchLogTracked = runnerWorkflow === "workbench-github-write\\.yml"/);
+  assert.match(binding, /const runnerTargetRef = name === "update_file" \? "main" : String\(args\.target_ref \|\| ""\)/);
+  assert.match(binding, /if \(workbenchLogTracked\) \{[\s\S]*?runnerTargetRef !== "main"/);
+  assert.match(binding, /const key = "code:mcp-runner:" \+ requestId/);
+  assert.match(binding, /target_workflow: runnerWorkflow, target_ref: "main", target_request_id: requestId/);
+  assert.match(binding, /await env\.KV\.put\(key, JSON\.stringify\(runnerIndex\)/);
+  assert.match(binding, /const targetRequestId = runnerTracked[\s\S]*?workbenchLogTracked \? requestId : ""/);
+  assert.match(worker, /runner_request_not_found/);
+  const workbenchWorkflow = fs.readFileSync(path.join(root, ".github/workflows/workbench-github-write.yml"), "utf8");
+  assert.match(workbenchWorkflow, /RUNNER_LOG_WORKFLOW: workbench-github-write\.yml/);
+  assert.match(workbenchWorkflow, /TASK_ID: \$\{\{ inputs\.task_id \}\}/);
+  assert.match(workbenchWorkflow, /REQUEST_ID: \$\{\{ inputs\.request_id \}\}/);
+});
