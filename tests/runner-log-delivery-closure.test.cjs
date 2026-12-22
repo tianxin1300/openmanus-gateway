@@ -307,10 +307,31 @@ test("WORKBENCH-RUNNER-LOG-009: update_file writes create the same immutable OID
   assert.match(binding, /const key = "code:mcp-runner:" \+ requestId/);
   assert.match(binding, /target_workflow: runnerWorkflow, target_ref: "main", target_request_id: requestId/);
   assert.match(binding, /await env\.KV\.put\(key, JSON\.stringify\(runnerIndex\)/);
-  assert.match(binding, /const targetRequestId = runnerTracked[\s\S]*?workbenchLogTracked \? requestId : ""/);
+  assert.match(worker, /const targetRequestId = runnerTracked[\s\S]*?workbenchLogTracked \? requestId : ""/);
   assert.match(worker, /runner_request_not_found/);
   const workbenchWorkflow = fs.readFileSync(path.join(root, ".github/workflows/workbench-github-write.yml"), "utf8");
   assert.match(workbenchWorkflow, /RUNNER_LOG_WORKFLOW: workbench-github-write\.yml/);
   assert.match(workbenchWorkflow, /TASK_ID: \$\{\{ inputs\.task_id \}\}/);
   assert.match(workbenchWorkflow, /REQUEST_ID: \$\{\{ inputs\.request_id \}\}/);
+});
+
+
+test("WORKBENCH-RUNNER-LOG-010: update_file initializes Runner identity before the external write workflow can start", () => {
+  const start = worker.indexOf('if (runnerWorkflow && options.reconcile !== true)');
+  const end = worker.indexOf('const payload = codeMcpB64url', start);
+  assert.ok(start >= 0 && end > start);
+  const initial = worker.slice(start, end);
+  assert.match(initial, /target_workflow: runnerWorkflow/);
+  assert.match(initial, /target_ref: runnerTargetRef, target_request_id: requestId/);
+  assert.match(initial, /name === "update_file" \? "update_file" : undefined/);
+  assert.match(initial, /status: "queued", target_run_pending: true/);
+
+  const updateStart = worker.indexOf('await codeRunnerCall(env, principal, requestId, "update"', worker.indexOf("const relayRunId = String(runInfo.relay_run_id"));
+  const updateEnd = worker.indexOf('if (runnerTracked)', updateStart);
+  assert.ok(updateStart >= 0 && updateEnd > updateStart);
+  const update = worker.slice(updateStart, updateEnd);
+  assert.match(update, /target_workflow: runnerWorkflow/);
+  assert.match(update, /target_ref: runnerWorkflow \? runnerTargetRef : ""/);
+  assert.match(update, /name === "update_file" \? "update_file" : runInfo.operation/);
+  assert.match(update, /name === "update_file"\\) \\? branch/);
 });
