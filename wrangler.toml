@@ -1,5 +1,8 @@
 name = "openmanus-gateway"
 main = "worker.js"
+
+[vars]
+MCP_EXTERNAL_ALLOWED_PATHS = '["worker.js","tests/code-create-branch-reconcile.test.cjs","tests/external-mcp-bridge.test.cjs"]'
 compatibility_date = "2025-01-01"
 compatibility_flags = ["fetch_redirect_error"]
 keep_vars = true
