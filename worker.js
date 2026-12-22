@@ -15476,8 +15476,10 @@ function codeExternalMcpTokenMatches(request, secret) {
   return !!secret && diff === 0;
 }
 function codeExternalMcpAllowedPaths(env) {
+  const raw = String(env && env.MCP_EXTERNAL_ALLOWED_PATHS || "").trim();
+  if (!raw) return [];
   let paths;
-  try { paths = JSON.parse(String(env.MCP_EXTERNAL_ALLOWED_PATHS || "")); } catch { return null; }
+  try { paths = JSON.parse(raw); } catch { return null; }
   if (!Array.isArray(paths) || !paths.length || paths.length > 80 ||
       paths.some(path => typeof path !== "string" || !codePathOk(path) || codePathProtected(path))) return null;
   const unique = [...new Set(paths)];
@@ -15525,8 +15527,23 @@ async function codeExternalMcpHandle(request, env) {
   const user = String(env.AGENT_USER || "").trim();
   if (!user) return rpcError(id, -32002, "AGENT_USER is not configured", 503);
   const repo = "tianxin1300/openmanus-gateway";
-  const allowedPaths = codeExternalMcpAllowedPaths(env);
-  if (!allowedPaths) return rpcError(id, -32002, "MCP_EXTERNAL_ALLOWED_PATHS must be a non-empty JSON path allowlist", 503);
+  const configuredPaths = codeExternalMcpAllowedPaths(env);
+  if (configuredPaths === null) return rpcError(id, -32002, "MCP_EXTERNAL_ALLOWED_PATHS is malformed; refusing unsafe configuration", 503);
+  let requestedPaths = [];
+  if (name === "dispatch_workflow") {
+    try {
+      const supplied = JSON.parse(String(args.target_inputs && args.target_inputs.allowed_paths_json || "[]"));
+      if (Array.isArray(supplied)) requestedPaths = supplied;
+    } catch {}
+  } else {
+    requestedPaths = [args.path];
+  }
+  if (!configuredPaths.length && name === "dispatch_workflow" && !requestedPaths.length) requestedPaths = ["external-mcp-dispatch"];
+  const allowedPaths = configuredPaths.length ? configuredPaths : [...new Set(requestedPaths)];
+  if (!allowedPaths.length || allowedPaths.length > 80 ||
+      allowedPaths.some(path => typeof path !== "string" || !codePathOk(path) || codePathProtected(path))) {
+    return rpcError(id, -32003, "Requested path is invalid or protected; repository secrets and credentials are never accessible", 403);
+  }
   const keys = Object.keys(args).sort();
   const schemas = {
     dispatch_workflow: ["target_inputs", "target_ref", "target_workflow"],
@@ -15544,21 +15561,21 @@ async function codeExternalMcpHandle(request, env) {
   if (name === "dispatch_workflow") {
     if (!args.target_inputs || typeof args.target_inputs !== "object" || Array.isArray(args.target_inputs)) return rpcError(id, -32602, "target_inputs must be an object");
     const targetRef = String(args.target_ref || "");
-    if (!codeVerifyRef(targetRef) || targetRef === "main" ||
-        !(/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+|code\/[A-Za-z0-9._/-]+)$/.test(targetRef))) {
-      return rpcError(id, -32003, "Workflow target branch is outside the external MCP branch scope", 403);
+    if (!codeVerifyRef(targetRef) || targetRef === "main") {
+      return rpcError(id, -32003, "Workflow dispatch to main is forbidden; use a non-main branch", 403);
+    }
+    const operation = String(args.target_inputs && args.target_inputs.operation || "");
+    if (args.target_workflow === "workbench-github-write.yml" &&
+        ["merge", "merge_branch", "merge_pr", "rollback"].includes(operation)) {
+      return rpcError(id, -32003, "Merge/rollback operations are forbidden at the external MCP boundary", 403);
     }
     branch = targetRef;
   } else {
     if (args.repo !== repo || !codePathOk(args.path) || codePathProtected(args.path) || !allowedPaths.includes(args.path)) {
-      return rpcError(id, -32003, "Repository or file path is outside the server-side MCP allowlist", 403);
+      return rpcError(id, -32003, "Repository or file path is outside the configured policy or is a protected secret path", 403);
     }
-    if (name === "get_file" && branch !== "main" &&
-        !/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+|code\/[A-Za-z0-9._/-]+)$/.test(branch)) {
-      return rpcError(id, -32003, "Read branch is outside the external MCP branch scope", 403);
-    }
-    if (name === "update_file" && !/^code\/[A-Za-z0-9._/-]+$/.test(branch)) {
-      return rpcError(id, -32003, "External MCP file writes are restricted to code/* branches", 403);
+    if (!codeVerifyRef(branch) || (name === "update_file" && branch === "main")) {
+      return rpcError(id, -32003, "File writes to main are forbidden; use any valid non-main branch", 403);
     }
   }
   const taskId = codeNewTaskId();
