@@ -46,13 +46,12 @@
       if (relayUrl) requests.push({ label: op + attempt + " · Relay Run #" + relayId, url: relayUrl, kind: "relay" });
       if (targetUrl && targetId !== relayId) requests.push({ label: op + attempt + " · Write Run #" + targetId, url: targetUrl, kind: "write" });
     }
-    const prUrl = safePrUrl(t.pr_url || s.pr_url);
-    const prNumber = String(t.pr_number || s.pr_number || "");
-    const logState = String(t.log_delivery_state || t.mcp_request && t.mcp_request.log_delivery_state ||
-      s.log_delivery_state || "").toLowerCase();
-    const logError = String(t.log_delivery_error || t.mcp_request && t.mcp_request.log_delivery_error ||
-      s.log_delivery_error || "").trim();
+    const prUrl = safePrUrl(s.pr_url || t.pr_url);
+    const prNumber = String(s.pr_number || t.pr_number || "");
+    const logState = String(s.log_delivery_state || t.log_delivery_state || t.mcp_request && t.mcp_request.log_delivery_state || "").toLowerCase();
+    const logError = String(s.log_delivery_error || t.log_delivery_error || t.mcp_request && t.mcp_request.log_delivery_error || "").trim();
     const errors = [
+      s.error, s.watch_error, s.evidence_error,
       t.error, t.mcp_request && t.mcp_request.error,
       ...(Array.isArray(t.events) ? t.events.slice().reverse().map(e => e && e.error).filter(Boolean).slice(0, 2) : [])
     ].map(value => String(value || "").trim()).filter(Boolean);
@@ -60,14 +59,13 @@
     if (logState === "failed" || logError) {
       failure = "日志投递断点：" + (logError || failure || "Runner 日志未完整送达");
     }
-    const terminal = ["failed", "failure", "completed", "success", "awaiting_approval", "cancelled", "canceled"].includes(
-      String(t.status || s.task_status || s.status || "").toLowerCase()
-    );
+    const effectiveTaskStatus = String(s.task_status || t.status || s.status || "").toLowerCase();
+    const terminal = ["failed", "failure", "completed", "success", "awaiting_approval", "cancelled", "canceled"].includes(effectiveTaskStatus);
     return {
       taskId, repo, branch, taskUrl, branchUrl, requests, prUrl, prNumber,
-      stage: String(t.stage || s.task_stage || s.stage || ""),
+      stage: String(s.task_stage || s.stage || t.stage || ""),
       failure, terminal, logState, logError,
-      writeCommitVerified: t.write_commit_verified === true || s.write_commit_verified === true
+      writeCommitVerified: s.write_commit_verified === true || t.write_commit_verified === true
     };
   }
   function makeLink(label, url) {
@@ -157,9 +155,9 @@
             else current.status = data;
             evidenceByTask.set(taskId, current);
             (rootsByTask.get(taskId) || []).forEach(item => updateRoot(item.root, item.receipt));
-          }).catch(() => {});
+          }).catch((err) => { console.warn("task-evidence parse failed", err); });
         }
-      } catch (_) {}
+      } catch (err) { console.warn("task-evidence hook failed", err); }
       return response;
     };
     window.createDispatchReceiptUI = function (message) {
@@ -173,7 +171,7 @@
           rootsByTask.set(taskId, roots);
           updateRoot(result.root, receipt);
         }
-      } catch (_) {}
+      } catch (err) { console.warn("task-evidence receipt attach failed", err); }
       return result;
     };
   }
