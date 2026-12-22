@@ -333,5 +333,5 @@ test("WORKBENCH-RUNNER-LOG-010: update_file initializes Runner identity before t
   assert.match(update, /target_workflow: runnerWorkflow/);
   assert.match(update, /target_ref: runnerWorkflow \? runnerTargetRef : ""/);
   assert.match(update, /name === "update_file" \? "update_file" : runInfo.operation/);
-  assert.match(update, /name === "update_file"\\) \\? branch/);
+  assert.match(update, /branch: \(\(workbenchOperation \|\| name === "update_file"\) \? branch : ""\)/);
 });
