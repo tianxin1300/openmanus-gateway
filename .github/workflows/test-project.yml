@@ -818,19 +818,37 @@ jobs:
         env:
           TEST_RESULT: ${{ needs.runner-log-stream.outputs.test_result }}
           DELIVERY_RESULT: ${{ needs.runner-log-stream.outputs.delivery_result }}
+          CANCEL_SOURCE: ${{ needs.runner-log-stream.outputs.cancel_source }}
+          RUNNER_JOB_RESULT: ${{ needs.runner-log-stream.result }}
         run: |
           echo "CODE_TEST_RESULT: ${TEST_RESULT:-unknown}"
           echo "RUNNER_LOG_DELIVERY_RESULT: ${DELIVERY_RESULT:-unknown}"
+          echo "RUNNER_JOB_RESULT: ${RUNNER_JOB_RESULT:-unknown}"
+          if [[ "${RUNNER_JOB_RESULT:-unknown}" == "cancelled" ]]; then
+            ATTRIBUTION="${CANCEL_SOURCE:-cancelled_by_user}"
+            echo "RUNNER_OUTCOME_ATTRIBUTION: ${ATTRIBUTION}"
+            echo "Attribution: run cancelled (${ATTRIBUTION}); test result is unknown and Runner log delivery is incomplete (no stream_complete synthesized, no auto-resume)."
+            exit 1
+          fi
+          if [[ "${RUNNER_JOB_RESULT:-unknown}" == "timed_out" ]]; then
+            echo "RUNNER_OUTCOME_ATTRIBUTION: timed_out"
+            echo "Attribution: Runner job timed out; test result is ${TEST_RESULT:-unknown} and Runner log delivery is incomplete."
+            exit 1
+          fi
           if [[ "${DELIVERY_RESULT:-unknown}" != "delivered" ]]; then
             if [[ "${TEST_RESULT:-unknown}" == "passed" ]]; then
+              echo "RUNNER_OUTCOME_ATTRIBUTION: delivery_failed"
               echo "Attribution: tests passed; Runner log delivery failed."
             elif [[ "${TEST_RESULT:-unknown}" == "failed" ]]; then
+              echo "RUNNER_OUTCOME_ATTRIBUTION: runner_failed"
               echo "Attribution: tests failed and Runner log delivery failed independently."
             else
+              echo "RUNNER_OUTCOME_ATTRIBUTION: delivery_failed"
               echo "Attribution: Runner log delivery failed; test result is unavailable."
             fi
             exit 1
           fi
+          echo "RUNNER_OUTCOME_ATTRIBUTION: delivered"
           echo "Runner log delivery gate passed."
 
   l4-device-matrix:
@@ -1018,6 +1036,7 @@ jobs:
     outputs:
       test_result: ${{ steps.validation.outputs.test_result }}
       delivery_result: ${{ steps.validation.outputs.delivery_result }}
+      cancel_source: ${{ steps.validation.outputs.cancel_source }}
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.task_id != '' && needs.fast-validation.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20

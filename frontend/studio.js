@@ -869,14 +869,16 @@
     var statusVal = String(task && (task.approval_status || task.status) || "").toLowerCase();
     var prUrl = String(task && task.pr_url || "");
     var prNum = String(task && task.pr_number || "");
+    var isCancelledOrFailed = task && (task.cancel_requested === true || ["cancelled", "canceled", "cancelling", "failed"].includes(String(task.status || "").toLowerCase()));
     var validPr = /^[1-9]\d*$/.test(prNum) && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[1-9]\d*$/.test(prUrl);
-    var show = statusVal === "awaiting_approval" && validPr;
+    var show = !isCancelledOrFailed && statusVal === "awaiting_approval" && validPr;
     btn.hidden = !show;
     btn.disabled = !show;
     if (show && btn.dataset) {
       btn.dataset.taskId = String(task.task_id || requestedTaskId || "");
       btn.dataset.repo = String(task.repo || requestedTaskRepo || state.project || "");
       btn.dataset.prNumber = prNum;
+      btn.dataset.headSha = String(task.pr_head_sha || task.head_sha || "");
     }
   }
   function appendRunnerTerminalEntry(entry, eventId) {
@@ -1251,6 +1253,7 @@
     patch_file_completed: "补丁已写入",
     patch_file_failed: "补丁写入失败",
     write_policy_denied: "写入策略拒绝",
+    write_completed: "写入已完成",
     file_committed: "文件已提交",
     mcp_request_reconcile_error: "派发状态对账异常",
     mcp_request_failed: "派发请求失败",
@@ -1285,7 +1288,7 @@
     "proposal_task_id_corrected", "proposal_persisted",
     "queued", "task_queued", "mcp_request_queued", "mcp_request_attempt_started",
     "branch_created", "branch_created_idempotent", "branch_ready_for_write", "checkpoint_created",
-    "patch_file_completed", "file_committed", "changes_staged",
+    "patch_file_completed", "write_completed", "file_committed", "changes_staged",
     "verify_passed", "preview_ready",
     "diff_ready", "sha_verified", "diff_computed",
     "pr_created", "pull_request_created", "pr_opened",
@@ -1450,7 +1453,7 @@
       } else if (step.status !== "failed") {
         // Strict per-step evidence: pending/reconcile events leave the step running unless it is a concrete completion event (and PR exists for awaiting_approval)
         var isPrGateBlocked = (targetKey === "create_pr" || targetKey === "awaiting_approval") && !hasRealPr;
-        var isWriteGateBlocked = (targetKey === "write_commit" || targetKey === "diff_sha") && !hasDistinctCommit && !hasDistinctHead && evNameLc === "mcp_request_reconciled";
+        var isWriteGateBlocked = (targetKey === "write_commit" || targetKey === "diff_sha") && !hasDistinctCommit && !hasDistinctHead && (evNameLc === "mcp_request_reconciled" || evNameLc === "write_completed");
         var isExplicitSuccess = STEP_SUCCESS_EVENT_NAMES.has(evNameLc) || (!STEP_PENDING_EVENT_NAMES.has(evNameLc) && evType !== "mcp_request_reconciled");
         if (evNameLc === "mcp_request_reconciled" && String(ev.status || "").toLowerCase() === "completed") {
           isExplicitSuccess = (idx === 2 && !!branch) || (idx === 3 && hasDistinctCommit) || (idx === 4 && String(ev.conclusion || "").toLowerCase() === "success");
@@ -2171,7 +2174,11 @@
         if (repo) { requestedTaskRepo = String(repo); state.project = requestedTaskRepo; }
         return refreshPending(true).then(function () {
           var host = document.getElementById("runner-terminal-approval");
-          if (!currentPending || String(currentPending.task_id || "") !== id || !panel || !host) {
+          var pendingCancelled = currentPending && (currentPending.cancel_requested === true || ["cancelled", "canceled", "cancelling"].includes(String(currentPending.status || "").toLowerCase()));
+          var pendingRepo = String(currentPending && currentPending.repo || "").trim().toLowerCase();
+          var targetRepoNorm = String(repo || requestedTaskRepo || state.project || "").trim().toLowerCase();
+          var repoMismatch = !!(pendingRepo && targetRepoNorm && pendingRepo !== targetRepoNorm);
+          if (!currentPending || pendingCancelled || repoMismatch || String(currentPending.task_id || "") !== id || !panel || !host) {
             if (panel) { panel.hidden = true; if (panel.parentNode !== document.body) document.body.appendChild(panel); }
             if (reopenBtn) reopenBtn.classList.remove("on");
             return false;

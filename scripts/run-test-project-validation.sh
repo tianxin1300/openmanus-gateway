@@ -14,6 +14,31 @@ STREAM_PID=""
 mkdir -p "$(dirname "$TEST_LOG")"
 : > "$TEST_LOG"
 
+handle_cancel_signal() {
+  local sig="$1"
+  local code=143
+  if [[ "$sig" == "INT" ]]; then code=130; fi
+  # Do NOT touch DONE_FILE on cancellation: runner-log-stream.py must never synthesize stream_complete.
+  if [[ -n "$STREAM_PID" ]]; then
+    kill -TERM "$STREAM_PID" 2>/dev/null || true
+    wait "$STREAM_PID" 2>/dev/null || true
+  fi
+  if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+    echo "test_result=unknown" >> "$GITHUB_OUTPUT"
+    echo "delivery_result=incomplete" >> "$GITHUB_OUTPUT"
+    echo "cancel_source=cancelled_by_user" >> "$GITHUB_OUTPUT"
+  fi
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    echo "CODE_TEST_RESULT: unknown (interrupted by SIG${sig})." >> "$GITHUB_STEP_SUMMARY"
+    echo "RUNNER_LOG_DELIVERY_RESULT: incomplete (stream_complete not sent)." >> "$GITHUB_STEP_SUMMARY"
+    echo "RUNNER_OUTCOME_ATTRIBUTION: cancelled_by_user" >> "$GITHUB_STEP_SUMMARY"
+  fi
+  exit "$code"
+}
+
+trap 'handle_cancel_signal TERM' TERM
+trap 'handle_cancel_signal INT' INT
+
 if [[ "$STREAM_LOGS" == "true" ]]; then
   rm -f "$DONE_FILE" /tmp/runner-log-stream.stderr
   python3 scripts/runner-log-stream.py --file "$TEST_LOG" --done-file "$DONE_FILE" >/tmp/runner-log-stream.stderr 2>&1 &

@@ -1940,6 +1940,11 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   if (!branchHead.ok || !/^[0-9a-f]{40}$/i.test(expectedHeadSha)) {
     return { ok: false, msg: "读取临时分支当前版本失败：" + (branchHead.msg || "缺少有效 head SHA") };
   }
+  const savedWriteSha = String(record.commit_sha || record.head_sha || "").trim();
+  if (/^[0-9a-f]{40}$/i.test(savedWriteSha) && savedWriteSha.toLowerCase() !== expectedHeadSha.toLowerCase()) {
+    return { ok: false, status: 409, conflict: true, code: "branch_head_mismatch", saved_commit_sha: savedWriteSha, live_head_sha: expectedHeadSha,
+      msg: "实时分支 HEAD SHA 与任务已保存的 commit_sha 不一致，拒绝创建 PR。" };
+  }
   const compareCommits = Array.isArray(compared.data && compared.data.commits) ? compared.data.commits : [];
   const diffHeadSha = compareCommits.length ? String(compareCommits[compareCommits.length - 1].sha || "") : expectedHeadSha;
   const diffBaseSha = String(compared.data && compared.data.base_commit && compared.data.base_commit.sha || "");
@@ -1953,6 +1958,30 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
     return { ok: false, status: executionEvidence.status || 409, conflict: true, code: executionEvidence.code || "workbench_execution_sha_mismatch",
       diff_head_sha: diffHeadSha, execution_sha: executionEvidence.execution_sha || "",
       msg: "同一 task_id 的 Runner 执行 SHA 必须与当前 Diff HEAD 完全一致；拒绝创建 PR。" };
+  }
+  // Idempotent recovery: if a PR was already recorded (e.g. previous task-record write failed), re-verify it instead of opening a duplicate PR.
+  if (record.pr_number && /^[1-9][0-9]{0,8}$/.test(String(record.pr_number))) {
+    const existingPrRead = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/pulls/" + record.pr_number);
+    const existingPr = existingPrRead && existingPrRead.data || {};
+    if (existingPrRead && existingPrRead.ok && existingPr.state === "open" &&
+        String(existingPr.base && existingPr.base.ref || "") === "main" &&
+        String(existingPr.head && existingPr.head.ref || "") === record.branch &&
+        String(existingPr.head && existingPr.head.sha || "") === expectedHeadSha) {
+      const recoveredUrl = String(existingPr.html_url || record.pr_url || "");
+      await codeTaskRecord(env, user, repo, taskId, {
+        status: "awaiting_approval", stage: "awaiting_approval", approval_status: "awaiting_approval",
+        branch: record.branch, pr_number: Number(record.pr_number), pr_url: recoveredUrl,
+        pr_head_sha: expectedHeadSha, pr_base_sha: previousSha,
+        diff_base_sha: diffBaseSha, diff_head_sha: diffHeadSha,
+        execution_sha: executionEvidence.execution_sha, execution_run_id: executionEvidence.run_id,
+        test_conclusion: executionEvidence.test_conclusion, delivery_conclusion: executionEvidence.delivery_conclusion,
+        log_delivery_complete: executionEvidence.log_delivery_complete, log_sequence: executionEvidence.log_sequence,
+        event: { type: "pr_state_recovered", pr_number: Number(record.pr_number), pr_url: recoveredUrl, pr_head_sha: expectedHeadSha }
+      });
+      return { ok: true, awaiting_approval: true, recovered: true, pr_number: Number(record.pr_number), pr_url: recoveredUrl,
+        branch: record.branch, head_sha: expectedHeadSha, base_sha: previousSha, files, task_id: taskId,
+        reply: "已幂等恢复已有待审批 PR 状态，未重复创建 PR。" };
+    }
   }
   const prTitle = String(body.summary || ("Workbench: " + manifest.objective)).trim().slice(0, 200) || ("Workbench: " + record.project);
   const prBody = [
@@ -4067,29 +4096,54 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}, diagnost
     fields.stage = old.stage || "awaiting_approval";
   }
   const record = { ...old, ...fields, ...(savedCheckpoint ? { checkpoint: savedCheckpoint } : {}), ...(savedManifest ? { task_manifest: savedManifest } : {}), ...(savedVerification ? { verification_result: savedVerification } : {}), ...(savedDelivery ? { delivery_evidence: savedDelivery } : {}), ...(savedContext ? { execution_context: savedContext } : {}), task_id: taskId, parent_task_id: parentTaskId, correlation_id: correlationId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
-  try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 31536000 }); }
-  catch { return reject("task_record_write_failed"); }
   if (typeof codeTaskAggregateTransition === "function" && (fields.status || fields.stage || fields.cancel_requested === true || fields.pr_number)) {
-    const aggRes = await codeTaskAggregateTransition(env, user, scope, taskId, {
-      status: record.status || "",
-      stage: record.stage || "",
-      branch: record.branch || "",
-      base_sha: record.base_sha || "",
-      head_sha: record.head_sha || record.commit_sha || "",
-      pr_number: record.pr_number || null,
-      pr_url: record.pr_url || "",
-      pr_head_sha: record.pr_head_sha || "",
-      cancel_requested: record.cancel_requested === true || ["cancelled", "canceled", "cancelling"].includes(String(record.status || "").toLowerCase()),
-      error_code: record.error_code || "",
-      error: record.error || ""
-    }).catch(() => null);
-    if (aggRes && aggRes.ok === true && aggRes.state && Number.isSafeInteger(aggRes.state.version)) {
-      record.aggregate_version = aggRes.state.version;
+    let aggRes = null;
+    try {
+      aggRes = await codeTaskAggregateTransition(env, user, scope, taskId, {
+        ...(fields.expected_version !== undefined ? { expected_version: fields.expected_version } : {}),
+        status: record.status || "",
+        stage: record.stage || "",
+        branch: record.branch || "",
+        base_sha: record.base_sha || "",
+        head_sha: record.head_sha || record.commit_sha || "",
+        pr_number: record.pr_number || null,
+        pr_url: record.pr_url || "",
+        pr_head_sha: record.pr_head_sha || "",
+        cancel_requested: record.cancel_requested === true || ["cancelled", "canceled", "cancelling"].includes(String(record.status || "").toLowerCase()),
+        error_code: record.error_code || "",
+        error: record.error || ""
+      });
+    } catch (aggErr) {
+      aggRes = { ok: false, error: String(aggErr && aggErr.message || "aggregate_transition_failed") };
+    }
+    if (aggRes && aggRes.status === 409 && aggRes.error_code === "version_conflict") {
+      return reject("aggregate_version_conflict");
+    }
+    if (aggRes && aggRes.ok === true && aggRes.state) {
+      record.aggregate_synced = true;
+      if (Number.isSafeInteger(aggRes.state.version)) record.aggregate_version = aggRes.state.version;
+      if (aggRes.transition_clamped === true) {
+        // Authoritative Task Stream DO refused a stale/illegal transition; clamp KV snapshot to DO state.
+        record.status = aggRes.state.status;
+        record.stage = aggRes.state.stage || record.stage;
+        if (aggRes.state.cancel_requested === true) record.cancel_requested = true;
+        record.transition_clamped_reason = String(aggRes.reason || "aggregate_clamped");
+      }
+    } else if (aggRes && aggRes.unavailable !== true) {
+      record.aggregate_synced = false;
+      record.aggregate_sync_error = String(aggRes.error_code || aggRes.error || "aggregate_sync_failed");
+      console.warn("codeTaskRecord_aggregate_sync_failed", { task_id: taskId, repo: scope, reason: record.aggregate_sync_error });
     }
   }
+  try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 31536000 }); }
+  catch { return reject("task_record_write_failed"); }
   if (typeof codeTaskStreamEmitFromTaskRecord === "function" && (event || fields.status || fields.stage)) {
     const latestEvent = event && events.length ? events[events.length - 1] : null;
-    await codeTaskStreamEmitFromTaskRecord(env, user, scope, taskId, record, latestEvent || { type: fields.stage || fields.status || "updated", status: fields.status, stage: fields.stage }).catch(() => null);
+    try {
+      await codeTaskStreamEmitFromTaskRecord(env, user, scope, taskId, record, latestEvent || { type: fields.stage || fields.status || "updated", status: fields.status, stage: fields.stage });
+    } catch (emitErr) {
+      console.warn("codeTaskStreamEmit_failed", { task_id: taskId, repo: scope, reason: String(emitErr && emitErr.message || "stream_emit_failed") });
+    }
   }
   if (diagnostics && typeof diagnostics === "object") diagnostics.reason = "";
   return record;
@@ -13329,10 +13383,15 @@ async function runWorkChat(o) {
     else if (modelFail) reply = "❌ 这次没处理成：" + String(modelFail).slice(0, 320) + "。任务已记下。";
     else reply = "❌ 这次没处理成：模型这轮没接上，任务已记下。回复「继续」我再试一次。";
   }
-  const hasSuccessfulToolStep = Array.isArray(cx.steps) && cx.steps.some((s) => s && s.ok === true && s.tool !== "ask");
+  const hasSuccessfulToolStep = Array.isArray(cx.steps) && cx.steps.some((s) => s && s.ok === true && s.tool !== "ask" && !s.held);
+  const hasSuccessfulMutatingStep = Array.isArray(cx.steps) && cx.steps.some((s) =>
+    s && s.ok === true && !s.held && s.tool !== "ask" &&
+    (s.w === true || /^(?:update_file|patch_file|save_file|delete_file|create_branch|create_pr|merge_pr|dispatch_workflow|code_edit|code_commit|code_push)$/i.test(String(s.tool || "")))
+  );
   const claimsMutatingSuccess = /(?:已提交|已创建\s*PR|已合并|已推送|已修改文件|已删除文件|已建分支|已完成\s*PR)/i.test(String(reply || ""));
   let unverifiedActionClaim = false;
-  if (!hasSuccessfulToolStep && !direct && !awaiting && reply && (taskDone || claimsMutatingSuccess) && (claimsMutatingSuccess || commandMode)) {
+  const missingEvidence = claimsMutatingSuccess ? !hasSuccessfulMutatingStep : (!hasSuccessfulToolStep && taskDone && commandMode);
+  if (missingEvidence && !direct && !awaiting && reply) {
     unverifiedActionClaim = true;
     taskDone = false;
     reply = String(reply).trim() + "\n\n（未检测到工具执行证据，本轮回复不构成操作完成确认。）";
@@ -18153,13 +18212,34 @@ async function handle(request, env, ctx) {
               }).catch(() => task);
               return json({ ok: false, error_code: "verify_dispatch_failed", status: "failed", stage: "verify_dispatch_failed", task_id: taskId, branch: targetBranch, head_sha: commitSha, msg: "test-project.yml 派发失败：" + (verifyDispatched.msg || "MCP 调度失败"), task: codeEnrichTaskEvidenceView(failTask || task) }, verifyDispatched.status || 502);
             }
-            const nextResume = { ...(rs || {}), phase: "verify", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, verify_request_id: verifyReqId, verify_started_at: new Date().toISOString() };
+            const writeParentRequestId = String((rs && (rs.write_request_id || rs.parent_request_id)) || (mcp && mcp.request_id) || "");
+            const nextResume = {
+              ...(rs || {}),
+              phase: "verify",
+              branch: targetBranch,
+              base_sha: baseSha,
+              head_sha: commitSha,
+              write_commit_sha: commitSha,
+              parent_request_id: writeParentRequestId,
+              verify_request_id: verifyReqId,
+              verify_started_at: new Date().toISOString()
+            };
             const updated = await codeTaskRecord(env, user, repo, taskId, {
               status: "running", stage: "verify_pending", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, commit_sha: commitSha,
+              write_commit_sha: commitSha,
+              parent_request_id: writeParentRequestId,
               resume_state: nextResume,
-              event: { type: "verify_dispatched", request_id: verifyReqId, branch: targetBranch, head_sha: commitSha }
+              event: {
+                type: "verify_dispatched",
+                request_id: verifyReqId,
+                parent_request_id: writeParentRequestId,
+                task_id: taskId,
+                branch: targetBranch,
+                head_sha: commitSha,
+                write_commit_sha: commitSha
+              }
             });
-            return json({ ok: true, resumed: true, pending: true, needs_pr: false, status: "running", stage: "verify_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, verify_request_id: verifyReqId, task: codeEnrichTaskEvidenceView(updated || task) });
+            return json({ ok: true, resumed: true, pending: true, needs_pr: false, status: "running", stage: "verify_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, write_commit_sha: commitSha, parent_request_id: writeParentRequestId, verify_request_id: verifyReqId, task: codeEnrichTaskEvidenceView(updated || task) });
           }
           if (phase === "create_pr" && targetBranch) {
             const prePrAgg = typeof codeTaskAggregateGet === "function" ? await codeTaskAggregateGet(env, user, taskId).catch(() => null) : null;
@@ -18667,55 +18747,145 @@ async function handle(request, env, ctx) {
         workflow: "test-project.yml", ref: "main", authorize_l4: "yes", dispatch: evidence }, 200);
     }
     if (path === "/api/internal/mcp/task-status" && request.method === "POST") {
+      console.info("task_status_route_entered", { route: "/api/internal/mcp/task-status", method: "POST" });
       const service = await codeMcpVerifyTaskStatusContext(request, env);
-      if (!service) return json({ ok: false, code: "SERVICE_AUTH_REQUIRED", msg: "Authenticated MCP service identity required." }, 401);
+      if (!service) {
+        console.warn("task_status_auth_rejected", { reason: "service_auth_required" });
+        return json({ ok: false, code: "SERVICE_AUTH_REQUIRED", msg: "Authenticated MCP service identity required." }, 401);
+      }
       const body = await request.json().catch(() => ({}));
       const taskId = codeTaskId(body.task_id);
-      if (!taskId || taskId !== service.task_id) return json({ ok: false, code: "TASK_ID_MISMATCH", msg: "Signed task_id does not match request body." }, 400);
-      if (!env.KV || !codeRunnerNamespace(env)) return json({ ok: false, code: "TASK_STATUS_STORAGE_UNAVAILABLE", msg: "Task status storage is unavailable." }, 503);
-      const user = String(env.AGENT_USER || "").trim(), repo = service.repo;
-      if (!user) return json({ ok: false, code: "TASK_STATUS_OWNER_UNCONFIGURED", msg: "Configured task-status owner is unavailable." }, 503);
-      let repoIndex, userIndex;
+      if (!taskId || taskId !== service.task_id) {
+        console.warn("task_status_auth_rejected", { reason: "task_id_mismatch", repo: service.repo });
+        return json({ ok: false, code: "TASK_ID_MISMATCH", msg: "Signed task_id does not match request body." }, 400);
+      }
+      if (!env.KV || !codeRunnerNamespace(env)) {
+        console.warn("task_status_runner_unavailable", { task_id: taskId, repo: service.repo, reason: "storage_unavailable" });
+        return json({ ok: false, code: "TASK_STATUS_STORAGE_UNAVAILABLE", msg: "Task status storage is unavailable." }, 503);
+      }
+      const canonicalOwner = String(env.CODE_OWNER || "").trim();
+      const legacyAgentUser = String(env.AGENT_USER || "").trim();
+      const allowedOwners = [...new Set([canonicalOwner, legacyAgentUser].filter(Boolean))];
+      const repo = service.repo;
+      if (!allowedOwners.length) {
+        console.warn("task_status_runner_unavailable", { task_id: taskId, repo, reason: "owner_unconfigured" });
+        return json({ ok: false, code: "TASK_STATUS_OWNER_UNCONFIGURED", msg: "Configured task-status owner is unavailable." }, 503);
+      }
+      let repoIndex = null;
+      let userIndex = null;
+      let user = "";
       try {
         repoIndex = await env.KV.get("code:mcp-task-repo:" + encodeURIComponent(repo) + ":" + taskId, "json");
-        userIndex = await env.KV.get("code:mcp-task:" + encodeURIComponent(user) + ":" + taskId, "json");
+        if (repoIndex) {
+          const repoOwner = String(repoIndex.owner_user || "").trim();
+          if (!repoOwner || !allowedOwners.includes(repoOwner)) {
+            console.warn("task_status_identity_mismatch", { task_id: taskId, repo, reason: "repo_index_owner_not_allowed" });
+            return json({ ok: false, code: "TASK_IDENTITY_MISMATCH", found: false, identity_mismatch: true,
+              task_id: taskId, repo, reason: "repo_index_owner_not_allowed",
+              msg: "Persisted task owner does not match configured CODE_OWNER or historical AGENT_USER." }, 409);
+          }
+          user = repoOwner;
+          userIndex = await env.KV.get("code:mcp-task:" + encodeURIComponent(user) + ":" + taskId, "json");
+          if (!userIndex) {
+            console.warn("task_status_identity_mismatch", { task_id: taskId, repo, reason: "user_index_missing_for_repo_owner" });
+            return json({ ok: false, code: "TASK_IDENTITY_MISMATCH", found: false, identity_mismatch: true,
+              task_id: taskId, repo, reason: "user_index_missing_for_repo_owner",
+              msg: "Repo task index exists but matching owner task index is missing." }, 409);
+          }
+        } else {
+          // Fallback read-only probe when repoIndex is absent: CODE_OWNER first, then historical AGENT_USER.
+          for (const candidateOwner of allowedOwners) {
+            const candidate = await env.KV.get("code:mcp-task:" + encodeURIComponent(candidateOwner) + ":" + taskId, "json");
+            if (candidate) {
+              user = candidateOwner;
+              userIndex = candidate;
+              break;
+            }
+          }
+          if (userIndex) {
+            console.warn("task_status_identity_mismatch", { task_id: taskId, repo, reason: "repo_index_missing_for_user_index" });
+            return json({ ok: false, code: "TASK_IDENTITY_MISMATCH", found: false, identity_mismatch: true,
+              task_id: taskId, repo, reason: "repo_index_missing_for_user_index",
+              msg: "Owner task index exists without matching repo index." }, 409);
+          }
+        }
       } catch {
+        console.warn("task_status_runner_unavailable", { task_id: taskId, repo, reason: "task_index_read_failed" });
         return json({ ok: false, code: "TASK_INDEX_READ_FAILED", msg: "Persisted task index read failed." }, 503);
       }
-      if (!repoIndex || !userIndex) return json({ ok: true, found: false, task_id: taskId, repo });
+      if (!repoIndex || !userIndex) {
+        console.info("task_status_response", { task_id: taskId, repo, found: false, http_status: 200 });
+        return json({ ok: true, found: false, task_id: taskId, repo });
+      }
       const targetRef = String(repoIndex.target_ref || "");
       const requestId = String(repoIndex.request_id || "");
       const indexedTargetRequestIds = [repoIndex.target_request_id, userIndex.target_request_id]
         .filter(Boolean).map(value => String(value));
-      const indexMatches = [repoIndex, userIndex].every(index =>
-        index && index.owner_user === user && index.repo === repo && index.task_id === taskId &&
-        index.request_id === requestId && index.target_workflow === "test-project.yml" &&
-        index.target_ref === targetRef
-      );
-      if (!indexMatches || !/^mcp-[0-9a-f]{48}$/.test(requestId) ||
-          !/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+|code\/[A-Za-z0-9._/-]+)$/.test(targetRef) || targetRef === "main") {
-        return json({ ok: true, found: false, task_id: taskId, repo });
+      const indexMismatches = [];
+      for (const [label, index] of [["repo_index", repoIndex], ["user_index", userIndex]]) {
+        if (!index || index.owner_user !== user) indexMismatches.push(label + ".owner_user");
+        if (!index || index.repo !== repo) indexMismatches.push(label + ".repo");
+        if (!index || index.task_id !== taskId) indexMismatches.push(label + ".task_id");
+        if (!index || index.request_id !== requestId) indexMismatches.push(label + ".request_id");
+        if (!index || index.target_workflow !== "test-project.yml") indexMismatches.push(label + ".target_workflow");
+        if (!index || index.target_ref !== targetRef) indexMismatches.push(label + ".target_ref");
+      }
+      if (!/^mcp-[0-9a-f]{48}$/.test(requestId)) indexMismatches.push("request_id_format");
+      if (!/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+|code\/[A-Za-z0-9._/-]+)$/.test(targetRef) || targetRef === "main") {
+        indexMismatches.push("target_ref_scope");
+      }
+      if (indexMismatches.length) {
+        console.warn("task_status_identity_mismatch", { task_id: taskId, repo, request_id: requestId, reason: "task_index_mismatch", mismatches: indexMismatches });
+        return json({ ok: false, code: "TASK_IDENTITY_MISMATCH", found: false, identity_mismatch: true,
+          task_id: taskId, repo, reason: "task_index_mismatch", mismatches: indexMismatches,
+          msg: "Task index identity fields do not match." }, 409);
       }
       let requestIndex;
       try { requestIndex = await env.KV.get("code:mcp-runner:" + requestId, "json"); }
-      catch { return json({ ok: false, code: "RUNNER_INDEX_READ_FAILED", msg: "Immutable Runner request index read failed." }, 503); }
+      catch {
+        console.warn("task_status_runner_unavailable", { task_id: taskId, repo, request_id: requestId, reason: "runner_index_read_failed" });
+        return json({ ok: false, code: "RUNNER_INDEX_READ_FAILED", msg: "Immutable Runner request index read failed." }, 503);
+      }
       const targetRequestId = String(repoIndex.target_request_id || userIndex.target_request_id ||
         (requestIndex && requestIndex.target_request_id) || "");
-      if (!requestIndex || !targetRequestId || indexedTargetRequestIds.some(value => value !== targetRequestId) ||
-          requestIndex.owner_user !== user || requestIndex.repo !== repo ||
-          requestIndex.task_id !== taskId || requestIndex.request_id !== requestId ||
-          requestIndex.target_workflow !== "test-project.yml" || requestIndex.target_ref !== targetRef ||
-          requestIndex.target_request_id !== targetRequestId) {
-        return json({ ok: true, found: false, task_id: taskId, repo });
+      const reqMismatches = [];
+      if (!requestIndex) reqMismatches.push("request_index_missing");
+      if (!targetRequestId) reqMismatches.push("target_request_id_missing");
+      if (indexedTargetRequestIds.some(value => value !== targetRequestId)) reqMismatches.push("target_request_id_conflict");
+      if (requestIndex) {
+        if (requestIndex.owner_user !== user) reqMismatches.push("request_index.owner_user");
+        if (requestIndex.repo !== repo) reqMismatches.push("request_index.repo");
+        if (requestIndex.task_id !== taskId) reqMismatches.push("request_index.task_id");
+        if (requestIndex.request_id !== requestId) reqMismatches.push("request_index.request_id");
+        if (requestIndex.target_workflow !== "test-project.yml") reqMismatches.push("request_index.target_workflow");
+        if (requestIndex.target_ref !== targetRef) reqMismatches.push("request_index.target_ref");
+        if (requestIndex.target_request_id !== targetRequestId) reqMismatches.push("request_index.target_request_id");
+      }
+      if (reqMismatches.length) {
+        console.warn("task_status_identity_mismatch", { task_id: taskId, repo, request_id: requestId, reason: "request_index_mismatch", mismatches: reqMismatches });
+        return json({ ok: false, code: "TASK_IDENTITY_MISMATCH", found: false, identity_mismatch: true,
+          task_id: taskId, repo, reason: "request_index_mismatch", mismatches: reqMismatches,
+          msg: "Runner request index identity fields do not match." }, 409);
       }
       const snapshot = await codeRunnerCall(env, user, requestId, "state", {}).catch(() => null);
       const logSnapshot = await codeRunnerCall(env, user, requestId, "events", { after: 0 }).catch(() => null);
       const runner = snapshot && snapshot.ok === true ? snapshot.runner : null;
-      if (!runner || !logSnapshot || logSnapshot.ok !== true ||
-          runner.owner_user !== user || runner.repo !== repo || runner.task_id !== taskId ||
-          runner.request_id !== requestId || runner.target_workflow !== "test-project.yml" ||
-          runner.target_ref !== targetRef || String(runner.target_request_id || "") !== targetRequestId) {
+      if (!runner || !logSnapshot || logSnapshot.ok !== true) {
+        console.warn("task_status_runner_unavailable", { task_id: taskId, repo, request_id: requestId, reason: "runner_state_unavailable" });
         return json({ ok: false, code: "RUNNER_STATUS_UNAVAILABLE", msg: "Runner status or log receipt evidence is unavailable or mismatched." }, 503);
+      }
+      const runnerMismatches = [];
+      if (runner.owner_user !== user) runnerMismatches.push("runner.owner_user");
+      if (runner.repo !== repo) runnerMismatches.push("runner.repo");
+      if (runner.task_id !== taskId) runnerMismatches.push("runner.task_id");
+      if (runner.request_id !== requestId) runnerMismatches.push("runner.request_id");
+      if (runner.target_workflow !== "test-project.yml") runnerMismatches.push("runner.target_workflow");
+      if (runner.target_ref !== targetRef) runnerMismatches.push("runner.target_ref");
+      if (String(runner.target_request_id || "") !== targetRequestId) runnerMismatches.push("runner.target_request_id");
+      if (runnerMismatches.length) {
+        console.warn("task_status_identity_mismatch", { task_id: taskId, repo, request_id: requestId, reason: "runner_identity_mismatch", mismatches: runnerMismatches });
+        return json({ ok: false, code: "RUNNER_STATUS_UNAVAILABLE", identity_mismatch: true, mismatches: runnerMismatches,
+          msg: "Runner status or log receipt evidence is unavailable or mismatched." }, 503);
       }
       const received = logSnapshot.last_received_record && typeof logSnapshot.last_received_record === "object"
         ? logSnapshot.last_received_record : null;
@@ -18731,8 +18901,11 @@ async function handle(request, env, ctx) {
         (lastReceivedRecord && lastReceivedRecord.uploader_confirmed_count) || 0);
       const lastPushedSequence = Number(logSnapshot.last_pushed_sequence || 0);
       const logDeliveryComplete = logSnapshot.log_delivery_complete === true;
+      const ownerSource = canonicalOwner && user === canonicalOwner ? "code_owner" : "legacy_agent_user";
+      console.info("task_status_response", { task_id: taskId, repo, request_id: requestId, found: true, status: runner.status || "queued", owner_source: ownerSource, http_status: 200 });
       return json({
         ok: true, found: true, task_id: taskId, repo, request_id: requestId,
+        owner_source: ownerSource,
         workflow: "test-project.yml", ref: targetRef, target_request_id: targetRequestId,
         status: runner.status || "queued", conclusion: runner.conclusion || null,
         relay_run_id: runner.relay_run_id || "", relay_run_url: runner.relay_run_url || "",
@@ -19246,49 +19419,66 @@ async function handle(request, env, ctx) {
         return json({ ok: false, msg: "Runner 任务关联不可验证，拒绝取消。" }, 403);
       }
       const cancelRepoHint = String(index && index.repo || body.repo || "").trim().toLowerCase();
-      if (["completed", "failed", "cancelled"].includes(String(runner.status || "").toLowerCase())) {
-        // Runner already finished, but the Workbench task may still be pending (e.g. verify_pending / pr_creation_pending).
-        const taskPending = task && ["running", "verifying", "queued", "pending", "cancelling"].includes(String(task.status || "").toLowerCase()) &&
-          !(task.pr_number && task.pr_url && String(task.status || "").toLowerCase() === "awaiting_approval");
-        if (!taskPending) {
-          return json({ ok: false, status: 409, msg: "任务已结束，无需停止。" }, 409);
+      const cancelLockToken = "cancel-" + ((typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()));
+      const cancelLock = typeof codeTaskLockClaim === "function"
+        ? await codeTaskLockClaim(env, user, taskId, cancelLockToken, 30000).catch(() => null)
+        : null;
+      const cancelLockAcquired = !!(cancelLock && cancelLock.ok === true && cancelLock.acquired === true);
+      try {
+        if (["completed", "failed", "cancelled"].includes(String(runner.status || "").toLowerCase())) {
+          // Runner already finished, but the Workbench task may still be pending (e.g. verify_pending / pr_creation_pending).
+          const taskPending = task && ["running", "verifying", "queued", "pending", "cancelling"].includes(String(task.status || "").toLowerCase()) &&
+            !(task.pr_number && task.pr_url && String(task.status || "").toLowerCase() === "awaiting_approval");
+          if (!taskPending) {
+            return json({ ok: false, status: 409, msg: "任务已结束，无需停止。" }, 409);
+          }
+          const cancelAt = new Date().toISOString();
+          const aggCancel = await codeTaskAggregateTransition(env, user, index.repo, taskId, {
+            status: "cancelled", stage: "task_cancelled", cancel_requested: true, cancel_requested_at: cancelAt
+          });
+          if (aggCancel && aggCancel.ok !== true && aggCancel.unavailable !== true) {
+            return json({ ok: false, status: 503, error_code: "cancel_aggregate_failed", msg: "权威任务状态取消写入失败，请刷新重试。" }, 503);
+          }
+          const savedCancel = await codeTaskRecord(env, user, index.repo, taskId, {
+            status: "cancelled", stage: "task_cancelled", cancel_requested: true, cancel_requested_at: cancelAt,
+            event: { type: "task_cancelled_after_runner", request_id: index.request_id, prior_runner_status: runner.status }
+          }).catch(() => null);
+          if (!savedCancel) {
+            return json({ ok: false, status: 503, error_code: "cancel_persist_failed", msg: "取消意图已记录，但任务状态持久化失败；请刷新重试。" }, 503);
+          }
+          return json({ ok: true, cancel_requested: true, confirmed_cancelled: true, task_id: taskId, task_status: "cancelled", status: "cancelled", stage: "task_cancelled", msg: "Runner 已结束，已取消后续流水线阶段。" });
         }
-        const cancelAt = new Date().toISOString();
-        await codeTaskAggregateTransition(env, user, index.repo, taskId, {
-          status: "cancelled", stage: "task_cancelled", cancel_requested: true, cancel_requested_at: cancelAt
-        }).catch(() => null);
-        const savedCancel = await codeTaskRecord(env, user, index.repo, taskId, {
-          status: "cancelled", stage: "task_cancelled", cancel_requested: true, cancel_requested_at: cancelAt,
-          event: { type: "task_cancelled_after_runner", request_id: index.request_id, prior_runner_status: runner.status }
-        }).catch(() => null);
-        if (!savedCancel) {
-          return json({ ok: false, status: 503, error_code: "cancel_persist_failed", msg: "取消意图已记录，但任务状态持久化失败；请刷新重试。" }, 503);
+        const targetRunId = String(runner.target_run_id || "");
+        if (!/^\d{1,20}$/.test(targetRunId)) return json({ ok: false, status: 409, msg: "Target Run 尚未关联，暂时无法停止；请刷新后重试。" }, 409);
+        const at = new Date().toISOString();
+        // Record cancel intent atomically BEFORE calling GitHub cancel to block concurrent resume/create_pr.
+        const aggIntent = await codeTaskAggregateTransition(env, user, cancelRepoHint || index.repo, taskId, {
+          status: "cancelling", stage: "mcp_request_cancelling", cancel_requested: true, cancel_requested_at: at
+        });
+        if (aggIntent && aggIntent.ok !== true && aggIntent.unavailable !== true) {
+          return json({ ok: false, status: 503, error_code: "cancel_aggregate_failed", msg: "取消意图无法写入权威任务状态，请刷新重试。" }, 503);
         }
-        return json({ ok: true, cancel_requested: true, confirmed_cancelled: true, task_id: taskId, task_status: "cancelled", status: "cancelled", stage: "task_cancelled", msg: "Runner 已结束，已取消后续流水线阶段。" });
+        const cancelEnv = { ...env, __codeGithubUser: String(user) };
+        const cancelled = await codeGhApi(cancelEnv,
+          "https://api.github.com/repos/" + index.repo + "/actions/runs/" + encodeURIComponent(targetRunId) + "/cancel",
+          { method: "POST" });
+        if (!cancelled.ok) return json({ ok: false, status: cancelled.status || 502, msg: cancelled.msg || "GitHub 未接受停止请求。" }, cancelled.status || 502);
+        const updated = await codeRunnerCall(env, user, index.request_id, "update", {
+          ...runner, status: "cancelling", state: "cancelling", cancel_requested: true, cancel_requested_at: at, cancel_source: "cancelled_by_user"
+        }).catch(() => null);
+        if (!updated || updated.ok !== true) return json({ ok: false, status: 503, cancel_requested: true, msg: "GitHub 已接受停止请求，但 Runner 状态回写失败；请刷新状态。" }, 503);
+        const savedCancelTask = await codeTaskRecord(env, user, index.repo, taskId, {
+          status: "cancelling", stage: "mcp_request_cancelling", cancel_requested: true, cancel_requested_at: at, cancel_source: "cancelled_by_user",
+          mcp_request: { ...saved, status: "cancelling", cancel_requested: true, cancel_requested_at: at },
+          event: { type: "mcp_dispatch_cancel_requested", request_id: index.request_id, target_run_id: targetRunId, cancel_source: "cancelled_by_user" }
+        }).catch(() => null);
+        if (!savedCancelTask) return json({ ok: false, status: 503, cancel_requested: true, msg: "GitHub 已接受停止请求，但任务状态持久化失败；请刷新状态。" }, 503);
+        return json({ ok: true, cancel_requested: true, confirmed_cancelled: false, task_id: taskId, target_run_id: targetRunId, status: "cancelling", task_status: "cancelling" });
+      } finally {
+        if (cancelLockAcquired && typeof codeTaskLockRelease === "function") {
+          await codeTaskLockRelease(env, user, taskId, cancelLockToken).catch(() => null);
+        }
       }
-      const targetRunId = String(runner.target_run_id || "");
-      if (!/^\d{1,20}$/.test(targetRunId)) return json({ ok: false, status: 409, msg: "Target Run 尚未关联，暂时无法停止；请刷新后重试。" }, 409);
-      const at = new Date().toISOString();
-      // Record cancel intent atomically BEFORE calling GitHub cancel to block concurrent resume/create_pr.
-      await codeTaskAggregateTransition(env, user, cancelRepoHint || index.repo, taskId, {
-        status: "cancelling", stage: "mcp_request_cancelling", cancel_requested: true, cancel_requested_at: at
-      }).catch(() => null);
-      const cancelEnv = { ...env, __codeGithubUser: String(user) };
-      const cancelled = await codeGhApi(cancelEnv,
-        "https://api.github.com/repos/" + index.repo + "/actions/runs/" + encodeURIComponent(targetRunId) + "/cancel",
-        { method: "POST" });
-      if (!cancelled.ok) return json({ ok: false, status: cancelled.status || 502, msg: cancelled.msg || "GitHub 未接受停止请求。" }, cancelled.status || 502);
-      const updated = await codeRunnerCall(env, user, index.request_id, "update", {
-        ...runner, status: "cancelling", state: "cancelling", cancel_requested: true, cancel_requested_at: at
-      }).catch(() => null);
-      if (!updated || updated.ok !== true) return json({ ok: false, status: 503, cancel_requested: true, msg: "GitHub 已接受停止请求，但 Runner 状态回写失败；请刷新状态。" }, 503);
-      const savedCancelTask = await codeTaskRecord(env, user, index.repo, taskId, {
-        status: "cancelling", stage: "mcp_request_cancelling", cancel_requested: true, cancel_requested_at: at,
-        mcp_request: { ...saved, status: "cancelling", cancel_requested: true, cancel_requested_at: at },
-        event: { type: "mcp_dispatch_cancel_requested", request_id: index.request_id, target_run_id: targetRunId }
-      }).catch(() => null);
-      if (!savedCancelTask) return json({ ok: false, status: 503, cancel_requested: true, msg: "GitHub 已接受停止请求，但任务状态持久化失败；请刷新状态。" }, 503);
-      return json({ ok: true, cancel_requested: true, confirmed_cancelled: false, task_id: taskId, target_run_id: targetRunId, status: "cancelling", task_status: "cancelling" });
     }
     // ---- v105：代码助手的预览面板接口（全部要登录）----
     //   GET  /api/code/pending → 当前待推送的修改（前端预览面板用）    POST /api/code/confirm {yes:true|false} → 推 / 不推（面板按钮用）
@@ -20691,15 +20881,39 @@ export class CodeRunnerDO {
         const deliveryGate = record.jobs.find(job => /runner log delivery outcome gate/i.test(job.name));
         const validationStep = runnerStream && (runnerStream.steps || []).find(step =>
           /Run task-bound L1\/L2 tests and stream real Runner output/i.test(step.name));
-        const testConclusion = validationStep && validationStep.conclusion
+        const rawTestConclusion = validationStep && validationStep.conclusion
           ? validationStep.conclusion : fastValidation && fastValidation.conclusion || null;
-        const deliveryConclusion = deliveryGate && deliveryGate.conclusion === "failure"
+        const rawDeliveryConclusion = deliveryGate && deliveryGate.conclusion === "failure"
           ? "failure"
           : validationStep && validationStep.conclusion && runnerStream && ["success", "failure"].includes(runnerStream.conclusion)
             ? "success" : null;
+        const isCancelledRun = record.conclusion === "cancelled" || record.cancel_requested === true ||
+          (runnerStream && runnerStream.conclusion === "cancelled");
+        const isTimedOutRun = record.conclusion === "timed_out" || (runnerStream && runnerStream.conclusion === "timed_out");
+        const cancelSource = isCancelledRun
+          ? String(record.cancel_source || "cancelled_by_user")
+          : null;
+        const testConclusion = isCancelledRun && !rawTestConclusion ? "unknown" : rawTestConclusion;
+        const deliveryConclusion = isCancelledRun && rawDeliveryConclusion !== "success" ? "incomplete" : rawDeliveryConclusion;
+        const attributionCategory = isCancelledRun
+          ? cancelSource
+          : isTimedOutRun
+            ? "timed_out"
+            : deliveryConclusion === "failure" && testConclusion === "failure"
+              ? "runner_failed"
+              : deliveryConclusion === "failure"
+                ? "delivery_failed"
+                : testConclusion === "failure"
+                  ? "tests_failed"
+                  : record.conclusion === "success"
+                    ? "passed"
+                    : "in_progress";
         record.test_conclusion = testConclusion;
         record.delivery_conclusion = deliveryConclusion;
+        record.cancel_source = cancelSource;
         record.outcome_attribution = {
+          category: attributionCategory,
+          cancel_source: cancelSource,
           test_conclusion: testConclusion,
           delivery_conclusion: deliveryConclusion,
           test_failure: testConclusion === "failure",
