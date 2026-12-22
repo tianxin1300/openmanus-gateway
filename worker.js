@@ -15072,7 +15072,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     dispatch_scope: options.internalL4Validation === true ? "l4_main_only" : undefined
   };
   if (!context.installation_id) return { ok: false, status: 503, msg: "当前用户 Installation ID 不可用，已拒绝 MCP 转发。" };
-  const runnerWorkflow = name === "dispatch_workflow" ? String(args.target_workflow || "") : "";
+  const runnerWorkflow = name === "dispatch_workflow" ? String(args.target_workflow || "") : (name === "update_file" ? "workbench-github-write.yml" : "");
   const runnerTracked = runnerWorkflow === "test-project.yml";
   const workbenchLogTracked = runnerWorkflow === "workbench-github-write.yml" || name === "update_file";
   // Workbench Git writes already run an OIDC uploader in their target workflow.
