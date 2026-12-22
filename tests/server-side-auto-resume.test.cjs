@@ -1057,6 +1057,8 @@ test("SRES-009: 1407/1407 + stream_complete survives stale watchMcp update and s
     assert.equal(reconcileBody.gateway_received_count, 1407);
     assert.equal(reconcileBody.uploader_confirmed_count, 1407);
     assert.equal(reconcileBody.last_pushed_sequence, 1406);
+    const incompleteRunner = await runnerEntry.storage.get("runner");
+    assert.equal(incompleteRunner.log_delivery_complete, false);
     const pendingTask = await kv.get("code:task:19279885917:tianxin1300/openmanus-gateway:" + taskId, "json");
     assert.equal(pendingTask.status, "verify_pending");
     assert.equal(pendingTask.pr_number, undefined);
