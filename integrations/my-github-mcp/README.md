@@ -48,7 +48,7 @@ Every public MCP request must pass the existing `Authorization: Bearer <MCP_DISP
 
 Gateway-originated internal calls continue to use the existing signed `X-Openmanus-Context` / `X-Openmanus-Signature` path, including the Gateway-provided Installation Token, task Manifest, request correlation, SHA checks and HMAC verification. The direct Bearer path and the internal HMAC path coexist; the public Connector is not redirected to Gateway and no OAuth flow is introduced.
 
-Direct Bearer operations are restricted server-side: writes to `main`, merge/rollback operations, path traversal and sensitive Secrets/credential paths are rejected. Other repository reads, non-main file updates through the existing Relay, and allowed workflow dispatches remain available. The Gateway token broker is private to the Service Binding and independently verifies a short-lived HMAC context bound to the fixed repository, task ID and request ID.
+Direct Bearer operations are restricted server-side: writes to `main`, merge/rollback operations, path traversal and sensitive Secrets/credential paths are rejected. Other repository reads, non-main file updates through the existing Relay, and allowed workflow dispatches remain available. The fixed main L4 validation adapter and Gateway-originated internal calls continue to use the private `GATEWAY` Service Binding with their existing signed service context.
 
 The Worker currently declares these tools in its MCP `tools/list` response:
 
