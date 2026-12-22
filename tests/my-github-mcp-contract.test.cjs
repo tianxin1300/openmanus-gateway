@@ -157,7 +157,7 @@ test('my-github-mcp preserves original tool names and parameter schemas', async 
   assert.deepEqual(branchProtection.inputSchema.required, ['repo', 'branch']);
   assert.deepEqual(Object.keys(branchProtection.inputSchema.properties), ['repo', 'branch']);
 });
-test('my-github-mcp get_task_status works with service auth alone and no Gateway browser context', async () => {
+test('my-github-mcp get_task_status works with service auth alone via GATEWAY Service Binding and zero global fetch', async () => {
   const worker = await workerPromise;
   const originalFetch = globalThis.fetch;
   const taskId = 'task-151144c0-785a-489f-afca-54aa1f156632';
@@ -168,33 +168,38 @@ test('my-github-mcp get_task_status works with service auth alone and no Gateway
     last_success_sequence: 3, stream_complete_received: true
   };
   let serviceRequestVerified = false;
-  globalThis.fetch = async (input, init = {}) => {
-    assert.equal(String(input), 'https://openmanus-gateway.tianxinyuan881.workers.dev/api/internal/mcp/task-status');
-    assert.equal(String(init.method || 'GET').toUpperCase(), 'POST');
-    const headers = new Headers(init.headers || {});
-    assert.equal(headers.get('Authorization'), 'Bearer ' + secret);
-    const payload = headers.get('X-Openmanus-Context');
-    const signature = headers.get('X-Openmanus-Signature');
-    assert.ok(payload && signature);
-    assert.equal(signature, createHmac('sha256', secret).update(payload).digest('base64url'));
-    const serviceContext = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    assert.equal(serviceContext.iss, 'my-github-mcp');
-    assert.equal(serviceContext.aud, 'openmanus-gateway-task-status');
-    assert.equal(serviceContext.scope, 'task.status.read');
-    assert.equal(Object.prototype.hasOwnProperty.call(serviceContext, 'owner_user'), false);
-    assert.equal(serviceContext.repo, 'tianxin1300/openmanus-gateway');
-    assert.equal(serviceContext.task_id, taskId);
-    assert.equal(serviceContext.method, 'POST');
-    assert.equal(serviceContext.path, '/api/internal/mcp/task-status');
-    assert.ok(serviceContext.exp > serviceContext.iat);
-    assert.equal(JSON.parse(String(init.body)).task_id, taskId);
-    serviceRequestVerified = true;
-    return new Response(JSON.stringify(expected), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  globalThis.fetch = async (input) => {
+    throw new Error('Unexpected global fetch for get_task_status: ' + String(input));
+  };
+  const gatewayBinding = {
+    async fetch(req) {
+      assert.equal(req.url, 'https://gateway.internal/api/internal/mcp/task-status');
+      assert.equal(req.method.toUpperCase(), 'POST');
+      assert.equal(req.redirect, 'error');
+      assert.equal(req.headers.get('Authorization'), 'Bearer ' + secret);
+      const payload = req.headers.get('X-Openmanus-Context');
+      const signature = req.headers.get('X-Openmanus-Signature');
+      assert.ok(payload && signature);
+      assert.equal(signature, createHmac('sha256', secret).update(payload).digest('base64url'));
+      const serviceContext = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+      assert.equal(serviceContext.iss, 'my-github-mcp');
+      assert.equal(serviceContext.aud, 'openmanus-gateway-task-status');
+      assert.equal(serviceContext.scope, 'task.status.read');
+      assert.equal(Object.prototype.hasOwnProperty.call(serviceContext, 'owner_user'), false);
+      assert.equal(serviceContext.repo, 'tianxin1300/openmanus-gateway');
+      assert.equal(serviceContext.task_id, taskId);
+      assert.equal(serviceContext.method, 'POST');
+      assert.equal(serviceContext.path, '/api/internal/mcp/task-status');
+      assert.ok(serviceContext.exp > serviceContext.iat);
+      assert.equal((await req.json()).task_id, taskId);
+      serviceRequestVerified = true;
+      return new Response(JSON.stringify(expected), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
   };
   try {
     const response = await worker.fetch(rpc('tools/call', {
       name: 'get_task_status', arguments: { task_id: taskId }
-    }, { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' }), { MCP_DISPATCH_TOKEN: secret }, {});
+    }, { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' }), { MCP_DISPATCH_TOKEN: secret, GATEWAY: gatewayBinding }, {});
     const payload = await response.json();
     assert.equal(response.status, 200);
     assert.equal(serviceRequestVerified, true);

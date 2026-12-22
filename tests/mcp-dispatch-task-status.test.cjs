@@ -247,8 +247,12 @@ test("DISPATCH-CLOSURE-10: service-authenticated task status is read-only and do
     "stream_complete_received"
   ]) assert.ok(route.includes(token), "service status route must verify " + token);
   assert.doesNotMatch(route, /userFromReq|session|cookie/i, "service status must not depend on browser authentication");
-  assert.ok(route.includes('const user = String(env.AGENT_USER || "").trim()'), "owner is derived from existing server-side AGENT_USER");
+  assert.ok(route.includes('const canonicalOwner = String(env.CODE_OWNER || "").trim()'), "owner prefers canonical server-side CODE_OWNER");
+  assert.ok(route.includes('const legacyAgentUser = String(env.AGENT_USER || "").trim()'), "read-only historical AGENT_USER compatibility preserved");
+  assert.ok(route.includes('code: "TASK_IDENTITY_MISMATCH"'), "identity mismatch returns structured error instead of silent found:false");
   assert.ok(route.includes('code: "TASK_STATUS_OWNER_UNCONFIGURED"'), "missing service owner fails closed");
+  assert.ok(route.includes("task_status_route_entered"), "route emits safe structured diagnostic log");
+  assert.ok(route.includes("task_status_identity_mismatch"), "mismatch emits safe structured diagnostic log");
   assert.ok(route.includes("last_received_record: lastReceivedRecord"));
   const authStart = worker.indexOf("async function codeMcpVerifyTaskStatusContext");
   const authEnd = worker.indexOf("\nasync function codeRunnerUpdate", authStart);

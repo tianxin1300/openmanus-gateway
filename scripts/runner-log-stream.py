@@ -361,7 +361,28 @@ def main():
 
         if os.path.exists(args.done_file):
             break
+        if _INTERRUPTED_SIGNAL is not None:
+            print(json.dumps({
+                "event": "runner_log_stream_interrupted",
+                "category": "cancelled_by_user",
+                "signal": _INTERRUPTED_SIGNAL,
+                "uploader_confirmed_count": last_success_sequence,
+                "gateway_received_count": gateway_received_sequence,
+                "stream_complete_sent": False
+            }, separators=(",", ":")), file=sys.stderr)
+            sys.exit(143 if _INTERRUPTED_SIGNAL == "SIGTERM" else 130)
         time.sleep(0.5)
+
+    if _INTERRUPTED_SIGNAL is not None:
+        print(json.dumps({
+            "event": "runner_log_stream_interrupted",
+            "category": "cancelled_by_user",
+            "signal": _INTERRUPTED_SIGNAL,
+            "uploader_confirmed_count": last_success_sequence,
+            "gateway_received_count": gateway_received_sequence,
+            "stream_complete_sent": False
+        }, separators=(",", ":")), file=sys.stderr)
+        sys.exit(143 if _INTERRUPTED_SIGNAL == "SIGTERM" else 130)
 
     # A final marker lets Gateway distinguish a complete stream from a partial delivery.
     source_sequence += 1
@@ -385,7 +406,18 @@ def main():
     }, separators=(",", ":")))
 
 
+_INTERRUPTED_SIGNAL = None
+
+
+def _handle_termination_signal(signum, _frame):
+    global _INTERRUPTED_SIGNAL
+    _INTERRUPTED_SIGNAL = "SIGTERM" if signum == 15 else "SIGINT" if signum == 2 else f"SIG_{signum}"
+
+
 if __name__ == "__main__":
+    import signal
+    signal.signal(signal.SIGTERM, _handle_termination_signal)
+    signal.signal(signal.SIGINT, _handle_termination_signal)
     try:
         main()
     except RunnerLogError as error:

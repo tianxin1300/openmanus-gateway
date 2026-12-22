@@ -1,7 +1,7 @@
 const REPO = "tianxin1300/openmanus-gateway";
 const RELAY = "controlled-workflow-dispatch-relay.yml";
 const API = "https://api.github.com";
-const GATEWAY_TASK_STATUS_URL = "https://openmanus-gateway.tianxinyuan881.workers.dev/api/internal/mcp/task-status";
+const GATEWAY_TASK_STATUS_INTERNAL_URL = "https://gateway.internal/api/internal/mcp/task-status";
 const GATEWAY_L4_DISPATCH_URL = "https://gateway.internal/api/internal/mcp/l4-dispatch";
 const enc = new TextEncoder();
 const out = (id, result) => new Response(JSON.stringify({ jsonrpc: "2.0", id, result }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
@@ -667,6 +667,9 @@ async function callTool(name, args, context, env) {
     const taskId = String(args.task_id || "").trim();
     if (!/^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(taskId)) throw new Error("invalid_task_id");
     if (!env || !env.MCP_DISPATCH_TOKEN) throw new Error("task_status_service_auth_unavailable");
+    if (!env || !env.GATEWAY || typeof env.GATEWAY.fetch !== "function") {
+      throw new Error("task_status_gateway_binding_unavailable");
+    }
     const now = Math.floor(Date.now() / 1000);
     const serviceContext = {
       iss: "my-github-mcp", aud: "openmanus-gateway-task-status", scope: "task.status.read",
@@ -678,7 +681,7 @@ async function callTool(name, args, context, env) {
     const key = await crypto.subtle.importKey("raw", enc.encode(env.MCP_DISPATCH_TOKEN),
       { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
     const signature = encodeB64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(payload))));
-    const response = await fetch(GATEWAY_TASK_STATUS_URL, {
+    const gatewayRequest = new Request(GATEWAY_TASK_STATUS_INTERNAL_URL, {
       method: "POST", redirect: "error", cache: "no-store",
       headers: {
         Authorization: "Bearer " + env.MCP_DISPATCH_TOKEN,
@@ -689,6 +692,7 @@ async function callTool(name, args, context, env) {
       },
       body: JSON.stringify({ task_id: taskId })
     });
+    const response = await env.GATEWAY.fetch(gatewayRequest);
     const raw = await response.text();
     let data = null;
     try { data = raw ? JSON.parse(raw) : null; } catch {}
@@ -758,7 +762,7 @@ async function callTool(name, args, context, env) {
 }
 const TOOLS = [
   { name: "dispatch_workflow", description: "Dispatch only controlled-workflow-dispatch-relay.yml in tianxin1300/openmanus-gateway.", inputSchema: { type: "object", properties: { target_workflow: { type: "string" }, target_ref: { type: "string" }, target_inputs: { type: "object" } }, required: ["target_workflow", "target_ref", "target_inputs"], additionalProperties: false } },
-  { name: "get_task_status", description: "Read persisted Runner status and log-delivery evidence for the Gateway's configured AGENT_USER in the allowlisted repository; read-only and service-authenticated.", inputSchema: { type: "object", properties: { task_id: { type: "string", pattern: "^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$" } }, required: ["task_id"], additionalProperties: false } },
+  { name: "get_task_status", description: "Read persisted Runner status and log-delivery evidence for the Gateway's configured CODE_OWNER (with strict read-only historical AGENT_USER compatibility) in the allowlisted repository; read-only and service-authenticated via Service Binding.", inputSchema: { type: "object", properties: { task_id: { type: "string", pattern: "^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$" } }, required: ["task_id"], additionalProperties: false } },
   { name: "get_file", description: "Read a file from the allowlisted repository.", inputSchema: { type: "object", properties: { repo: { type: "string", enum: [REPO] }, path: { type: "string" }, branch: { type: "string" } }, required: ["repo", "path"], additionalProperties: false } },
   { name: "update_file", description: "Update a file in the allowlisted repository.", inputSchema: { type: "object", properties: { repo: { type: "string", enum: [REPO] }, path: { type: "string" }, branch: { type: "string" }, content: { type: "string" }, message: { type: "string" } }, required: ["repo", "path", "content"], additionalProperties: false } },
   { name: "get_branch_protection", description: "Internal read-only lookup of branch protection for the allowlisted repository. Requires signed Gateway context.", inputSchema: { type: "object", properties: { repo: { type: "string", enum: [REPO] }, branch: { type: "string" } }, required: ["repo", "branch"], additionalProperties: false } }
