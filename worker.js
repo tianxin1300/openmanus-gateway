@@ -15319,7 +15319,31 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     return failure;
   }
   const content = rpc.result && Array.isArray(rpc.result.content) ? rpc.result.content : [];
-  const text = content.map(item => String(item && item.text || "")).filter(Boolean).join("\n");
+  let text = content.map(item => String(item && item.text || "")).filter(Boolean).join("\n");
+  let logDeliveryState = "unknown";
+  let logDeliveryError = "";
+  // A log-upload failure is not proof that the Git write failed. If the
+  // uploader reports the historical missing-Runner-record 404, verify the
+  // branch HEAD and exact commit ancestry/path through the scoped Installation.
+  // This is read-only and never retries or performs a Git write.
+  if (name === "update_file" && /runner_request_not_found|Runner log stream failed|runner log.*failed/i.test(text)) {
+    const branchRef = await codeGhApi(requestEnv, codeGitRefUrl(scope, "heads/" + branch));
+    const observedSha = String(branchRef.data && branchRef.data.object && branchRef.data.object.sha || "");
+    if (branchRef.ok && /^[0-9a-f]{40}$/i.test(observedSha) && observedSha !== expectedHeadSha) {
+      const commitResult = await codeGhApi(requestEnv, "https://api.github.com/repos/" + scope + "/commits/" + observedSha);
+      const commit = commitResult.data && commitResult.data.commit ? commitResult.data : null;
+      const parents = Array.isArray(commit && commit.parents) ? commit.parents : [];
+      const changed = Array.isArray(commit && commit.files) ? commit.files : [];
+      const pathChange = changed.find(item => String(item && item.filename || "") === requestedPath);
+      const parentMatches = parents.some(item => String(item && item.sha || "") === expectedHeadSha);
+      const blobChanged = !expectedBlobSha || (pathChange && String(pathChange.sha || "") !== expectedBlobSha);
+      if (commitResult.ok && parentMatches && pathChange && pathChange.status !== "removed" && blobChanged) {
+        logDeliveryState = "failed";
+        logDeliveryError = "runner_request_not_found";
+        text = "Update committed: " + observedSha + "\nRunner log delivery failed: runner_request_not_found";
+      }
+    }
+  }
   if (name !== "get_file") {
     let runInfo = {};
     if (name === "dispatch_workflow") { try { runInfo = JSON.parse(content[0] && content[0].text || "{}"); } catch {} }
@@ -15437,7 +15461,8 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     const needsFinalDiff = name === "dispatch_workflow" && workbenchOperation !== "create_branch" && runInfo.status === "completed" && /^[0-9a-f]{40}$/.test(String(runInfo.commit_sha || ""));
     if (!monitorTarget && !needsFinalDiff) await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
   }
-  return { ok: true, status: 200, request_id: requestId, text, result: rpc.result, expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha };
+  return { ok: true, status: 200, request_id: requestId, text, result: rpc.result, expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha,
+    ...(logDeliveryState !== "unknown" ? { log_delivery_state: logDeliveryState, log_delivery_error: logDeliveryError, write_commit_verified: true } : {}) };
 }
 
 function codeRunnerExpectedRef(workflow, targetRef, l4Validation) {
