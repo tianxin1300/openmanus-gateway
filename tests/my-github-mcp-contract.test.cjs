@@ -568,6 +568,8 @@ test('my-github-mcp source uses GATEWAY_GITHUB_TOKEN for direct Bearer access wh
   const source = fs.readFileSync(path.join(__dirname, '../integrations/my-github-mcp/worker.js'), 'utf8');
   assert.match(source, /env\.GATEWAY_GITHUB_TOKEN/);
   assert.match(source, /direct_bearer_github_token_unavailable/);
+  const directContext = source.slice(source.indexOf('async function directBearerContext'), source.indexOf('async function prepareDirectBearerContext'));
+  assert.doesNotMatch(directContext, /installation_id|AGENT_USER|GATEWAY\.fetch/);
   assert.doesNotMatch(source, /api\/internal\/mcp\/direct-access/);
   assert.match(source, /env\.MCP_DISPATCH_TOKEN/);
   assert.match(source, /verifyContext\(request, env\)/);
