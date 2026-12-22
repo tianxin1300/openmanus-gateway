@@ -155,6 +155,13 @@ jobs:
                   raise SystemExit("Workbench operation requires allowed_paths_json")
               if not isinstance(allowed_paths, list) or not allowed_paths or len(allowed_paths) > 500 or any(not isinstance(path, str) or not path for path in allowed_paths) or ("*" in allowed_paths and allowed_paths != ["*"]):
                   raise SystemExit("Workbench allowed_paths_json must be a non-empty bounded path array")
+              if operation in {"create_branch", "update_file", "patch_file", "delete_file", "delete_branch", "create_pr"} and inputs.get("branch") == "main":
+                  raise SystemExit("Direct writes to main are forbidden; use a pull request")
+              if operation in {"update_file", "patch_file", "delete_file"}:
+                  path_value = str(inputs.get("path", ""))
+                  protected_path = re.compile(r"(^|/)\\.git(/|$)|(^|/)\\.env($|[./])|(^|/)(secrets?|credentials?|private|certs?|keys?|tokens?)(/|$)|\\.(pem|p12|pfx|key|keystore|jks)$", re.I)
+                  if not path_value or path_value.startswith("/") or any(part in {"", ".", ".."} for part in path_value.split("/")) or protected_path.search(path_value):
+                      raise SystemExit("Invalid or protected file path")
               if operation in {"create_pr", "merge_pr"}:
                   if inputs.get("base_ref") != "main" or not re.fullmatch(r"[0-9a-f]{40}", str(inputs.get("expected_base_sha", ""))):
                       raise SystemExit("PR operations require main and expected_base_sha")
