@@ -777,7 +777,7 @@ test('my-github-mcp rejects every broader or modified main L4 request before con
       }), { MCP_DISPATCH_TOKEN: secret }, {});
       const payload = await response.json();
       assert.equal(payload.error.code, -32001);
-      assert.match(payload.error.message, /Gateway authorization context required/);
+      assert.match(payload.error.message, /direct_bearer_gateway_binding_unavailable/);
     }
     assert.equal(gatewayCalls, 0);
   } finally {
