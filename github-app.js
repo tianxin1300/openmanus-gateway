@@ -538,7 +538,7 @@ async function status(env, user) {
     const probe = await githubRequest("/repos/" + repositoryName, probeToken);
     const data = probe.data || {};
     if (String(data.full_name || "").toLowerCase() !== repositoryName.toLowerCase() ||
-        !/^\\d+$/.test(String(data.id || ""))) {
+        !/^[0-9]+$/.test(String(data.id || ""))) {
       return json({
         ok: true, connected: false, repository_reachable: false,
         code: "GITHUB_REPOSITORY_IDENTITY_MISMATCH",
