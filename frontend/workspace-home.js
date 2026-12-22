@@ -203,3 +203,19 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
   else workspaceInitAgentRegistry();
   window.addEventListener("load", workspaceInitAgentRegistry, { once: true });
 }
+
+
+// Load the chat task evidence renderer after the main chat functions are defined.
+(function () {
+  function loadTaskEvidence() {
+    if (window.__omTaskEvidenceScriptRequested) return;
+    window.__omTaskEvidenceScriptRequested = true;
+    var script = document.createElement("script");
+    script.src = "/task-evidence.js?v=3ae36cf3f5d9c90d6ab1a03d52ae1d3fe60e4f60";
+    script.async = true;
+    script.onerror = function () { window.__omTaskEvidenceScriptRequested = false; };
+    document.head.appendChild(script);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", loadTaskEvidence, { once: true });
+  else loadTaskEvidence();
+})();

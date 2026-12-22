@@ -15072,14 +15072,14 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     dispatch_scope: options.internalL4Validation === true ? "l4_main_only" : undefined
   };
   if (!context.installation_id) return { ok: false, status: 503, msg: "当前用户 Installation ID 不可用，已拒绝 MCP 转发。" };
-  const runnerWorkflow = name === "dispatch_workflow" ? String(args.target_workflow || "") : "";
+  const runnerWorkflow = name === "dispatch_workflow" ? String(args.target_workflow || "") : (name === "update_file" ? "workbench-github-write.yml" : "");
   const runnerTracked = runnerWorkflow === "test-project.yml";
-  const workbenchLogTracked = runnerWorkflow === "workbench-github-write.yml";
+  const workbenchLogTracked = runnerWorkflow === "workbench-github-write.yml" || name === "update_file";
   // Workbench Git writes already run an OIDC uploader in their target workflow.
   // Persist only the immutable request index here: the legacy Workbench status
   // route remains authoritative and continues reconciling Relay/Target state.
-  if (workbenchLogTracked) {
-    if (!env.KV || String(args.target_ref || "") !== "main") {
+  if (workbenchLogTracked && options.reconcile !== true) {
+    if (!env.KV || String(args.target_ref || (name === "update_file" ? "main" : "")) !== "main") {
       return { ok: false, status: 503, msg: "Workbench Runner log correlation storage or main ref is invalid; dispatch refused." };
     }
     const runnerIndex = {
@@ -15152,6 +15152,23 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         !!(claimRunner && (claimRunner.relay_run_id || ["queued", "running", "pending", "in_progress"].includes(claimStatus))) ||
         claim.dispatching === true;
       if (hasActiveOrRecordedRelay) context.reconcile_only = true;
+    }
+    if (name === "update_file" && workbenchLogTracked && options.reconcile !== true) {
+      // The target workflow's OIDC uploader needs a durable Runner identity before
+      // its first append-log request. Previously update_file claimed the lock but
+      // never initialized this record, so every log append returned 404.
+      const initialRunner = await codeRunnerCall(env, principal, requestId, "update", {
+        kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId,
+        tool: name, target_workflow: "workbench-github-write.yml", target_ref: "main",
+        target_request_id: requestId, operation: "update_file", branch, ref: branch,
+        dispatch_ref: "main", status: "queued", target_run_pending: true,
+        target_run_id: "", relay_run_id: "", head_sha: "",
+        base_sha: expectedHeadSha, jobs: [], artifacts: [], created_at: new Date().toISOString()
+      }).catch(() => null);
+      if (!initialRunner || initialRunner.ok !== true) {
+        await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
+        return { ok: false, status: 503, msg: "Workbench update_file Runner 日志关联记录无法持久化；拒绝无关联写入。" };
+      }
     }
     if (name === "dispatch_workflow" && options.reconcile !== true) {
       const initialRunner = await codeRunnerCall(env, principal, requestId, "update", {
@@ -15302,7 +15319,31 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     return failure;
   }
   const content = rpc.result && Array.isArray(rpc.result.content) ? rpc.result.content : [];
-  const text = content.map(item => String(item && item.text || "")).filter(Boolean).join("\n");
+  let text = content.map(item => String(item && item.text || "")).filter(Boolean).join("\n");
+  let logDeliveryState = "unknown";
+  let logDeliveryError = "";
+  // A log-upload failure is not proof that the Git write failed. If the
+  // uploader reports the historical missing-Runner-record 404, verify the
+  // branch HEAD and exact commit ancestry/path through the scoped Installation.
+  // This is read-only and never retries or performs a Git write.
+  if (name === "update_file" && /runner_request_not_found|Runner log stream failed|runner log.*failed/i.test(text)) {
+    const branchRef = await codeGhApi(requestEnv, codeGitRefUrl(scope, "heads/" + branch));
+    const observedSha = String(branchRef.data && branchRef.data.object && branchRef.data.object.sha || "");
+    if (branchRef.ok && /^[0-9a-f]{40}$/i.test(observedSha) && observedSha !== expectedHeadSha) {
+      const commitResult = await codeGhApi(requestEnv, "https://api.github.com/repos/" + scope + "/commits/" + observedSha);
+      const commit = commitResult.data && commitResult.data.commit ? commitResult.data : null;
+      const parents = Array.isArray(commit && commit.parents) ? commit.parents : [];
+      const changed = Array.isArray(commit && commit.files) ? commit.files : [];
+      const pathChange = changed.find(item => String(item && item.filename || "") === requestedPath);
+      const parentMatches = parents.some(item => String(item && item.sha || "") === expectedHeadSha);
+      const blobChanged = !expectedBlobSha || (pathChange && String(pathChange.sha || "") !== expectedBlobSha);
+      if (commitResult.ok && parentMatches && pathChange && pathChange.status !== "removed" && blobChanged) {
+        logDeliveryState = "failed";
+        logDeliveryError = "runner_request_not_found";
+        text = "Update committed: " + observedSha + "\nRunner log delivery failed: runner_request_not_found";
+      }
+    }
+  }
   if (name !== "get_file") {
     let runInfo = {};
     if (name === "dispatch_workflow") { try { runInfo = JSON.parse(content[0] && content[0].text || "{}"); } catch {} }
@@ -15420,7 +15461,8 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     const needsFinalDiff = name === "dispatch_workflow" && workbenchOperation !== "create_branch" && runInfo.status === "completed" && /^[0-9a-f]{40}$/.test(String(runInfo.commit_sha || ""));
     if (!monitorTarget && !needsFinalDiff) await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
   }
-  return { ok: true, status: 200, request_id: requestId, text, result: rpc.result, expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha };
+  return { ok: true, status: 200, request_id: requestId, text, result: rpc.result, expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha,
+    ...(logDeliveryState !== "unknown" ? { log_delivery_state: logDeliveryState, log_delivery_error: logDeliveryError, write_commit_verified: true } : {}) };
 }
 
 function codeRunnerExpectedRef(workflow, targetRef, l4Validation) {
@@ -18310,6 +18352,9 @@ async function handle(request, env, ctx) {
           ...saved, status, commit_sha: persistedReqCommitSha,
           relay_run_id: nextRelayRunId, relay_run_url: nextRelayRunUrl,
           target_run_id: nextTargetRunId, target_run_url: nextTargetRunUrl,
+          ...(dispatched.log_delivery_state ? { log_delivery_state: dispatched.log_delivery_state } : {}),
+          ...(dispatched.log_delivery_error ? { log_delivery_error: dispatched.log_delivery_error } : {}),
+          ...(dispatched.write_commit_verified === true ? { write_commit_verified: true } : {}),
           checked_at: new Date().toISOString()
         };
         await codeTaskRecord(env, user, repo, taskId, {
@@ -18317,6 +18362,9 @@ async function handle(request, env, ctx) {
           ...(nextRelayRunId ? { relay_run_id: nextRelayRunId, relay_run_url: nextRelayRunUrl } : {}),
           ...(nextTargetRunId ? { target_run_id: nextTargetRunId, target_run_url: nextTargetRunUrl } : {}),
           ...(nextCommitSha ? { commit_sha: nextCommitSha, head_sha: nextCommitSha } : {}),
+          ...(dispatched.log_delivery_state ? { log_delivery_state: dispatched.log_delivery_state } : {}),
+          ...(dispatched.log_delivery_error ? { log_delivery_error: dispatched.log_delivery_error } : {}),
+          ...(dispatched.write_commit_verified === true ? { write_commit_verified: true } : {}),
           mcp_request: reconciledReq,
           mcp_requests: codeUpsertMcpRequestHistory(task.mcp_requests, reconciledReq),
           event: { type: isCreateBranchOp && status === "completed" ? "branch_created" : "mcp_request_reconciled",
@@ -18337,6 +18385,9 @@ async function handle(request, env, ctx) {
         base_sha: taskBaseSha,
         head_sha: nextCommitSha || (task.head_sha && task.head_sha !== taskBaseSha ? task.head_sha : "") || "",
         ...(hasRealPrDone ? { pr_number: String(task.pr_number), pr_url: String(task.pr_url) } : {}),
+        ...(dispatched.log_delivery_state ? { log_delivery_state: dispatched.log_delivery_state } : {}),
+        ...(dispatched.log_delivery_error ? { log_delivery_error: dispatched.log_delivery_error } : {}),
+        ...(dispatched.write_commit_verified === true ? { write_commit_verified: true } : {}),
         stage: nextStage,
         needs_resume: needsResume,
         resume_phase: resumePhase,
