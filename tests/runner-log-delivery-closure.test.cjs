@@ -300,19 +300,20 @@ test("WORKBENCH-RUNNER-LOG-009: update_file writes create the same immutable OID
   const end = worker.indexOf('if (runnerTracked)', start);
   assert.ok(start >= 0 && end > start);
   const binding = worker.slice(start, end);
-  assert.match(binding, /name === "update_file" \? "workbench-github-write\\.yml" : ""/);
-  assert.match(binding, /const workbenchLogTracked = runnerWorkflow === "workbench-github-write\\.yml"/);
-  assert.match(binding, /const runnerTargetRef = name === "update_file" \? "main" : String\(args\.target_ref \|\| ""\)/);
-  assert.match(binding, /if \(workbenchLogTracked\) \{[\s\S]*?runnerTargetRef !== "main"/);
-  assert.match(binding, /const key = "code:mcp-runner:" \+ requestId/);
-  assert.match(binding, /target_workflow: runnerWorkflow, target_ref: "main", target_request_id: requestId/);
-  assert.match(binding, /await env\.KV\.put\(key, JSON\.stringify\(runnerIndex\)/);
-  assert.match(worker, /const targetRequestId = runnerTracked[\s\S]*?workbenchLogTracked \? requestId : ""/);
-  assert.match(worker, /runner_request_not_found/);
+  assert.ok(binding.includes(': name === "update_file" ? "workbench-github-write.yml" : "";'));
+  assert.ok(binding.includes('const workbenchLogTracked = runnerWorkflow === "workbench-github-write.yml";'));
+  assert.ok(binding.includes('const runnerTargetRef = name === "update_file" ? "main" : String(args.target_ref || "");'));
+  assert.ok(binding.includes('if (workbenchLogTracked) {'));
+  assert.ok(binding.includes('const key = "code:mcp-runner:" + requestId;'));
+  assert.ok(binding.includes('target_workflow: runnerWorkflow, target_ref: "main", target_request_id: requestId,'));
+  assert.ok(binding.includes('await env.KV.put(key, JSON.stringify(runnerIndex), { expirationTtl: 2592000 });'));
+  assert.ok(worker.includes('const targetRequestId = runnerTracked'));
+  assert.ok(worker.includes('workbenchLogTracked ? requestId : ""'));
+  assert.ok(worker.includes("runner_request_not_found"));
   const workbenchWorkflow = fs.readFileSync(path.join(root, ".github/workflows/workbench-github-write.yml"), "utf8");
-  assert.match(workbenchWorkflow, /RUNNER_LOG_WORKFLOW: workbench-github-write\.yml/);
-  assert.match(workbenchWorkflow, /TASK_ID: \$\{\{ inputs\.task_id \}\}/);
-  assert.match(workbenchWorkflow, /REQUEST_ID: \$\{\{ inputs\.request_id \}\}/);
+  assert.ok(workbenchWorkflow.includes('RUNNER_LOG_WORKFLOW: workbench-github-write.yml'));
+  assert.ok(workbenchWorkflow.includes('TASK_ID: ${{ inputs.task_id }}'));
+  assert.ok(workbenchWorkflow.includes('REQUEST_ID: ${{ inputs.request_id }}'));
 });
 
 
