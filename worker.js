@@ -18460,16 +18460,25 @@ async function handle(request, env, ctx) {
           (index.target_request_id && runner.target_request_id !== index.target_request_id)) {
         return json({ ok: false, msg: "Runner 任务关联不可验证，拒绝取消。" }, 403);
       }
-      if (["completed", "failed", "cancelled"].includes(String(runner.status || "").toLowerCase())) {
+      const runnerStatus = String(runner.status || "").toLowerCase();
+      const taskStage = String(task.stage || "").toLowerCase();
+      const taskCanBeCancelled = String(task.status || "").toLowerCase() === "running" &&
+        ["branch_created", "branch_ready_for_write", "save_file_pending", "write_completed", "verify_pending", "pr_creation_pending"].includes(taskStage) &&
+        !(task.pr_number && task.pr_url);
+      const completedRunnerStillHasPipeline = runnerStatus === "completed" &&
+        String(runner.conclusion || "").toLowerCase() === "success" && taskCanBeCancelled;
+      if (["completed", "failed", "cancelled"].includes(runnerStatus) && !completedRunnerStillHasPipeline) {
         return json({ ok: false, status: 409, msg: "任务已结束，无需停止。" }, 409);
       }
       const targetRunId = String(runner.target_run_id || "");
       if (!/^\d{1,20}$/.test(targetRunId)) return json({ ok: false, status: 409, msg: "Target Run 尚未关联，暂时无法停止；请刷新后重试。" }, 409);
-      const cancelEnv = { ...env, __codeGithubUser: String(user) };
-      const cancelled = await codeGhApi(cancelEnv,
-        "https://api.github.com/repos/" + index.repo + "/actions/runs/" + encodeURIComponent(targetRunId) + "/cancel",
-        { method: "POST" });
-      if (!cancelled.ok) return json({ ok: false, status: cancelled.status || 502, msg: cancelled.msg || "GitHub 未接受停止请求。" }, cancelled.status || 502);
+      if (!completedRunnerStillHasPipeline) {
+        const cancelEnv = { ...env, __codeGithubUser: String(user) };
+        const cancelled = await codeGhApi(cancelEnv,
+          "https://api.github.com/repos/" + index.repo + "/actions/runs/" + encodeURIComponent(targetRunId) + "/cancel",
+          { method: "POST" });
+        if (!cancelled.ok) return json({ ok: false, status: cancelled.status || 502, msg: cancelled.msg || "GitHub 未接受停止请求。" }, cancelled.status || 502);
+      }
       const at = new Date().toISOString();
       const updated = await codeRunnerCall(env, user, index.request_id, "update", {
         ...runner, status: "cancelled", state: "cancelled", conclusion: "cancelled", cancel_requested_at: at
