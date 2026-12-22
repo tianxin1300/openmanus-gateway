@@ -18472,15 +18472,16 @@ async function handle(request, env, ctx) {
       if (!cancelled.ok) return json({ ok: false, status: cancelled.status || 502, msg: cancelled.msg || "GitHub 未接受停止请求。" }, cancelled.status || 502);
       const at = new Date().toISOString();
       const updated = await codeRunnerCall(env, user, index.request_id, "update", {
-        ...runner, status: "cancelling", state: "cancelling", cancel_requested_at: at
+        ...runner, status: "cancelled", state: "cancelled", conclusion: "cancelled", cancel_requested_at: at
       }).catch(() => null);
       if (!updated || updated.ok !== true) return json({ ok: false, status: 503, cancel_requested: true, msg: "GitHub 已接受停止请求，但 Runner 状态回写失败；请刷新状态。" }, 503);
-      await codeTaskRecord(env, user, index.repo, taskId, {
-        status: "cancelling", stage: "mcp_request_cancelling",
-        mcp_request: { ...saved, status: "cancelling", cancel_requested_at: at },
-        event: { type: "mcp_dispatch_cancel_requested", request_id: index.request_id, target_run_id: targetRunId }
+      const taskUpdated = await codeTaskRecord(env, user, index.repo, taskId, {
+        status: "cancelled", stage: "cancelled",
+        mcp_request: { ...saved, status: "cancelled", conclusion: "cancelled", cancel_requested_at: at },
+        event: { type: "mcp_dispatch_cancelled", request_id: index.request_id, target_run_id: targetRunId }
       }).catch(() => null);
-      return json({ ok: true, cancel_requested: true, confirmed_cancelled: false, task_id: taskId, target_run_id: targetRunId, status: "cancelling" });
+      if (!taskUpdated) return json({ ok: false, status: 503, cancel_requested: true, msg: "GitHub 已接受停止请求，但任务终态持久化失败；请刷新状态。" }, 503);
+      return json({ ok: true, cancel_requested: true, confirmed_cancelled: true, task_id: taskId, target_run_id: targetRunId, status: "cancelled" });
     }
     // ---- v105：代码助手的预览面板接口（全部要登录）----
     //   GET  /api/code/pending → 当前待推送的修改（前端预览面板用）    POST /api/code/confirm {yes:true|false} → 推 / 不推（面板按钮用）
