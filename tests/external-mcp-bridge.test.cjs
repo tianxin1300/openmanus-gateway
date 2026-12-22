@@ -242,3 +242,20 @@ test('MCP Worker and Relay validator independently block main writes and merge o
   assert.match(relayWorkflow, /inputs\.get\("branch"\) == "main"/);
   assert.match(relayWorkflow, /protected_path\.search\(path_value\)/);
 });
+
+test('external MCP bridge permits safe workflow dispatches on main while keeping file writes off main', async () => {
+  let observed;
+  const handle = loadBridge({ codeMcpCall: async (...args) => {
+    observed = args;
+    return { ok: true, request_id: 'mcp-' + 'j'.repeat(48), result: { content: [{ type: 'text', text: 'dispatched' }] } };
+  } });
+  const response = await handle(request({
+    jsonrpc: '2.0', id: 10, method: 'tools/call',
+    params: { name: 'dispatch_workflow', arguments: {
+      target_workflow: 'verify-project.yml', target_ref: 'main', target_inputs: {}
+    } }
+  }), { MCP_DISPATCH_TOKEN: 'bridge-secret', AGENT_USER: 'agent-user', KV: { get: async () => null, put: async () => {} } });
+  assert.equal(response.status, 200);
+  assert.equal(observed[4], 'dispatch_workflow');
+  assert.equal(observed[5].target_ref, 'main');
+});
