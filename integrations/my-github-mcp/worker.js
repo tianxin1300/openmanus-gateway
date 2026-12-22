@@ -162,7 +162,6 @@ async function directBearerContext(env, operation, args = {}) {
   const random = crypto.getRandomValues(new Uint8Array(24));
   const requestId = "mcp-" + Array.from(random, value => value.toString(16).padStart(2, "0")).join("");
   return {
-    aud: "my-github-mcp", user: "gateway-service", installation_id: "service-token",
     installation_token: env.GATEWAY_GITHUB_TOKEN, repo: REPO, task_id: taskId,
     request_id: requestId, operation, branch: "", base_ref: "main",
     expected_head_sha: "", expected_blob_sha: "", allowed_paths: ["*"],
