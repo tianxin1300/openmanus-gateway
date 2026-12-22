@@ -318,6 +318,9 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
     if (!["create_branch", "update_file", "patch_file", "delete_file", "delete_branch", "merge_branch", "rollback"].includes(String(inputs.operation || ""))) {
       throw new Error("unsupported_workbench_operation");
     }
+    if (["merge", "merge_pr", "merge_branch", "rollback"].includes(String(inputs.operation || ""))) {
+      throw new Error("merge_operations_forbidden");
+    }
     if (!/^[0-9a-f]{40}$/.test(String(inputs.expected_head_sha || "")) ||
         String(inputs.expected_head_sha) !== String(context.expected_head_sha || "")) {
       throw new Error("workbench_expected_head_sha_mismatch");
@@ -331,9 +334,6 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
           String(inputs.expected_branch_sha) !== String(context.expected_branch_sha || "")) {
         throw new Error("workbench_expected_branch_sha_mismatch");
       }
-    }
-    if (["merge_branch", "rollback"].includes(String(inputs.operation || "")) && context.confirmed !== true) {
-      throw new Error("explicit_main_write_confirmation_required");
     }
     inputs.request_id = context.request_id;
   }
@@ -654,6 +654,8 @@ async function callTool(name, args, context, env) {
     return { content: [{ type: "text", text: new TextDecoder().decode(bytes) }] };
   }
   if (name === "update_file") {
+    const targetBranch = String(args.branch || context.branch || "main");
+    if (targetBranch === "main") throw new Error("direct_main_write_forbidden");
     if (args.repo !== REPO || !validPath(args.path) || typeof args.content !== "string" || args.content.length > 1000000) {
       throw new Error("repository_path_or_content_invalid");
     }
