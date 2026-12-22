@@ -15162,7 +15162,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         tool: name, target_workflow: "workbench-github-write.yml", target_ref: "main",
         target_request_id: requestId, operation: "update_file", branch, ref: branch,
         dispatch_ref: "main", status: "queued", target_run_pending: true,
-        target_run_id: "", relay_run_id: "", head_sha: expectedHeadSha,
+        target_run_id: "", relay_run_id: "", head_sha: "",
         base_sha: expectedHeadSha, jobs: [], artifacts: [], created_at: new Date().toISOString()
       }).catch(() => null);
       if (!initialRunner || initialRunner.ok !== true) {
