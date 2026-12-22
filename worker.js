@@ -4127,7 +4127,10 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}, diagnost
     fields.status = "awaiting_approval";
     fields.stage = old.stage || "awaiting_approval";
   }
-  const record = { ...old, ...fields, ...(savedCheckpoint ? { checkpoint: savedCheckpoint } : {}), ...(savedManifest ? { task_manifest: savedManifest } : {}), ...(savedVerification ? { verification_result: savedVerification } : {}), ...(savedDelivery ? { delivery_evidence: savedDelivery } : {}), ...(savedContext ? { execution_context: savedContext } : {}), task_id: taskId, parent_task_id: parentTaskId, correlation_id: correlationId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
+  const existingChatId = String(old.chat_id || "").trim().slice(0, 160);
+  const incomingChatId = String(fields.chat_id || (env && env.__codeChatId) || "").trim().slice(0, 160);
+  const boundChatId = existingChatId || incomingChatId;
+  const record = { ...old, ...fields, ...(boundChatId ? { chat_id: boundChatId } : {}), ...(savedCheckpoint ? { checkpoint: savedCheckpoint } : {}), ...(savedManifest ? { task_manifest: savedManifest } : {}), ...(savedVerification ? { verification_result: savedVerification } : {}), ...(savedDelivery ? { delivery_evidence: savedDelivery } : {}), ...(savedContext ? { execution_context: savedContext } : {}), task_id: taskId, parent_task_id: parentTaskId, correlation_id: correlationId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
   if (typeof codeTaskAggregateTransition === "function" && (fields.status || fields.stage || fields.cancel_requested === true || fields.pr_number)) {
     let aggRes = null;
     try {
@@ -14003,12 +14006,27 @@ function normalizeChatIntentValue(raw) {
   return CHAT_INTENT_VALUES.includes(value) ? value : "";
 }
 
+function newClassificationDecisionId() {
+  const raw = (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function")
+    ? crypto.randomUUID()
+    : (Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12));
+  return "cls-" + raw;
+}
+
 function buildIntentClassification(intent, reason, classifier, confidence = 0.9, extra = {}) {
   const safeIntent = CHAT_INTENT_VALUES.includes(intent) ? intent : "direct";
   const safeClassifier = ["deterministic", "model_fallback", "user_correction"].includes(classifier) ? classifier : "deterministic";
   const safeConfidence = Number.isFinite(Number(confidence)) ? Math.max(0, Math.min(1, Number(confidence))) : 0.5;
   const taskMode = safeIntent === "direct" ? "chat" : safeIntent;
+  const rawDecisionId = extra && typeof extra.decision_id === "string" ? extra.decision_id.trim() : "";
+  const decisionId = /^cls-[A-Za-z0-9._-]{6,100}$/.test(rawDecisionId) ? rawDecisionId : newClassificationDecisionId();
+  const issuedAt = extra && typeof extra.issued_at === "string" && Number.isFinite(Date.parse(extra.issued_at))
+    ? extra.issued_at
+    : new Date().toISOString();
   return {
+    decision_version: 1,
+    decision_id: decisionId,
+    issued_at: issuedAt,
     intent: safeIntent,
     reason: String(reason || "已按服务端规则分类").slice(0, 200),
     classifier: safeClassifier,
@@ -14016,8 +14034,54 @@ function buildIntentClassification(intent, reason, classifier, confidence = 0.9,
     correctable: true,
     read_only: safeIntent === "plan",
     task_mode: taskMode,
-    ...extra
+    ...extra,
+    decision_version: 1,
+    decision_id: decisionId,
+    issued_at: issuedAt,
+    read_only: safeIntent === "plan",
+    task_mode: taskMode
   };
+}
+
+function resolveForwardedClassificationDecision(rawDecision, text, options = {}) {
+  if (!rawDecision || typeof rawDecision !== "object" || Array.isArray(rawDecision)) return null;
+  if (Number(rawDecision.decision_version) !== 1) return null;
+  const decisionId = String(rawDecision.decision_id || "").trim();
+  if (!/^cls-[A-Za-z0-9._-]{6,100}$/.test(decisionId)) return null;
+  const intent = normalizeChatIntentValue(rawDecision.intent);
+  if (!intent) return null;
+  const correction = options.correction_intent !== undefined && options.correction_intent !== null && String(options.correction_intent).trim() !== ""
+    ? normalizeChatIntentValue(options.correction_intent)
+    : "";
+  if (correction && correction !== intent) return null;
+  const classifier = ["deterministic", "model_fallback", "user_correction"].includes(String(rawDecision.classifier || ""))
+    ? String(rawDecision.classifier)
+    : "deterministic";
+  // Safety guard: unless the user explicitly corrected Plan away, an explicit read-only Plan
+  // prompt must NEVER be downgraded by a stale forwarded decision.
+  if (intent !== "plan" && classifier !== "user_correction" && isReadOnlyPlanIntent(String(text || ""))) {
+    return null;
+  }
+  const dispatch = parseServerChatDispatch(String(text || ""));
+  if (dispatch.kind === "invalid" && intent !== "agent") return null;
+  return buildIntentClassification(
+    intent,
+    rawDecision.reason || "沿用前置意图分类决策",
+    classifier,
+    rawDecision.confidence,
+    {
+      decision_id: decisionId,
+      issued_at: rawDecision.issued_at,
+      decision_reused: true,
+      ...(rawDecision.corrected_from ? { corrected_from: normalizeChatIntentValue(rawDecision.corrected_from) || "" } : {})
+    }
+  );
+}
+
+function resolveCanonicalExecutionMode(intent, fallback = "direct") {
+  const safe = normalizeChatIntentValue(intent);
+  if (safe === "plan" || safe === "code" || safe === "agent" || safe === "direct") return safe;
+  return normalizeChatIntentValue(fallback) || "direct";
 }
 
 function parseServerChatDispatch(t) {
@@ -14311,7 +14375,7 @@ async function runWorkChat(o) {
     if (!tool) { msgs.push({ role: "user", content: "[系统] 没有叫「" + d.tool + "」的工具。可用工具见【工具】列表，请重新输出 JSON。" }); continue; }
     const res = await fsAgentExec(cx, tool, d.args, d.confirmed);
     cx.steps.push({ tool: tool.name, ok: !!res.ok, text: res.text, wikiSpaces: res.wikiSpaces, held: !!res.held, args: d.args || {}, w: fsIsWrite(tool, d.args || {}) });
-    if (res.held) { reply = cx.confirmQ; awaiting = false; break; }
+    if (res.held) { reply = cx.confirmQ; awaiting = true; break; }
     if (res.aborted) return { reply: "", direct: false, aborted: true, steps: cx.steps, decided: true };
     if (res.links) for (const l of res.links) if (l && l.url) cx.links.push(l);
     if (res.direct && res.ok) { reply = res.text; direct = true; if (res.pending) taskNote = String(res.pending).slice(0, 200); break; }
@@ -15234,7 +15298,8 @@ async function feishuEvent(request, env, ctx) {
 function codeChatTerminalOutcome(result = {}) {
   const steps = Array.isArray(result.steps) ? result.steps : [];
   const failedSteps = steps.filter(step => step && step.ok === false && step.held !== true);
-  const awaiting = result.awaiting === true;
+  const hasHeldStep = steps.some(step => step && step.held === true);
+  const awaiting = result.awaiting === true || hasHeldStep;
   const modelFailed = !!String(result.modelFail || "").trim();
   const failed = failedSteps.length > 0 || (!awaiting && (modelFailed || result.failed === true));
   return {
@@ -16573,6 +16638,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       // This request ID is already the Relay/Target correlation key; persist it
       // before dispatch so the Target can load its immutable per-request index.
       target_request_id: requestId,
+      ...(env && env.__codeChatId ? { chat_id: String(env.__codeChatId).trim().slice(0, 160) } : {}),
       l4_validation: options.internalL4Validation === true,
       created_at: new Date().toISOString()
     };
@@ -18434,6 +18500,11 @@ async function handle(request, env, ctx) {
               continue;
             }
             const task = await codeTaskLoad(env, user, index.repo, tid, { strictRead: false }).catch(() => null);
+            const mcpBoundChatId = String((index && index.chat_id) || (task && task.chat_id) || "").trim();
+            if (mcpBoundChatId && mcpBoundChatId !== chatId) {
+              tasks.push({ task_id: tid, ok: false, found: true, forbidden: true, error: "chat_task_mismatch", status: "forbidden", poll_required: false });
+              continue;
+            }
             const enriched = task ? codeEnrichTaskEvidenceView(task) : {};
             const snapshot = index.request_id ? await codeRunnerCall(env, user, index.request_id, "state", {}).catch(() => null) : null;
             const runner = snapshot && snapshot.runner &&
@@ -18484,6 +18555,11 @@ async function handle(request, env, ctx) {
             const task = await codeTaskLoad(env, user, repoCandidate, tid, { strictRead: false }).catch(() => null);
             if (task) {
               if (String(task.owner_user || "") !== String(user)) { forbiddenRepo = true; break; }
+              const taskBoundChatId = String(task.chat_id || "").trim();
+              if (taskBoundChatId && taskBoundChatId !== chatId) {
+                entry = { task_id: tid, ok: false, found: true, forbidden: true, error: "chat_task_mismatch", status: "forbidden", poll_required: false };
+                break;
+              }
               const enriched = codeEnrichTaskEvidenceView(task);
               const prNumber = String(enriched.pr_number || "");
               const prUrl = String(enriched.pr_url || "");
@@ -18530,13 +18606,22 @@ async function handle(request, env, ctx) {
               entry = { task_id: tid, ok: false, found: true, forbidden: true, error: "unauthorized", status: "forbidden", poll_required: false };
               break;
             }
+            const chanBoundChatId = String(chan.chat_id || "").trim();
+            const chanSession = String((normCtx && normCtx.session) || "").trim();
+            const isLegacyPlaceholderSession = !chanSession || chanSession.startsWith("web:") || chanSession.startsWith("openai:");
+            const effectiveBoundChat = chanBoundChatId || (!isLegacyPlaceholderSession ? chanSession : "");
+            if (effectiveBoundChat && effectiveBoundChat !== chatId) {
+              entry = { task_id: tid, ok: false, found: true, forbidden: true, error: "chat_task_mismatch", status: "forbidden", poll_required: false };
+              break;
+            }
             const status = String(chan.status || "completed").toLowerCase();
+            const restoredTaskMode = String(chan.task_mode || (chan.execution_mode === "plan" ? "plan" : (ch === "web_chat" ? "agent" : "chat")));
             entry = {
               task_id: tid,
               ok: true,
               found: true,
               repo: "",
-              task_mode: ch === "web_chat" ? "agent" : "chat",
+              task_mode: restoredTaskMode,
               status,
               stage: String(chan.stage || ""),
               conclusion: chan.conclusion || null,
@@ -18568,27 +18653,32 @@ async function handle(request, env, ctx) {
       const codeRequested = b.code_mode === true || b.code_mode === "true";
       const commandMode = b.command_mode === true;
       if (!user && (selectedRepo || codeRequested)) return json({ ok: false, msg: "代码模式或项目操作请先登录" }, 401);
-      const intentClassification = await classifyChatIntent(text, {
+      const forwardedDecision = resolveForwardedClassificationDecision(b.classification_decision || b.intent_classification, text, {
+        correction_intent: b.correction_intent
+      });
+      const intentClassification = forwardedDecision || await classifyChatIntent(text, {
         previous_intent: b.previous_intent,
         correction_intent: b.correction_intent,
         allowModelFallback: false
       });
-      const readOnlyPlan = intentClassification.intent === "plan" && (!commandMode || b.correction_intent === "plan");
+      const readOnlyPlan = intentClassification.intent === "plan";
+      const canonicalExecMode = readOnlyPlan ? "plan" : resolveCanonicalExecutionMode(intentClassification.intent, commandMode ? "agent" : b.execution_mode);
       const anonScope = "anon:" + ((typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2));
-      const who = user ? String(user) : anonScope, chat = user ? String(b.chat || b.chat_id || ("web:" + who)) : anonScope;
+      const explicitChatId = user ? String(b.chat_id || b.chat || "").trim().slice(0, 160) : "";
+      const who = user ? String(user) : anonScope, chat = user ? String(explicitChatId || ("web:" + who)) : anonScope;
       const taskId = codeTaskId(b.task_id) || codeNewTaskId();
       const requestId = String(b.request_id || request.headers.get("X-Request-ID") || "web-" + taskId).slice(0, 160);
-      console.info("[chat_route]", JSON.stringify({ task_id: taskId, request_id: requestId, task_mode: readOnlyPlan ? "plan" : "agent", intent: intentClassification.intent, classifier: intentClassification.classifier, command_mode: commandMode, execution_mode: String(b.execution_mode || (readOnlyPlan ? "plan" : "direct")), endpoint: "/api/chat" }));
-      env = { ...env, __codeTaskId: taskId, __chatTaskMode: readOnlyPlan ? "plan" : "agent" };
+      console.info("[chat_route]", JSON.stringify({ task_id: taskId, request_id: requestId, task_mode: readOnlyPlan ? "plan" : "agent", intent: intentClassification.intent, classifier: intentClassification.classifier, decision_id: intentClassification.decision_id || "", decision_reused: intentClassification.decision_reused === true, command_mode: commandMode, execution_mode: canonicalExecMode, chat_id: explicitChatId, endpoint: "/api/chat" }));
+      env = { ...env, __codeTaskId: taskId, __chatTaskMode: readOnlyPlan ? "plan" : "agent", ...(explicitChatId ? { __codeChatId: explicitChatId } : {}) };
       const traceId = String(b.trace_id || request.headers.get("X-Trace-ID") || requestId).slice(0, 160);
       const execution = codeChannelExecutionContext("web_chat", who, taskId, requestId, chat);
       if (!execution) return json({ ok: false, msg: "execution context rejected" }, 503);
       execution.trace_id = traceId;
       if (!(await codeChannelExecutionRecordBatch(env, execution, [
           { type: "request_received", path: path },
-          { type: "intent_declared", intent: readOnlyPlan ? "web_chat_plan_readonly" : "web_chat_completion", route_intent: intentClassification.intent, classifier: intentClassification.classifier },
+          { type: "intent_declared", intent: readOnlyPlan ? "web_chat_plan_readonly" : "web_chat_completion", route_intent: intentClassification.intent, classifier: intentClassification.classifier, decision_id: intentClassification.decision_id || "", decision_reused: intentClassification.decision_reused === true, execution_mode: canonicalExecMode },
           { type: "authorization_decided", decision: "allow", scope: "chat_request", basis: user ? "authenticated_session" : "anonymous_chat_scope" }
-        ], { status: "accepted", stage: "authorization_decided" }))) {
+        ], { status: "accepted", stage: "authorization_decided", task_mode: readOnlyPlan ? "plan" : "agent", execution_mode: canonicalExecMode, ...(explicitChatId ? { chat_id: explicitChatId } : {}) }))) {
         const auditDetail = codeChannelAuditErrorOf(execution);
         return json({ ok: false, error: "execution_audit_unavailable", msg: auditDetail ? ("执行记录保存失败，本次请求已中止：" + auditDetail) : "execution audit unavailable", ...(auditDetail ? { detail: auditDetail } : {}) }, 503);
       }
@@ -19541,18 +19631,21 @@ async function handle(request, env, ctx) {
       }
       // The service-authenticated get_task_status path also reconciles terminal
       // Target evidence. It must not depend on a browser poll to advance the task.
-      const taskResumePhase = String(task.resume_state && task.resume_state.phase || "");
-      if (index.target_workflow === "test-project.yml" && runner.target_run_id &&
-          String(task.stage || "") === "verify_pending" && taskResumePhase === "verify" &&
+      let task = typeof codeTaskLoad === "function" ? await codeTaskLoad(env, user, repo, taskId, { strictRead: false }).catch(() => null) : null;
+      const taskResumePhase = String((task && task.resume_state && task.resume_state.phase) || "");
+      if (repoIndex.target_workflow === "test-project.yml" && runner.target_run_id &&
+          task && String(task.stage || "") === "verify_pending" && taskResumePhase === "verify" &&
           !task.pr_number && !task.pr_url) {
         await codeRunnerCall(env, user, requestId, "reconcile-mcp", {
-          request_id: requestId, owner_user: user, repo, task_id: taskId, workflow: index.target_workflow
+          request_id: requestId, owner_user: user, repo, task_id: taskId, workflow: repoIndex.target_workflow
         }).catch(() => null);
         snapshot = await codeRunnerCall(env, user, requestId, "state", {}).catch(() => null);
         logSnapshot = await codeRunnerCall(env, user, requestId, "events", { after: 0 }).catch(() => null);
         runner = snapshot && snapshot.ok === true ? snapshot.runner : null;
-        if (!runner) return json({ ok: false, code: "RUNNER_STATUS_UNAVAILABLE", msg: "Runner reconciliation completed without a readable state snapshot." }, 503);
-        task = await codeTaskLoad(env, user, index.repo, taskId, { strictRead: true }).catch(() => task);
+        if (!runner || !logSnapshot || logSnapshot.ok !== true) {
+          return json({ ok: false, code: "RUNNER_STATUS_UNAVAILABLE", msg: "Runner reconciliation completed without a readable state snapshot." }, 503);
+        }
+        task = await codeTaskLoad(env, user, repo, taskId, { strictRead: false }).catch(() => task);
       }
       const received = logSnapshot.last_received_record && typeof logSnapshot.last_received_record === "object"
         ? logSnapshot.last_received_record : null;
@@ -19588,6 +19681,13 @@ async function handle(request, env, ctx) {
         last_received_record: lastReceivedRecord, last_pushed_sequence: lastPushedSequence,
         stream_complete_received: !!(lastReceivedRecord && lastReceivedRecord.event_type === "stream_complete"),
         log_delivery_complete: logDeliveryComplete,
+        ...(task && task.status ? { task_status: String(task.status) } : {}),
+        ...(task && task.stage ? { task_stage: String(task.stage) } : {}),
+        ...(task && task.pr_number && task.pr_url ? {
+          pr_number: String(task.pr_number),
+          pr_url: String(task.pr_url),
+          pr_head_sha: String(task.pr_head_sha || task.diff_head_sha || task.head_sha || "")
+        } : {}),
         log_delivery_state: !gatewayReceivedCount ? "not_received" : !logDeliveryComplete ? "partial" :
           lastPushedSequence < gatewayReceivedCount ? "persisted_not_pushed" : "delivered"
       });
@@ -19734,7 +19834,7 @@ async function handle(request, env, ctx) {
           workflow: index.target_workflow, ref: targetRef, target_request_id: targetRequestId,
           status: runner.status || "queued", conclusion: runner.conclusion || null,
           runner_status: runner.status || "queued", runner_conclusion: runner.conclusion || null,
-          task_status: String(task.status || effectiveTaskStatus),
+          task_status: verifyResumeReady ? "running" : String(task.status || effectiveTaskStatus),
           task_stage: String(task.stage || effectiveTaskStage),
           ...(task.pr_number && task.pr_url ? { pr_number: String(task.pr_number), pr_url: String(task.pr_url),
             pr_head_sha: String(task.pr_head_sha || task.diff_head_sha || task.head_sha || "") } : {}),
@@ -20351,6 +20451,28 @@ async function handle(request, env, ctx) {
         try {
           await emitTaskEvent("task_created", { status: "running" });
           await emitTaskEvent("task_queued", { status: "running", queue: "chat_completion" });
+          // Classify BEFORE any native tool_calls / shortcut dispatch so Plan read-only gate cannot be bypassed.
+          const apiChatId = String(b.chat_id || b.chat || "").trim().slice(0, 160);
+          if (apiChatId) env = { ...env, __codeChatId: apiChatId };
+          const lastUser = [...msgs].reverse().find(m => m.role === "user");
+          const lastText = textOf(lastUser?.content || "");
+          const rawMsg = String(b.message || "").trim() || lastText;
+          const forwardedDecision = resolveForwardedClassificationDecision(b.classification_decision || b.intent_classification, rawMsg, {
+            correction_intent: b.correction_intent
+          });
+          const serverIntent = forwardedDecision || await classifyChatIntent(rawMsg, {
+            previous_intent: b.previous_intent,
+            correction_intent: b.correction_intent,
+            allowModelFallback: b.allow_model_fallback === true
+          });
+          const explicitPlanOverride = serverIntent.intent === "plan";
+          const planToolsBlocked = explicitPlanOverride && Array.isArray(b.tools) && b.tools.length > 0 && b.tool_choice !== "none";
+          const codeForced = !explicitPlanOverride && (b.code_mode === true || b.code_mode === "true" || b.code_mode === 1);
+          const codeIn = !explicitPlanOverride && ["OpenRouter", "Groq"].includes(normProvider(b.provider)) && String(b.model || "").trim() === CODE_MODEL_ID;
+          const codeKind = explicitPlanOverride ? null : (codeShortcutKind(rawMsg) || codeShortcutKind(lastText));
+          const isCodeExecution = !!(codeForced || codeIn || codeKind);
+          apiTaskMode = isCodeExecution ? "code" : (explicitPlanOverride ? "plan" : (b.writing_rotation === true || b.task_mode === "writing" ? "writing" : "chat"));
+          const canonicalExecMode = explicitPlanOverride ? "plan" : (isCodeExecution ? "code" : resolveCanonicalExecutionMode(serverIntent.intent, b.execution_mode));
           if (wantStream) {
             apiPrincipal = (await userFromReq(request, env, url, String(b.token || "")).catch(() => "")) || "anonymous";
             let apiParent = await codeChannelExecutionParentTaskResolve(env, "openai_api", apiPrincipal, b.parent_task_id, apiTaskId);
@@ -20365,11 +20487,12 @@ async function handle(request, env, ctx) {
             if (!apiExecution) throw new Error("execution_context_rejected");
             const streamPreflightEvents = [
               { type: "request_received", path },
-              { type: "intent_declared", intent: "chat_completion" },
+              { type: "intent_declared", intent: explicitPlanOverride ? "chat_completion_plan_readonly" : "chat_completion", route_intent: serverIntent.intent, classifier: serverIntent.classifier, decision_id: serverIntent.decision_id || "", decision_reused: serverIntent.decision_reused === true, execution_mode: canonicalExecMode },
               { type: "authorization_decided", decision: "allow" },
+              ...(planToolsBlocked ? [{ type: "plan_tools_blocked", reason: "read_only_plan_hard_gate" }] : []),
               ...(parentDowngradedFrom ? [{ type: "parent_task_downgraded", severity: "warning", reason: "parent_not_found", dropped_parent_task_id: parentDowngradedFrom }] : [])
             ];
-            if (!(await codeChannelExecutionRecordBatch(env, apiExecution, streamPreflightEvents, { status: "accepted", stage: parentDowngradedFrom ? "parent_task_downgraded" : "authorization_decided" }))) {
+            if (!(await codeChannelExecutionRecordBatch(env, apiExecution, streamPreflightEvents, { status: "accepted", stage: parentDowngradedFrom ? "parent_task_downgraded" : "authorization_decided", task_mode: apiTaskMode, execution_mode: canonicalExecMode, ...(apiChatId ? { chat_id: apiChatId } : {}) }))) {
               const auditDetail = codeChannelAuditErrorOf(apiExecution);
               throw new Error(auditDetail ? ("execution_audit_unavailable:" + auditDetail) : "execution_audit_unavailable");
             }
@@ -20378,10 +20501,12 @@ async function handle(request, env, ctx) {
               await emitTaskEvent("parent_task_downgraded", { severity: "warning", reason: "parent_not_found", dropped_parent_task_id: parentDowngradedFrom, message: "原任务记录不存在，已自动作为新任务继续处理" });
             }
           }
-          // v91：长期记忆的用户（登录用户 > AGENT_USER）+ 原生 Function Calling。Dify 的 FunctionCalling 策略会带 tools 过来：
-          // 4 种 role 原样转给 Groq，Groq 回 tool_calls 就按 OpenAI 格式（content:null）回给 Dify；Groq 全部失败才退回下面原来的纯文本流程
+          if (wantStream) await emitTaskEvent("intent_classification", { classification: serverIntent });
+          if (wantStream && planToolsBlocked) await emitTaskEvent("warning", { severity: "warning", error_code: "plan_tools_blocked", message: "Plan 只读规划模式已硬拦截 tools / tool_calls" });
+          console.info("[chat_route]", JSON.stringify({ task_id: apiTaskId, request_id: apiRequestId, task_mode: apiTaskMode, intent: serverIntent.intent, classifier: serverIntent.classifier, decision_id: serverIntent.decision_id || "", decision_reused: serverIntent.decision_reused === true, execution_mode: canonicalExecMode, code_mode: isCodeExecution, plan_tools_blocked: planToolsBlocked, chat_id: apiChatId, writing_rotation: b.writing_rotation === true, provider: String(b.provider || ""), requested_model: String(b.model || "") }));
+          // v91：长期记忆的用户（登录用户 > AGENT_USER）+ 原生 Function Calling（Plan 只读模式硬拦截，严禁返回 tool_calls）
           const lmUser = await lmUserOf(request, env, url, b.token);
-          if (Array.isArray(b.tools) && b.tools.length && b.tool_choice !== "none") {
+          if (!explicitPlanOverride && Array.isArray(b.tools) && b.tools.length && b.tool_choice !== "none") {
             let tmsgs = toolMsgs(b.messages);
             const cognitive = await agentContextBuild(env, { user: lmUser, channel: "openai_api", includeProjectMemory: false, includePreferences: false });
             if (cognitive.systemPrompt) tmsgs = mergeSys(tmsgs, cognitive.systemPrompt);
@@ -20389,33 +20514,16 @@ async function handle(request, env, ctx) {
             if (tr && tr.tool_calls) {
               await lmSaveTurn(env, lmUser, b, "");
               if (wantStream) { await write(chunk({ role: "assistant", tool_calls: tr.tool_calls.map((c, i) => ({ index: i, ...c })) }, null)); await write(chunk({}, "tool_calls")); await write("data: [DONE]\n\n"); }
-              else await write(JSON.stringify({ id: cid, object: "chat.completion", created: cts, choices: [{ index: 0, message: { role: "assistant", content: null, tool_calls: tr.tool_calls }, finish_reason: "tool_calls" }] }));
+              else await write(JSON.stringify({ id: cid, object: "chat.completion", created: cts, choices: [{ index: 0, message: { role: "assistant", content: null, tool_calls: tr.tool_calls }, finish_reason: "tool_calls" }], intent_classification: serverIntent }));
               return;
             }
             if (tr && tr.text) {
               await lmSaveTurn(env, lmUser, b, tr.text);
               if (wantStream) { await write(sse(tr.text)); await write(chunk({}, "stop")); await write("data: [DONE]\n\n"); }
-              else await write(JSON.stringify({ id: cid, object: "chat.completion", created: cts, choices: [{ index: 0, message: { role: "assistant", content: tr.text }, finish_reason: "stop" }] }));
+              else await write(JSON.stringify({ id: cid, object: "chat.completion", created: cts, choices: [{ index: 0, message: { role: "assistant", content: tr.text }, finish_reason: "stop" }], intent_classification: serverIntent }));
               return;
             }
           }
-          // GitHub 拦截：用户说搜 GitHub，就直接调 GitHub API，不让模型编数据
-          const lastUser = [...msgs].reverse().find(m=>m.role==="user");
-          const lastText = textOf(lastUser?.content||"");
-          // v100/v101/v105：代码助手。进代码模式的三种方式：1) 前端「代码模式」开关（请求里带 code_mode:true，后端不再猜）；2) 消息里出现“改聚合体 / 改就医伴侣”（任何位置）；3) 选了「OpenRouter → 代码助手」。有待推送的修改时回“推 / 不推”也归这里；其余话走聊天
-          const rawMsg = String(b.message || "").trim() || lastText;
-          const serverIntent = await classifyChatIntent(rawMsg, {
-            previous_intent: b.previous_intent,
-            correction_intent: b.correction_intent,
-            allowModelFallback: b.allow_model_fallback === true
-          });
-          const explicitPlanOverride = serverIntent.intent === "plan" && b.correction_intent !== "code";
-          const codeForced = !explicitPlanOverride && (b.code_mode === true || b.code_mode === "true" || b.code_mode === 1);
-          const codeIn = !explicitPlanOverride && ["OpenRouter", "Groq"].includes(normProvider(b.provider)) && String(b.model || "").trim() === CODE_MODEL_ID;
-          const codeKind = explicitPlanOverride ? null : (codeShortcutKind(rawMsg) || codeShortcutKind(lastText));
-          apiTaskMode = (codeForced || codeIn || codeKind) ? "code" : (explicitPlanOverride ? "plan" : (b.writing_rotation === true || b.task_mode === "writing" ? "writing" : "chat"));
-          if (wantStream) await emitTaskEvent("intent_classification", { classification: serverIntent });
-          console.info("[chat_route]", JSON.stringify({ task_id: apiTaskId, request_id: apiRequestId, task_mode: apiTaskMode, intent: serverIntent.intent, classifier: serverIntent.classifier, execution_mode: String(b.execution_mode || (explicitPlanOverride ? "plan" : "direct")), code_mode: !!(codeForced || codeIn || codeKind), writing_rotation: b.writing_rotation === true, provider: String(b.provider || ""), requested_model: String(b.model || "") }));
           if (codeForced || codeIn || codeKind) {
             let handled = false, codeResult = null;
             try {
@@ -20568,15 +20676,15 @@ async function handle(request, env, ctx) {
               clearInterval(ping); return;
             }
           }
-          // v94：口令“测试早报”——马上推 1 条早报到飞书，不等 8 点
-          if (/^\s*测试早报\s*$/.test(lastText)) {
+          // v94：口令“测试早报”——马上推 1 条早报到飞书，不等 8 点（Plan 只读模式禁止执行）
+          if (!explicitPlanOverride && /^\s*测试早报\s*$/.test(lastText)) {
             try { const r = await agMorningBrief(env, { force: true }); await emit(r.ok ? "✅ 早报已推送到飞书群（下面是推送的内容）\n\n" + r.preview : "❌ 早报没推出去：" + r.msg + (r.preview ? "\n\n（本来要推的内容）\n\n" + r.preview : "")); }
             catch (e) { await emit("❌ 早报失败：" + String(e && e.message || e).slice(0, 160)); }
             if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
             clearInterval(ping); return;
           }
           // 地图周边请求在模型前强制走统一接口，避免模型编“无法定位”、表格或虚构地点。
-          const nearbyQ = lastText.length <= 200 && !/【文件[:：]/.test(lastText) ? parseChatNearby(lastText) : null;
+          const nearbyQ = !explicitPlanOverride && lastText.length <= 200 && !/【文件[:：]/.test(lastText) ? parseChatNearby(lastText) : null;
           if (nearbyQ) {
             try {
               const chatUser = await userFromReq(request, env, url, String(b.token || "")).catch(() => null);
@@ -20601,7 +20709,7 @@ async function handle(request, env, ctx) {
             clearInterval(ping); return;
           }
           // v89：天气优先使用前端 navigator.geolocation 的坐标；没有坐标就询问用户，绝不默认北京或使用 IP 定位。
-          const weatherQ = lastText.length <= 200 && !/【文件[:：]/.test(lastText) && !/```/.test(lastText) && /天气|气温|温度|下雨|下雪|降雨|降水|带伞|穿什么|未来\s*7\s*天|未来七天/.test(lastText);
+          const weatherQ = !explicitPlanOverride && lastText.length <= 200 && !/【文件[:：]/.test(lastText) && !/```/.test(lastText) && /天气|气温|温度|下雨|下雪|降雨|降水|带伞|穿什么|未来\s*7\s*天|未来七天/.test(lastText);
           if (weatherQ) {
             try {
               const loc = normLoc(b.location_context), place = cWeatherPlace(lastText);
@@ -20819,7 +20927,7 @@ async function handle(request, env, ctx) {
           if (interrupted) await notify("回复中断：" + interrupted);
           await lmSaveTurn(env, lmUser, b, savedAssistantText || (freeFirst && freeFirst.text) || collected);   // v91：把这次的 user / assistant 文本写回 KV
           if (wantStream) await write("data: [DONE]\n\n");
-          else await write(JSON.stringify({ id: cid, object: "chat.completion", created: cts, choices: [{ index: 0, message: { role: "assistant", content: collected || "(空回复)" }, finish_reason: "stop" }], intent_classification: serverIntent }));
+          else await write(JSON.stringify({ id: cid, object: "chat.completion", created: cts, choices: [{ index: 0, message: { role: "assistant", content: collected || "(空回复)" }, finish_reason: "stop" }], intent_classification: serverIntent, ...(planToolsBlocked ? { plan_tools_blocked: true } : {}) }));
         } catch (e) {
           apiOutcome = "failed";
           const rawErr = String((e && e.message) || e || "");

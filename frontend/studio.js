@@ -2041,7 +2041,7 @@
       var response = await api("/api/code/mcp/cancel", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ task_id: taskId, repo: String(requestedTaskRepo || state.project || "") })
+        body: JSON.stringify({ task_id: taskId, repo: String(requestedTaskRepo || state.project || ""), cancel_scope: "backend_task" })
       });
       var result = await response.json().catch(function () { return {}; });
       if (!response.ok || !result.ok) throw new Error(result.msg || ("HTTP " + response.status));

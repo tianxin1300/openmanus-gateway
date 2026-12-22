@@ -381,7 +381,8 @@ test("DISPATCH-CLOSURE-14: authenticated get_task_status reconciles terminal Run
   const route = worker.slice(start, end);
   assert.match(route, /"reconcile-mcp"/);
   assert.match(route, /task\.stage\s*\|\|\s*""\) === "verify_pending"/);
-  assert.match(route, /codeTaskLoad\(env, user, index\.repo, taskId/);
+  assert.match(route, /codeTaskLoad\(env, user, repo, taskId/);
+  assert.match(route, /repoIndex\.target_workflow === "test-project\.yml"/);
   const runnerAction = worker.indexOf('if (action === "reconcile-mcp")');
   assert.ok(runnerAction > 0);
   assert.match(worker.slice(runnerAction, runnerAction + 3500), /last_received_record/);

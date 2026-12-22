@@ -2206,15 +2206,31 @@ function isLiveSessionTaskMessage(m) {
 }
 function isTerminalCodeTaskState(state) {
   const s = String((state && (state.state || state.status)) || "").trim().toLowerCase();
-  return ["done", "completed", "success", "awaiting_approval", "failed", "failure", "cancelled", "canceled", "stopped"].includes(s);
+  return ["done", "completed", "success", "awaiting_approval", "failed", "failure", "cancelled", "canceled", "stopped", "stream_stopped"].includes(s);
 }
 function formatCodeTaskResultLabel(state) {
   const s = String((state && (state.state || state.status)) || "").trim().toLowerCase();
   if (s === "awaiting_approval") return "等待审批";
   if (s === "failed" || s === "failure") return "已失败";
-  if (s === "cancelled" || s === "canceled" || s === "stopped") return "已取消";
+  if (s === "cancelling" || s === "cancel_requested") return "取消中";
+  if (s === "cancelled" || s === "canceled") return "已取消";
+  if (s === "stream_stopped" || s === "stopped") return "已停止回复";
   if (s === "done" || s === "completed" || s === "success") return "已完成";
   return "处理中";
+}
+function hasActiveBackgroundTask(am, taskStatus) {
+  const receipt = am && am.dispatchReceipt;
+  if (receipt && receipt.accepted === true && receipt.status !== "failed") {
+    const rs = String(receipt.status || "").toLowerCase();
+    const hasPr = !!(receipt.pr_number && receipt.pr_url && isSafeGithubPrUrl(receipt.pr_url));
+    if (!isTerminalRestoreClientStatus(rs, hasPr)) return true;
+  }
+  const ev = taskStatus && taskStatus.evidence;
+  const st = String((taskStatus && (taskStatus.status || taskStatus.state)) || "").toLowerCase();
+  if (ev && (ev.relay_run_id || ev.target_run_id || ev.branch) && !["done", "completed", "success", "failed", "failure", "cancelled", "canceled"].includes(st)) {
+    return true;
+  }
+  return false;
 }
 function isSafeGithubPrUrl(u) {
   return /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/\d+/.test(String(u || "").trim());
@@ -2558,7 +2574,14 @@ function normalizeClientClassification(raw) {
   const intent = ["direct", "plan", "code", "agent"].includes(String(raw.intent || "").toLowerCase()) ? String(raw.intent).toLowerCase() : "";
   if (!intent) return null;
   const classifier = ["deterministic", "model_fallback", "user_correction"].includes(String(raw.classifier || "")) ? String(raw.classifier) : "deterministic";
+  const rawDecisionId = typeof raw.decision_id === "string" ? raw.decision_id.trim() : "";
+  const decisionId = /^cls-[A-Za-z0-9._-]{6,100}$/.test(rawDecisionId) ? rawDecisionId : "";
+  const decisionVersion = Number(raw.decision_version) === 1 ? 1 : (decisionId ? 1 : 0);
   return {
+    ...(decisionVersion ? { decision_version: decisionVersion } : {}),
+    ...(decisionId ? { decision_id: decisionId } : {}),
+    ...(typeof raw.issued_at === "string" && raw.issued_at ? { issued_at: raw.issued_at } : {}),
+    ...(raw.decision_reused === true ? { decision_reused: true } : {}),
     intent,
     reason: String(raw.reason || "").slice(0, 200),
     classifier,
@@ -2755,6 +2778,57 @@ function ensureRestoredTaskPoller(chat, binding) {
   entry.timer = setTimeout(tick, 2500);
   if (entry.timer && typeof entry.timer.unref === "function") entry.timer.unref();
 }
+const __OM_RESTORE_PAGE_SIZE = 50;
+const __OM_MISSING_RETRY_DELAYS = [3000, 6000, 12000, 24000, 30000];
+const __omMissingTaskRetries = new Map();
+function stopMissingTaskRetry(taskId) {
+  const existing = __omMissingTaskRetries.get(taskId);
+  if (existing) {
+    if (existing.timer) clearTimeout(existing.timer);
+    __omMissingTaskRetries.delete(taskId);
+  }
+}
+function ensureMissingTaskRetry(chat, binding) {
+  const tid = binding && binding.task_id;
+  if (!tid || __omMissingTaskRetries.has(tid) || __omActiveTaskPollers.has(tid)) return;
+  const entry = { timer: 0, attempts: 0, stopped: false };
+  __omMissingTaskRetries.set(tid, entry);
+  const tick = async () => {
+    if (entry.stopped || entry.attempts >= __OM_MISSING_RETRY_DELAYS.length) {
+      stopMissingTaskRetry(tid);
+      return;
+    }
+    entry.attempts += 1;
+    try {
+      const reposParam = binding.repo ? ("&repos=" + encodeURIComponent(JSON.stringify({ [tid]: binding.repo }))) : "";
+      const r = await authFetch(GATEWAY + "/api/chat/tasks/restore?chat_id=" + encodeURIComponent(chat.id || "") + "&task_ids=" + encodeURIComponent(tid) + reposParam, { cache: "no-store", rawUnauthorized: true });
+      if (r.ok) {
+        const data = await r.json().catch(() => ({}));
+        const snap = Array.isArray(data.tasks) ? data.tasks.find(item => item && item.task_id === tid) : null;
+        if (snap && snap.forbidden === true) { stopMissingTaskRetry(tid); return; }
+        if (snap && snap.found === true) {
+          stopMissingTaskRetry(tid);
+          const changed = applyRestoredTaskSnapshot(chat, binding, snap);
+          if (changed) { save(false); if (!busy && cur === chat.id) render(); }
+          const hasPr = !!(snap.pr_number && snap.pr_url && isSafeGithubPrUrl(snap.pr_url));
+          if (snap.poll_required === true && !isTerminalRestoreClientStatus(snap.status, hasPr)) {
+            ensureRestoredTaskPoller(chat, binding);
+          }
+          return;
+        }
+      }
+    } catch {}
+    if (!entry.stopped && entry.attempts < __OM_MISSING_RETRY_DELAYS.length) {
+      const delay = __OM_MISSING_RETRY_DELAYS[entry.attempts];
+      entry.timer = setTimeout(tick, delay);
+      if (entry.timer && typeof entry.timer.unref === "function") entry.timer.unref();
+    } else {
+      stopMissingTaskRetry(tid);
+    }
+  };
+  entry.timer = setTimeout(tick, __OM_MISSING_RETRY_DELAYS[0]);
+  if (entry.timer && typeof entry.timer.unref === "function") entry.timer.unref();
+}
 async function restoreChatTasks(chat, options = {}) {
   if (typeof window !== "undefined" && window.__OM_WORKBENCH_PREVIEW__ === true) return null;
   if (!chat || !chat.id || typeof authToken === "undefined" || !authToken || typeof authFetch !== "function") return null;
@@ -2763,37 +2837,65 @@ async function restoreChatTasks(chat, options = {}) {
   const sig = chat.id + "|" + bindings.map(b => b.task_id).sort().join(",");
   if (__omRestoreInFlight.has(sig)) return __omRestoreInFlight.get(sig);
   if (!options.force && __omRestoreDoneSig.get(chat.id) === sig) return null;
-  const taskIds = bindings.map(b => b.task_id).slice(0, 50);
-  const repoMap = {};
-  bindings.forEach(b => { if (b.repo) repoMap[b.task_id] = b.repo; });
+  const chunks = [];
+  for (let i = 0; i < bindings.length; i += __OM_RESTORE_PAGE_SIZE) {
+    chunks.push(bindings.slice(i, i + __OM_RESTORE_PAGE_SIZE));
+  }
   const p = (async () => {
     try {
-      const qs = "?chat_id=" + encodeURIComponent(chat.id) +
-        "&task_ids=" + encodeURIComponent(taskIds.join(",")) +
-        (Object.keys(repoMap).length ? "&repos=" + encodeURIComponent(JSON.stringify(repoMap)) : "");
-      const r = await authFetch(GATEWAY + "/api/chat/tasks/restore" + qs, { cache: "no-store", rawUnauthorized: true });
-      if (!r.ok) return null; // Transient failure: keep existing local cards untouched.
-      const data = await r.json().catch(() => ({}));
-      if (!data || data.ok !== true || !Array.isArray(data.tasks)) return null;
-      __omRestoreDoneSig.set(chat.id, sig);
+      const allTasks = [];
+      let allPagesOk = true;
       let anyUpdated = false;
-      for (const snap of data.tasks) {
-        if (!snap || !snap.task_id) continue;
-        const binding = bindings.find(b => b.task_id === snap.task_id);
-        if (!binding) continue;
-        if (applyRestoredTaskSnapshot(chat, binding, snap)) anyUpdated = true;
-        const hasPr = !!(snap.pr_number && snap.pr_url && isSafeGithubPrUrl(snap.pr_url));
-        if (snap.poll_required === true && !isTerminalRestoreClientStatus(snap.status, hasPr)) {
-          ensureRestoredTaskPoller(chat, binding);
-        } else {
-          stopTaskPoller(snap.task_id);
+      let hasMissing = false;
+      for (const chunk of chunks) {
+        const taskIds = chunk.map(b => b.task_id);
+        const repoMap = {};
+        chunk.forEach(b => { if (b.repo) repoMap[b.task_id] = b.repo; });
+        const qs = "?chat_id=" + encodeURIComponent(chat.id) +
+          "&task_ids=" + encodeURIComponent(taskIds.join(",")) +
+          (Object.keys(repoMap).length ? "&repos=" + encodeURIComponent(JSON.stringify(repoMap)) : "");
+        const r = await authFetch(GATEWAY + "/api/chat/tasks/restore" + qs, { cache: "no-store", rawUnauthorized: true });
+        if (!r.ok) { allPagesOk = false; continue; } // Transient failure: keep existing local cards untouched.
+        const data = await r.json().catch(() => ({}));
+        if (!data || data.ok !== true || !Array.isArray(data.tasks)) { allPagesOk = false; continue; }
+        for (const snap of data.tasks) {
+          if (!snap || !snap.task_id) continue;
+          allTasks.push(snap);
+          const binding = chunk.find(b => b.task_id === snap.task_id) || bindings.find(b => b.task_id === snap.task_id);
+          if (!binding) continue;
+          if (snap.found === false) {
+            hasMissing = true;
+            ensureMissingTaskRetry(chat, binding);
+            continue;
+          }
+          stopMissingTaskRetry(snap.task_id);
+          if (applyRestoredTaskSnapshot(chat, binding, snap)) anyUpdated = true;
+          const hasPr = !!(snap.pr_number && snap.pr_url && isSafeGithubPrUrl(snap.pr_url));
+          if (snap.poll_required === true && !isTerminalRestoreClientStatus(snap.status, hasPr)) {
+            ensureRestoredTaskPoller(chat, binding);
+          } else {
+            stopTaskPoller(snap.task_id);
+          }
         }
+        const returnedIds = new Set(data.tasks.map(item => item && item.task_id).filter(Boolean));
+        for (const binding of chunk) {
+          if (!returnedIds.has(binding.task_id)) {
+            hasMissing = true;
+            ensureMissingTaskRetry(chat, binding);
+          }
+        }
+      }
+      if (allPagesOk && !hasMissing) {
+        __omRestoreDoneSig.set(chat.id, sig);
+      } else {
+        __omRestoreDoneSig.delete(chat.id);
       }
       if (anyUpdated) {
         save(false);
         if (!busy && cur === chat.id) render();
       }
-      return data;
+      if (!allTasks.length && !allPagesOk) return null;
+      return { ok: allPagesOk, chat_id: chat.id, pages: chunks.length, has_missing: hasMissing, tasks: allTasks };
     } catch {
       return null; // Keep existing card intact on transient errors.
     } finally {
@@ -3470,7 +3572,11 @@ function renderAtt() {
 /* ---------- 发送 ---------- */
 function newTaskId() { return (typeof crypto !== "undefined" && crypto.randomUUID) ? "task-" + crypto.randomUUID() : "task-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12); }
 async function send() {
-  if (busy) { ctrl && ctrl.abort(); return; }
+  if (busy) {
+    if (typeof window.__omAbortReply === "function") window.__omAbortReply();
+    else ctrl && ctrl.abort();
+    return;
+  }
   const text = $("inp").value.trim();
   if (!text && !pending.length) return;
   if (!getChat()) newChat();
@@ -3534,7 +3640,7 @@ async function send() {
   const taskId = um.task_id;
   window.__omActiveTaskId = taskId;
   if (window.WorkspaceStores) {
-    window.WorkspaceStores.SessionStore.set({ chatId: c.id, taskId, executionMode: planMode ? "plan" : "direct" });
+    window.WorkspaceStores.SessionStore.set({ chatId: c.id, taskId, executionMode: planMode ? "plan" : commandMode ? "agent" : codeMode ? "code" : "direct" });
     window.WorkspaceStores.SessionStore.pushTrace({ stage: "understand", action: "提交目标", detail: (text || "(仅上传文件)").slice(0, 120), status: effectiveIntent });
   }
   const effectiveTaskMode = dispatchError ? "dispatch_error" : (planMode ? "plan" : (commandMode ? "agent" : codeMode ? "code" : (resolvedMode.writingMode && !pending.length ? "writing" : "chat")));
@@ -4059,6 +4165,8 @@ async function requestReply(c, am) {
   const tick = setInterval(() => { if (!got) paintWaiting(); }, 1000);
   paintWaiting();
   const requestTimeoutMs = commandMode ? 65000 : (targetChars >= 2000 ? 480000 : 300000);
+  let userAbortedReply = false;
+  window.__omAbortReply = () => { userAbortedReply = true; ctrl && ctrl.abort(); };
   const killer = setTimeout(() => ctrl.abort(), requestTimeoutMs);
   let partial = "", raf = 0;
   const paint = () => {
@@ -4080,14 +4188,17 @@ async function requestReply(c, am) {
     } catch (e) { requestLocation = null; }
   }
   if (codeMode) { window.__openmanusActiveTaskId = chatTaskId; window.__omActiveTaskId = chatTaskId; }
-  const execMode = planMode ? "plan" : "direct";
+  const execMode = planMode ? "plan" : commandMode ? "agent" : codeMode ? "code" : "direct";
+  const forwardedDecision = taskMessage.classification && taskMessage.classification.decision_id && Number(taskMessage.classification.decision_version) === 1
+    ? taskMessage.classification
+    : null;
   if (window.WorkspaceStores) {
     window.WorkspaceStores.SessionStore.set({ chatId: c.id, busy: true, taskId: chatTaskId, executionMode: execMode });
-    window.WorkspaceStores.SessionStore.pushTrace({ stage: commandMode ? "execute" : (execMode === "plan" ? "plan" : "execute"), action: commandMode ? "Agent 工具执行" : "调用模型网关", tool: commandMode ? "Tool Hub" : (modelField() || "auto"), detail: commandMode ? "命令模式：最小上下文" : ("模式：" + execMode), status: "running" });
+    window.WorkspaceStores.SessionStore.pushTrace({ stage: commandMode ? "execute" : (execMode === "plan" ? "plan" : "execute"), action: commandMode ? "Agent 工具执行" : (execMode === "code" ? "Code 代码执行" : "调用模型网关"), tool: commandMode ? "Tool Hub" : (modelField() || "auto"), detail: commandMode ? "命令模式：最小上下文" : ("模式：" + execMode), status: "running" });
   }
   const post = stream => authFetch(GATEWAY + "/v1/chat/completions", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(Object.assign({model: modelField(), messages, message: taskMessage.text || "", project_id: projKey(c), code_project: codeMode && window.omStudio && window.omStudio.state && window.omStudio.state.project ? String(window.omStudio.state.project) : (String(projKey(c) || "").split("/").length === 2 && String(projKey(c) || "").split("/").every(part => /^[A-Za-z0-9_.-]+$/.test(part)) ? projKey(c) : ""), location_context: requestLocation, task_id: chatTaskId, parent_task_id: taskMessage.parent_task_id || "", parent_task_mode: taskMessage.explicit_parent_link ? "strict" : "followup", execution_mode: execMode, task_mode: taskMode, code_mode: codeMode, ...(taskMessage.correction_intent ? {correction_intent: taskMessage.correction_intent} : {})}, stream ? {stream: true} : {}, providerField())),
+    body: JSON.stringify(Object.assign({model: modelField(), messages, message: taskMessage.text || "", chat_id: c.id, project_id: projKey(c), code_project: codeMode && window.omStudio && window.omStudio.state && window.omStudio.state.project ? String(window.omStudio.state.project) : (String(projKey(c) || "").split("/").length === 2 && String(projKey(c) || "").split("/").every(part => /^[A-Za-z0-9_.-]+$/.test(part)) ? projKey(c) : ""), location_context: requestLocation, task_id: chatTaskId, parent_task_id: taskMessage.parent_task_id || "", parent_task_mode: taskMessage.explicit_parent_link ? "strict" : "followup", execution_mode: execMode, task_mode: taskMode, code_mode: codeMode, ...(forwardedDecision ? {classification_decision: forwardedDecision} : {}), ...(taskMessage.correction_intent ? {correction_intent: taskMessage.correction_intent} : {})}, stream ? {stream: true} : {}, providerField())),
     signal: ctrl.signal
   });
   let reply = "", extra = {}, commandPayload = null;
@@ -4100,7 +4211,7 @@ async function requestReply(c, am) {
       const r = await authFetch(GATEWAY + "/api/chat", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({message: taskMessage.text || "", history: [], chat: c.id, task_id: chatTaskId, command_mode: true, task_mode: "agent", budget_ms: 60000, ...(repo ? {repo} : {})}),
+        body: JSON.stringify({message: taskMessage.text || "", history: [], chat: c.id, chat_id: c.id, task_id: chatTaskId, command_mode: true, task_mode: "agent", execution_mode: execMode, budget_ms: 60000, ...(forwardedDecision ? {classification_decision: forwardedDecision} : {}), ...(taskMessage.correction_intent ? {correction_intent: taskMessage.correction_intent} : {}), ...(repo ? {repo} : {})}),
         signal: ctrl.signal
       });
       const payload = await r.json().catch(() => ({}));
@@ -4157,18 +4268,24 @@ async function requestReply(c, am) {
     else if (mt && mt.model && mt.from && !String(mt.from).endsWith(":" + mt.model)) am.notes = [...(am.notes || []), "ℹ 你选的 " + mt.model + " 没通，已按默认顺序换成 " + mt.from + " 回答"];
     if (mt && mt.resumed) am.notes = [...(am.notes || []), "ℹ 上一个模型写到一半断了，已由 " + mt.from + " 接着写（没有重新生成）"];
   } catch (e) {
-    if (e.name === "AbortError" && partial) {
-      am.text = partial; am.stopped = true;
-      am.notes = ["⏹ 已停止生成（可点击重试重新生成）"];
+    if (e.name === "AbortError" && (partial || userAbortedReply)) {
+      const bgActive = hasActiveBackgroundTask(am, taskStatus);
+      am.text = partial || "";
+      am.stopped = true;
+      am.stopScope = "browser_stream";
+      am.notes = [bgActive
+        ? "⏹ 仅停止当前回复生成；后台 GitHub/Runner 任务仍在运行，未取消。如需取消请在任务终端点击“停止任务”。"
+        : "⏹ 仅停止当前回复生成（未取消任何后台任务；可点击重试重新生成）"];
     } else {
       am.failed = true;
       const errCode = extractTaskErrorCode(e && e.message);
       if (errCode) taskStatus.errorCode = errCode;
-      const errText = e.name === "AbortError" ? "已停止或超过 5 分钟没有回复" : (e.message === "Failed to fetch" ? "网络连接失败" : humanizeTaskError(e && e.message, e && e.message));
+      const errText = e.name === "AbortError" ? "请求超过等待时限没有回复（后台任务未被自动取消）" : (e.message === "Failed to fetch" ? "网络连接失败" : humanizeTaskError(e && e.message, e && e.message));
       am.text = (partial ? partial + "\n\n" : "") + "❌ " + errText;
     }
   } finally {
     clearInterval(tick); clearTimeout(killer); clearInterval(taskWatch); if (raf) cancelAnimationFrame(raf);
+    window.__omAbortReply = null;
     busy = false; ctrl = null; $("send").textContent = "发送"; $("send").classList.remove("is-stop");
     if (window.WorkspaceStores) window.WorkspaceStores.SessionStore.set({ busy: false });
   }
@@ -4212,12 +4329,16 @@ async function requestReply(c, am) {
         taskStatus.events.push({time:"未收到服务端终态",serverTime:null,label:taskStatus.summary,status:"reply_finished",chars:finalChars});
       }
     }
+  } else if (am.stopped && !am.failed) {
+    const bgActive = hasActiveBackgroundTask(am, taskStatus);
+    taskStatus.state = bgActive ? "running" : "stream_stopped";
+    taskStatus.summary = bgActive
+      ? "已停止当前回复流；后台 GitHub/Runner 任务未取消"
+      : ("已停止当前回复生成（未取消后台任务），已保留 " + Array.from(String(am.text || "")).length + " 字");
   } else {
     const failedEvent = [...(taskStatus.events || [])].reverse().find(item => item && item.status === "task_failed");
     taskStatus.state = "failed";
-    taskStatus.summary = am.stopped
-      ? "任务已停止，已保留 " + Array.from(String(am.text || "")).length + " 字"
-      : (failedEvent && failedEvent.label ? failedEvent.label : ("任务失败：" + humanizeTaskError(taskStatus.errorCode || am.text, String(am.text || "").slice(-100))));
+    taskStatus.summary = failedEvent && failedEvent.label ? failedEvent.label : ("任务失败：" + humanizeTaskError(taskStatus.errorCode || am.text, String(am.text || "").slice(-100)));
   }
   refreshTaskUI();
   save(); render(); autoOpenArtifacts(am); notifyDone(am);
@@ -10422,7 +10543,7 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 })();
 })();
 </script>
-<script src="/studio.js?v=595bcd50defb8721968523919de51e404bd40321"></script>
+<script src="/studio.js?v=eb6dc7bdd3facd17ce3c7872dd74459e6e4d8626"></script>
 <link rel="stylesheet" href="/aggregator-studio.css?v=4500f6e2470459b181d81bfc0f55c2a1ca7439fd">
 <link rel="stylesheet" href="/visual-system.css?v=cb7150fc13a9b758ee808e7a4643ad946115d94f">
 <link rel="stylesheet" href="/studio-components.css?v=2580f535707e84ba9049fe4effbcd9dcb806f024">
