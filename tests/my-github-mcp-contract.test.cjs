@@ -349,8 +349,8 @@ test('my-github-mcp direct Bearer reads use the server-side GATEWAY_GITHUB_TOKEN
     assert.equal(url.pathname, '/repos/' + context.repo + '/contents/README.md');
     assert.equal(url.searchParams.get('ref'), 'main');
     assert.equal(new Headers(init.headers || {}).get('Authorization'), 'Bearer gateway-github-token');
-    const content = Buffer.from('# direct bearer read').toString('base64');
-    return new Response(JSON.stringify({ encoding: 'base64', content, sha: 'c'.repeat(40) }), { status: 200 });
+    assert.equal(new Headers(init.headers || {}).get('Accept'), 'application/vnd.github.raw');
+    return new Response('# direct bearer read', { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   };
   try {
     const response = await worker.fetch(rpc('tools/call', {
@@ -362,6 +362,35 @@ test('my-github-mcp direct Bearer reads use the server-side GATEWAY_GITHUB_TOKEN
     assert.equal(response.status, 200);
     assert.equal(payload.result.content[0].text, '# direct bearer read');
     assert.equal(githubCalls, 1);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('get_file reads files larger than 1 MB through the GitHub raw media type', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const largeContent = '/* large-file-fixture */\\n' + 'x'.repeat(1024 * 1024 + 257);
+  let calls = 0;
+  globalThis.fetch = async (input, init = {}) => {
+    calls++;
+    const url = new URL(String(input));
+    assert.equal(url.pathname, '/repos/' + context.repo + '/contents/worker.js');
+    assert.equal(url.searchParams.get('ref'), 'main');
+    assert.equal(new Headers(init.headers || {}).get('Accept'), 'application/vnd.github.raw');
+    assert.equal(new Headers(init.headers || {}).get('Authorization'), 'Bearer gateway-github-token');
+    return new Response(largeContent, { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'get_file', arguments: { repo: context.repo, path: 'worker.js' }
+    }, { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' }), {
+      MCP_DISPATCH_TOKEN: secret, GATEWAY_GITHUB_TOKEN: 'gateway-github-token'
+    }, {});
+    const payload = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(payload.error, undefined);
+    assert.equal(payload.result.content[0].text.length, largeContent.length);
+    assert.equal(payload.result.content[0].text, largeContent);
+    assert.equal(calls, 1);
   } finally { globalThis.fetch = originalFetch; }
 });
 

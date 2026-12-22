@@ -704,10 +704,18 @@ async function callTool(name, args, context, env) {
     if (context.branch && branch !== context.branch && branch !== (context.base_ref || "main")) throw new Error("branch_outside_task_scope");
     if (!context.allowed_paths.length || (!context.allowed_paths.includes("*") && !context.allowed_paths.includes(args.path))) throw new Error("path_outside_task_manifest");
     const path = "/repos/" + REPO + "/contents/" + args.path.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
-    const result = await gh(path, token);
-    if (!result.response.ok || result.data?.encoding !== "base64") throw new Error("github_read_failed_http_" + result.response.status);
-    const bytes = Uint8Array.from(atob(result.data.content.replace(/\s/g, "")), c => c.charCodeAt(0));
-    return { content: [{ type: "text", text: new TextDecoder().decode(bytes) }] };
+    const response = await fetch(API + path, {
+      headers: {
+        Authorization: "Bearer " + token,
+        Accept: "application/vnd.github.raw",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "my-github-mcp"
+      },
+      redirect: "error"
+    });
+    if (!response.ok) throw new Error("github_read_failed_http_" + response.status);
+    const content = await response.text();
+    return { content: [{ type: "text", text: content }] };
   }
   if (name === "update_file") {
     if (args.repo !== REPO || !validPath(args.path) || typeof args.content !== "string" || args.content.length > 1000000) {
