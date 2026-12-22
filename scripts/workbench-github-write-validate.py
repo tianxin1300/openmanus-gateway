@@ -31,7 +31,7 @@ path = v["PATH_VALUE"]
 if v["OPERATION"] in {"update_file", "patch_file", "delete_file"}:
     if not path or path.startswith("/") or len(path) > 500 or any(x in {"", ".", ".."} for x in path.split("/")) or protected.search(path):
         raise SystemExit("Invalid or protected file path")
-    if path not in allowed:
+    if path not in allowed and "*" not in allowed:
         raise SystemExit("File path is outside task Manifest allowed_paths")
 if v["OPERATION"] == "update_file":
     if len(v["CONTENT_B64"]) > 50000:
