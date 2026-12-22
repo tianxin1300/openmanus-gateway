@@ -26,7 +26,7 @@ const encodeB64 = bytes => {
 const encodeB64url = bytes => encodeB64(bytes).split("+").join("-").split("/").join("_").replace(/=+$/g, "");
 const validRef = s => typeof s === "string" && s.length > 0 && s.length <= 255 && !s.startsWith("-") && !s.includes("..") && !s.includes("//") && /^[A-Za-z0-9._/-]+$/.test(s);
 const validPath = p => typeof p === "string" && p.length > 0 && p.length <= 500 && !p.startsWith("/") && !p.split("/").some(x => !x || x === "." || x === "..") &&
-  !/(^|\/)\.git(\/|$)|(^|\/)\.env($|[./])|(^|\/)(?:secrets?|credentials?|private|certs?|keys?|tokens?)(\/|$)|\.(?:pem|p12|pfx|key|keystore|jks)$/i.test(p);
+  !/(^|\/)\.git(?:\/|$)|(^|\/)\.env(?:$|[.\/])|(^|\/)(?:\.aws|\.ssh|\.azure|\.gcloud|\.docker|\.kube)(?:\/|$)|(^|\/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(?:\/|$)|(^|\/)(?:id_rsa|id_ed25519|id_ecdsa|credentials\.json|service-account[^/]*\.json|service[_-]?account[^/]*\.(?:json|ya?ml)|client[_-]?secret[^/]*\.(?:json|ya?ml)|oauth[_-]?token[^/]*\.(?:json|ya?ml))$|(^|\/)(?:secrets?|credentials?|tokens?|private(?:[-_]?key)?|api[-_]?keys?)(?:\.(?:json|ya?ml|toml|ini|txt|env|config|db))?$|(^|\/)(?:\.npmrc|\.pypirc|\.netrc|\.git-credentials|kubeconfig)$|\.(?:pem|p12|pfx|key|keystore|jks)$|(^|\/)[^/]*\.(?:secret|token|credentials)(?:\.[^/]*)?$|_\.key|_token_|_secret[^/]*$/i.test(p);
 async function gh(path, token, options = {}) {
   const response = await fetch(API + path, {
     ...options,
