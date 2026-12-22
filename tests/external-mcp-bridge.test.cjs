@@ -10,6 +10,7 @@ const root = path.join(__dirname, '..');
 const gateway = fs.readFileSync(path.join(root, 'worker.js'), 'utf8');
 const mcpWorker = fs.readFileSync(path.join(root, 'integrations', 'my-github-mcp', 'worker.js'), 'utf8');
 const writeValidator = fs.readFileSync(path.join(root, 'scripts', 'workbench-github-write-validate.py'), 'utf8');
+const relayWorkflow = fs.readFileSync(path.join(root, '.github', 'workflows', 'controlled-workflow-dispatch-relay.yml'), 'utf8');
 
 function loadBridge(stubs = {}) {
   const start = gateway.indexOf('function codeExternalMcpTokenMatches(');
@@ -238,4 +239,6 @@ test('MCP Worker and Relay validator independently block main writes and merge o
   assert.match(writeValidator, /if v\["BRANCH"\] == "main":/);
   assert.match(writeValidator, /v\["OPERATION"\] == "merge_pr"[\s\S]*?PR merge is blocked/);
   assert.match(writeValidator, /v\["OPERATION"\] in \{"merge_branch", "rollback"\}[\s\S]*?Direct main mutation/);
+  assert.match(relayWorkflow, /inputs\.get\("branch"\) == "main"/);
+  assert.match(relayWorkflow, /protected_path\.search\(path_value\)/);
 });
