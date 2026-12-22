@@ -15072,14 +15072,18 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     dispatch_scope: options.internalL4Validation === true ? "l4_main_only" : undefined
   };
   if (!context.installation_id) return { ok: false, status: 503, msg: "当前用户 Installation ID 不可用，已拒绝 MCP 转发。" };
-  const runnerWorkflow = name === "dispatch_workflow" ? String(args.target_workflow || "") : "";
+  const runnerWorkflow = name === "dispatch_workflow"
+    ? String(args.target_workflow || "")
+    : name === "update_file" ? "workbench-github-write.yml" : "";
   const runnerTracked = runnerWorkflow === "test-project.yml";
   const workbenchLogTracked = runnerWorkflow === "workbench-github-write.yml";
-  // Workbench Git writes already run an OIDC uploader in their target workflow.
-  // Persist only the immutable request index here: the legacy Workbench status
-  // route remains authoritative and continues reconciling Relay/Target state.
+  const runnerTargetRef = name === "update_file" ? "main" : String(args.target_ref || "");
+  // Both Workbench create_branch dispatches and update_file writes execute the
+  // OIDC-enabled workbench-github-write workflow. Persist the immutable
+  // request index for each operation before the Relay can start its Runner.
+  // The legacy Workbench status route remains authoritative for reconciliation.
   if (workbenchLogTracked) {
-    if (!env.KV || String(args.target_ref || "") !== "main") {
+    if (!env.KV || runnerTargetRef !== "main") {
       return { ok: false, status: 503, msg: "Workbench Runner log correlation storage or main ref is invalid; dispatch refused." };
     }
     const runnerIndex = {
