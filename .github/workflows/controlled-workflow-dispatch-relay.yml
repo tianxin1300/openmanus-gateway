@@ -260,7 +260,7 @@ jobs:
                   raise SystemExit("Workbench allowed_paths_json must be a bounded string array")
               if inputs["operation"] in {"update_file", "patch_file", "delete_file"}:
                   path = str(inputs.get("path", ""))
-                  if not path or path.startswith("/") or len(path) > 500 or any(p in ("", ".", "..") for p in path.split("/")) or path not in allowed_paths:
+                  if not path or path.startswith("/") or len(path) > 500 or any(p in ("", ".", "..") for p in path.split("/")) or (path not in allowed_paths and "*" not in allowed_paths):
                       raise SystemExit("Workbench file path is outside allowed_paths")
               if inputs["operation"] == "update_file" and len(str(inputs.get("content_b64", ""))) > 50000:
                   raise SystemExit("Workbench file content exceeds the Relay limit")
