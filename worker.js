@@ -22227,6 +22227,8 @@ export class CodeRunnerDO {
         }
         const next = { ...previous, ...body, updated_at: new Date().toISOString() };
         if (previous.kind === "mcp") {
+          const persistedUploaderCount = Number(await txn.get("uploader_confirmed_count") || 0);
+          const persistedLastReceived = await txn.get("last_received_record");
           for (const key of ["request_id", "owner_user", "repo", "task_id", "target_workflow", "target_ref", "target_request_id"]) {
             if (previous[key] !== undefined && previous[key] !== null && previous[key] !== "") next[key] = previous[key];
           }
@@ -22238,14 +22240,17 @@ export class CodeRunnerDO {
           }
           // Delivery evidence is monotonic: a stale watchMcp snapshot must never
           // erase a persisted stream_complete receipt or roll its counters backwards.
-          for (const key of ["log_sequence", "uploader_confirmed_count"]) {
-            next[key] = Math.max(Number(previous[key] || 0), Number(body[key] || 0));
-          }
+          next.log_sequence = Math.max(Number(previous.log_sequence || 0), Number(body.log_sequence || 0));
+          next.uploader_confirmed_count = Math.max(
+            Number(previous.uploader_confirmed_count || 0),
+            Number(body.uploader_confirmed_count || 0),
+            persistedUploaderCount
+          );
           if (previous.log_delivery_complete === true) next.log_delivery_complete = true;
-          if (previous.last_received_record && (!body.last_received_record ||
-              Number(body.last_received_record.sequence || 0) < Number(previous.last_received_record.sequence || 0))) {
-            next.last_received_record = previous.last_received_record;
-          }
+          const newestReceived = [previous.last_received_record, body.last_received_record, persistedLastReceived]
+            .filter(value => value && typeof value === "object")
+            .sort((a, b) => Number(b.sequence || 0) - Number(a.sequence || 0))[0];
+          if (newestReceived) next.last_received_record = newestReceived;
           if (previous.status === "running" && body.status === "queued") next.status = "running";
           // Cancel/terminal irreversibility for Runner DO updates.
           const prevStatusLower = String(previous.status || "").toLowerCase();
