@@ -24,11 +24,11 @@ The guarded deploy requires the Cloudflare Build runtime to expose `CLOUDFLARE_A
 ## Deployment behavior
 
 1. Validate the manifest.
-2. Read current production Worker bindings from the Cloudflare Workers API.
+2. Read the bindings from the active production Worker version via the Cloudflare Workers API.
 3. Compare the live pre-deploy name/type set with the manifest. Any missing, extra, or type-changed binding blocks deployment before upload.
 4. Snapshot the active 100% deployment version for rollback.
 5. Run `wrangler deploy --keep-vars`.
-6. Read production bindings again and compare them with the pre-deploy snapshot.
+6. Read the active deployed version's bindings again and compare them with the pre-deploy snapshot.
 7. If a name disappears or a type changes, run `wrangler rollback` to the previous active version, verify that the previous binding set and active version are restored, and fail the build even when rollback succeeds.
 8. If rollback cannot be verified, fail the build with an explicit rollback failure.
 
