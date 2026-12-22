@@ -219,6 +219,12 @@
     }).then(function (j) {
       if (!j || !j.ok) throw new Error(j && j.msg || "GitHub 授权状态读取失败");
       ghAppConnected = !!j.connected;
+      var connectionStatus = document.getElementById("composer-github-status");
+      var connectionLabel = document.getElementById("composer-github-label");
+      if (connectionStatus) connectionStatus.dataset.state = j.repository_reachable ? "ok" : "error";
+      if (connectionLabel) connectionLabel.textContent = j.repository_reachable
+        ? (j.connected ? "GitHub 已连接" : "GitHub 仓库可达")
+        : "GitHub 仓库不可达";
       ghAppRepos = Array.isArray(j.repositories) ? j.repositories : [];
       ghAppSelected = Array.isArray(j.selected_repository_ids) ? j.selected_repository_ids.map(String) : [];
       ghAppStatusValue = j; ghAppStatusAt = Date.now();
