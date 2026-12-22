@@ -173,7 +173,7 @@ async function verifyContext(request, env) {
         typeof context.task_id !== "string" || !context.task_id ||
         typeof context.request_id !== "string" || !/^[A-Za-z0-9._:-]{8,160}$/.test(context.request_id) ||
         !Array.isArray(context.allowed_paths) || context.allowed_paths.length > 500 ||
-        context.allowed_paths.some(path => !validPath(path)) ||
+        context.allowed_paths.some(path => path !== "*" && !validPath(path)) || (context.allowed_paths.includes("*") && context.allowed_paths.length !== 1) ||
         (context.expected_branch_sha !== undefined && !/^[0-9a-f]{40}$/.test(String(context.expected_branch_sha))) ||
         (context.internal_workbench === true && context.repo !== REPO) ||
         (context.reconcile_only !== undefined && typeof context.reconcile_only !== "boolean") ||
@@ -323,7 +323,7 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
       throw new Error("workbench_expected_head_sha_mismatch");
     }
     if (["update_file", "patch_file", "delete_file"].includes(String(inputs.operation || ""))) {
-      if (!context.allowed_paths.includes(String(inputs.path || ""))) throw new Error("workbench_path_outside_manifest");
+      if (!(context.allowed_paths.includes("*") || context.allowed_paths.includes(String(inputs.path || "")))) throw new Error("workbench_path_outside_manifest");
       if (String(inputs.expected_blob_sha || "") !== String(context.expected_blob_sha || "")) throw new Error("workbench_blob_sha_mismatch");
     }
     if (inputs.operation === "merge_branch") {
@@ -646,7 +646,7 @@ async function callTool(name, args, context, env) {
     const branch = args.branch || context.branch || "main";
     if (!validRef(branch)) throw new Error("invalid_branch");
     if (context.branch && branch !== context.branch && branch !== (context.base_ref || "main")) throw new Error("branch_outside_task_scope");
-    if (!context.allowed_paths.length || !context.allowed_paths.includes(args.path)) throw new Error("path_outside_task_manifest");
+    if (!context.allowed_paths.length || !(context.allowed_paths.includes("*") || context.allowed_paths.includes(args.path))) throw new Error("path_outside_task_manifest");
     const path = "/repos/" + REPO + "/contents/" + args.path.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
     const result = await gh(path, token);
     if (!result.response.ok || result.data?.encoding !== "base64") throw new Error("github_read_failed_http_" + result.response.status);
@@ -658,7 +658,7 @@ async function callTool(name, args, context, env) {
       throw new Error("repository_path_or_content_invalid");
     }
     if (!context.task_id || !context.branch || !context.expected_head_sha || !/^[0-9a-f]{40}$/.test(context.expected_head_sha) ||
-        !context.allowed_paths.includes(args.path) || (args.branch && args.branch !== context.branch)) {
+        !(context.allowed_paths.includes("*") || context.allowed_paths.includes(args.path)) || (args.branch && args.branch !== context.branch)) {
       throw new Error("task_manifest_or_expected_sha_missing");
     }
     if (context.expected_blob_sha && !/^[0-9a-f]{40}$/.test(context.expected_blob_sha)) throw new Error("expected_blob_sha_invalid");
