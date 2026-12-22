@@ -22,7 +22,7 @@ function loadBridge(stubs = {}) {
     JH: { 'Content-Type': 'application/json; charset=utf-8' },
     console: { info() {}, warn() {}, error() {} },
     codePathOk: p => /^[A-Za-z0-9._\-\/]{1,200}$/.test(String(p)) && !String(p).split('/').some(x => !x || x === '.' || x === '..'),
-    codePathProtected: p => /(^|\/)\.git(?:\/|$)|(^|\/)\.env(?:$|[.\/])|(^|\/)(?:secrets?|credentials?|private|certs?|keys?|tokens?)(?:\/|$)/i.test(String(p)),
+    codePathProtected: p => /(^|\/)\.git(?:\/|$)|(^|\/)\.env(?:$|[.\/])|(^|\/)(?:\.aws|\.ssh|\.azure|\.gcloud|\.docker|\.kube)(?:\/|$)|(^|\/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(?:\/|$)|(^|\/)(?:id_rsa|id_ed25519|id_ecdsa|credentials\.json|service-account[^/]*\.json|service[_-]?account[^/]*\.(?:json|ya?ml)|client[_-]?secret[^/]*\.(?:json|ya?ml)|oauth[_-]?token[^/]*\.(?:json|ya?ml))$|(^|\/)(?:secrets?|credentials?|tokens?|private(?:[-_]?key)?|api[-_]?keys?)(?:\.(?:json|ya?ml|toml|ini|txt|env|config|db))?$|(^|\/)(?:\.npmrc|\.pypirc|\.netrc|\.git-credentials|kubeconfig)$|\.(?:pem|p12|pfx|key|keystore|jks)$|(^|\/)[^/]*\.(?:secret|token|credentials)(?:\.[^/]*)?$|_\.key|_token_|_secret[^/]*$/i.test(String(p)),
     codeVerifyRef: ref => typeof ref === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(ref) && !ref.split('/').some(x => !x || x === '.' || x === '..') ? ref : null,
     codeNewTaskId: () => 'task-bridge-12345678',
     codeTaskManifestBuild: (_objective, base, paths) => ({ version: 1, objective: 'external MCP', base_ref: base, allowed_paths: paths, expected_outputs: ['test'], exit_checks: ['test'] }),
@@ -200,7 +200,7 @@ test('external MCP bridge defaults to repository-wide access but still blocks pr
   called = false;
   const denied = await handle(request({
     jsonrpc: '2.0', id: 9, method: 'tools/call',
-    params: { name: 'get_file', arguments: { repo: 'tianxin1300/openmanus-gateway', path: '.github/secrets/prod.json', branch: 'main' } }
+    params: { name: 'get_file', arguments: { repo: 'tianxin1300/openmanus-gateway', path: 'secrets.json', branch: 'main' } }
   }), { MCP_DISPATCH_TOKEN: 'bridge-secret', AGENT_USER: 'agent-user', KV: { get: async () => null, put: async () => {} } });
   assert.equal(denied.status, 403);
   assert.equal(called, false);
