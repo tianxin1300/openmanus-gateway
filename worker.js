@@ -18147,9 +18147,30 @@ async function handle(request, env, ctx) {
             if (!savedTask) return json({ ok: false, msg: "Runner 终态已读取，但独立状态记录写入失败。" }, 503);
           }
         }
+        const resumeState = task.resume_state && typeof task.resume_state === "object" ? task.resume_state : {};
+        const hasRealPr = !!(task.pr_number && task.pr_url && /^[1-9][0-9]*$/.test(String(task.pr_number)));
+        const gatewayReceived = Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0);
+        const pushedSequence = Number(logSnapshot && logSnapshot.last_pushed_sequence || 0);
+        const verifyResumeReady = !hasRealPr &&
+          String(task.stage || "") === "verify_pending" &&
+          String(resumeState.phase || "") === "verify" &&
+          String(runner.status || "").toLowerCase() === "completed" &&
+          String(runner.conclusion || "").toLowerCase() === "success" &&
+          String(runner.test_conclusion || "").toLowerCase() === "success" &&
+          String(runner.delivery_conclusion || "").toLowerCase() === "success" &&
+          logSnapshot.log_delivery_complete === true &&
+          Number.isSafeInteger(gatewayReceived) && gatewayReceived > 0 &&
+          Number.isSafeInteger(pushedSequence) && pushedSequence >= gatewayReceived &&
+          /^\\d{1,20}$/.test(String(runner.target_run_id || ""));
         return json({
           ok: true, found: true, task_id: taskId, repo: index.repo, request_id: index.request_id,
           workflow: index.target_workflow, ref: targetRef, target_request_id: targetRequestId,
+          task_status: verifyResumeReady ? "running" : String(task.status || ""),
+          task_stage: String(task.stage || ""),
+          needs_resume: verifyResumeReady,
+          resume_phase: verifyResumeReady ? "verify" : "",
+          branch: String(task.branch || (task.checkpoint && task.checkpoint.branch) || targetRef),
+          commit_sha: String(task.commit_sha || task.head_sha || runner.head_sha || ""),
           status: runner.status || "queued", conclusion: runner.conclusion || null,
           relay_run_id: runner.relay_run_id || "", relay_run_url: runner.relay_run_url || "",
           relay_status: runner.relay_status || "", relay_conclusion: runner.relay_conclusion || null,
