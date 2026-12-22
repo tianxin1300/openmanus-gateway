@@ -443,12 +443,12 @@ test('direct Bearer dispatches allowed workflows through the existing Relay', as
     }
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/runs')) {
       return new Response(JSON.stringify({ workflow_runs: dispatched ? [{
-        id: 401, display_title: 'Dispatch relay · ' + targetRequestId, status: 'completed', conclusion: 'success'
+        id: 401, display_title: 'Dispatch relay · ' + directRequestId, status: 'completed', conclusion: 'success'
       }] : [] }), { status: 200 });
     }
     if (url.pathname.endsWith('/actions/workflows/verify-project.yml/runs')) {
       return new Response(JSON.stringify({ workflow_runs: [{
-        id: 402, display_title: 'verify-project · ' + targetRequestId, status: 'in_progress',
+        id: 402, display_title: 'verify-project · ' + directRequestId, status: 'in_progress',
         conclusion: null, head_sha: 'd'.repeat(40), html_url: 'https://github.com/actions/runs/402'
       }] }), { status: 200 });
     }
