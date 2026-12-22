@@ -226,12 +226,12 @@ test('my-github-mcp dispatch correlates the target workflow Run separately from 
     }
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/runs')) {
       return new Response(JSON.stringify({ workflow_runs: dispatched ? [{
-        id: 200, display_title: 'Dispatch relay · ' + targetRequestId, status: 'completed', conclusion: 'success'
+        id: 200, display_title: 'Dispatch relay · ' + directRequestId, status: 'completed', conclusion: 'success'
       }] : [] }), { status: 200 });
     }
     if (url.pathname.endsWith('/actions/workflows/verify-project.yml/runs')) {
       return new Response(JSON.stringify({ workflow_runs: [{
-        id: 201, display_title: 'verify-project · ' + targetRequestId, status: 'in_progress',
+        id: 201, display_title: 'verify-project · ' + directRequestId, status: 'in_progress',
         conclusion: null, head_sha: 'd'.repeat(40), html_url: 'https://github.com/tianxin1300/openmanus-gateway/actions/runs/201'
       }] }), { status: 200 });
     }
@@ -419,7 +419,7 @@ test('direct Bearer dispatches allowed workflows through the existing Relay', as
   const worker = await workerPromise;
   const originalFetch = globalThis.fetch;
   const targetRequestId = 'mcp-direct-dispatch-0001';
-  let dispatched = false, gatewayCalls = 0;
+  let dispatched = false, gatewayCalls = 0, directRequestId = "";
   const gatewayBinding = { fetch: async request => {
     gatewayCalls++;
     assert.equal(request.url, 'https://gateway.internal/api/internal/mcp/direct-access');
@@ -434,8 +434,10 @@ test('direct Bearer dispatches allowed workflows through the existing Relay', as
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') {
       const body = JSON.parse(String(init.body || '{}'));
       assert.equal(body.ref, 'main');
+      directRequestId = body.inputs.request_id;
+      assert.match(directRequestId, /^mcp-[0-9a-f]{48}$/);
       const inputs = JSON.parse(body.inputs.target_inputs);
-      assert.equal(inputs.request_id, body.inputs.request_id);
+      assert.equal(inputs.request_id, directRequestId);
       dispatched = true;
       return new Response(null, { status: 204 });
     }
@@ -476,7 +478,7 @@ test('direct Bearer dispatches allowed workflows through the existing Relay', as
 test('direct Bearer update_file uses wildcard repository scope but rejects main and protected paths', async () => {
   const worker = await workerPromise;
   const originalFetch = globalThis.fetch;
-  let gatewayCalls = 0, githubCalls = [];
+  let gatewayCalls = 0, githubCalls = [], directRequestId = "";
   const gatewayBinding = { fetch: async () => {
     gatewayCalls++;
     return new Response(JSON.stringify({ ok: true, repo: context.repo, installation_id: '9001',
@@ -495,6 +497,7 @@ test('direct Bearer update_file uses wildcard repository scope but rejects main 
     if (workflowResponse) return workflowResponse;
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && String(init.method || '').toUpperCase() === 'POST') {
       const body = JSON.parse(String(init.body || '{}'));
+      directRequestId = body.inputs.request_id;
       const inputs = JSON.parse(body.inputs.target_inputs);
       assert.equal(inputs.operation, 'update_file');
       assert.equal(inputs.branch, 'feature/direct');
@@ -505,10 +508,10 @@ test('direct Bearer update_file uses wildcard repository scope but rejects main 
       return new Response(null, { status: 204 });
     }
     if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/runs')) {
-      return new Response(JSON.stringify({ workflow_runs: [{ id: 501, display_title: 'Dispatch relay · ' + requestId, status: 'completed', conclusion: 'success' }] }), { status: 200 });
+      return new Response(JSON.stringify({ workflow_runs: [{ id: 501, display_title: 'Dispatch relay · ' + directRequestId, status: 'completed', conclusion: 'success' }] }), { status: 200 });
     }
     if (url.pathname.endsWith('/actions/workflows/workbench-github-write.yml/runs')) {
-      return new Response(JSON.stringify({ workflow_runs: [{ id: 502, display_title: 'Workbench Git write · ' + requestId, status: 'in_progress', conclusion: null, head_sha: 'a'.repeat(40) }] }), { status: 200 });
+      return new Response(JSON.stringify({ workflow_runs: [{ id: 502, display_title: 'Workbench Git write · ' + directRequestId, status: 'in_progress', conclusion: null, head_sha: 'a'.repeat(40) }] }), { status: 200 });
     }
     if (url.pathname.endsWith('/actions/runs/501/jobs') || url.pathname.endsWith('/actions/runs/502/jobs')) {
       return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
