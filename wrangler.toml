@@ -5,6 +5,9 @@ compatibility_date = "2025-01-01"
 compatibility_flags = ["fetch_redirect_error"]
 keep_vars = true
 
+[vars]
+MCP_EXTERNAL_ALLOWED_PATHS = ""
+
 [[kv_namespaces]]
 binding = "KV"
 id = "b7af651ce05a42049c6da51921ccbcd7"
