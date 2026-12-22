@@ -5010,8 +5010,21 @@ async function codeTaskAutoResumeFromRunner(env, record, reason = "runner_comple
     if (String(record.status || "").toLowerCase() !== "completed" || String(record.conclusion || "").toLowerCase() !== "success") {
       return { ok: false, skipped: true, reason: "runner_not_success" };
     }
-    if (wf === "test-project.yml" && record.log_delivery_complete !== true) {
-      return { ok: false, pending: true, reason: "waiting_log_delivery_complete" };
+    if (wf === "test-project.yml") {
+      const delivery = options && options.deliveryEvidence && typeof options.deliveryEvidence === "object"
+        ? options.deliveryEvidence : null;
+      const lastReceived = delivery && delivery.last_received_record && typeof delivery.last_received_record === "object"
+        ? delivery.last_received_record : null;
+      const gatewayReceived = Number(delivery && (delivery.gateway_received_count ?? delivery.sequence) || 0);
+      const uploaderConfirmed = Number(delivery && delivery.uploader_confirmed_count || 0);
+      const lastPushed = Number(delivery && delivery.last_pushed_sequence || 0);
+      const deliveryComplete = record.log_delivery_complete === true &&
+        !!(delivery && delivery.log_delivery_complete === true) &&
+        !!(lastReceived && lastReceived.event_type === "stream_complete") &&
+        uploaderConfirmed >= Number(lastReceived && lastReceived.source_sequence || 0) &&
+        gatewayReceived >= Number(lastReceived && lastReceived.sequence || 0) &&
+        lastPushed >= gatewayReceived && gatewayReceived > 0;
+      if (!deliveryComplete) return { ok: false, pending: true, reason: "waiting_log_delivery_complete" };
     }
     const task = await codeTaskLoad(env, user, repo, taskId, { strictRead: false }).catch(() => null);
     if (!task) return { ok: false, skipped: true, reason: "task_not_found" };
@@ -19139,7 +19152,17 @@ async function handle(request, env, ctx) {
           log_sequence: Number(appended.sequence || runner.log_sequence || 0),
           log_delivery_complete: true
         };
-        const autoPromise = codeTaskAutoResumeFromRunner(env, runnerCompleteRecord, "stream_complete").catch(() => null);
+        const deliverySnapshot = await codeRunnerCall(env, index.owner_user, requestId, "events", { after: 0 }).catch(() => null);
+        const deliveryEvidence = deliverySnapshot && deliverySnapshot.ok === true ? {
+          log_delivery_complete: deliverySnapshot.log_delivery_complete === true,
+          gateway_received_count: Number(deliverySnapshot.sequence || 0),
+          uploader_confirmed_count: Number(deliverySnapshot.uploader_confirmed_count || 0),
+          last_pushed_sequence: Number(deliverySnapshot.last_pushed_sequence || 0),
+          last_received_record: deliverySnapshot.last_received_record || null
+        } : null;
+        const autoPromise = codeTaskAutoResumeFromRunner(env, runnerCompleteRecord, "stream_complete", {
+          deliveryEvidence
+        }).catch(() => null);
         if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(autoPromise);
         else await autoPromise;
       }
@@ -21877,8 +21900,17 @@ export class CodeRunnerDO {
         if (String(record.conclusion || "").toLowerCase() === "success" &&
             (record.target_workflow === "test-project.yml" || record.target_workflow === "workbench-github-write.yml") &&
             typeof codeTaskAutoResumeFromRunner === "function") {
+          const lastReceived = await this.storage.get("last_received_record");
+          const deliveryEvidence = {
+            log_delivery_complete: record.log_delivery_complete === true,
+            gateway_received_count: Number(await this.storage.get("log_sequence") || record.log_sequence || 0),
+            uploader_confirmed_count: Number(await this.storage.get("uploader_confirmed_count") || 0),
+            last_pushed_sequence: Number(await this.storage.get("last_pushed_sequence") || 0),
+            last_received_record: lastReceived || null
+          };
           await codeTaskAutoResumeFromRunner(this.env, record, "watch_mcp_terminal", {
-            runnerOverride: { request_id: record.request_id, runner: record }
+            runnerOverride: { request_id: record.request_id, runner: record },
+            deliveryEvidence
           }).catch(() => null);
         }
       } else {
@@ -22068,15 +22100,15 @@ export class CodeRunnerDO {
       const deliveryComplete = streamComplete &&
         confirmed >= Number(lastReceived.source_sequence || 0) &&
         pushed >= total && total >= Number(lastReceived.sequence || 0);
-      if (deliveryComplete && runner && runner.log_delivery_complete !== true) {
+      if (runner && runner.log_delivery_complete !== deliveryComplete) {
         runner = await this.storage.transaction(async txn => {
           const latest = await txn.get("runner") || {};
           const next = {
             ...latest,
             log_sequence: Math.max(Number(latest.log_sequence || 0), total),
             uploader_confirmed_count: Math.max(Number(latest.uploader_confirmed_count || 0), confirmed),
-            last_received_record: lastReceived,
-            log_delivery_complete: true,
+            last_received_record: lastReceived || latest.last_received_record || null,
+            log_delivery_complete: deliveryComplete,
             updated_at: new Date().toISOString()
           };
           await txn.put("runner", next);
@@ -22087,7 +22119,12 @@ export class CodeRunnerDO {
           String(runner.conclusion || "").toLowerCase() === "success" && deliveryComplete &&
           typeof codeTaskAutoResumeFromRunner === "function") {
         await codeTaskAutoResumeFromRunner(this.env, runner, "task_status_reconcile", {
-          runnerOverride: { request_id: runner.request_id, runner }
+          runnerOverride: { request_id: runner.request_id, runner },
+          deliveryEvidence: {
+            log_delivery_complete: deliveryComplete, gateway_received_count: total,
+            uploader_confirmed_count: confirmed, last_pushed_sequence: pushed,
+            last_received_record: lastReceived
+          }
         }).catch(() => null);
       }
       return this.response({
@@ -22179,7 +22216,15 @@ export class CodeRunnerDO {
         });
         await txn.put("runner", {
           ...current, log_sequence: sequence,
-          log_delivery_complete: eventType === "stream_complete",
+          // Receiving stream_complete is not delivery completion: the final
+          // Gateway sequence must also be pushed to the task stream.
+          log_delivery_complete: false,
+          uploader_confirmed_count: uploaderConfirmedCount,
+          last_received_record: {
+            sequence, source_sequence: sourceSequence, uploader_confirmed_count: uploaderConfirmedCount,
+            run_id: String(body.run_id), job_id: jobId, source_attempt: sourceAttempt,
+            event_type: eventType, received_at: entry.at
+          },
           updated_at: entry.at
         });
         return { ok: true, duplicate: false, sequence, entry };
@@ -22211,7 +22256,32 @@ export class CodeRunnerDO {
       const next = Math.max(current, sequence);
       await this.storage.put("last_pushed_sequence", next);
       await this.storage.put("last_pushed_at", new Date().toISOString());
-      return this.response({ ok: true, sequence: next });
+      const lastReceived = await this.storage.get("last_received_record");
+      const confirmed = Number(await this.storage.get("uploader_confirmed_count") || 0);
+      const streamComplete = !!(lastReceived && lastReceived.event_type === "stream_complete" &&
+        Number(lastReceived.sequence || 0) > 0);
+      const deliveryComplete = streamComplete &&
+        confirmed >= Number(lastReceived.source_sequence || 0) &&
+        next >= total && total >= Number(lastReceived.sequence || 0);
+      const runner = await this.storage.transaction(async txn => {
+        const latest = await txn.get("runner") || {};
+        const updated = {
+          ...latest,
+          log_sequence: Math.max(Number(latest.log_sequence || 0), total),
+          uploader_confirmed_count: Math.max(Number(latest.uploader_confirmed_count || 0), confirmed),
+          last_received_record: lastReceived || latest.last_received_record || null,
+          log_delivery_complete: deliveryComplete,
+          updated_at: new Date().toISOString()
+        };
+        await txn.put("runner", updated);
+        return updated;
+      });
+      return this.response({
+        ok: true, sequence: next, log_delivery_complete: deliveryComplete,
+        delivery_evidence_complete: deliveryComplete, gateway_received_count: total,
+        uploader_confirmed_count: confirmed, last_received_record: lastReceived,
+        runner_status: String(runner.status || "")
+      });
     }
     if (action === "update") {
       const current = await this.storage.transaction(async (txn) => {

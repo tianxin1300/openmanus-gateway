@@ -1006,7 +1006,7 @@ test("SRES-009: 1407/1407 + stream_complete survives stale watchMcp update and s
   });
   await runnerEntry.storage.put("log_sequence", 1407);
   await runnerEntry.storage.put("uploader_confirmed_count", 1407);
-  await runnerEntry.storage.put("last_pushed_sequence", 1407);
+  await runnerEntry.storage.put("last_pushed_sequence", 1406);
   await runnerEntry.storage.put("last_received_record", {
     sequence: 1407, source_sequence: 1407, uploader_confirmed_count: 1407,
     event_type: "stream_complete", received_at: new Date().toISOString()
@@ -1052,11 +1052,34 @@ test("SRES-009: 1407/1407 + stream_complete survives stale watchMcp update and s
     }));
     const reconcileBody = await reconciled.json();
     assert.equal(reconciled.status, 200);
-    assert.equal(reconcileBody.delivery_evidence_complete, true);
-    assert.equal(reconcileBody.log_delivery_complete, true);
+    assert.equal(reconcileBody.delivery_evidence_complete, false);
+    assert.equal(reconcileBody.log_delivery_complete, false);
     assert.equal(reconcileBody.gateway_received_count, 1407);
     assert.equal(reconcileBody.uploader_confirmed_count, 1407);
-    assert.equal(reconcileBody.last_pushed_sequence, 1407);
+    assert.equal(reconcileBody.last_pushed_sequence, 1406);
+    const pendingTask = await kv.get("code:task:19279885917:tianxin1300/openmanus-gateway:" + taskId, "json");
+    assert.equal(pendingTask.status, "verify_pending");
+    assert.equal(pendingTask.pr_number, undefined);
+
+    const pushed = await runnerEntry.instance.fetch(new Request("https://runner/mark-pushed", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sequence: 1407 })
+    }));
+    const pushedBody = await pushed.json();
+    assert.equal(pushedBody.log_delivery_complete, true);
+    assert.equal(pushedBody.delivery_evidence_complete, true);
+
+    const finalReconcile = await runnerEntry.instance.fetch(new Request("https://runner/reconcile-mcp", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        request_id: verifyReqId, owner_user: "19279885917",
+        repo: "tianxin1300/openmanus-gateway", task_id: taskId, workflow: "test-project.yml"
+      })
+    }));
+    const finalReconcileBody = await finalReconcile.json();
+    assert.equal(finalReconcileBody.delivery_evidence_complete, true);
+    assert.equal(finalReconcileBody.log_delivery_complete, true);
+    assert.equal(finalReconcileBody.last_pushed_sequence, 1407);
     const finalTask = await kv.get("code:task:19279885917:tianxin1300/openmanus-gateway:" + taskId, "json");
     assert.equal(finalTask.status, "awaiting_approval");
     assert.equal(finalTask.stage, "awaiting_approval");
