@@ -350,6 +350,7 @@ test('my-github-mcp direct Bearer reads use the server-side GATEWAY_GITHUB_TOKEN
     assert.equal(url.searchParams.get('ref'), 'main');
     assert.equal(new Headers(init.headers || {}).get('Authorization'), 'Bearer gateway-github-token');
     assert.equal(new Headers(init.headers || {}).get('Accept'), 'application/vnd.github.raw');
+    assert.equal(init.redirect, 'manual');
     return new Response('# direct bearer read', { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   };
   try {
@@ -376,6 +377,7 @@ test('get_file reads files larger than 1 MB through the GitHub raw media type', 
     assert.equal(url.pathname, '/repos/' + context.repo + '/contents/worker.js');
     assert.equal(url.searchParams.get('ref'), 'main');
     assert.equal(new Headers(init.headers || {}).get('Accept'), 'application/vnd.github.raw');
+    assert.equal(init.redirect, 'manual');
     assert.equal(new Headers(init.headers || {}).get('Authorization'), 'Bearer gateway-github-token');
     return new Response(largeContent, { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   };

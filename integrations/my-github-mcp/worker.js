@@ -711,8 +711,9 @@ async function callTool(name, args, context, env) {
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "my-github-mcp"
       },
-      redirect: "error"
+      redirect: "manual"
     });
+    if (response.status >= 300 && response.status < 400) throw new Error("github_read_redirect_rejected_http_" + response.status);
     if (!response.ok) throw new Error("github_read_failed_http_" + response.status);
     const content = await response.text();
     return { content: [{ type: "text", text: content }] };
