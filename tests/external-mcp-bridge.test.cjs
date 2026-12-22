@@ -9,6 +9,7 @@ const { webcrypto } = require('node:crypto');
 const root = path.join(__dirname, '..');
 const gateway = fs.readFileSync(path.join(root, 'worker.js'), 'utf8');
 const mcpWorker = fs.readFileSync(path.join(root, 'integrations', 'my-github-mcp', 'worker.js'), 'utf8');
+const writeValidator = fs.readFileSync(path.join(root, 'scripts', 'workbench-github-write-validate.py'), 'utf8');
 
 function loadBridge(stubs = {}) {
   const start = gateway.indexOf('function codeExternalMcpTokenMatches(');
@@ -229,4 +230,12 @@ test('MCP Worker accepts a valid HMAC context carrying repository-wide path scop
   }});
   const context = await sandbox.verifyGatewayContext(request, { MCP_DISPATCH_TOKEN: 'bridge-secret' });
   assert.equal(context.allowed_paths[0], '*');
+});
+
+test('MCP Worker and Relay validator independently block main writes and merge operations', () => {
+  assert.match(mcpWorker, /targetBranch === "main"[^\n]*direct_main_write_forbidden/);
+  assert.match(mcpWorker, /merge_operations_forbidden/);
+  assert.match(writeValidator, /if v\["BRANCH"\] == "main":/);
+  assert.match(writeValidator, /v\["OPERATION"\] == "merge_pr"[\s\S]*?PR merge is blocked/);
+  assert.match(writeValidator, /v\["OPERATION"\] in \{"merge_branch", "rollback"\}[\s\S]*?Direct main mutation/);
 });
