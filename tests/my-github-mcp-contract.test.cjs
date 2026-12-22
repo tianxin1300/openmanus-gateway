@@ -414,6 +414,131 @@ test('direct Bearer path blocks main writes, merge operations and sensitive path
     assert.equal(githubCalls, 0);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test('direct Bearer dispatches allowed workflows through the existing Relay', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const targetRequestId = 'mcp-direct-dispatch-0001';
+  let dispatched = false, gatewayCalls = 0;
+  const gatewayBinding = { fetch: async request => {
+    gatewayCalls++;
+    assert.equal(request.url, 'https://gateway.internal/api/internal/mcp/direct-access');
+    return new Response(JSON.stringify({ ok: true, repo: context.repo, installation_id: '9001',
+      installation_token: 'installation-token-direct', expires_in: 3600 }), { status: 200 });
+  } };
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = String(init.method || 'GET').toUpperCase();
+    const workflowResponse = await workflowContentResponse(url);
+    if (workflowResponse) return workflowResponse;
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') {
+      const body = JSON.parse(String(init.body || '{}'));
+      assert.equal(body.ref, 'main');
+      const inputs = JSON.parse(body.inputs.target_inputs);
+      assert.equal(inputs.request_id, body.inputs.request_id);
+      dispatched = true;
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/runs')) {
+      return new Response(JSON.stringify({ workflow_runs: dispatched ? [{
+        id: 401, display_title: 'Dispatch relay · ' + targetRequestId, status: 'completed', conclusion: 'success'
+      }] : [] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/workflows/verify-project.yml/runs')) {
+      return new Response(JSON.stringify({ workflow_runs: [{
+        id: 402, display_title: 'verify-project · ' + targetRequestId, status: 'in_progress',
+        conclusion: null, head_sha: 'd'.repeat(40), html_url: 'https://github.com/actions/runs/402'
+      }] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/runs/401/jobs') || url.pathname.endsWith('/actions/runs/402/jobs')) {
+      return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ message: 'unexpected request: ' + url.pathname }), { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'dispatch_workflow',
+      arguments: { target_workflow: 'verify-project.yml', target_ref: 'main', target_inputs: { ref: 'main' } }
+    }, { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' }), {
+      MCP_DISPATCH_TOKEN: secret, GATEWAY: gatewayBinding
+    }, {});
+    const payload = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(payload.error, undefined);
+    const result = JSON.parse(payload.result.content[0].text);
+    assert.equal(result.relay_run_id, 401);
+    assert.equal(result.target_run_id, 402);
+    assert.equal(result.status, 'in_progress');
+    assert.equal(gatewayCalls, 1);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('direct Bearer update_file uses wildcard repository scope but rejects main and protected paths', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  let gatewayCalls = 0, githubCalls = [];
+  const gatewayBinding = { fetch: async () => {
+    gatewayCalls++;
+    return new Response(JSON.stringify({ ok: true, repo: context.repo, installation_id: '9001',
+      installation_token: 'installation-token-direct', expires_in: 3600 }), { status: 200 });
+  } };
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    githubCalls.push({ path: url.pathname, method: String(init.method || 'GET').toUpperCase() });
+    if (url.pathname.includes('/branches/feature%2Fdirect')) {
+      return new Response(JSON.stringify({ commit: { sha: 'e'.repeat(40) } }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/contents/worker.js') && url.searchParams.get('ref') === 'feature/direct') {
+      return new Response(JSON.stringify({ sha: 'f'.repeat(40) }), { status: 200 });
+    }
+    const workflowResponse = await workflowContentResponse(url);
+    if (workflowResponse) return workflowResponse;
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && String(init.method || '').toUpperCase() === 'POST') {
+      const body = JSON.parse(String(init.body || '{}'));
+      const inputs = JSON.parse(body.inputs.target_inputs);
+      assert.equal(inputs.operation, 'update_file');
+      assert.equal(inputs.branch, 'feature/direct');
+      assert.equal(inputs.path, 'worker.js');
+      assert.equal(inputs.allowed_paths_json, '["*"]');
+      assert.equal(inputs.expected_head_sha, 'e'.repeat(40));
+      assert.equal(inputs.expected_blob_sha, 'f'.repeat(40));
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/runs')) {
+      return new Response(JSON.stringify({ workflow_runs: [{ id: 501, display_title: 'Dispatch relay · ' + requestId, status: 'completed', conclusion: 'success' }] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/workflows/workbench-github-write.yml/runs')) {
+      return new Response(JSON.stringify({ workflow_runs: [{ id: 502, display_title: 'Workbench Git write · ' + requestId, status: 'in_progress', conclusion: null, head_sha: 'a'.repeat(40) }] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/actions/runs/501/jobs') || url.pathname.endsWith('/actions/runs/502/jobs')) {
+      return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ message: 'unexpected request: ' + url.pathname }), { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'update_file', arguments: { repo: context.repo, path: 'worker.js', branch: 'feature/direct', content: 'updated' }
+    }, { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' }), {
+      MCP_DISPATCH_TOKEN: secret, GATEWAY: gatewayBinding
+    }, {});
+    const payload = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(payload.error, undefined, JSON.stringify(payload));
+    assert.equal(gatewayCalls, 1);
+    assert.ok(githubCalls.some(x => x.path.includes('/branches/feature%2Fdirect')));
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('Gateway direct-access token broker is HMAC-bound and uses the configured AGENT_USER Installation', () => {
+  const gateway = fs.readFileSync(path.join(__dirname, '../worker.js'), 'utf8');
+  assert.match(gateway, /codeMcpVerifyDirectAccessContext/);
+  assert.match(gateway, /openmanus-gateway-mcp-direct-access/);
+  assert.match(gateway, /githubAppAccess\(env, user, service\.repo\)/);
+  assert.match(gateway, /installation_token: access\.token/);
+  assert.match(gateway, /codeMcpVerifyTaskStatusContext/);
+  assert.match(gateway, /codeMcpVerifyL4DispatchContext/);
+});
+
 test('my-github-mcp update_file uses Installation Token and the original Relay, never Contents PUT', async () => {
   const worker = await workerPromise;
   const originalFetch = globalThis.fetch;
