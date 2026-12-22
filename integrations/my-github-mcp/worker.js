@@ -26,7 +26,7 @@ const encodeB64 = bytes => {
 const encodeB64url = bytes => encodeB64(bytes).split("+").join("-").split("/").join("_").replace(/=+$/g, "");
 const validRef = s => typeof s === "string" && s.length > 0 && s.length <= 255 && !s.startsWith("-") && !s.includes("..") && !s.includes("//") && /^[A-Za-z0-9._/-]+$/.test(s);
 const validPath = p => typeof p === "string" && p.length > 0 && p.length <= 500 && !p.startsWith("/") && !p.split("/").some(x => !x || x === "." || x === "..") &&
-  !/(^|\/)\.git(\/|$)|(^|\/)\.env($|[./])|(^|\/)(?:secrets?|credentials?|private|certs?|keys?|tokens?)(\/|$)|\.(?:pem|p12|pfx|key|keystore|jks)$/i.test(p);
+  !/(^|\/)\.git(?:\/|$)|(^|\/)\.env(?:$|[./])|(^|\/)(?:\.aws|\.ssh|\.azure|\.gcloud|\.docker|\.kube)(?:\/|$)|(^|\/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(?:\/|$)|(^|\/)(?:id_rsa|id_ed25519|id_ecdsa|credentials\.json|service-account[^/]*\.json|service[_-]?account[^/]*\.(?:json|ya?ml)|client[_-]?secret[^/]*\.(?:json|ya?ml)|oauth[_-]?token[^/]*\.(?:json|ya?ml))$|(^|\/)(?:secrets?|credentials?|tokens?|private(?:[-_]?key)?|api[-_]?keys?)(?:\.(?:json|ya?ml|toml|ini|txt|env|config|db))?$|(^|\/)(?:\.npmrc|\.pypirc|\.netrc|\.git-credentials|kubeconfig)$|\.(?:pem|p12|pfx|key|keystore|jks)$|(^|\/)[^/]*\.(?:secret|token|credentials)(?:\.[^/]*)?$|_\.key|_token_|_secret[^/]*$/i.test(p);
 async function gh(path, token, options = {}) {
   const response = await fetch(API + path, {
     ...options,
@@ -153,6 +153,86 @@ async function assertDispatchContracts(token, repo, targetWorkflow) {
     throw new Error("target_workflow_missing_request_id_correlation_contract");
   }
   return target;
+}
+async function directBearerContext(env, operation, args = {}) {
+  if (!env || !env.MCP_DISPATCH_TOKEN) throw new Error("direct_bearer_service_auth_unavailable");
+  if (!env.GATEWAY || typeof env.GATEWAY.fetch !== "function") throw new Error("direct_bearer_gateway_binding_unavailable");
+  const taskId = "task-mcp-" + crypto.randomUUID();
+  const random = crypto.getRandomValues(new Uint8Array(24));
+  const requestId = "mcp-" + Array.from(random, value => value.toString(16).padStart(2, "0")).join("");
+  const now = Math.floor(Date.now() / 1000);
+  const serviceContext = {
+    iss: "my-github-mcp", aud: "openmanus-gateway-mcp-direct-access",
+    scope: "github.installation.token.read", method: "POST",
+    path: "/api/internal/mcp/direct-access", iat: now, exp: now + 60,
+    repo: REPO, task_id: taskId, request_id: requestId, nonce: crypto.randomUUID()
+  };
+  const payload = encodeB64url(enc.encode(JSON.stringify(serviceContext)));
+  const key = await crypto.subtle.importKey("raw", enc.encode(env.MCP_DISPATCH_TOKEN),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = encodeB64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(payload))));
+  const response = await env.GATEWAY.fetch(new Request("https://gateway.internal/api/internal/mcp/direct-access", {
+    method: "POST", redirect: "manual", cache: "no-store",
+    headers: {
+      Authorization: "Bearer " + env.MCP_DISPATCH_TOKEN,
+      "X-Openmanus-Context": payload, "X-Openmanus-Signature": signature,
+      "Content-Type": "application/json", Accept: "application/json"
+    },
+    body: JSON.stringify({ task_id: taskId, request_id: requestId })
+  }));
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data || data.ok !== true || data.repo !== REPO || typeof data.installation_token !== "string" || !data.installation_token) {
+    throw new Error(String(data && data.code || "direct_bearer_installation_access_failed_http_" + response.status).slice(0, 120));
+  }
+  return {
+    aud: "my-github-mcp", user: "AGENT_USER", installation_id: String(data.installation_id || ""),
+    installation_token: data.installation_token, repo: REPO, task_id: taskId,
+    request_id: requestId, operation, branch: "", base_ref: "main",
+    expected_head_sha: "", expected_blob_sha: "", allowed_paths: ["*"],
+    direct_bearer: true
+  };
+}
+async function prepareDirectBearerContext(env, name, args) {
+  const context = await directBearerContext(env, name, args);
+  if (name === "get_branch_protection") {
+    if (!validRef(args.branch)) throw new Error("invalid_branch");
+    context.operation = "get_branch_protection";
+    context.internal_tool = "get_branch_protection";
+    context.branch = args.branch;
+  } else if (name === "dispatch_workflow") {
+    const inputs = args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs) ? args.target_inputs : {};
+    const op = String(inputs.operation || "").toLowerCase();
+    if (["merge", "merge_pr", "merge_branch", "rollback"].includes(op)) throw new Error("merge_operations_forbidden");
+    if (["create_branch", "update_file", "patch_file", "delete_file", "delete_branch"].includes(op) && String(inputs.branch || "") === "main") {
+      throw new Error("direct_main_write_forbidden");
+    }
+    if (["update_file", "patch_file", "delete_file"].includes(op) && !validPath(inputs.path)) throw new Error("invalid_or_protected_file_path");
+    context.operation = "dispatch_workflow";
+    context.branch = String(args.target_ref || "main");
+  } else if (name === "get_file") {
+    context.branch = String(args.branch || "main");
+  } else if (name === "update_file") {
+    const targetBranch = String(args.branch || "");
+    if (!targetBranch || !validRef(targetBranch)) throw new Error("non_main_branch_required");
+    if (targetBranch === "main") throw new Error("direct_main_write_forbidden");
+    if (!validPath(args.path)) throw new Error("invalid_or_protected_file_path");
+    const branchResult = await gh("/repos/" + REPO + "/branches/" + encodeURIComponent(targetBranch), context.installation_token);
+    if (!branchResult.response.ok || !/^[0-9a-f]{40}$/.test(String(branchResult.data?.commit?.sha || ""))) {
+      throw new Error("branch_lookup_failed_http_" + branchResult.response.status);
+    }
+    const filePath = "/repos/" + REPO + "/contents/" + args.path.split("/").map(encodeURIComponent).join("/") +
+      "?ref=" + encodeURIComponent(targetBranch);
+    const fileResult = await gh(filePath, context.installation_token);
+    if (fileResult.response.ok && !/^[0-9a-f]{40}$/.test(String(fileResult.data?.sha || ""))) throw new Error("file_blob_sha_invalid");
+    if (!fileResult.response.ok && fileResult.response.status !== 404) throw new Error("file_lookup_failed_http_" + fileResult.response.status);
+    context.operation = "update_file";
+    context.branch = targetBranch;
+    context.expected_head_sha = String(branchResult.data.commit.sha);
+    context.expected_blob_sha = fileResult.response.ok ? String(fileResult.data.sha) : "";
+  } else {
+    throw new Error("direct_bearer_tool_not_supported");
+  }
+  return context;
 }
 async function verifyContext(request, env) {
   const payload = request.headers.get("X-Openmanus-Context") || "";
@@ -646,7 +726,7 @@ async function callTool(name, args, context, env) {
     const branch = args.branch || context.branch || "main";
     if (!validRef(branch)) throw new Error("invalid_branch");
     if (context.branch && branch !== context.branch && branch !== (context.base_ref || "main")) throw new Error("branch_outside_task_scope");
-    if (!context.allowed_paths.length || !context.allowed_paths.includes(args.path)) throw new Error("path_outside_task_manifest");
+    if (!context.allowed_paths.length || (!context.allowed_paths.includes("*") && !context.allowed_paths.includes(args.path))) throw new Error("path_outside_task_manifest");
     const path = "/repos/" + REPO + "/contents/" + args.path.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
     const result = await gh(path, token);
     if (!result.response.ok || result.data?.encoding !== "base64") throw new Error("github_read_failed_http_" + result.response.status);
@@ -657,8 +737,8 @@ async function callTool(name, args, context, env) {
     if (args.repo !== REPO || !validPath(args.path) || typeof args.content !== "string" || args.content.length > 1000000) {
       throw new Error("repository_path_or_content_invalid");
     }
-    if (!context.task_id || !context.branch || !context.expected_head_sha || !/^[0-9a-f]{40}$/.test(context.expected_head_sha) ||
-        !context.allowed_paths.includes(args.path) || (args.branch && args.branch !== context.branch)) {
+    if (!context.task_id || !context.branch || context.branch === "main" || !context.expected_head_sha || !/^[0-9a-f]{40}$/.test(context.expected_head_sha) ||
+        (!context.allowed_paths.includes("*") && !context.allowed_paths.includes(args.path)) || (args.branch && args.branch !== context.branch)) {
       throw new Error("task_manifest_or_expected_sha_missing");
     }
     if (context.expected_blob_sha && !/^[0-9a-f]{40}$/.test(context.expected_blob_sha)) throw new Error("expected_blob_sha_invalid");
@@ -723,9 +803,12 @@ export default {
     let context;
     if (name === "get_task_status" || l4ValidationRequest) {
       context = {};
-    } else {
+    } else if (request.headers.get("X-Openmanus-Context") || request.headers.get("X-Openmanus-Signature")) {
       try { context = await verifyContext(request, env); }
       catch (error) { return err(id, -32001, "Gateway authorization context required"); }
+    } else {
+      try { context = await prepareDirectBearerContext(env, name, args); }
+      catch (error) { return err(id, -32001, String(error?.message || "Direct bearer authorization failed").slice(0, 160)); }
     }
     try {
       const result = l4ValidationRequest ? await dispatchL4Validation(env) : await callTool(name, args, context, env);
