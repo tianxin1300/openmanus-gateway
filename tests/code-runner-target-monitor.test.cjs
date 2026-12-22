@@ -183,7 +183,12 @@ test("RUNNER-BINDING-INTERLEAVE-01: Workbench write during Runner streaming cann
   assert.equal(current.request_id, runnerRequestId);
   assert.equal(current.target_workflow, "test-project.yml");
   assert.equal(current.target_ref, "ci/terminal-acceptance-20261218");
-  assert.equal(current.log_delivery_complete, true);
+  assert.equal(current.log_delivery_complete, false, "stream_complete alone must not mark delivered before mark-pushed");
+  const pushed = await post(runnerDO, "mark-pushed", { sequence: 2 });
+  assert.equal(pushed.ok, true);
+  assert.equal(pushed.log_delivery_complete, true);
+  const currentAfterPush = await runnerStorage.get("runner");
+  assert.equal(currentAfterPush.log_delivery_complete, true);
   const lastReceived = await runnerStorage.get("last_received_record");
   assert.equal(lastReceived.event_type, "stream_complete");
   assert.equal(lastReceived.sequence, 2);

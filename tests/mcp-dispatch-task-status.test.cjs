@@ -373,3 +373,19 @@ test("CHAT-STATUS-COLORS-04: Control Tower and developer panel use the shared se
     assert.ok(!devrun.includes(stale), "developer panel does not hardcode " + stale);
   }
 });
+
+test("DISPATCH-CLOSURE-14: authenticated get_task_status reconciles terminal Runner and log evidence server-side", () => {
+  const start = worker.indexOf('if (path === "/api/internal/mcp/task-status" && request.method === "POST")');
+  const end = worker.indexOf('if (path === "/api/code/mcp/status" && request.method === "GET")', start);
+  assert.ok(start >= 0 && end > start);
+  const route = worker.slice(start, end);
+  assert.match(route, /"reconcile-mcp"/);
+  assert.match(route, /task\.stage\s*\|\|\s*""\) === "verify_pending"/);
+  assert.match(route, /codeTaskLoad\(env, user, repo, taskId/);
+  assert.match(route, /repoIndex\.target_workflow === "test-project\.yml"/);
+  const runnerAction = worker.indexOf('if (action === "reconcile-mcp")');
+  assert.ok(runnerAction > 0);
+  assert.match(worker.slice(runnerAction, runnerAction + 3500), /last_received_record/);
+  assert.match(worker.slice(runnerAction, runnerAction + 3500), /last_pushed_sequence/);
+  assert.match(worker.slice(runnerAction, runnerAction + 3500), /codeTaskAutoResumeFromRunner/);
+});

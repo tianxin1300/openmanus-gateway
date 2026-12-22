@@ -135,7 +135,7 @@ test("RUNNER-DELIVERY-004: Gateway receipt distinguishes no logs, partial receip
   assert.match(runner, /txn\.put\("last_received_record"/);
   assert.match(runner, /action === "mark-pushed"/);
   assert.match(runner, /last_pushed_sequence/);
-  assert.match(runner, /eventType === "stream_complete"/);
+  assert.match(runner, /(?:eventType|event_type) === "stream_complete"/);
 });
 
 test("RUNNER-DELIVERY-005: normal SSE EOF is silent; real HTTP/network failures are classified and sequence resumes", () => {

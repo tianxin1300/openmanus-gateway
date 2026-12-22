@@ -4127,7 +4127,10 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}, diagnost
     fields.status = "awaiting_approval";
     fields.stage = old.stage || "awaiting_approval";
   }
-  const record = { ...old, ...fields, ...(savedCheckpoint ? { checkpoint: savedCheckpoint } : {}), ...(savedManifest ? { task_manifest: savedManifest } : {}), ...(savedVerification ? { verification_result: savedVerification } : {}), ...(savedDelivery ? { delivery_evidence: savedDelivery } : {}), ...(savedContext ? { execution_context: savedContext } : {}), task_id: taskId, parent_task_id: parentTaskId, correlation_id: correlationId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
+  const existingChatId = String(old.chat_id || "").trim().slice(0, 160);
+  const incomingChatId = String(fields.chat_id || (env && env.__codeChatId) || "").trim().slice(0, 160);
+  const boundChatId = existingChatId || incomingChatId;
+  const record = { ...old, ...fields, ...(boundChatId ? { chat_id: boundChatId } : {}), ...(savedCheckpoint ? { checkpoint: savedCheckpoint } : {}), ...(savedManifest ? { task_manifest: savedManifest } : {}), ...(savedVerification ? { verification_result: savedVerification } : {}), ...(savedDelivery ? { delivery_evidence: savedDelivery } : {}), ...(savedContext ? { execution_context: savedContext } : {}), task_id: taskId, parent_task_id: parentTaskId, correlation_id: correlationId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
   if (typeof codeTaskAggregateTransition === "function" && (fields.status || fields.stage || fields.cancel_requested === true || fields.pr_number)) {
     let aggRes = null;
     try {
@@ -5010,8 +5013,21 @@ async function codeTaskAutoResumeFromRunner(env, record, reason = "runner_comple
     if (String(record.status || "").toLowerCase() !== "completed" || String(record.conclusion || "").toLowerCase() !== "success") {
       return { ok: false, skipped: true, reason: "runner_not_success" };
     }
-    if (wf === "test-project.yml" && record.log_delivery_complete !== true) {
-      return { ok: false, pending: true, reason: "waiting_log_delivery_complete" };
+    if (wf === "test-project.yml") {
+      const delivery = options && options.deliveryEvidence && typeof options.deliveryEvidence === "object"
+        ? options.deliveryEvidence : null;
+      const lastReceived = delivery && delivery.last_received_record && typeof delivery.last_received_record === "object"
+        ? delivery.last_received_record : null;
+      const gatewayReceived = Number(delivery && (delivery.gateway_received_count ?? delivery.sequence) || 0);
+      const uploaderConfirmed = Number(delivery && delivery.uploader_confirmed_count || 0);
+      const lastPushed = Number(delivery && delivery.last_pushed_sequence || 0);
+      const deliveryComplete = record.log_delivery_complete === true &&
+        !!(delivery && delivery.log_delivery_complete === true) &&
+        !!(lastReceived && lastReceived.event_type === "stream_complete") &&
+        uploaderConfirmed >= Number(lastReceived && lastReceived.source_sequence || 0) &&
+        gatewayReceived >= Number(lastReceived && lastReceived.sequence || 0) &&
+        lastPushed >= gatewayReceived && gatewayReceived > 0;
+      if (!deliveryComplete) return { ok: false, pending: true, reason: "waiting_log_delivery_complete" };
     }
     const task = await codeTaskLoad(env, user, repo, taskId, { strictRead: false }).catch(() => null);
     if (!task) return { ok: false, skipped: true, reason: "task_not_found" };
@@ -13990,12 +14006,27 @@ function normalizeChatIntentValue(raw) {
   return CHAT_INTENT_VALUES.includes(value) ? value : "";
 }
 
+function newClassificationDecisionId() {
+  const raw = (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function")
+    ? crypto.randomUUID()
+    : (Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12));
+  return "cls-" + raw;
+}
+
 function buildIntentClassification(intent, reason, classifier, confidence = 0.9, extra = {}) {
   const safeIntent = CHAT_INTENT_VALUES.includes(intent) ? intent : "direct";
   const safeClassifier = ["deterministic", "model_fallback", "user_correction"].includes(classifier) ? classifier : "deterministic";
   const safeConfidence = Number.isFinite(Number(confidence)) ? Math.max(0, Math.min(1, Number(confidence))) : 0.5;
   const taskMode = safeIntent === "direct" ? "chat" : safeIntent;
+  const rawDecisionId = extra && typeof extra.decision_id === "string" ? extra.decision_id.trim() : "";
+  const decisionId = /^cls-[A-Za-z0-9._-]{6,100}$/.test(rawDecisionId) ? rawDecisionId : newClassificationDecisionId();
+  const issuedAt = extra && typeof extra.issued_at === "string" && Number.isFinite(Date.parse(extra.issued_at))
+    ? extra.issued_at
+    : new Date().toISOString();
   return {
+    decision_version: 1,
+    decision_id: decisionId,
+    issued_at: issuedAt,
     intent: safeIntent,
     reason: String(reason || "已按服务端规则分类").slice(0, 200),
     classifier: safeClassifier,
@@ -14003,8 +14034,54 @@ function buildIntentClassification(intent, reason, classifier, confidence = 0.9,
     correctable: true,
     read_only: safeIntent === "plan",
     task_mode: taskMode,
-    ...extra
+    ...extra,
+    decision_version: 1,
+    decision_id: decisionId,
+    issued_at: issuedAt,
+    read_only: safeIntent === "plan",
+    task_mode: taskMode
   };
+}
+
+function resolveForwardedClassificationDecision(rawDecision, text, options = {}) {
+  if (!rawDecision || typeof rawDecision !== "object" || Array.isArray(rawDecision)) return null;
+  if (Number(rawDecision.decision_version) !== 1) return null;
+  const decisionId = String(rawDecision.decision_id || "").trim();
+  if (!/^cls-[A-Za-z0-9._-]{6,100}$/.test(decisionId)) return null;
+  const intent = normalizeChatIntentValue(rawDecision.intent);
+  if (!intent) return null;
+  const correction = options.correction_intent !== undefined && options.correction_intent !== null && String(options.correction_intent).trim() !== ""
+    ? normalizeChatIntentValue(options.correction_intent)
+    : "";
+  if (correction && correction !== intent) return null;
+  const classifier = ["deterministic", "model_fallback", "user_correction"].includes(String(rawDecision.classifier || ""))
+    ? String(rawDecision.classifier)
+    : "deterministic";
+  // Safety guard: unless the user explicitly corrected Plan away, an explicit read-only Plan
+  // prompt must NEVER be downgraded by a stale forwarded decision.
+  if (intent !== "plan" && classifier !== "user_correction" && isReadOnlyPlanIntent(String(text || ""))) {
+    return null;
+  }
+  const dispatch = parseServerChatDispatch(String(text || ""));
+  if (dispatch.kind === "invalid" && intent !== "agent") return null;
+  return buildIntentClassification(
+    intent,
+    rawDecision.reason || "沿用前置意图分类决策",
+    classifier,
+    rawDecision.confidence,
+    {
+      decision_id: decisionId,
+      issued_at: rawDecision.issued_at,
+      decision_reused: true,
+      ...(rawDecision.corrected_from ? { corrected_from: normalizeChatIntentValue(rawDecision.corrected_from) || "" } : {})
+    }
+  );
+}
+
+function resolveCanonicalExecutionMode(intent, fallback = "direct") {
+  const safe = normalizeChatIntentValue(intent);
+  if (safe === "plan" || safe === "code" || safe === "agent" || safe === "direct") return safe;
+  return normalizeChatIntentValue(fallback) || "direct";
 }
 
 function parseServerChatDispatch(t) {
@@ -14298,7 +14375,7 @@ async function runWorkChat(o) {
     if (!tool) { msgs.push({ role: "user", content: "[系统] 没有叫「" + d.tool + "」的工具。可用工具见【工具】列表，请重新输出 JSON。" }); continue; }
     const res = await fsAgentExec(cx, tool, d.args, d.confirmed);
     cx.steps.push({ tool: tool.name, ok: !!res.ok, text: res.text, wikiSpaces: res.wikiSpaces, held: !!res.held, args: d.args || {}, w: fsIsWrite(tool, d.args || {}) });
-    if (res.held) { reply = cx.confirmQ; awaiting = false; break; }
+    if (res.held) { reply = cx.confirmQ; awaiting = true; break; }
     if (res.aborted) return { reply: "", direct: false, aborted: true, steps: cx.steps, decided: true };
     if (res.links) for (const l of res.links) if (l && l.url) cx.links.push(l);
     if (res.direct && res.ok) { reply = res.text; direct = true; if (res.pending) taskNote = String(res.pending).slice(0, 200); break; }
@@ -14641,11 +14718,17 @@ async function fsApprovalDigest(tool, args, cx) {
 }
 async function fsAgentExec(cx, tool, args, confirmed) {
   args = args && typeof args === "object" ? args : {};
+  if (confirmed && cx.pend && cx.pend.tool && cx.pend.tool !== tool.name) {
+    await fsPendDel(cx.env, cx.pkey); cx.pend = null;
+    return { ok: false, rejected: true, text: "策略拒绝：待确认审批的工具与当前调用不匹配；已作废，请重新发起操作并确认。" };
+  }
   const pending = cx.pend && cx.pend.tool === tool.name ? cx.pend : null;
   if (confirmed && pending) {
     const approval = pending.approval, scope = cx.toolPolicy || {};
     const validApproval = !!(approval && approval.version === 1 &&
       Number(approval.expires_at) > Date.now() &&
+      Date.now() - Number(pending.at || 0) >= 0 &&
+      Date.now() - Number(pending.at || 0) < FS_PEND_TTL &&
       approval.principal === String(scope.principal || "") &&
       approval.session === String(scope.session || "") &&
       approval.taskKey === String(scope.taskKey || "") &&
@@ -14654,7 +14737,7 @@ async function fsAgentExec(cx, tool, args, confirmed) {
       approval.args_digest === await fsApprovalDigest(tool, pending.args, cx));
     if (!validApproval) {
       await fsPendDel(cx.env, cx.pkey); cx.pend = null;
-      return { ok: false, text: "策略拒绝：待确认审批已过期，或与当前身份、任务、工具及原始参数不匹配；请重新发起操作并确认。" };
+      return { ok: false, rejected: true, text: "策略拒绝：待确认审批已过期，或与当前身份、任务、工具及原始参数不匹配；请重新发起操作并确认。" };
     }
   }
   // Confirmation executes the persisted approval payload, so authorization must be
@@ -15221,7 +15304,8 @@ async function feishuEvent(request, env, ctx) {
 function codeChatTerminalOutcome(result = {}) {
   const steps = Array.isArray(result.steps) ? result.steps : [];
   const failedSteps = steps.filter(step => step && step.ok === false && step.held !== true);
-  const awaiting = result.awaiting === true;
+  const hasHeldStep = steps.some(step => step && step.held === true);
+  const awaiting = result.awaiting === true || hasHeldStep;
   const modelFailed = !!String(result.modelFail || "").trim();
   const failed = failedSteps.length > 0 || (!awaiting && (modelFailed || result.failed === true));
   return {
@@ -16560,6 +16644,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       // This request ID is already the Relay/Target correlation key; persist it
       // before dispatch so the Target can load its immutable per-request index.
       target_request_id: requestId,
+      ...(env && env.__codeChatId ? { chat_id: String(env.__codeChatId).trim().slice(0, 160) } : {}),
       l4_validation: options.internalL4Validation === true,
       created_at: new Date().toISOString()
     };
@@ -18421,6 +18506,11 @@ async function handle(request, env, ctx) {
               continue;
             }
             const task = await codeTaskLoad(env, user, index.repo, tid, { strictRead: false }).catch(() => null);
+            const mcpBoundChatId = String((index && index.chat_id) || (task && task.chat_id) || "").trim();
+            if (mcpBoundChatId && mcpBoundChatId !== chatId) {
+              tasks.push({ task_id: tid, ok: false, found: true, forbidden: true, error: "chat_task_mismatch", status: "forbidden", poll_required: false });
+              continue;
+            }
             const enriched = task ? codeEnrichTaskEvidenceView(task) : {};
             const snapshot = index.request_id ? await codeRunnerCall(env, user, index.request_id, "state", {}).catch(() => null) : null;
             const runner = snapshot && snapshot.runner &&
@@ -18471,6 +18561,11 @@ async function handle(request, env, ctx) {
             const task = await codeTaskLoad(env, user, repoCandidate, tid, { strictRead: false }).catch(() => null);
             if (task) {
               if (String(task.owner_user || "") !== String(user)) { forbiddenRepo = true; break; }
+              const taskBoundChatId = String(task.chat_id || "").trim();
+              if (taskBoundChatId && taskBoundChatId !== chatId) {
+                entry = { task_id: tid, ok: false, found: true, forbidden: true, error: "chat_task_mismatch", status: "forbidden", poll_required: false };
+                break;
+              }
               const enriched = codeEnrichTaskEvidenceView(task);
               const prNumber = String(enriched.pr_number || "");
               const prUrl = String(enriched.pr_url || "");
@@ -18517,13 +18612,22 @@ async function handle(request, env, ctx) {
               entry = { task_id: tid, ok: false, found: true, forbidden: true, error: "unauthorized", status: "forbidden", poll_required: false };
               break;
             }
+            const chanBoundChatId = String(chan.chat_id || "").trim();
+            const chanSession = String((normCtx && normCtx.session) || "").trim();
+            const isLegacyPlaceholderSession = !chanSession || chanSession.startsWith("web:") || chanSession.startsWith("openai:");
+            const effectiveBoundChat = chanBoundChatId || (!isLegacyPlaceholderSession ? chanSession : "");
+            if (effectiveBoundChat && effectiveBoundChat !== chatId) {
+              entry = { task_id: tid, ok: false, found: true, forbidden: true, error: "chat_task_mismatch", status: "forbidden", poll_required: false };
+              break;
+            }
             const status = String(chan.status || "completed").toLowerCase();
+            const restoredTaskMode = String(chan.task_mode || (chan.execution_mode === "plan" ? "plan" : (ch === "web_chat" ? "agent" : "chat")));
             entry = {
               task_id: tid,
               ok: true,
               found: true,
               repo: "",
-              task_mode: ch === "web_chat" ? "agent" : "chat",
+              task_mode: restoredTaskMode,
               status,
               stage: String(chan.stage || ""),
               conclusion: chan.conclusion || null,
@@ -18555,27 +18659,32 @@ async function handle(request, env, ctx) {
       const codeRequested = b.code_mode === true || b.code_mode === "true";
       const commandMode = b.command_mode === true;
       if (!user && (selectedRepo || codeRequested)) return json({ ok: false, msg: "代码模式或项目操作请先登录" }, 401);
-      const intentClassification = await classifyChatIntent(text, {
+      const forwardedDecision = resolveForwardedClassificationDecision(b.classification_decision || b.intent_classification, text, {
+        correction_intent: b.correction_intent
+      });
+      const intentClassification = forwardedDecision || await classifyChatIntent(text, {
         previous_intent: b.previous_intent,
         correction_intent: b.correction_intent,
         allowModelFallback: false
       });
-      const readOnlyPlan = intentClassification.intent === "plan" && (!commandMode || b.correction_intent === "plan");
+      const readOnlyPlan = intentClassification.intent === "plan";
+      const canonicalExecMode = readOnlyPlan ? "plan" : resolveCanonicalExecutionMode(intentClassification.intent, commandMode ? "agent" : b.execution_mode);
       const anonScope = "anon:" + ((typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2));
-      const who = user ? String(user) : anonScope, chat = user ? String(b.chat || b.chat_id || ("web:" + who)) : anonScope;
+      const explicitChatId = user ? String(b.chat_id || b.chat || "").trim().slice(0, 160) : "";
+      const who = user ? String(user) : anonScope, chat = user ? String(explicitChatId || ("web:" + who)) : anonScope;
       const taskId = codeTaskId(b.task_id) || codeNewTaskId();
       const requestId = String(b.request_id || request.headers.get("X-Request-ID") || "web-" + taskId).slice(0, 160);
-      console.info("[chat_route]", JSON.stringify({ task_id: taskId, request_id: requestId, task_mode: readOnlyPlan ? "plan" : "agent", intent: intentClassification.intent, classifier: intentClassification.classifier, command_mode: commandMode, execution_mode: String(b.execution_mode || (readOnlyPlan ? "plan" : "direct")), endpoint: "/api/chat" }));
-      env = { ...env, __codeTaskId: taskId, __chatTaskMode: readOnlyPlan ? "plan" : "agent" };
+      console.info("[chat_route]", JSON.stringify({ task_id: taskId, request_id: requestId, task_mode: readOnlyPlan ? "plan" : "agent", intent: intentClassification.intent, classifier: intentClassification.classifier, decision_id: intentClassification.decision_id || "", decision_reused: intentClassification.decision_reused === true, command_mode: commandMode, execution_mode: canonicalExecMode, chat_id: explicitChatId, endpoint: "/api/chat" }));
+      env = { ...env, __codeTaskId: taskId, __chatTaskMode: readOnlyPlan ? "plan" : "agent", ...(explicitChatId ? { __codeChatId: explicitChatId } : {}) };
       const traceId = String(b.trace_id || request.headers.get("X-Trace-ID") || requestId).slice(0, 160);
       const execution = codeChannelExecutionContext("web_chat", who, taskId, requestId, chat);
       if (!execution) return json({ ok: false, msg: "execution context rejected" }, 503);
       execution.trace_id = traceId;
       if (!(await codeChannelExecutionRecordBatch(env, execution, [
           { type: "request_received", path: path },
-          { type: "intent_declared", intent: readOnlyPlan ? "web_chat_plan_readonly" : "web_chat_completion", route_intent: intentClassification.intent, classifier: intentClassification.classifier },
+          { type: "intent_declared", intent: readOnlyPlan ? "web_chat_plan_readonly" : "web_chat_completion", route_intent: intentClassification.intent, classifier: intentClassification.classifier, decision_id: intentClassification.decision_id || "", decision_reused: intentClassification.decision_reused === true, execution_mode: canonicalExecMode },
           { type: "authorization_decided", decision: "allow", scope: "chat_request", basis: user ? "authenticated_session" : "anonymous_chat_scope" }
-        ], { status: "accepted", stage: "authorization_decided" }))) {
+        ], { status: "accepted", stage: "authorization_decided", task_mode: readOnlyPlan ? "plan" : "agent", execution_mode: canonicalExecMode, ...(explicitChatId ? { chat_id: explicitChatId } : {}) }))) {
         const auditDetail = codeChannelAuditErrorOf(execution);
         return json({ ok: false, error: "execution_audit_unavailable", msg: auditDetail ? ("执行记录保存失败，本次请求已中止：" + auditDetail) : "execution audit unavailable", ...(auditDetail ? { detail: auditDetail } : {}) }, 503);
       }
@@ -19139,7 +19248,17 @@ async function handle(request, env, ctx) {
           log_sequence: Number(appended.sequence || runner.log_sequence || 0),
           log_delivery_complete: true
         };
-        const autoPromise = codeTaskAutoResumeFromRunner(env, runnerCompleteRecord, "stream_complete").catch(() => null);
+        const deliverySnapshot = await codeRunnerCall(env, index.owner_user, requestId, "events", { after: 0 }).catch(() => null);
+        const deliveryEvidence = deliverySnapshot && deliverySnapshot.ok === true ? {
+          log_delivery_complete: deliverySnapshot.log_delivery_complete === true,
+          gateway_received_count: Number(deliverySnapshot.sequence || 0),
+          uploader_confirmed_count: Number(deliverySnapshot.uploader_confirmed_count || 0),
+          last_pushed_sequence: Number(deliverySnapshot.last_pushed_sequence || 0),
+          last_received_record: deliverySnapshot.last_received_record || null
+        } : null;
+        const autoPromise = codeTaskAutoResumeFromRunner(env, runnerCompleteRecord, "stream_complete", {
+          deliveryEvidence
+        }).catch(() => null);
         if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(autoPromise);
         else await autoPromise;
       }
@@ -19496,9 +19615,9 @@ async function handle(request, env, ctx) {
           task_id: taskId, repo, reason: "request_index_mismatch", mismatches: reqMismatches,
           msg: "Runner request index identity fields do not match." }, 409);
       }
-      const snapshot = await codeRunnerCall(env, user, requestId, "state", {}).catch(() => null);
-      const logSnapshot = await codeRunnerCall(env, user, requestId, "events", { after: 0 }).catch(() => null);
-      const runner = snapshot && snapshot.ok === true ? snapshot.runner : null;
+      let snapshot = await codeRunnerCall(env, user, requestId, "state", {}).catch(() => null);
+      let logSnapshot = await codeRunnerCall(env, user, requestId, "events", { after: 0 }).catch(() => null);
+      let runner = snapshot && snapshot.ok === true ? snapshot.runner : null;
       if (!runner || !logSnapshot || logSnapshot.ok !== true) {
         console.warn("task_status_runner_unavailable", { task_id: taskId, repo, request_id: requestId, reason: "runner_state_unavailable" });
         return json({ ok: false, code: "RUNNER_STATUS_UNAVAILABLE", msg: "Runner status or log receipt evidence is unavailable or mismatched." }, 503);
@@ -19515,6 +19634,24 @@ async function handle(request, env, ctx) {
         console.warn("task_status_identity_mismatch", { task_id: taskId, repo, request_id: requestId, reason: "runner_identity_mismatch", mismatches: runnerMismatches });
         return json({ ok: false, code: "RUNNER_STATUS_UNAVAILABLE", identity_mismatch: true, mismatches: runnerMismatches,
           msg: "Runner status or log receipt evidence is unavailable or mismatched." }, 503);
+      }
+      // The service-authenticated get_task_status path also reconciles terminal
+      // Target evidence. It must not depend on a browser poll to advance the task.
+      let task = typeof codeTaskLoad === "function" ? await codeTaskLoad(env, user, repo, taskId, { strictRead: false }).catch(() => null) : null;
+      const taskResumePhase = String((task && task.resume_state && task.resume_state.phase) || "");
+      if (repoIndex.target_workflow === "test-project.yml" && runner.target_run_id &&
+          task && String(task.stage || "") === "verify_pending" && taskResumePhase === "verify" &&
+          !task.pr_number && !task.pr_url) {
+        await codeRunnerCall(env, user, requestId, "reconcile-mcp", {
+          request_id: requestId, owner_user: user, repo, task_id: taskId, workflow: repoIndex.target_workflow
+        }).catch(() => null);
+        snapshot = await codeRunnerCall(env, user, requestId, "state", {}).catch(() => null);
+        logSnapshot = await codeRunnerCall(env, user, requestId, "events", { after: 0 }).catch(() => null);
+        runner = snapshot && snapshot.ok === true ? snapshot.runner : null;
+        if (!runner || !logSnapshot || logSnapshot.ok !== true) {
+          return json({ ok: false, code: "RUNNER_STATUS_UNAVAILABLE", msg: "Runner reconciliation completed without a readable state snapshot." }, 503);
+        }
+        task = await codeTaskLoad(env, user, repo, taskId, { strictRead: false }).catch(() => task);
       }
       const received = logSnapshot.last_received_record && typeof logSnapshot.last_received_record === "object"
         ? logSnapshot.last_received_record : null;
@@ -19550,6 +19687,13 @@ async function handle(request, env, ctx) {
         last_received_record: lastReceivedRecord, last_pushed_sequence: lastPushedSequence,
         stream_complete_received: !!(lastReceivedRecord && lastReceivedRecord.event_type === "stream_complete"),
         log_delivery_complete: logDeliveryComplete,
+        ...(task && task.status ? { task_status: String(task.status) } : {}),
+        ...(task && task.stage ? { task_stage: String(task.stage) } : {}),
+        ...(task && task.pr_number && task.pr_url ? {
+          pr_number: String(task.pr_number),
+          pr_url: String(task.pr_url),
+          pr_head_sha: String(task.pr_head_sha || task.diff_head_sha || task.head_sha || "")
+        } : {}),
         log_delivery_state: !gatewayReceivedCount ? "not_received" : !logDeliveryComplete ? "partial" :
           lastPushedSequence < gatewayReceivedCount ? "persisted_not_pushed" : "delivered"
       });
@@ -19696,7 +19840,10 @@ async function handle(request, env, ctx) {
           workflow: index.target_workflow, ref: targetRef, target_request_id: targetRequestId,
           status: runner.status || "queued", conclusion: runner.conclusion || null,
           runner_status: runner.status || "queued", runner_conclusion: runner.conclusion || null,
-          task_status: verifyResumeReady ? "running" : effectiveTaskStatus, task_stage: effectiveTaskStage,
+          task_status: verifyResumeReady ? "running" : String(task.status || effectiveTaskStatus),
+          task_stage: String(task.stage || effectiveTaskStage),
+          ...(task.pr_number && task.pr_url ? { pr_number: String(task.pr_number), pr_url: String(task.pr_url),
+            pr_head_sha: String(task.pr_head_sha || task.diff_head_sha || task.head_sha || "") } : {}),
           cancel_requested: isCancelled,
           needs_resume: verifyResumeReady,
           resume_phase: verifyResumeReady ? "verify" : "",
@@ -19714,6 +19861,10 @@ async function handle(request, env, ctx) {
           delivery_conclusion: runner.delivery_conclusion || null,
           outcome_attribution: runner.outcome_attribution || null,
           watch_error: runner.watch_error || "",
+          rate_limited: runner.rate_limited === true,
+          watch_status: runner.watch_status || "",
+          next_poll_at: runner.next_poll_at || null,
+          rate_limit_attempts: Number(runner.rate_limit_attempts || 0),
           jobs_error: runner.jobs_error || "",
           artifacts_error: runner.artifacts_error || "",
           delivery_error: runner.delivery_error || "",
@@ -20034,7 +20185,18 @@ async function handle(request, env, ctx) {
           }
           const cancelRunId = String((fbRunner && fbRunner.target_run_id) || fbReq.target_run_id || (fbRunner && fbRunner.relay_run_id) || fbReq.relay_run_id || "");
           if (!/^\d{1,20}$/.test(cancelRunId)) {
-            return json({ ok: false, status: 409, msg: "Target Run 尚未关联，暂时无法停止；请刷新后重试。" }, 409);
+            const fbPreAt = new Date().toISOString();
+            if (fbRunner) {
+              await codeRunnerCall(env, user, fbReq.request_id, "update", {
+                ...fbRunner, status: "cancelled", state: "cancelled", cancel_requested: true, cancel_requested_at: fbPreAt, cancel_source: "cancelled_by_user"
+              }).catch(() => null);
+            }
+            await codeTaskRecord(env, user, fallbackRepo, taskId, {
+              status: "cancelled", stage: "task_cancelled", cancel_requested: true, cancel_requested_at: fbPreAt, cancel_source: "cancelled_by_user",
+              mcp_request: { ...fbReq, status: "cancelled", cancel_requested: true, cancel_requested_at: fbPreAt },
+              event: { type: "task_cancelled_before_target_run", request_id: fbReq.request_id, cancel_source: "cancelled_by_user" }
+            }).catch(() => null);
+            return json({ ok: true, cancel_requested: true, confirmed_cancelled: true, task_id: taskId, workflow: "workbench-github-write.yml", status: "cancelled", task_status: "cancelled", stage: "task_cancelled", msg: "已取消后台任务并停止监控。" });
           }
           const fbCancelEnv = { ...env, __codeGithubUser: String(user) };
           const fbCancelled = await codeGhApi(fbCancelEnv,
@@ -20103,7 +20265,32 @@ async function handle(request, env, ctx) {
           return json({ ok: true, cancel_requested: true, confirmed_cancelled: true, task_id: taskId, task_status: "cancelled", status: "cancelled", stage: "task_cancelled", msg: "Runner 已结束，已取消后续流水线阶段。" });
         }
         const targetRunId = String(runner.target_run_id || "");
-        if (!/^\d{1,20}$/.test(targetRunId)) return json({ ok: false, status: 409, msg: "Target Run 尚未关联，暂时无法停止；请刷新后重试。" }, 409);
+        if (!/^\d{1,20}$/.test(targetRunId)) {
+          const preAt = new Date().toISOString();
+          const relayRunId = String(runner.relay_run_id || "");
+          if (/^\d{1,20}$/.test(relayRunId)) {
+            const relayCancelEnv = { ...env, __codeGithubUser: String(user) };
+            await codeGhApi(relayCancelEnv,
+              "https://api.github.com/repos/" + index.repo + "/actions/runs/" + encodeURIComponent(relayRunId) + "/cancel",
+              { method: "POST" }).catch(() => null);
+          }
+          const aggPre = await codeTaskAggregateTransition(env, user, cancelRepoHint || index.repo, taskId, {
+            status: "cancelled", stage: "task_cancelled", cancel_requested: true, cancel_requested_at: preAt
+          });
+          if (aggPre && aggPre.ok !== true && aggPre.unavailable !== true) {
+            return json({ ok: false, status: 503, error_code: "cancel_aggregate_failed", msg: "权威任务状态取消写入失败，请刷新重试。" }, 503);
+          }
+          await codeRunnerCall(env, user, index.request_id, "update", {
+            ...runner, status: "cancelled", state: "cancelled", cancel_requested: true, cancel_requested_at: preAt, cancel_source: "cancelled_by_user"
+          }).catch(() => null);
+          const savedPre = await codeTaskRecord(env, user, index.repo, taskId, {
+            status: "cancelled", stage: "task_cancelled", cancel_requested: true, cancel_requested_at: preAt, cancel_source: "cancelled_by_user",
+            mcp_request: { ...saved, status: "cancelled", cancel_requested: true, cancel_requested_at: preAt },
+            event: { type: "task_cancelled_before_target_run", request_id: index.request_id, ...(relayRunId ? { relay_run_id: relayRunId } : {}), cancel_source: "cancelled_by_user" }
+          }).catch(() => null);
+          if (!savedPre) return json({ ok: false, status: 503, error_code: "cancel_persist_failed", msg: "取消意图已记录，但任务状态持久化失败；请刷新重试。" }, 503);
+          return json({ ok: true, cancel_requested: true, confirmed_cancelled: true, task_id: taskId, ...(relayRunId ? { relay_run_id: relayRunId } : {}), status: "cancelled", task_status: "cancelled", stage: "task_cancelled", msg: "已取消后台任务并停止监控。" });
+        }
         const at = new Date().toISOString();
         // Record cancel intent atomically BEFORE calling GitHub cancel to block concurrent resume/create_pr.
         const aggIntent = await codeTaskAggregateTransition(env, user, cancelRepoHint || index.repo, taskId, {
@@ -20310,6 +20497,28 @@ async function handle(request, env, ctx) {
         try {
           await emitTaskEvent("task_created", { status: "running" });
           await emitTaskEvent("task_queued", { status: "running", queue: "chat_completion" });
+          // Classify BEFORE any native tool_calls / shortcut dispatch so Plan read-only gate cannot be bypassed.
+          const apiChatId = String(b.chat_id || b.chat || "").trim().slice(0, 160);
+          if (apiChatId) env = { ...env, __codeChatId: apiChatId };
+          const lastUser = [...msgs].reverse().find(m => m.role === "user");
+          const lastText = textOf(lastUser?.content || "");
+          const rawMsg = String(b.message || "").trim() || lastText;
+          const forwardedDecision = resolveForwardedClassificationDecision(b.classification_decision || b.intent_classification, rawMsg, {
+            correction_intent: b.correction_intent
+          });
+          const serverIntent = forwardedDecision || await classifyChatIntent(rawMsg, {
+            previous_intent: b.previous_intent,
+            correction_intent: b.correction_intent,
+            allowModelFallback: b.allow_model_fallback === true
+          });
+          const explicitPlanOverride = serverIntent.intent === "plan";
+          const planToolsBlocked = explicitPlanOverride && Array.isArray(b.tools) && b.tools.length > 0 && b.tool_choice !== "none";
+          const codeForced = !explicitPlanOverride && (b.code_mode === true || b.code_mode === "true" || b.code_mode === 1);
+          const codeIn = !explicitPlanOverride && ["OpenRouter", "Groq"].includes(normProvider(b.provider)) && String(b.model || "").trim() === CODE_MODEL_ID;
+          const codeKind = explicitPlanOverride ? null : (codeShortcutKind(rawMsg) || codeShortcutKind(lastText));
+          const isCodeExecution = !!(codeForced || codeIn || codeKind);
+          apiTaskMode = isCodeExecution ? "code" : (explicitPlanOverride ? "plan" : (b.writing_rotation === true || b.task_mode === "writing" ? "writing" : "chat"));
+          const canonicalExecMode = explicitPlanOverride ? "plan" : (isCodeExecution ? "code" : resolveCanonicalExecutionMode(serverIntent.intent, b.execution_mode));
           if (wantStream) {
             apiPrincipal = (await userFromReq(request, env, url, String(b.token || "")).catch(() => "")) || "anonymous";
             let apiParent = await codeChannelExecutionParentTaskResolve(env, "openai_api", apiPrincipal, b.parent_task_id, apiTaskId);
@@ -20324,11 +20533,12 @@ async function handle(request, env, ctx) {
             if (!apiExecution) throw new Error("execution_context_rejected");
             const streamPreflightEvents = [
               { type: "request_received", path },
-              { type: "intent_declared", intent: "chat_completion" },
+              { type: "intent_declared", intent: explicitPlanOverride ? "chat_completion_plan_readonly" : "chat_completion", route_intent: serverIntent.intent, classifier: serverIntent.classifier, decision_id: serverIntent.decision_id || "", decision_reused: serverIntent.decision_reused === true, execution_mode: canonicalExecMode },
               { type: "authorization_decided", decision: "allow" },
+              ...(planToolsBlocked ? [{ type: "plan_tools_blocked", reason: "read_only_plan_hard_gate" }] : []),
               ...(parentDowngradedFrom ? [{ type: "parent_task_downgraded", severity: "warning", reason: "parent_not_found", dropped_parent_task_id: parentDowngradedFrom }] : [])
             ];
-            if (!(await codeChannelExecutionRecordBatch(env, apiExecution, streamPreflightEvents, { status: "accepted", stage: parentDowngradedFrom ? "parent_task_downgraded" : "authorization_decided" }))) {
+            if (!(await codeChannelExecutionRecordBatch(env, apiExecution, streamPreflightEvents, { status: "accepted", stage: parentDowngradedFrom ? "parent_task_downgraded" : "authorization_decided", task_mode: apiTaskMode, execution_mode: canonicalExecMode, ...(apiChatId ? { chat_id: apiChatId } : {}) }))) {
               const auditDetail = codeChannelAuditErrorOf(apiExecution);
               throw new Error(auditDetail ? ("execution_audit_unavailable:" + auditDetail) : "execution_audit_unavailable");
             }
@@ -20337,10 +20547,12 @@ async function handle(request, env, ctx) {
               await emitTaskEvent("parent_task_downgraded", { severity: "warning", reason: "parent_not_found", dropped_parent_task_id: parentDowngradedFrom, message: "原任务记录不存在，已自动作为新任务继续处理" });
             }
           }
-          // v91：长期记忆的用户（登录用户 > AGENT_USER）+ 原生 Function Calling。Dify 的 FunctionCalling 策略会带 tools 过来：
-          // 4 种 role 原样转给 Groq，Groq 回 tool_calls 就按 OpenAI 格式（content:null）回给 Dify；Groq 全部失败才退回下面原来的纯文本流程
+          if (wantStream) await emitTaskEvent("intent_classification", { classification: serverIntent });
+          if (wantStream && planToolsBlocked) await emitTaskEvent("warning", { severity: "warning", error_code: "plan_tools_blocked", message: "Plan 只读规划模式已硬拦截 tools / tool_calls" });
+          console.info("[chat_route]", JSON.stringify({ task_id: apiTaskId, request_id: apiRequestId, task_mode: apiTaskMode, intent: serverIntent.intent, classifier: serverIntent.classifier, decision_id: serverIntent.decision_id || "", decision_reused: serverIntent.decision_reused === true, execution_mode: canonicalExecMode, code_mode: isCodeExecution, plan_tools_blocked: planToolsBlocked, chat_id: apiChatId, writing_rotation: b.writing_rotation === true, provider: String(b.provider || ""), requested_model: String(b.model || "") }));
+          // v91：长期记忆的用户（登录用户 > AGENT_USER）+ 原生 Function Calling（Plan 只读模式硬拦截，严禁返回 tool_calls）
           const lmUser = await lmUserOf(request, env, url, b.token);
-          if (Array.isArray(b.tools) && b.tools.length && b.tool_choice !== "none") {
+          if (!explicitPlanOverride && Array.isArray(b.tools) && b.tools.length && b.tool_choice !== "none") {
             let tmsgs = toolMsgs(b.messages);
             const cognitive = await agentContextBuild(env, { user: lmUser, channel: "openai_api", includeProjectMemory: false, includePreferences: false });
             if (cognitive.systemPrompt) tmsgs = mergeSys(tmsgs, cognitive.systemPrompt);
@@ -20348,33 +20560,16 @@ async function handle(request, env, ctx) {
             if (tr && tr.tool_calls) {
               await lmSaveTurn(env, lmUser, b, "");
               if (wantStream) { await write(chunk({ role: "assistant", tool_calls: tr.tool_calls.map((c, i) => ({ index: i, ...c })) }, null)); await write(chunk({}, "tool_calls")); await write("data: [DONE]\n\n"); }
-              else await write(JSON.stringify({ id: cid, object: "chat.completion", created: cts, choices: [{ index: 0, message: { role: "assistant", content: null, tool_calls: tr.tool_calls }, finish_reason: "tool_calls" }] }));
+              else await write(JSON.stringify({ id: cid, object: "chat.completion", created: cts, choices: [{ index: 0, message: { role: "assistant", content: null, tool_calls: tr.tool_calls }, finish_reason: "tool_calls" }], intent_classification: serverIntent }));
               return;
             }
             if (tr && tr.text) {
               await lmSaveTurn(env, lmUser, b, tr.text);
               if (wantStream) { await write(sse(tr.text)); await write(chunk({}, "stop")); await write("data: [DONE]\n\n"); }
-              else await write(JSON.stringify({ id: cid, object: "chat.completion", created: cts, choices: [{ index: 0, message: { role: "assistant", content: tr.text }, finish_reason: "stop" }] }));
+              else await write(JSON.stringify({ id: cid, object: "chat.completion", created: cts, choices: [{ index: 0, message: { role: "assistant", content: tr.text }, finish_reason: "stop" }], intent_classification: serverIntent }));
               return;
             }
           }
-          // GitHub 拦截：用户说搜 GitHub，就直接调 GitHub API，不让模型编数据
-          const lastUser = [...msgs].reverse().find(m=>m.role==="user");
-          const lastText = textOf(lastUser?.content||"");
-          // v100/v101/v105：代码助手。进代码模式的三种方式：1) 前端「代码模式」开关（请求里带 code_mode:true，后端不再猜）；2) 消息里出现“改聚合体 / 改就医伴侣”（任何位置）；3) 选了「OpenRouter → 代码助手」。有待推送的修改时回“推 / 不推”也归这里；其余话走聊天
-          const rawMsg = String(b.message || "").trim() || lastText;
-          const serverIntent = await classifyChatIntent(rawMsg, {
-            previous_intent: b.previous_intent,
-            correction_intent: b.correction_intent,
-            allowModelFallback: b.allow_model_fallback === true
-          });
-          const explicitPlanOverride = serverIntent.intent === "plan" && b.correction_intent !== "code";
-          const codeForced = !explicitPlanOverride && (b.code_mode === true || b.code_mode === "true" || b.code_mode === 1);
-          const codeIn = !explicitPlanOverride && ["OpenRouter", "Groq"].includes(normProvider(b.provider)) && String(b.model || "").trim() === CODE_MODEL_ID;
-          const codeKind = explicitPlanOverride ? null : (codeShortcutKind(rawMsg) || codeShortcutKind(lastText));
-          apiTaskMode = (codeForced || codeIn || codeKind) ? "code" : (explicitPlanOverride ? "plan" : (b.writing_rotation === true || b.task_mode === "writing" ? "writing" : "chat"));
-          if (wantStream) await emitTaskEvent("intent_classification", { classification: serverIntent });
-          console.info("[chat_route]", JSON.stringify({ task_id: apiTaskId, request_id: apiRequestId, task_mode: apiTaskMode, intent: serverIntent.intent, classifier: serverIntent.classifier, execution_mode: String(b.execution_mode || (explicitPlanOverride ? "plan" : "direct")), code_mode: !!(codeForced || codeIn || codeKind), writing_rotation: b.writing_rotation === true, provider: String(b.provider || ""), requested_model: String(b.model || "") }));
           if (codeForced || codeIn || codeKind) {
             let handled = false, codeResult = null;
             try {
@@ -20527,15 +20722,15 @@ async function handle(request, env, ctx) {
               clearInterval(ping); return;
             }
           }
-          // v94：口令“测试早报”——马上推 1 条早报到飞书，不等 8 点
-          if (/^\s*测试早报\s*$/.test(lastText)) {
+          // v94：口令“测试早报”——马上推 1 条早报到飞书，不等 8 点（Plan 只读模式禁止执行）
+          if (!explicitPlanOverride && /^\s*测试早报\s*$/.test(lastText)) {
             try { const r = await agMorningBrief(env, { force: true }); await emit(r.ok ? "✅ 早报已推送到飞书群（下面是推送的内容）\n\n" + r.preview : "❌ 早报没推出去：" + r.msg + (r.preview ? "\n\n（本来要推的内容）\n\n" + r.preview : "")); }
             catch (e) { await emit("❌ 早报失败：" + String(e && e.message || e).slice(0, 160)); }
             if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
             clearInterval(ping); return;
           }
           // 地图周边请求在模型前强制走统一接口，避免模型编“无法定位”、表格或虚构地点。
-          const nearbyQ = lastText.length <= 200 && !/【文件[:：]/.test(lastText) ? parseChatNearby(lastText) : null;
+          const nearbyQ = !explicitPlanOverride && lastText.length <= 200 && !/【文件[:：]/.test(lastText) ? parseChatNearby(lastText) : null;
           if (nearbyQ) {
             try {
               const chatUser = await userFromReq(request, env, url, String(b.token || "")).catch(() => null);
@@ -20560,7 +20755,7 @@ async function handle(request, env, ctx) {
             clearInterval(ping); return;
           }
           // v89：天气优先使用前端 navigator.geolocation 的坐标；没有坐标就询问用户，绝不默认北京或使用 IP 定位。
-          const weatherQ = lastText.length <= 200 && !/【文件[:：]/.test(lastText) && !/```/.test(lastText) && /天气|气温|温度|下雨|下雪|降雨|降水|带伞|穿什么|未来\s*7\s*天|未来七天/.test(lastText);
+          const weatherQ = !explicitPlanOverride && lastText.length <= 200 && !/【文件[:：]/.test(lastText) && !/```/.test(lastText) && /天气|气温|温度|下雨|下雪|降雨|降水|带伞|穿什么|未来\s*7\s*天|未来七天/.test(lastText);
           if (weatherQ) {
             try {
               const loc = normLoc(b.location_context), place = cWeatherPlace(lastText);
@@ -20778,7 +20973,7 @@ async function handle(request, env, ctx) {
           if (interrupted) await notify("回复中断：" + interrupted);
           await lmSaveTurn(env, lmUser, b, savedAssistantText || (freeFirst && freeFirst.text) || collected);   // v91：把这次的 user / assistant 文本写回 KV
           if (wantStream) await write("data: [DONE]\n\n");
-          else await write(JSON.stringify({ id: cid, object: "chat.completion", created: cts, choices: [{ index: 0, message: { role: "assistant", content: collected || "(空回复)" }, finish_reason: "stop" }], intent_classification: serverIntent }));
+          else await write(JSON.stringify({ id: cid, object: "chat.completion", created: cts, choices: [{ index: 0, message: { role: "assistant", content: collected || "(空回复)" }, finish_reason: "stop" }], intent_classification: serverIntent, ...(planToolsBlocked ? { plan_tools_blocked: true } : {}) }));
         } catch (e) {
           apiOutcome = "failed";
           const rawErr = String((e && e.message) || e || "");
@@ -21421,11 +21616,68 @@ export class CodeRunnerDO {
   constructor(state, env) { this.state = state; this.storage = state.storage; this.env = env || {}; }
   async load() { return (await this.storage.get("runner")) || null; }
   response(value, status = 200) { return new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } }); }
-  async scheduleWatch() {
-    if (this.state && this.state.storage && this.state.storage.setAlarm) await this.state.storage.setAlarm(Date.now() + 15000);
+  isGitHubRateLimit(status, message, headers) {
+    const code = Number(status || 0);
+    if (code === 429) return true;
+    if (code !== 403) return false;
+    const remaining = headers && typeof headers.get === "function" ? headers.get("x-ratelimit-remaining") : null;
+    if (remaining === "0") return true;
+    return /rate.?limit|secondary rate limit|abuse detection/i.test(String(message || ""));
+  }
+  computeGitHubRetryDelayMs(headers, attempt = 1, explicitRetryAfterMs = 0) {
+    const MAX_EXPLICIT_MS = 900000;
+    const MAX_DEFAULT_MS = 300000;
+    const explicit = Number(explicitRetryAfterMs || 0);
+    if (Number.isFinite(explicit) && explicit > 0) return Math.max(15000, Math.min(MAX_EXPLICIT_MS, Math.round(explicit)));
+    try {
+      const retryAfter = headers && typeof headers.get === "function" ? headers.get("retry-after") : "";
+      if (retryAfter) {
+        const trimmed = String(retryAfter).trim();
+        if (/^\d+(?:\.\d+)?$/.test(trimmed)) return Math.max(15000, Math.min(MAX_EXPLICIT_MS, Math.round(Number(trimmed) * 1000)));
+        const dt = Date.parse(trimmed);
+        if (Number.isFinite(dt)) return Math.max(15000, Math.min(MAX_EXPLICIT_MS, dt - Date.now()));
+      }
+      const reset = headers && typeof headers.get === "function" ? headers.get("x-ratelimit-reset") : "";
+      if (reset && /^\d+$/.test(String(reset).trim())) {
+        const delta = Number(reset) * 1000 - Date.now();
+        if (delta > 0) return Math.max(15000, Math.min(MAX_EXPLICIT_MS, delta));
+      }
+    } catch {}
+    return Math.min(MAX_DEFAULT_MS, Math.round(30000 * Math.pow(2, Math.max(0, (Number(attempt) || 1) - 1))));
+  }
+  async deferForRateLimit(record, reason, headers = null, explicitRetryAfterMs = 0) {
+    const nextAttempts = Number(record.rate_limit_attempts || 0) + 1;
+    const delayMs = this.computeGitHubRetryDelayMs(headers, nextAttempts, explicitRetryAfterMs);
+    record.rate_limited = true;
+    record.rate_limit_attempts = nextAttempts;
+    record.watch_status = "rate_limited_waiting";
+    record.next_poll_at = new Date(Date.now() + delayMs).toISOString();
+    record.watch_error = String(reason || "github_rate_limit_403").slice(0, 300);
+    record.updated_at = new Date().toISOString();
+    record.watch_updated_at = record.updated_at;
+    // Never increment watch_attempts or fail a running/verified task because GitHub rate-limited monitoring.
+    await this.storage.put("runner", record);
+    await this.scheduleWatch(delayMs, record);
+    return delayMs;
+  }
+  async scheduleWatch(delayMs = null, record = null) {
+    if (!this.state || !this.state.storage || !this.state.storage.setAlarm) return;
+    let waitMs = Number(delayMs);
+    if (!Number.isFinite(waitMs) || waitMs <= 0) {
+      const attempts = Number(record && record.watch_attempts || 0);
+      if (record && record.rate_limited === true && record.next_poll_at) {
+        const remaining = Date.parse(record.next_poll_at) - Date.now();
+        if (Number.isFinite(remaining) && remaining > 0) waitMs = remaining;
+      }
+      if (!Number.isFinite(waitMs) || waitMs <= 0) {
+        waitMs = attempts >= 12 ? 60000 : attempts >= 4 ? 30000 : 15000;
+      }
+    }
+    await this.state.storage.setAlarm(Date.now() + Math.max(5000, waitMs));
   }
   async failTestProjectMonitor(record, reason) {
     if (record.target_workflow !== "test-project.yml") return false;
+    if (this.isGitHubRateLimit(0, reason, null)) return false;
     record.watch_attempts = Number(record.watch_attempts || 0) + 1;
     if (record.watch_attempts < 120) return false;
     record.status = "failed";
@@ -21441,19 +21693,39 @@ export class CodeRunnerDO {
     return true;
   }
   async watchMcp(record) {
+    if (["cancelled", "canceled"].includes(String(record.status || "").toLowerCase())) {
+      await this.storage.delete("active");
+      if (this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
+      return;
+    }
     if (!record.target_workflow || !/^[A-Za-z0-9._-]+\.ya?ml$/.test(String(record.target_workflow))) {
       record.watch_error = "target_workflow_missing_or_invalid";
       if (await this.failTestProjectMonitor(record, record.watch_error)) return;
       await this.storage.put("runner", record);
-      await this.scheduleWatch();
+      await this.scheduleWatch(null, record);
       return;
     }
-    const appAccess = await githubAppAccess(this.env, record.owner_user, record.repo);
+    const accessCacheKey = String(record.owner_user || "") + "|" + String(record.repo || "").toLowerCase();
+    const cachedAccess = this._cachedAppAccess;
+    let appAccess;
+    if (cachedAccess && cachedAccess.key === accessCacheKey && cachedAccess.expiresAt > Date.now() && cachedAccess.value && cachedAccess.value.token) {
+      appAccess = cachedAccess.value;
+    } else {
+      appAccess = await githubAppAccess(this.env, record.owner_user, record.repo);
+      if (appAccess && appAccess.ok && appAccess.token) {
+        this._cachedAppAccess = { key: accessCacheKey, expiresAt: Date.now() + 180000, value: appAccess };
+      }
+    }
     if (!appAccess.ok || !appAccess.token) {
-      record.watch_error = appAccess.msg || "GitHub App Installation 未授权，Target Run 监控已拒绝请求";
+      const accessMsg = appAccess.msg || "GitHub App Installation 未授权，Target Run 监控已拒绝请求";
+      if (appAccess.rate_limited === true || this.isGitHubRateLimit(appAccess.github_http_status || appAccess.status, accessMsg, null)) {
+        await this.deferForRateLimit(record, accessMsg, null, Number(appAccess.retry_after_ms || 0));
+        return;
+      }
+      record.watch_error = accessMsg;
       if (await this.failTestProjectMonitor(record, record.watch_error)) return;
       await this.storage.put("runner", record);
-      await this.scheduleWatch();
+      await this.scheduleWatch(null, record);
       return;
     }
     const base = "https://api.github.com/repos/" + record.repo;
@@ -21478,6 +21750,12 @@ export class CodeRunnerDO {
             record.target_run_pending = false;
           }
         } else {
+          const listedErrText = await listed.text().catch(() => "");
+          if (listed.status === 401) this._cachedAppAccess = null;
+          if (this.isGitHubRateLimit(listed.status, listedErrText, listed.headers)) {
+            await this.deferForRateLimit(record, "GitHub API 限流（HTTP " + listed.status + "），降级等待查询 Target Run", listed.headers);
+            return;
+          }
           record.watch_error = "target_run_lookup_http_" + listed.status;
         }
       }
@@ -21505,7 +21783,19 @@ export class CodeRunnerDO {
         return;
       }
       const response = await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.target_run_id)), { headers, redirect: "error" });
-      if (!response.ok) throw new Error("target_run_status_http_" + response.status);
+      if (!response.ok) {
+        const respErrText = await response.text().catch(() => "");
+        if (response.status === 401) this._cachedAppAccess = null;
+        if (this.isGitHubRateLimit(response.status, respErrText, response.headers)) {
+          await this.deferForRateLimit(record, "GitHub API 限流（HTTP " + response.status + "），降级等待监控 Target Run", response.headers);
+          return;
+        }
+        throw new Error("target_run_status_http_" + response.status);
+      }
+      record.rate_limited = false;
+      record.rate_limit_attempts = 0;
+      record.watch_status = "ok";
+      record.next_poll_at = null;
       const live = await response.json();
       const priorCancelRequested = record.cancel_requested === true || ["cancelling", "cancelled"].includes(String(record.status || "").toLowerCase());
       record.target_run_url = live.html_url || record.target_run_url || "";
@@ -21527,8 +21817,13 @@ export class CodeRunnerDO {
       record.run_id = String(record.target_run_id);
       record.run_url = record.target_run_url;
       record.watch_error = "";
-      const jobsResponse = await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.target_run_id)) + "/jobs?per_page=100", { headers, redirect: "error" });
-      if (jobsResponse.ok) {
+      const skipJobsFetch = live.status === "completed" && record.jobs_available === true && record.jobs_fetched_for_status === "completed" && Array.isArray(record.jobs) && record.jobs.length > 0;
+      const jobsResponse = skipJobsFetch ? null : await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.target_run_id)) + "/jobs?per_page=100", { headers, redirect: "error" });
+      if (jobsResponse && !jobsResponse.ok && this.isGitHubRateLimit(jobsResponse.status, "", jobsResponse.headers)) {
+        await this.deferForRateLimit(record, "GitHub API 限流（jobs HTTP " + jobsResponse.status + "），保留当前进度等待重试", jobsResponse.headers);
+        return;
+      }
+      if (jobsResponse && jobsResponse.ok) {
         const jobsData = await jobsResponse.json();
         record.jobs = (jobsData.jobs || []).map(job => ({
           id: String(job.id), name: String(job.name || ""), status: job.status || "queued",
@@ -21539,6 +21834,7 @@ export class CodeRunnerDO {
           }))
         }));
         record.jobs_available = true;
+        record.jobs_fetched_for_status = String(live.status || "");
         const fastValidation = record.jobs.find(job => /L1\/L2 impact-based tests/i.test(job.name));
         const runnerStream = record.jobs.find(job => /runner[ -]log[ -]stream/i.test(job.name));
         const deliveryGate = record.jobs.find(job => /runner log delivery outcome gate/i.test(job.name));
@@ -21586,18 +21882,23 @@ export class CodeRunnerDO {
         if (testConclusion === "failure") record.test_error = "runner_tests_failed";
         // Keep the GitHub Target Run conclusion as the task conclusion; never replace
         // it with a single-cause label when tests and delivery fail independently.
-      } else {
+      } else if (jobsResponse) {
         record.jobs_available = false;
         record.jobs_error = "target_jobs_http_" + jobsResponse.status;
       }
-      const artifactsResponse = await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.target_run_id)) + "/artifacts?per_page=100", { headers, redirect: "error" });
-      if (artifactsResponse.ok) {
+      const skipArtifactsFetch = live.status === "completed" && record.artifact_result && typeof record.artifact_result === "object" && !record.artifact_result_error && Array.isArray(record.artifacts) && record.artifacts.length > 0;
+      const artifactsResponse = skipArtifactsFetch ? null : await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.target_run_id)) + "/artifacts?per_page=100", { headers, redirect: "error" });
+      if (artifactsResponse && !artifactsResponse.ok && this.isGitHubRateLimit(artifactsResponse.status, "", artifactsResponse.headers)) {
+        await this.deferForRateLimit(record, "GitHub API 限流（artifacts HTTP " + artifactsResponse.status + "），保留当前进度等待重试", artifactsResponse.headers);
+        return;
+      }
+      if (artifactsResponse && artifactsResponse.ok) {
         const artifactsData = await artifactsResponse.json();
         record.artifacts = (artifactsData.artifacts || []).map(item => ({
           id: String(item.id), name: String(item.name || ""), expired: !!item.expired,
           size_in_bytes: Number(item.size_in_bytes || 0), created_at: item.created_at || ""
         }));
-      } else {
+      } else if (artifactsResponse) {
         record.artifacts_error = "target_artifacts_http_" + artifactsResponse.status;
       }
       const validateWorkbenchArtifact = (candidate) => {
@@ -21752,7 +22053,7 @@ export class CodeRunnerDO {
             }
           }
         }
-      } else if (/^[0-9a-f]{40}$/.test(String(record.commit_sha || ""))) {
+      } else if (/^[0-9a-f]{40}$/.test(String(record.commit_sha || "")) && !(record.diff && record.diff.sha === record.commit_sha)) {
         const commitResponse = await fetch(base + "/commits/" + encodeURIComponent(record.commit_sha), { headers, redirect: "error" });
         if (commitResponse.ok) {
           const commitData = await commitResponse.json();
@@ -21769,7 +22070,7 @@ export class CodeRunnerDO {
           record.diff_error = "commit_diff_http_" + commitResponse.status;
         }
       }
-      if (record.relay_run_id) {
+      if (record.relay_run_id && !(record.relay_status === "completed" && record.relay_conclusion)) {
         const relayResponse = await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.relay_run_id)), { headers, redirect: "error" });
         if (relayResponse.ok) {
           const relay = await relayResponse.json();
@@ -21859,19 +22160,33 @@ export class CodeRunnerDO {
         if (String(record.conclusion || "").toLowerCase() === "success" &&
             (record.target_workflow === "test-project.yml" || record.target_workflow === "workbench-github-write.yml") &&
             typeof codeTaskAutoResumeFromRunner === "function") {
+          const lastReceived = await this.storage.get("last_received_record");
+          const deliveryEvidence = {
+            log_delivery_complete: record.log_delivery_complete === true,
+            gateway_received_count: Number(await this.storage.get("log_sequence") || record.log_sequence || 0),
+            uploader_confirmed_count: Number(await this.storage.get("uploader_confirmed_count") || 0),
+            last_pushed_sequence: Number(await this.storage.get("last_pushed_sequence") || 0),
+            last_received_record: lastReceived || null
+          };
           await codeTaskAutoResumeFromRunner(this.env, record, "watch_mcp_terminal", {
-            runnerOverride: { request_id: record.request_id, runner: record }
+            runnerOverride: { request_id: record.request_id, runner: record },
+            deliveryEvidence
           }).catch(() => null);
         }
       } else {
-        await this.scheduleWatch();
+        await this.scheduleWatch(null, record);
       }
     } catch (error) {
-      record.watch_error = String(error && error.message || error).slice(0, 300);
+      const errMsg = String(error && error.message || error).slice(0, 300);
+      if (error && error.rate_limited === true || this.isGitHubRateLimit(error && error.status, errMsg, null)) {
+        await this.deferForRateLimit(record, errMsg, null, Number(error && error.retry_after_ms || 0));
+        return;
+      }
+      record.watch_error = errMsg;
       if (await this.failTestProjectMonitor(record, record.watch_error)) return;
       record.updated_at = new Date().toISOString();
       await this.storage.put("runner", record);
-      await this.scheduleWatch();
+      await this.scheduleWatch(null, record);
     }
   }
   async alarm() {
@@ -22027,6 +22342,62 @@ export class CodeRunnerDO {
       if (result.ok && result.released && this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
       return this.response(result, result.ok ? 200 : 409);
     }
+    if (action === "reconcile-mcp") {
+      const current = await this.load();
+      if (!current || current.kind !== "mcp" || current.request_id !== body.request_id ||
+          current.owner_user !== body.owner_user || current.repo !== body.repo ||
+          current.task_id !== body.task_id || current.target_workflow !== body.workflow ||
+          current.target_workflow !== "test-project.yml") {
+        return this.response({ ok: false, code: "runner_reconcile_identity_mismatch" }, 403);
+      }
+      const currentStatus = String(current.status || "").toLowerCase();
+      if (current.target_run_id && !["completed", "failed", "cancelled", "canceled", "timed_out", "action_required"].includes(currentStatus)) {
+        await this.watchMcp(current);
+      }
+      let runner = await this.load();
+      const lastReceived = await this.storage.get("last_received_record");
+      const total = Number(await this.storage.get("log_sequence") || runner && runner.log_sequence || 0);
+      const confirmed = Number(await this.storage.get("uploader_confirmed_count") ||
+        lastReceived && lastReceived.uploader_confirmed_count || 0);
+      const pushed = Number(await this.storage.get("last_pushed_sequence") || 0);
+      const streamComplete = !!(lastReceived && lastReceived.event_type === "stream_complete" &&
+        Number(lastReceived.sequence || 0) > 0);
+      const deliveryComplete = streamComplete &&
+        confirmed >= Number(lastReceived.source_sequence || 0) &&
+        pushed >= total && total >= Number(lastReceived.sequence || 0);
+      if (runner && runner.log_delivery_complete !== deliveryComplete) {
+        runner = await this.storage.transaction(async txn => {
+          const latest = await txn.get("runner") || {};
+          const next = {
+            ...latest,
+            log_sequence: Math.max(Number(latest.log_sequence || 0), total),
+            uploader_confirmed_count: Math.max(Number(latest.uploader_confirmed_count || 0), confirmed),
+            last_received_record: lastReceived || latest.last_received_record || null,
+            log_delivery_complete: deliveryComplete,
+            updated_at: new Date().toISOString()
+          };
+          await txn.put("runner", next);
+          return next;
+        });
+      }
+      if (runner && String(runner.status || "").toLowerCase() === "completed" &&
+          String(runner.conclusion || "").toLowerCase() === "success" && deliveryComplete &&
+          typeof codeTaskAutoResumeFromRunner === "function") {
+        await codeTaskAutoResumeFromRunner(this.env, runner, "task_status_reconcile", {
+          runnerOverride: { request_id: runner.request_id, runner },
+          deliveryEvidence: {
+            log_delivery_complete: deliveryComplete, gateway_received_count: total,
+            uploader_confirmed_count: confirmed, last_pushed_sequence: pushed,
+            last_received_record: lastReceived
+          }
+        }).catch(() => null);
+      }
+      return this.response({
+        ok: true, runner: await this.load(), log_delivery_complete: !!(runner && runner.log_delivery_complete),
+        gateway_received_count: total, uploader_confirmed_count: confirmed, last_pushed_sequence: pushed,
+        stream_complete_received: streamComplete, delivery_evidence_complete: deliveryComplete
+      });
+    }
     if (action === "bind-target") {
       const result = await this.storage.transaction(async (txn) => {
         const current = await txn.get("runner");
@@ -22110,7 +22481,15 @@ export class CodeRunnerDO {
         });
         await txn.put("runner", {
           ...current, log_sequence: sequence,
-          log_delivery_complete: eventType === "stream_complete",
+          // Receiving stream_complete is not delivery completion: the final
+          // Gateway sequence must also be pushed to the task stream.
+          log_delivery_complete: false,
+          uploader_confirmed_count: uploaderConfirmedCount,
+          last_received_record: {
+            sequence, source_sequence: sourceSequence, uploader_confirmed_count: uploaderConfirmedCount,
+            run_id: String(body.run_id), job_id: jobId, source_attempt: sourceAttempt,
+            event_type: eventType, received_at: entry.at
+          },
           updated_at: entry.at
         });
         return { ok: true, duplicate: false, sequence, entry };
@@ -22142,7 +22521,32 @@ export class CodeRunnerDO {
       const next = Math.max(current, sequence);
       await this.storage.put("last_pushed_sequence", next);
       await this.storage.put("last_pushed_at", new Date().toISOString());
-      return this.response({ ok: true, sequence: next });
+      const lastReceived = await this.storage.get("last_received_record");
+      const confirmed = Number(await this.storage.get("uploader_confirmed_count") || 0);
+      const streamComplete = !!(lastReceived && lastReceived.event_type === "stream_complete" &&
+        Number(lastReceived.sequence || 0) > 0);
+      const deliveryComplete = streamComplete &&
+        confirmed >= Number(lastReceived.source_sequence || 0) &&
+        next >= total && total >= Number(lastReceived.sequence || 0);
+      const runner = await this.storage.transaction(async txn => {
+        const latest = await txn.get("runner") || {};
+        const updated = {
+          ...latest,
+          log_sequence: Math.max(Number(latest.log_sequence || 0), total),
+          uploader_confirmed_count: Math.max(Number(latest.uploader_confirmed_count || 0), confirmed),
+          last_received_record: lastReceived || latest.last_received_record || null,
+          log_delivery_complete: deliveryComplete,
+          updated_at: new Date().toISOString()
+        };
+        await txn.put("runner", updated);
+        return updated;
+      });
+      return this.response({
+        ok: true, sequence: next, log_delivery_complete: deliveryComplete,
+        delivery_evidence_complete: deliveryComplete, gateway_received_count: total,
+        uploader_confirmed_count: confirmed, last_received_record: lastReceived,
+        runner_status: String(runner.status || "")
+      });
     }
     if (action === "update") {
       const current = await this.storage.transaction(async (txn) => {
@@ -22158,6 +22562,8 @@ export class CodeRunnerDO {
         }
         const next = { ...previous, ...body, updated_at: new Date().toISOString() };
         if (previous.kind === "mcp") {
+          const persistedUploaderCount = Number(await txn.get("uploader_confirmed_count") || 0);
+          const persistedLastReceived = await txn.get("last_received_record");
           for (const key of ["request_id", "owner_user", "repo", "task_id", "target_workflow", "target_ref", "target_request_id"]) {
             if (previous[key] !== undefined && previous[key] !== null && previous[key] !== "") next[key] = previous[key];
           }
@@ -22167,6 +22573,19 @@ export class CodeRunnerDO {
           for (const key of ["jobs", "artifacts", "changed_paths"]) {
             if ((!Array.isArray(body[key]) || !body[key].length) && Array.isArray(previous[key]) && previous[key].length) next[key] = previous[key];
           }
+          // Delivery evidence is monotonic: a stale watchMcp snapshot must never
+          // erase a persisted stream_complete receipt or roll its counters backwards.
+          next.log_sequence = Math.max(Number(previous.log_sequence || 0), Number(body.log_sequence || 0));
+          next.uploader_confirmed_count = Math.max(
+            Number(previous.uploader_confirmed_count || 0),
+            Number(body.uploader_confirmed_count || 0),
+            persistedUploaderCount
+          );
+          if (previous.log_delivery_complete === true) next.log_delivery_complete = true;
+          const newestReceived = [previous.last_received_record, body.last_received_record, persistedLastReceived]
+            .filter(value => value && typeof value === "object")
+            .sort((a, b) => Number(b.sequence || 0) - Number(a.sequence || 0))[0];
+          if (newestReceived) next.last_received_record = newestReceived;
           if (previous.status === "running" && body.status === "queued") next.status = "running";
           // Cancel/terminal irreversibility for Runner DO updates.
           const prevStatusLower = String(previous.status || "").toLowerCase();
@@ -22188,9 +22607,12 @@ export class CodeRunnerDO {
       const isSuccessStatus = statusLower === "success" || statusLower === "completed";
       const needsDiffWatch = current.operation !== "create_branch" && /^[0-9a-f]{40}$/.test(String(current.commit_sha || "")) && !current.diff;
       const needsCreateBranchWatch = current.operation === "create_branch" && current.target_workflow === "workbench-github-write.yml" && isSuccessStatus && current.evidence_valid !== true;
-      if ((current.kind === "both" && current.state !== "success" && current.state !== "failure") ||
+      if (["cancelled", "canceled"].includes(statusLower)) {
+        await this.storage.delete("active");
+        if (this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
+      } else if ((current.kind === "both" && current.state !== "success" && current.state !== "failure") ||
           (current.kind === "mcp" && !!current.target_workflow && (!["success", "completed", "failure", "failed", "cancelled", "canceled", "timed_out", "action_required"].includes(statusLower) ||
-            needsDiffWatch || needsCreateBranchWatch))) await this.scheduleWatch();
+            needsDiffWatch || needsCreateBranchWatch))) await this.scheduleWatch(null, current);
       return this.response({ ok: true, runner: current });
     }
     if (action === "task-append" || action === "task-append-batch") {

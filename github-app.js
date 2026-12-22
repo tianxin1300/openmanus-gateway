@@ -82,13 +82,32 @@ async function githubRequest(path, token, options = {}) {
   let data = {};
   try { data = raw ? JSON.parse(raw) : {}; } catch { data = { message: "GitHub returned a non-JSON response" }; }
   if (!response.ok) {
-    const error = new Error("GitHub API request failed (HTTP " + response.status + "): " + String(data.message || "request rejected").slice(0, 240));
+    const msg = String(data.message || "request rejected");
+    const remaining = response.headers && typeof response.headers.get === "function" ? response.headers.get("x-ratelimit-remaining") : null;
+    const resetHeader = response.headers && typeof response.headers.get === "function" ? response.headers.get("x-ratelimit-reset") : null;
+    const retryAfterHeader = response.headers && typeof response.headers.get === "function" ? response.headers.get("retry-after") : null;
+    const isRateLimited = response.status === 429 || (response.status === 403 && (remaining === "0" || /rate limit|secondary rate limit|abuse detection/i.test(msg)));
+    let retryAfterMs = 0;
+    if (retryAfterHeader) {
+      const trimmed = String(retryAfterHeader).trim();
+      if (/^\d+(?:\.\d+)?$/.test(trimmed)) retryAfterMs = Math.max(0, Math.min(900000, Math.round(Number(trimmed) * 1000)));
+      else { const dt = Date.parse(trimmed); if (Number.isFinite(dt)) retryAfterMs = Math.max(0, Math.min(900000, dt - Date.now())); }
+    } else if (resetHeader && /^\d+$/.test(String(resetHeader).trim())) {
+      retryAfterMs = Math.max(0, Math.min(900000, Number(resetHeader) * 1000 - Date.now()));
+    }
+    const error = new Error("GitHub API request failed (HTTP " + response.status + "): " + msg.slice(0, 240));
     error.status = response.status;
+    error.rate_limited = isRateLimited;
+    error.retry_after_ms = retryAfterMs;
+    error.rate_limit_remaining = remaining !== null && remaining !== "" ? Number(remaining) : null;
+    error.rate_limit_reset = resetHeader && /^\d+$/.test(String(resetHeader).trim()) ? Number(resetHeader) : null;
     error.github = {
       http_status: response.status,
-      message: String(data.message || "request rejected").slice(0, 500),
+      message: msg.slice(0, 500),
       documentation_url: String(data.documentation_url || "").slice(0, 500),
-      errors: Array.isArray(data.errors) ? data.errors.slice(0, 10) : []
+      errors: Array.isArray(data.errors) ? data.errors.slice(0, 10) : [],
+      rate_limited: isRateLimited,
+      retry_after_ms: retryAfterMs
     };
     throw error;
   }
@@ -179,7 +198,16 @@ export async function githubAppAccess(env, user, repositoryFullName = "") {
     }
     return { ok: true, user: principal, token: live.token, installation_id: String(live.record.installation_id), account: { login: live.record.account_login, id: live.record.account_id }, repositories };
   } catch (error) {
-    return { ok: false, status: error.status || 503, reason: error.reason || "installation_validation_failed", github_http_status: Number(error.status || 0) || null, msg: "GitHub App Installation 无法实时验证，已拒绝访问：" + String(error.message || "request failed").slice(0, 180) };
+    return {
+      ok: false,
+      status: error.status || 503,
+      reason: error.rate_limited ? "github_rate_limit" : (error.reason || "installation_validation_failed"),
+      rate_limited: error.rate_limited === true,
+      retry_after_ms: Number(error.retry_after_ms || 0),
+      rate_limit_reset: error.rate_limit_reset || null,
+      github_http_status: Number(error.status || 0) || null,
+      msg: "GitHub App Installation 无法实时验证，已拒绝访问：" + String(error.message || "request failed").slice(0, 180)
+    };
   }
 }
 async function getLiveRepositoryConnection(env, user, repositoryFullName) {

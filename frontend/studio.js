@@ -36,7 +36,40 @@
   var mcpMissingAttempts = 0;
   var panelState = "";   // "" | "pending"（等你点推/不推）| "result"（已出结果，等你关掉）
   var autoDebugTimer = null, mcpPollTimer = 0, mcpLastNotice = "", mcpResumeInFlight = false, mcpResumeLastKey = "", mcpResumeLastAt = 0;
+  var mcpRateLimitAttempts = 0, mcpMaxBackoffMs = 60000;
   var runnerEventController = null, runnerEventKey = "", runnerLastSeq = 0;
+
+  function parseRetryAfterMs(response) {
+    try {
+      var raw = response && response.headers && typeof response.headers.get === "function" ? response.headers.get("Retry-After") : "";
+      if (!raw) return 0;
+      var trimmed = String(raw).trim();
+      if (/^\d+(?:\.\d+)?$/.test(trimmed)) return Math.max(0, Math.min(mcpMaxBackoffMs, Math.round(Number(trimmed) * 1000)));
+      var dt = Date.parse(trimmed);
+      if (Number.isFinite(dt)) return Math.max(0, Math.min(mcpMaxBackoffMs, dt - Date.now()));
+    } catch (e) {}
+    return 0;
+  }
+  function computePollingBackoffMs(attempt, baseMs, retryAfterMs) {
+    if (retryAfterMs > 0) return Math.min(mcpMaxBackoffMs, retryAfterMs);
+    var exp = Math.min(mcpMaxBackoffMs, Math.round(baseMs * Math.pow(2, Math.max(0, (Number(attempt) || 1) - 1))));
+    var jitter = Math.round(exp * 0.15 * Math.random());
+    return Math.min(mcpMaxBackoffMs, exp + jitter);
+  }
+  function isTerminalTaskStatus(status) {
+    var st = String(status || "").trim().toLowerCase();
+    return ["completed", "success", "done", "failed", "failure", "error", "timed_out", "cancelled", "canceled", "discarded", "action_required", "stream_stopped", "expired", "aborted"].includes(st);
+  }
+  function syncStopButtonState(stopButton, opts) {
+    if (!stopButton) return;
+    var o = opts || {};
+    var isTerminal = !!o.isTerminal;
+    var isCancelling = !isTerminal && !!o.isCancelling;
+    var canCancel = !isTerminal && !isCancelling && !!o.canCancel;
+    stopButton.hidden = isTerminal;
+    stopButton.disabled = isTerminal || isCancelling || !canCancel;
+    stopButton.textContent = isCancelling ? "取消中…" : "停止";
+  }
 
   function ls(k, v) {
     try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {}
@@ -980,7 +1013,9 @@
     runnerEventController = controller;
     var query = "?mode=task&repo=" + encodeURIComponent(repo) + "&task_id=" + encodeURIComponent(taskId) + (requestId ? "&request_id=" + encodeURIComponent(requestId) : "");
     (async function () {
+      var sseErrorAttempts = 0;
       while (!controller.signal.aborted) {
+        var nextDelayMs = 800;
         try {
           var cursorStr = String(runnerLastSeq);
           var response = await api("/api/code/runner/events" + query + "&after=" + encodeURIComponent(cursorStr) + "&last_seq=" + encodeURIComponent(cursorStr), {
@@ -988,9 +1023,25 @@
             signal: controller.signal,
             headers: { "Accept": "text/event-stream", "Last-Event-ID": cursorStr }
           });
-          if (!response.ok || !response.body || typeof response.body.getReader !== "function") {
-            throw new Error("Runner SSE HTTP " + response.status);
+          if (!response.ok) {
+            var errStatus = Number(response.status || 0);
+            if (errStatus === 401 || errStatus === 403 || errStatus === 404) {
+              runnerTerminalStatus("日志连接已停止 · HTTP " + errStatus);
+              runnerTerminalNotice("日志连接已停止（HTTP " + errStatus + "），不再自动重连");
+              break;
+            }
+            sseErrorAttempts += 1;
+            var errRetryAfter = parseRetryAfterMs(response);
+            var httpErr = new Error("Runner SSE HTTP " + errStatus);
+            httpErr.httpStatus = errStatus;
+            httpErr.retryAfterMs = errRetryAfter;
+            throw httpErr;
           }
+          if (!response.body || typeof response.body.getReader !== "function") {
+            sseErrorAttempts += 1;
+            throw new Error("Runner SSE unavailable");
+          }
+          sseErrorAttempts = 0;
           var reader = response.body.getReader();
           var decoder = new TextDecoder();
           var buffer = "";
@@ -1011,15 +1062,23 @@
           }
         } catch (error) {
           if (controller.signal.aborted) break;
-          var message = String(error && error.message || "");
-          var httpMatch = message.match(/HTTP\s+(\d{3})/i);
-          var httpStatus = httpMatch ? Number(httpMatch[1]) : 0;
-          var category = httpStatus ? "http_error" : /network|fetch|load failed|failed to fetch/i.test(message) ? "network_error" : "stream_read_error";
-          var message = "日志连接异常" + (httpStatus ? " · HTTP " + httpStatus : "") + " · " + category + "；按 sequence 重试";
-          runnerTerminalStatus(message);
-          runnerTerminalNotice(message);
+          if (!sseErrorAttempts) sseErrorAttempts = 1;
+          var rawMsg = String(error && error.message || "");
+          var httpMatch = rawMsg.match(/HTTP\s+(\d{3})/i);
+          var httpStatus = Number((error && error.httpStatus) || (httpMatch ? httpMatch[1] : 0));
+          var retryAfterMs = Number((error && error.retryAfterMs) || 0);
+          if (httpStatus === 401 || httpStatus === 403 || httpStatus === 404) {
+            runnerTerminalStatus("日志连接已停止 · HTTP " + httpStatus);
+            break;
+          }
+          nextDelayMs = computePollingBackoffMs(sseErrorAttempts, (httpStatus === 429 || httpStatus === 503) ? 2000 : 1200, retryAfterMs);
+          var category = httpStatus ? "http_error" : /network|fetch|load failed|failed to fetch/i.test(rawMsg) ? "network_error" : "stream_read_error";
+          var statusMsg = "日志连接异常" + (httpStatus ? " · HTTP " + httpStatus : "") + " · " + category + (sseErrorAttempts >= 10 ? "；已停止重连" : "；" + Math.ceil(nextDelayMs / 1000) + "s 后按 sequence 重试");
+          runnerTerminalStatus(statusMsg);
+          runnerTerminalNotice(statusMsg);
+          if (sseErrorAttempts >= 10) break;
         }
-        if (!controller.signal.aborted) await new Promise(function (resolve) { setTimeout(resolve, 800); });
+        if (!controller.signal.aborted) await new Promise(function (resolve) { setTimeout(resolve, nextDelayMs); });
       }
     })();
   }
@@ -1031,16 +1090,19 @@
     if (!data) return;
     var rawTaskStatus = String(data.task_status || "").toLowerCase();
     var runnerStatus = String(data.runner_status || data.status || "queued").toLowerCase();
-    var taskIsCancelled = rawTaskStatus === "cancelled" || rawTaskStatus === "canceled" || data.cancel_requested === true;
+    var taskIsCancelled = rawTaskStatus === "cancelled" || rawTaskStatus === "canceled";
+    var taskIsCancelling = !taskIsCancelled && (rawTaskStatus === "cancelling" || data.cancel_requested === true);
     var taskIsFailed = ["failed", "failure", "error", "timed_out"].includes(rawTaskStatus) ||
       (lastPipelineTask && String(lastPipelineTask.task_id || "") === String(data.task_id || "") &&
        ["failed", "failure", "error", "timed_out"].includes(String(lastPipelineTask.status || "").toLowerCase()));
-    var taskStillRunning = ["running", "verifying", "queued", "pending", "cancelling"].includes(rawTaskStatus) || data.needs_resume === true;
+    var taskStillRunning = ["running", "verifying", "queued", "pending", "cancelling"].includes(rawTaskStatus) || data.needs_resume === true || taskIsCancelling;
     var effectiveStage = String(data.task_stage || data.stage || (lastPipelineTask && lastPipelineTask.stage) || "");
     var effectiveStageLabel = humanizeTaskStage(effectiveStage);
-    var terminalStatus = taskIsCancelled ? "cancelled" : taskIsFailed ? "failed" : (taskStillRunning && runnerStatus === "completed" ? "running" : runnerStatus);
+    var terminalStatus = taskIsCancelled ? "cancelled" : taskIsCancelling ? "cancelling" : taskIsFailed ? "failed" : (taskStillRunning && runnerStatus === "completed" ? "running" : runnerStatus);
     var statusText = taskIsCancelled
       ? ("已取消" + (effectiveStageLabel ? " · " + effectiveStageLabel : ""))
+      : taskIsCancelling
+      ? ("取消中…" + (effectiveStageLabel ? " · " + effectiveStageLabel : ""))
       : taskIsFailed
       ? ("已失败" + (effectiveStageLabel ? " · " + effectiveStageLabel : ""))
       : (taskStillRunning && runnerStatus === "completed")
@@ -1049,6 +1111,9 @@
         (data.test_conclusion ? " · tests=" + data.test_conclusion : "") +
         (data.delivery_conclusion ? " · delivery=" + data.delivery_conclusion : "") +
         (data.log_delivery_state ? " · logs=" + data.log_delivery_state : ""));
+    if (data.rate_limited === true || String(data.watch_status || "") === "rate_limited_waiting") {
+      statusText += " · ⏳ GitHub API 限流降级等待中（不判失败）" + (data.next_poll_at ? " · 下次探测 " + String(data.next_poll_at).slice(11, 19) + "Z" : "");
+    }
     if (data.watch_error || data.jobs_error || data.artifacts_error || data.evidence_error) {
       var errParts = [data.watch_error, data.jobs_error, data.artifacts_error, data.evidence_error].filter(Boolean);
       statusText += " · ⚠ " + errParts.join(" / ");
@@ -1074,12 +1139,15 @@
     if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(terminalStatus);
     if (stopButton) {
       var taskStatusForStop = String(data.task_status || data.status || "queued").toLowerCase();
-      var stopIsTerminal = ["completed", "failed", "cancelled", "awaiting_approval"].includes(taskStatusForStop) ||
-        ["completed", "failed", "cancelled", "awaiting_approval"].includes(terminalStatus);
+      var stopIsTerminal = isTerminalTaskStatus(taskStatusForStop) || taskStatusForStop === "awaiting_approval" ||
+        isTerminalTaskStatus(terminalStatus) || terminalStatus === "awaiting_approval";
       var hasCancellableRun = /^\d{1,20}$/.test(String(data.target_run_id || "")) || /^\d{1,20}$/.test(String(data.relay_run_id || ""));
-      var canCancelPendingTask = taskStillRunning && !taskIsCancelled && !taskIsFailed && rawTaskStatus !== "awaiting_approval" && rawTaskStatus !== "cancelling";
-      stopButton.hidden = stopIsTerminal;
-      stopButton.disabled = stopIsTerminal || (!hasCancellableRun && !canCancelPendingTask) || rawTaskStatus === "cancelling";
+      var canCancelNonTerminal = !stopIsTerminal && !taskIsCancelled && !taskIsFailed && !taskIsCancelling && rawTaskStatus !== "awaiting_approval";
+      syncStopButtonState(stopButton, {
+        isTerminal: stopIsTerminal,
+        isCancelling: taskIsCancelling,
+        canCancel: hasCancellableRun || canCancelNonTerminal
+      });
     }
     if (!content || !links) return;
     content.replaceChildren(); links.replaceChildren();
@@ -1339,8 +1407,10 @@
     var hasReconcileError = stageLc === "mcp_request_reconcile_error" || stageLc === "reconcile_error" ||
       stageLc.indexOf("reconcile_error") >= 0;
     var tearDetected = hasReconcileError && (rawStatus === "success" || rawStatus === "completed" || rawConclusion === "success" || (!relayRunId && !targetRunId));
-    var isTerminalFail = hasReconcileError || ["failed", "failure", "error", "timed_out", "cancelled", "canceled"].indexOf(rawStatus) >= 0 ||
-      ["failure", "failed", "timed_out", "cancelled", "canceled"].indexOf(rawConclusion) >= 0;
+    var isCancelledTerm = ["cancelled", "canceled", "aborted"].indexOf(rawStatus) >= 0 || ["cancelled", "canceled", "aborted"].indexOf(rawConclusion) >= 0;
+    var isTerminalFail = hasReconcileError || isCancelledTerm ||
+      ["failed", "failure", "error", "timed_out", "discarded", "action_required", "expired", "startup_failure", "stale"].indexOf(rawStatus) >= 0 ||
+      ["failure", "failed", "timed_out", "target_run_monitor_timeout", "evidence_incomplete", "target_run_not_correlated", "discarded", "action_required", "expired", "startup_failure", "stale"].indexOf(rawConclusion) >= 0;
 
     var steps = TASK_PIPELINE_STEPS.map(function (def) {
       return {
@@ -1512,13 +1582,30 @@
     } else if (isTerminalFail) {
       steps[currentIdx].status = "failed";
       if (!steps[currentIdx].reason) {
-        var rawFailErr = String(t.error || (mcp && mcp.error) || t.evidence_error || rawConclusion || "").trim();
+        var rawFailErr = String(t.error || (mcp && mcp.error) || t.evidence_error || t.watch_error || rawConclusion || "").trim();
         var cleanFailErr = (rawFailErr && !/^[\[{]/.test(rawFailErr)) ? rawFailErr : "";
-        var failCode = String(t.error_code || rawStage || "").trim();
+        var conclusionHints = {
+          target_run_monitor_timeout: "监控超时（GitHub API 限流或 Target Run 未及时返回终态）",
+          target_run_not_correlated: "未能在限定轮询内关联到 Target Run",
+          evidence_incomplete: "Run 已结束但结果产物或 diff 证据不完整",
+          timed_out: "任务执行超时",
+          cancelled: "任务已取消",
+          canceled: "任务已取消",
+          startup_failure: "工作流启动失败",
+          action_required: "工作流需要人工介入"
+        };
+        var hint = conclusionHints[rawConclusion] || conclusionHints[rawStatus] || "";
+        var failCode = String(t.error_code || rawConclusion || rawStage || "").trim();
         var failLabel = failCode ? humanizeTaskStage(failCode) : "";
-        steps[currentIdx].reason = cleanFailErr && failCode && cleanFailErr !== failCode
-          ? (cleanFailErr + "（" + failLabel + "）")
-          : (cleanFailErr || (failLabel && failLabel !== failCode ? (failLabel + "（" + failCode + "）") : failCode) || "任务失败");
+        if (hint && cleanFailErr && cleanFailErr !== rawConclusion && cleanFailErr !== hint) {
+          steps[currentIdx].reason = hint + " · " + cleanFailErr;
+        } else if (hint) {
+          steps[currentIdx].reason = hint + (rawConclusion && rawConclusion !== hint ? "（" + rawConclusion + "）" : "");
+        } else {
+          steps[currentIdx].reason = cleanFailErr && failCode && cleanFailErr !== failCode
+            ? (cleanFailErr + "（" + failLabel + "）")
+            : (cleanFailErr || (failLabel && failLabel !== failCode ? (failLabel + "（" + failCode + "）") : failCode) || "任务失败");
+        }
       }
       for (var f = currentIdx + 1; f < steps.length; f++) {
         steps[f].status = "pending";
@@ -1555,10 +1642,18 @@
     if (headSha) steps[5].evidence.push({ label: "head SHA", text: headSha, href: "" });
     if (prUrl || prNumber) steps[6].evidence.push({ label: "PR", text: prNumber ? ("PR #" + prNumber) : "打开 PR", href: prUrl });
 
-    var overallStatus = (hasReconcileError || tearDetected || isTerminalFail)
+    var overallStatus = (hasReconcileError || tearDetected || (isTerminalFail && !isCancelledTerm))
       ? "failed"
+      : isCancelledTerm ? "cancelled"
       : canEnterAwaitingApproval ? "awaiting_approval"
       : isRealTaskCompleted ? "success" : "running";
+    if (overallStatus !== "running") {
+      for (var si = 0; si < steps.length; si++) {
+        if (steps[si].status === "running") {
+          steps[si].status = (si === currentIdx && overallStatus === "failed") ? "failed" : "pending";
+        }
+      }
+    }
 
     return {
       taskId: String(t.task_id || ""),
@@ -1592,10 +1687,13 @@
     var badge = document.createElement("span");
     badge.className = "rt-pipe-badge";
     badge.dataset.status = pipe.overallStatus;
+    var isRateLimitedWait = pipe.overallStatus === "running" && (task.rate_limited === true || String(task.watch_status || "") === "rate_limited_waiting");
     badge.textContent = pipe.tearDetected ? "状态撕裂 · 非成功" :
       pipe.overallStatus === "failed" ? "已失败" :
+      pipe.overallStatus === "cancelled" ? "已取消" :
       pipe.overallStatus === "awaiting_approval" ? "等待审批" :
-      pipe.overallStatus === "success" ? "已完成" : "进行中";
+      pipe.overallStatus === "success" ? "已完成" :
+      isRateLimitedWait ? "限流等待中" : "进行中";
     summary.appendChild(left);
     summary.appendChild(badge);
     host.appendChild(summary);
@@ -1717,11 +1815,13 @@
     if (taskHeaderId && task.task_id) taskHeaderId.textContent = String(task.task_id);
     var pipeOverall = pipe ? pipe.overallStatus : String(task.status || "").toLowerCase();
     var isTear = !!(pipe && pipe.tearDetected);
-    var isTerminalTop = isTear || ["failed", "awaiting_approval", "success", "completed", "cancelled"].includes(pipeOverall);
-    var topState = (isTear || pipeOverall === "failed") ? "failed"
+    var isCancellingTop = pipeOverall === "cancelling" || task.cancel_requested === true && !isTerminalTaskStatus(pipeOverall);
+    var isTerminalTop = isTear || isTerminalTaskStatus(pipeOverall) || pipeOverall === "awaiting_approval";
+    var topState = (isTear || ["failed", "failure", "error", "timed_out"].includes(pipeOverall)) ? "failed"
       : pipeOverall === "awaiting_approval" ? "awaiting_approval"
-      : (pipeOverall === "success" || pipeOverall === "completed") ? "completed"
-      : pipeOverall === "cancelled" ? "cancelled"
+      : (pipeOverall === "success" || pipeOverall === "completed" || pipeOverall === "done") ? "completed"
+      : (pipeOverall === "cancelled" || pipeOverall === "canceled" || pipeOverall === "aborted") ? "cancelled"
+      : isCancellingTop ? "cancelling"
       : "running";
     var topText = isTear ? "状态撕裂 · 非成功"
       : topState === "failed" ? ("已失败" + (stageLabel ? " · " + stageLabel : ""))
@@ -1737,7 +1837,7 @@
       window.__omActiveTaskStatus = topState;
       if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(topState);
       var stopBtn = document.getElementById("runner-terminal-stop");
-      if (stopBtn) stopBtn.disabled = true;
+      if (stopBtn) syncStopButtonState(stopBtn, { isTerminal: true, isCancelling: false, canCancel: false });
     } else if (statusEl && (!statusEl.textContent || statusEl.textContent.indexOf("等待") >= 0)) {
       statusEl.textContent = topText;
       if (statusLabelEl && (!statusLabelEl.textContent || statusLabelEl.textContent.indexOf("等待") >= 0)) statusLabelEl.textContent = topText;
@@ -1883,16 +1983,58 @@
     var statusPath = "/api/code/mcp/status?task_id=" + encodeURIComponent(taskId);
     if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(state.project || ""))) statusPath += "&repo=" + encodeURIComponent(state.project);
     return api(statusPath, { cache: "no-store" })
-      .then(function (r) { return r.json().catch(function () { return { ok: false }; }); })
+      .then(function (r) {
+        var httpStatus = Number(r && r.status || 0);
+        if (httpStatus === 401 || httpStatus === 403) {
+          if (mcpPollTimer) clearTimeout(mcpPollTimer); mcpPollTimer = 0;
+          if (runnerEventController) { try { runnerEventController.abort(); } catch (e) {} }
+          var authLabel = document.getElementById("wb-task-status-label");
+          if (authLabel) authLabel.textContent = "登录已失效或无权访问该任务";
+          return { __stopPoll: true, httpStatus: httpStatus };
+        }
+        if (httpStatus === 429 || httpStatus === 503) {
+          var retryAfterMs = parseRetryAfterMs(r);
+          mcpRateLimitAttempts += 1;
+          var rlLabel = document.getElementById("wb-task-status-label");
+          if (mcpRateLimitAttempts >= 10) {
+            if (mcpPollTimer) clearTimeout(mcpPollTimer); mcpPollTimer = 0;
+            if (rlLabel) rlLabel.textContent = "请求受限或服务繁忙，已暂停轮询";
+            return { __stopPoll: true, httpStatus: httpStatus };
+          }
+          var rlDelay = computePollingBackoffMs(mcpRateLimitAttempts, 2500, retryAfterMs);
+          if (rlLabel) rlLabel.textContent = "请求受限或服务繁忙，" + Math.ceil(rlDelay / 1000) + "s 后退避重试…";
+          if (!mcpPollTimer) mcpPollTimer = setTimeout(function () { mcpPollTimer = 0; refreshMcpStatus(); }, rlDelay);
+          return { __stopPoll: true, httpStatus: httpStatus, retryAfterMs: rlDelay };
+        }
+        if (!r.ok) {
+          mcpRateLimitAttempts += 1;
+          var errDelay = computePollingBackoffMs(mcpRateLimitAttempts, 2500, parseRetryAfterMs(r));
+          if (mcpRateLimitAttempts < 10 && !mcpPollTimer) mcpPollTimer = setTimeout(function () { mcpPollTimer = 0; refreshMcpStatus(); }, errDelay);
+          return { __stopPoll: true, httpStatus: httpStatus, retryAfterMs: errDelay };
+        }
+        return r.json().catch(function () { return { ok: false }; });
+      })
       .then(function (j) {
+        if (j && j.__stopPoll) return null;
+        if (j && j.forbidden === true) {
+          if (mcpPollTimer) clearTimeout(mcpPollTimer); mcpPollTimer = 0;
+          if (runnerEventController) { try { runnerEventController.abort(); } catch (e) {} }
+          var forbidLabel = document.getElementById("wb-task-status-label");
+          if (forbidLabel) forbidLabel.textContent = "无权访问该任务";
+          return null;
+        }
         if (!j || j.ok !== true || j.found !== true) {
           mcpMissingAttempts++;
           var label = document.getElementById("wb-task-status-label");
           if (label && requestedTaskId) label.textContent = mcpMissingAttempts >= 20 ? "未找到任务记录" : "等待 Gateway 创建任务记录…";
-          if (requestedTaskId && mcpMissingAttempts < 20 && !mcpPollTimer) mcpPollTimer = setTimeout(function () { mcpPollTimer = 0; refreshMcpStatus(); }, 2500);
+          if (requestedTaskId && mcpMissingAttempts < 20 && !mcpPollTimer) {
+            var missDelay = computePollingBackoffMs(Math.min(mcpMissingAttempts, 5), 2500, 0);
+            mcpPollTimer = setTimeout(function () { mcpPollTimer = 0; refreshMcpStatus(); }, missDelay);
+          }
           return null;
         }
         mcpMissingAttempts = 0;
+        mcpRateLimitAttempts = 0;
         if (j.repo) state.project = String(j.repo);
         renderMcpTaskStatus(j);
         var subOp = String(j.operation || j.resume_phase || (lastPipelineTask && lastPipelineTask.operation) || "");
@@ -1911,7 +2053,17 @@
           target_run_id: j.target_run_id || (lastPipelineTask && lastPipelineTask.target_run_id) || "",
           target_run_url: j.target_run_url || (lastPipelineTask && lastPipelineTask.target_run_url) || "",
           commit_sha: j.commit_sha || (lastPipelineTask && lastPipelineTask.commit_sha) || "",
-          head_sha: j.head_sha || (lastPipelineTask && lastPipelineTask.head_sha) || ""
+          head_sha: j.head_sha || (lastPipelineTask && lastPipelineTask.head_sha) || "",
+          pr_number: j.pr_number || (lastPipelineTask && lastPipelineTask.pr_number) || "",
+          pr_url: j.pr_url || (lastPipelineTask && lastPipelineTask.pr_url) || "",
+          error: j.error || (lastPipelineTask && lastPipelineTask.error) || "",
+          evidence_error: j.evidence_error || (lastPipelineTask && lastPipelineTask.evidence_error) || "",
+          watch_error: j.watch_error || "",
+          test_conclusion: j.test_conclusion || (lastPipelineTask && lastPipelineTask.test_conclusion) || "",
+          delivery_conclusion: j.delivery_conclusion || (lastPipelineTask && lastPipelineTask.delivery_conclusion) || "",
+          rate_limited: j.rate_limited === true,
+          watch_status: j.watch_status || "",
+          next_poll_at: j.next_poll_at || null
         }));
         refreshPersistedTaskDetail(taskId, j.repo || requestedTaskRepo || state.project);
         var terminalPage = document.getElementById("runner-terminal-page");
@@ -1945,12 +2097,18 @@
               .finally(function () { mcpResumeInFlight = false; });
           }
         }
-        var _pollTaskTerminal = ["failed", "failure", "error", "timed_out", "cancelled", "canceled"].includes(String(j.task_status || "").toLowerCase());
-        if (!_pollTaskTerminal && (j.needs_resume === true || ["queued", "pending", "submitting", "requested", "waiting", "running", "in_progress", "cancelling"].includes(String(j.status || "").toLowerCase()) || ["running", "verifying"].includes(String(j.task_status || "").toLowerCase()))) {
+        var _pollTaskStatus = String(j.task_status || "").toLowerCase();
+        var _pollSubOp = String(j.operation || j.resume_phase || "").toLowerCase();
+        var _pollHasPr = !!(j.pr_number && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/\d+(?:$|[?#])/.test(String(j.pr_url || "")));
+        var _pollTaskTerminal = isTerminalTaskStatus(_pollTaskStatus) ||
+          (_pollTaskStatus === "awaiting_approval" && _pollHasPr) ||
+          (!_pollTaskStatus && isTerminalTaskStatus(j.status) && j.needs_resume !== true && !["create_branch", "patch_file"].includes(_pollSubOp));
+        if (!_pollTaskTerminal && (j.needs_resume === true || ["queued", "pending", "submitting", "requested", "waiting", "running", "in_progress", "cancelling"].includes(String(j.status || "").toLowerCase()) || ["running", "verifying"].includes(_pollTaskStatus))) {
           if (!mcpPollTimer) mcpPollTimer = setTimeout(function () { mcpPollTimer = 0; refreshMcpStatus(); }, 2500);
           return j;
         }
         if (mcpPollTimer) clearTimeout(mcpPollTimer); mcpPollTimer = 0;
+        if (_pollTaskTerminal && runnerEventController) { try { runnerEventController.abort(); } catch (e) {} }
         var noticeKey = String(j.request_id || "") + ":" + String(j.status || "") + ":" + String(j.conclusion || j.commit_sha || "");
         if (noticeKey !== mcpLastNotice) {
           mcpLastNotice = noticeKey;
@@ -1967,8 +2125,9 @@
       .catch(function () {
         mcpMissingAttempts++;
         var label = document.getElementById("wb-task-status-label");
-        if (label) label.textContent = mcpMissingAttempts >= 20 ? "任务状态读取失败" : "状态接口暂时不可用，正在重试…";
-        if (requestedTaskId && mcpMissingAttempts < 20 && !mcpPollTimer) mcpPollTimer = setTimeout(function () { mcpPollTimer = 0; refreshMcpStatus(); }, 2500);
+        var netDelay = computePollingBackoffMs(Math.min(mcpMissingAttempts, 6), 2500, 0);
+        if (label) label.textContent = mcpMissingAttempts >= 10 ? "任务状态读取失败" : "状态接口暂时不可用，" + Math.ceil(netDelay / 1000) + "s 后重试…";
+        if (requestedTaskId && mcpMissingAttempts < 10 && !mcpPollTimer) mcpPollTimer = setTimeout(function () { mcpPollTimer = 0; refreshMcpStatus(); }, netDelay);
         return null;
       });
   }
@@ -2036,12 +2195,12 @@
     var taskId = String(requestedTaskId || window.__omActiveTaskId || "");
     var button = document.getElementById("runner-terminal-stop");
     if (!taskId || !loggedIn()) { if (typeof toast === "function") toast("当前任务不可停止"); return; }
-    if (button) button.disabled = true;
+    if (button) syncStopButtonState(button, { isTerminal: false, isCancelling: true, canCancel: false });
     try {
       var response = await api("/api/code/mcp/cancel", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ task_id: taskId, repo: String(requestedTaskRepo || state.project || "") })
+        body: JSON.stringify({ task_id: taskId, repo: String(requestedTaskRepo || state.project || ""), cancel_scope: "backend_task" })
       });
       var result = await response.json().catch(function () { return {}; });
       if (!response.ok || !result.ok) throw new Error(result.msg || ("HTTP " + response.status));
@@ -2049,16 +2208,17 @@
         if (mcpPollTimer) clearTimeout(mcpPollTimer); mcpPollTimer = 0;
         if (runnerEventController) { try { runnerEventController.abort(); } catch (e) {} }
         window.__omActiveTaskStatus = "cancelled";
-        if (button) { button.hidden = true; button.disabled = true; }
+        if (button) syncStopButtonState(button, { isTerminal: true, isCancelling: false, canCancel: false });
         runnerTerminalStatus("任务已取消 · 后续流水线阶段已停止");
         if (typeof toast === "function") toast(result.msg || "任务已取消");
       } else {
+        if (button) syncStopButtonState(button, { isTerminal: false, isCancelling: true, canCancel: false });
         runnerTerminalStatus("已请求 GitHub 停止 · 等待 Actions 确认最终状态");
         if (typeof toast === "function") toast("已提交停止请求，最终状态以 GitHub Actions 确认结果为准");
         refreshMcpStatus();
       }
     } catch (error) {
-      if (button) button.disabled = false;
+      if (button) syncStopButtonState(button, { isTerminal: false, isCancelling: false, canCancel: true });
       if (typeof toast === "function") toast("停止失败：" + (error && error.message || error));
     }
   }
