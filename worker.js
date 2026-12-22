@@ -15466,6 +15466,142 @@ async function codeRunnerOidcClaims(request) {
   }
 }
 
+
+function codeExternalMcpTokenMatches(request, secret) {
+  const supplied = String(request.headers.get("Authorization") || "");
+  const expected = "Bearer " + String(secret || "");
+  let diff = supplied.length ^ expected.length;
+  const length = Math.max(supplied.length, expected.length);
+  for (let i = 0; i < length; i++) diff |= (supplied.charCodeAt(i) || 0) ^ (expected.charCodeAt(i) || 0);
+  return !!secret && diff === 0;
+}
+function codeExternalMcpAllowedPaths(env) {
+  let paths;
+  try { paths = JSON.parse(String(env.MCP_EXTERNAL_ALLOWED_PATHS || "")); } catch { return null; }
+  if (!Array.isArray(paths) || !paths.length || paths.length > 80 ||
+      paths.some(path => typeof path !== "string" || !codePathOk(path) || codePathProtected(path))) return null;
+  const unique = [...new Set(paths)];
+  return unique.length === paths.length ? unique.sort() : null;
+}
+async function codeExternalMcpHandle(request, env) {
+  const rpcError = (id, code, message, status = 200) =>
+    new Response(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message: String(message || "Request failed").slice(0, 300) } }),
+      { status, headers: { ...JH, "Cache-Control": "no-store" } });
+  const rpcResult = (id, result, status = 200) =>
+    new Response(JSON.stringify({ jsonrpc: "2.0", id, result }), { status, headers: { ...JH, "Cache-Control": "no-store" } });
+  if (request.method !== "POST") return rpcError(null, -32600, "POST required", 405);
+  const secret = String(env && env.MCP_DISPATCH_TOKEN || "");
+  if (!codeExternalMcpTokenMatches(request, secret)) return rpcError(null, -32001, "External MCP service token required", 401);
+  let raw = "";
+  try { raw = await request.text(); } catch { return rpcError(null, -32700, "Invalid request body", 400); }
+  if (new TextEncoder().encode(raw).length > 131072) return rpcError(null, -32600, "Request body exceeds limit", 413);
+  let body;
+  try { body = JSON.parse(raw); } catch { return rpcError(null, -32700, "Invalid JSON", 400); }
+  if (!body || body.jsonrpc !== "2.0" || typeof body.method !== "string") return rpcError(body && body.id != null ? body.id : null, -32600, "Invalid Request");
+  const id = body.id == null ? null : body.id;
+  if (body.method === "initialize") return rpcResult(id, {
+    protocolVersion: "2024-11-05", capabilities: { tools: {} },
+    serverInfo: { name: "openmanus-gateway-mcp-bridge", version: "1.0.0" }
+  });
+  if (body.method === "notifications/initialized") return new Response(null, { status: 202, headers: { "Cache-Control": "no-store" } });
+  const service = env && env.MY_GITHUB_MCP;
+  const endpoint = "https://my-github-mcp.tianxinyuan881.workers.dev/mcp";
+  if (body.method === "tools/list") {
+    if (!service || typeof service.fetch !== "function") return rpcError(id, -32002, "MY_GITHUB_MCP Service Binding unavailable", 503);
+    try {
+      const listed = await service.fetch(new Request(endpoint, {
+        method: "POST", redirect: "error", headers: { Authorization: "Bearer " + secret, "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/list", params: {} })
+      }));
+      return new Response(await listed.text(), { status: listed.status, headers: { ...JH, "Cache-Control": "no-store" } });
+    } catch { return rpcError(id, -32002, "MY_GITHUB_MCP tools/list transport failed", 502); }
+  }
+  if (body.method !== "tools/call") return rpcError(id, -32601, "Method not allowed");
+  const params = body.params && typeof body.params === "object" && !Array.isArray(body.params) ? body.params : {};
+  const name = String(params.name || "");
+  const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? params.arguments : null;
+  if (!args || !["dispatch_workflow", "get_file", "update_file"].includes(name)) return rpcError(id, -32602, "Invalid MCP tool or arguments");
+  if (!env.KV || typeof env.KV.get !== "function" || typeof env.KV.put !== "function") return rpcError(id, -32002, "Task storage unavailable", 503);
+  const user = String(env.AGENT_USER || "").trim();
+  if (!user) return rpcError(id, -32002, "AGENT_USER is not configured", 503);
+  const repo = "tianxin1300/openmanus-gateway";
+  const allowedPaths = codeExternalMcpAllowedPaths(env);
+  if (!allowedPaths) return rpcError(id, -32002, "MCP_EXTERNAL_ALLOWED_PATHS must be a non-empty JSON path allowlist", 503);
+  const keys = Object.keys(args).sort();
+  const schemas = {
+    dispatch_workflow: ["target_inputs", "target_ref", "target_workflow"],
+    get_file: ["branch", "path", "repo"],
+    update_file: ["branch", "content", "message", "path", "repo"]
+  };
+  if (keys.some(key => !schemas[name].includes(key)) ||
+      (name === "dispatch_workflow" && !["target_inputs", "target_ref", "target_workflow"].every(key => Object.prototype.hasOwnProperty.call(args, key))) ||
+      (name !== "dispatch_workflow" && (!args.repo || !args.path)) ||
+      (name === "update_file" && typeof args.content !== "string")) {
+    return rpcError(id, -32602, "Arguments do not match the existing MCP tool contract");
+  }
+  let branch = String(args.branch || "main");
+  if (!codeVerifyRef(branch)) return rpcError(id, -32602, "Invalid branch");
+  if (name === "dispatch_workflow") {
+    const targetRef = String(args.target_ref || "");
+    if (!codeVerifyRef(targetRef) || targetRef === "main" ||
+        !(/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+|code\/[A-Za-z0-9._/-]+)$/.test(targetRef))) {
+      return rpcError(id, -32003, "Workflow target branch is outside the external MCP branch scope", 403);
+    }
+    branch = targetRef;
+  } else {
+    if (args.repo !== repo || !codePathOk(args.path) || codePathProtected(args.path) || !allowedPaths.includes(args.path)) {
+      return rpcError(id, -32003, "Repository or file path is outside the server-side MCP allowlist", 403);
+    }
+    if (name === "get_file" && branch !== "main" &&
+        !/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+|code\/[A-Za-z0-9._/-]+)$/.test(branch)) {
+      return rpcError(id, -32003, "Read branch is outside the external MCP branch scope", 403);
+    }
+    if (name === "update_file" && !/^code\/[A-Za-z0-9._/-]+$/.test(branch)) {
+      return rpcError(id, -32003, "External MCP file writes are restricted to code/* branches", 403);
+    }
+  }
+  const taskId = codeNewTaskId();
+  const manifest = codeTaskManifestBuild("External MCP service request " + taskId, "main", allowedPaths);
+  if (!manifest) return rpcError(id, -32002, "Unable to build a valid server-side task Manifest", 503);
+  const patch = {
+    status: "running", stage: "external_mcp_authorized", branch,
+    task_manifest: manifest,
+    event: { type: "external_mcp_authorized", tool: name, branch, request_id: "pending" }
+  };
+  if (name === "update_file") {
+    const access = await githubAppAccess(env, user, repo);
+    if (!access || access.ok !== true || !access.token) return rpcError(id, -32002, "Configured GitHub App Installation access unavailable", access && access.status || 503);
+    const requestEnv = { ...env, __codeGithubUser: user,
+      __codeGithubRepos: (access.repositories || []).map(item => String(item.full_name || "").toLowerCase()),
+      __codeGithubAccess: access };
+    const refResult = await codeGhApi(requestEnv,
+      "https://api.github.com/repos/" + repo + "/git/ref/heads/" + branch.split("/").map(encodeURIComponent).join("/"), {}, access);
+    const headSha = String(refResult && refResult.data && refResult.data.object && refResult.data.object.sha || "");
+    if (!refResult || !refResult.ok || !/^[0-9a-f]{40}$/i.test(headSha)) return rpcError(id, -32003, "Unable to verify target branch HEAD", 409);
+    const fileResult = await codeGhApi(requestEnv,
+      "https://api.github.com/repos/" + repo + "/contents/" + args.path.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch), {}, access);
+    const blobSha = fileResult && fileResult.ok ? String(fileResult.data && fileResult.data.sha || "") : "";
+    if ((!fileResult || (!fileResult.ok && fileResult.status !== 404)) || (blobSha && !/^[0-9a-f]{40}$/i.test(blobSha))) {
+      return rpcError(id, -32003, "Unable to verify target file Blob SHA", 409);
+    }
+    patch.checkpoint = { version: 1, base_ref: "main", base_sha: headSha, branch,
+      files: { [args.path]: { base_blob_sha: blobSha || null } } };
+  }
+  const saved = await codeTaskRecord(env, user, repo, taskId, patch).catch(() => null);
+  if (!saved || saved.owner_user !== user || saved.repo !== repo || saved.task_id !== taskId ||
+      !saved.task_manifest || (name === "update_file" && !saved.checkpoint)) {
+    return rpcError(id, -32002, "Server-side task Manifest/checkpoint persistence failed", 503);
+  }
+  console.info("external_mcp_bridge_request", { tool: name, repo, task_id: taskId, branch, allowed_path_count: allowedPaths.length });
+  const result = await codeMcpCall(env, user, repo, taskId, name, args, { entrypoint: "mcp_proxy" });
+  if (!result || result.ok !== true) return rpcError(id, -32000, "MCP tool execution failed: " + String(result && result.msg || "unknown").slice(0, 220));
+  const mcpResult = result.result && typeof result.result === "object" ? result.result : { content: [{ type: "text", text: String(result.text || "") }] };
+  return rpcResult(id, {
+    ...mcpResult,
+    structuredContent: { ...(mcpResult.structuredContent || {}), task_id: taskId, request_id: String(result.request_id || "") }
+  });
+}
+
 async function handle(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -15504,6 +15640,7 @@ async function handle(request, env, ctx) {
         headers: { ...JH, "Cache-Control": "no-store" }
       });
     }
+    if (path === "/api/external/mcp") return await codeExternalMcpHandle(request, env);
     const agentRegistryResponse = await agentRegistryRoute(request, env, url);
     if (agentRegistryResponse) return agentRegistryResponse;
     if (path.startsWith("/api/github/app/")) {
