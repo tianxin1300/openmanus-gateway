@@ -211,7 +211,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     if (window.__omTaskEvidenceScriptRequested) return;
     window.__omTaskEvidenceScriptRequested = true;
     var script = document.createElement("script");
-    script.src = "/task-evidence.js";
+    script.src = "/task-evidence.js?v=3ae36cf3f5d9c90d6ab1a03d52ae1d3fe60e4f60";
     script.async = true;
     script.onerror = function () { window.__omTaskEvidenceScriptRequested = false; };
     document.head.appendChild(script);
