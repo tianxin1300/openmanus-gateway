@@ -206,8 +206,8 @@ test('external MCP bridge defaults to repository-wide access but still blocks pr
 
 test('MCP Worker accepts a valid HMAC context carrying repository-wide path scope', async () => {
   const start = mcpWorker.indexOf('async function verifyContext(request, env)');
-  const end = mcpWorker.indexOf('\\nasync function unzipTextEntries(', start);
-  const source = mcpWorker.slice(start, end) + '\\nglobalThis.verifyGatewayContext = verifyContext;';
+  const end = mcpWorker.indexOf('\nasync function unzipTextEntries(', start);
+  const source = mcpWorker.slice(start, end) + '\nglobalThis.verifyGatewayContext = verifyContext;';
   const decode64url = value => {
     const normalized = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
     return Uint8Array.from(Buffer.from(normalized + '='.repeat((4 - normalized.length % 4) % 4), 'base64'));
