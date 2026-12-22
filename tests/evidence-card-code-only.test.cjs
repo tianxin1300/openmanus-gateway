@@ -319,8 +319,8 @@ test('EVIDENCE-CARD-03: historical code messages hide cards; live code tasks sho
 });
 
 test('EVIDENCE-CARD-04: send(), resendEdited(), requestReply(), and onTaskEvent() persist task_mode and gate task_evidence on codeMode', () => {
-  assert.match(frontendSrc, /const am = \{at: Date\.now\(\), role: "assistant", task_id: taskId, task_mode: resolvedMode\.taskMode/);
-  assert.match(frontendSrc, /const am = \{at: Date\.now\(\), role: "assistant", task_id: um\.task_id, task_mode: editedMode\.taskMode/);
+  assert.match(frontendSrc, /const am = \{at: Date\.now\(\), role: "assistant", task_id: taskId, task_mode: effectiveTaskMode, classification: effectiveClass/);
+  assert.match(frontendSrc, /const am = \{at: Date\.now\(\), role: "assistant", task_id: um\.task_id, task_mode: editedMode\.taskMode, classification: editedClass/);
   assert.match(frontendSrc, /am\.taskStatus = \{task_id:chatTaskId,state:"running",task_mode:taskMode,code_mode:!!codeMode,repo:_initRepo,\.\.\.\(codeMode \? \{evidence:\{task_id:chatTaskId,repo:_initRepo\}\} : \{\}\)/);
   assert.match(frontendSrc, /if \(type === "task_evidence" && codeMode\) taskStatus\.evidence = mergeTaskEvidence\(taskStatus\.evidence, e \|\| \{\}\);/);
 });

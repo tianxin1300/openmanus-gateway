@@ -98,7 +98,7 @@ test('composer keeps a single GitHub status row and moves tool controls into the
   assert.match(visibleRow, /id="composer-tools-toggle"/);
   assert.doesNotMatch(visibleRow, /id="loc-toggle"|id="mic"|id="toolhub-chip"|data-exec-mode/);
   const menu = html.slice(menuStart, toolbarEnd);
-  for (const id of ['composer-toolbar', 'composer-actions', 'loc-toggle', 'mic', 'toolhub-chip', 'intent-mode-switch']) {
+  for (const id of ['composer-toolbar', 'composer-actions', 'loc-toggle', 'mic', 'toolhub-chip', 'auto-intent-indicator']) {
     assert.ok(menu.includes('id="' + id + '"') || menu.includes('class="' + id + '"'), id + ' remains available inside the menu');
   }
   assert.ok(studio.includes("function initComposerToolsMenu()"));

@@ -973,11 +973,7 @@ body.runner-terminal-open{overflow:hidden!important}
       </div>
       <div class="intent-router-controls" aria-label="意图路由器">
         <button id="toolhub-chip" class="intent-toolhub-btn" type="button" aria-expanded="false" aria-controls="toolhub-popover" title="查看并切换已授权 Tool Hub 工具集">工具集</button>
-        <div id="intent-mode-switch" class="intent-mode-switch" role="group" aria-label="执行模式切换">
-          <button type="button" data-exec-mode="direct" aria-pressed="true" title="Direct：直接响应并执行">Direct</button>
-          <button type="button" data-exec-mode="plan" aria-pressed="false" title="Plan：先输出认知规划与工具边界，再执行">Plan</button>
-          <button type="button" class="sec" id="agent-mode-toggle" aria-pressed="false" title="Agent：此对话持续走工具执行；再次点击退出">Agent</button>
-        </div>
+        <span id="auto-intent-indicator" class="auto-intent-indicator" aria-live="polite" title="执行类型由服务端统一分类，每条回复可查看依据并手动纠正">服务端自动识别</span>
       </div>
     </div>
     </div>
@@ -1097,6 +1093,7 @@ async function loadCloudHistory() {
     chats = [...byId.values()].sort((a, b) => stamp(b) - stamp(a));
     if (!chats.some(c => c.id === cur)) cur = chats[0]?.id || null;
     cloudReady = true; save(false); if (!busy) render();
+    if (typeof restoreChatTasks === "function") restoreChatTasks(getChat(), { force: true });
   } catch (e) {}
 }
 async function authSubmit(register = false) {
@@ -2160,7 +2157,7 @@ function evidenceMissingText(field, ev, stateObj) {
   return "未获取";
 }
 function resolveMessageTaskMode(m, state) {
-  const valid = new Set(["code", "writing", "chat", "agent"]);
+  const valid = new Set(["code", "writing", "chat", "agent", "plan"]);
   const stateMode = String((state && state.task_mode) || "").trim().toLowerCase();
   if (valid.has(stateMode)) return stateMode;
   const msgMode = String((m && m.task_mode) || "").trim().toLowerCase();
@@ -2190,8 +2187,20 @@ function isCodeExecutionEvidenceTask(m, state) {
   return resolveMessageTaskMode(m, state) === "code";
 }
 const __omLiveSessionMessages = typeof WeakSet === "function" ? new WeakSet() : null;
+const __omActiveTaskPollers = new Map();
+const __omRestoreInFlight = new Map();
+const __omRestoreDoneSig = new Map();
 function isLiveSessionTaskMessage(m) {
   if (!m || m.isHistory === true || m.historical === true) return false;
+  if (m._restoredTask === true) {
+    const hasBinding = !!(
+      m.task_id ||
+      (m.taskStatus && (m.taskStatus.task_id || (m.taskStatus.evidence && m.taskStatus.evidence.task_id))) ||
+      (m.dispatchReceipt && m.dispatchReceipt.task_id) ||
+      (m.commandExecution && m.commandExecution.task_id)
+    );
+    return hasBinding;
+  }
   if (m._liveSessionTask === true) return true;
   return !!(__omLiveSessionMessages && __omLiveSessionMessages.has(m));
 }
@@ -2542,6 +2551,381 @@ function createDispatchReceiptUI(m) {
   return { root, refresh, stop: () => { stopped = true; clearTimeout(timer); } };
 }
 
+const INTENT_LABELS_ZH = { direct: "Direct（直接对话）", plan: "Plan（只读规划）", code: "Code（代码与仓库）", agent: "Agent（工具执行）" };
+const INTENT_CLASSIFIER_ZH = { deterministic: "确定性规则", model_fallback: "模型兜底", user_correction: "用户纠正" };
+function normalizeClientClassification(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const intent = ["direct", "plan", "code", "agent"].includes(String(raw.intent || "").toLowerCase()) ? String(raw.intent).toLowerCase() : "";
+  if (!intent) return null;
+  const classifier = ["deterministic", "model_fallback", "user_correction"].includes(String(raw.classifier || "")) ? String(raw.classifier) : "deterministic";
+  return {
+    intent,
+    reason: String(raw.reason || "").slice(0, 200),
+    classifier,
+    confidence: Number.isFinite(Number(raw.confidence)) ? Math.max(0, Math.min(1, Number(raw.confidence))) : 0.5,
+    correctable: raw.correctable !== false,
+    read_only: intent === "plan",
+    task_mode: intent === "direct" ? "chat" : intent
+  };
+}
+function isValidRestoreTaskId(id) {
+  return /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(id || "").trim());
+}
+function collectTaskBindings(chat) {
+  if (!chat || !Array.isArray(chat.msgs)) return [];
+  const byId = new Map();
+  chat.msgs.forEach((m, idx) => {
+    if (!m || typeof m !== "object") return;
+    const candidates = [
+      m.task_id,
+      m.taskStatus && m.taskStatus.task_id,
+      m.taskStatus && m.taskStatus.evidence && m.taskStatus.evidence.task_id,
+      m.dispatchReceipt && m.dispatchReceipt.task_id,
+      m.commandExecution && m.commandExecution.task_id
+    ];
+    const repoHint = String(
+      (m.dispatchReceipt && m.dispatchReceipt.repo) ||
+      (m.taskStatus && m.taskStatus.repo) ||
+      (m.taskStatus && m.taskStatus.evidence && m.taskStatus.evidence.repo) ||
+      m.repo || ""
+    ).trim();
+    const safeRepo = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repoHint) ? repoHint : "";
+    for (const rawId of candidates) {
+      const tid = String(rawId || "").trim();
+      if (!isValidRestoreTaskId(tid)) continue;
+      const existing = byId.get(tid);
+      if (!existing) {
+        byId.set(tid, { task_id: tid, repo: safeRepo, msgIndex: idx, msg: m });
+      } else {
+        if (!existing.repo && safeRepo) existing.repo = safeRepo;
+        if (m.role === "assistant") { existing.msg = m; existing.msgIndex = idx; }
+      }
+    }
+  });
+  return [...byId.values()];
+}
+function restoreRankOfStatus(status) {
+  const s = String(status || "").trim().toLowerCase();
+  if (["completed", "success", "done", "failed", "failure", "cancelled", "canceled", "timed_out", "discarded", "action_required"].includes(s)) return 3;
+  if (s === "awaiting_approval") return 2;
+  if (["running", "in_progress", "cancelling", "mcp_request_pending", "runner_executing", "authorizing"].includes(s)) return 1;
+  return 0;
+}
+function isTerminalRestoreClientStatus(status, hasPr) {
+  const s = String(status || "").trim().toLowerCase();
+  if (["completed", "success", "done", "failed", "failure", "cancelled", "canceled", "timed_out", "discarded", "action_required"].includes(s)) return true;
+  if (s === "awaiting_approval" && hasPr) return true;
+  return false;
+}
+function applyRestoredTaskSnapshot(chat, binding, snap) {
+  if (!chat || !binding || !snap || snap.found === false || snap.forbidden === true) return false;
+  const tid = String(snap.task_id || binding.task_id || "").trim();
+  if (!tid || tid !== binding.task_id) return false;
+  const am = (chat.msgs || []).find(m => m && m.role === "assistant" && (
+    m.task_id === tid ||
+    (m.taskStatus && m.taskStatus.task_id === tid) ||
+    (m.taskStatus && m.taskStatus.evidence && m.taskStatus.evidence.task_id === tid) ||
+    (m.dispatchReceipt && m.dispatchReceipt.task_id === tid) ||
+    (m.commandExecution && m.commandExecution.task_id === tid)
+  ));
+  if (!am) return false;
+  const snapMode = String(snap.task_mode || am.task_mode || "").trim().toLowerCase();
+  const hasCodeOrAgentBinding = snapMode === "code" || snapMode === "agent" || snap.dispatch_receipt === true || !!am.dispatchReceipt || !!am.commandExecution;
+  if (!hasCodeOrAgentBinding) return false;
+  const snapStatus = String(snap.status || "running").trim().toLowerCase();
+  const hasPr = !!(snap.pr_number && snap.pr_url && isSafeGithubPrUrl(snap.pr_url));
+  const incomingRank = restoreRankOfStatus(snapStatus);
+  const incomingAt = Date.parse(snap.updated_at || "") || 0;
+  const curStatus = String((am.dispatchReceipt && am.dispatchReceipt.status) || (am.taskStatus && am.taskStatus.state) || "").toLowerCase();
+  const curRank = restoreRankOfStatus(curStatus);
+  const curAt = Number((am.dispatchReceipt && am.dispatchReceipt.serverUpdatedAt) || (am.taskStatus && am.taskStatus.serverUpdatedAt) || 0);
+  // Never overwrite a newer server terminal state with a stale snapshot.
+  if (curRank === 3 && incomingRank < 3) return false;
+  if (incomingRank < curRank) return false;
+  if (incomingAt && curAt && incomingAt < curAt && incomingRank <= curRank) return false;
+
+  am._restoredTask = true;
+  if (!am.task_mode && snapMode) am.task_mode = snapMode;
+  if (snapMode === "code") am.code_mode = true;
+  const normalizedEv = normalizeTaskEvidence({
+    task_id: tid,
+    repo: snap.repo || binding.repo || "",
+    branch: snap.branch || "",
+    base_sha: snap.base_sha || "",
+    pr_number: snap.pr_number || "",
+    pr_url: snap.pr_url || "",
+    relay_run_id: snap.relay_run_id || "",
+    relay_run_url: snap.relay_run_url || "",
+    target_run_id: snap.target_run_id || "",
+    target_run_url: snap.target_run_url || "",
+    head_sha: snap.head_sha || "",
+    stage: snap.stage || ""
+  });
+  const mappedState = ["completed", "success", "done"].includes(snapStatus) ? "done"
+    : ["failed", "failure", "timed_out"].includes(snapStatus) ? "failed"
+    : ["cancelled", "canceled", "discarded"].includes(snapStatus) ? "cancelled"
+    : snapStatus === "awaiting_approval" ? "awaiting_approval"
+    : "running";
+  if (snap.dispatch_receipt === true || am.dispatchReceipt) {
+    am.dispatchReceipt = Object.assign({}, am.dispatchReceipt || {}, {
+      task_id: tid,
+      repo: snap.repo || (am.dispatchReceipt && am.dispatchReceipt.repo) || binding.repo || "",
+      status: snapStatus,
+      stage: String(snap.stage || ""),
+      conclusion: snap.conclusion || null,
+      branch: normalizedEv.branch || (am.dispatchReceipt && am.dispatchReceipt.branch) || "",
+      base_sha: normalizedEv.base_sha || (am.dispatchReceipt && am.dispatchReceipt.base_sha) || "",
+      pr_number: normalizedEv.pr_number || (am.dispatchReceipt && am.dispatchReceipt.pr_number) || "",
+      pr_url: normalizedEv.pr_url || (am.dispatchReceipt && am.dispatchReceipt.pr_url) || "",
+      relay_run_id: normalizedEv.relay_run_id || (am.dispatchReceipt && am.dispatchReceipt.relay_run_id) || "",
+      relay_run_url: normalizedEv.relay_run_url || (am.dispatchReceipt && am.dispatchReceipt.relay_run_url) || "",
+      target_run_id: normalizedEv.target_run_id || (am.dispatchReceipt && am.dispatchReceipt.target_run_id) || "",
+      target_run_url: normalizedEv.target_run_url || (am.dispatchReceipt && am.dispatchReceipt.target_run_url) || "",
+      head_sha: normalizedEv.head_sha || (am.dispatchReceipt && am.dispatchReceipt.head_sha) || "",
+      updated_at: snap.updated_at || "",
+      serverUpdatedAt: Math.max(curAt, incomingAt),
+      serverStatusConfirmed: true,
+      accepted: true,
+      statusLabel: dispatchReceiptStatusLabel(snapStatus, false)
+    });
+  }
+  const serverEvents = Array.isArray(snap.events) ? snap.events.map(ev => ({
+    time: ev && (ev.at || ev.time || ev.server_time) ? formatBeijingTime(new Date(ev.at || ev.time || ev.server_time), true) : "",
+    serverTime: ev && (ev.server_time || ev.at) || null,
+    label: String((ev && (ev.label || ev.type || ev.reason || ev.stage)) || "事件"),
+    status: String((ev && (ev.status || ev.type)) || "info"),
+    chars: Number((ev && ev.chars) || 0)
+  })) : [];
+  const existingTaskStatus = am.taskStatus && typeof am.taskStatus === "object" ? am.taskStatus : {};
+  am.taskStatus = Object.assign({}, existingTaskStatus, {
+    task_id: tid,
+    task_mode: am.task_mode || snapMode || "code",
+    code_mode: (am.task_mode || snapMode) === "code",
+    repo: snap.repo || existingTaskStatus.repo || binding.repo || "",
+    state: mappedState,
+    status: snapStatus,
+    stage: String(snap.stage || existingTaskStatus.stage || ""),
+    conclusion: snap.conclusion || existingTaskStatus.conclusion || null,
+    serverUpdatedAt: Math.max(curAt, incomingAt),
+    evidence: mergeTaskEvidence(existingTaskStatus.evidence, normalizedEv),
+    events: serverEvents.length ? serverEvents : (Array.isArray(existingTaskStatus.events) ? existingTaskStatus.events : []),
+    summary: String(snap.stage || existingTaskStatus.summary || formatCodeTaskResultLabel({ status: mappedState })),
+    autoPoll: false
+  });
+  return true;
+}
+function stopTaskPoller(taskId) {
+  const existing = __omActiveTaskPollers.get(taskId);
+  if (existing) {
+    if (existing.timer) clearTimeout(existing.timer);
+    __omActiveTaskPollers.delete(taskId);
+  }
+}
+function ensureRestoredTaskPoller(chat, binding) {
+  const tid = binding.task_id;
+  if (__omActiveTaskPollers.has(tid)) return;
+  const entry = { timer: 0, stopped: false, polls: 0 };
+  __omActiveTaskPollers.set(tid, entry);
+  const tick = async () => {
+    if (entry.stopped || entry.polls >= 120) { stopTaskPoller(tid); return; }
+    entry.polls++;
+    try {
+      const reposParam = binding.repo ? ("&repos=" + encodeURIComponent(JSON.stringify({ [tid]: binding.repo }))) : "";
+      const r = await authFetch(GATEWAY + "/api/chat/tasks/restore?chat_id=" + encodeURIComponent(chat.id || "") + "&task_ids=" + encodeURIComponent(tid) + reposParam, { cache: "no-store" });
+      if (!r.ok) {
+        if (entry.polls < 20) entry.timer = setTimeout(tick, 3500);
+        else stopTaskPoller(tid);
+        return;
+      }
+      const data = await r.json().catch(() => ({}));
+      const snap = Array.isArray(data.tasks) ? data.tasks.find(item => item && item.task_id === tid) : null;
+      if (!snap || snap.found === false || snap.forbidden === true) { stopTaskPoller(tid); return; }
+      const changed = applyRestoredTaskSnapshot(chat, binding, snap);
+      if (changed) { save(false); if (!busy && cur === chat.id) render(); }
+      const hasPr = !!(snap.pr_number && snap.pr_url && isSafeGithubPrUrl(snap.pr_url));
+      if (snap.poll_required === false || isTerminalRestoreClientStatus(snap.status, hasPr)) {
+        stopTaskPoller(tid);
+        return;
+      }
+    } catch {
+      // Retain existing rendered card on transient API/network errors.
+    }
+    if (!entry.stopped) entry.timer = setTimeout(tick, 3000);
+  };
+  entry.timer = setTimeout(tick, 2500);
+  if (entry.timer && typeof entry.timer.unref === "function") entry.timer.unref();
+}
+async function restoreChatTasks(chat, options = {}) {
+  if (!chat || !chat.id || typeof authToken === "undefined" || !authToken || typeof authFetch !== "function") return null;
+  const bindings = collectTaskBindings(chat);
+  if (!bindings.length) return null;
+  const sig = chat.id + "|" + bindings.map(b => b.task_id).sort().join(",");
+  if (__omRestoreInFlight.has(sig)) return __omRestoreInFlight.get(sig);
+  if (!options.force && __omRestoreDoneSig.get(chat.id) === sig) return null;
+  const taskIds = bindings.map(b => b.task_id).slice(0, 50);
+  const repoMap = {};
+  bindings.forEach(b => { if (b.repo) repoMap[b.task_id] = b.repo; });
+  const p = (async () => {
+    try {
+      const qs = "?chat_id=" + encodeURIComponent(chat.id) +
+        "&task_ids=" + encodeURIComponent(taskIds.join(",")) +
+        (Object.keys(repoMap).length ? "&repos=" + encodeURIComponent(JSON.stringify(repoMap)) : "");
+      const r = await authFetch(GATEWAY + "/api/chat/tasks/restore" + qs, { cache: "no-store" });
+      if (!r.ok) return null; // Transient failure: keep existing local cards untouched.
+      const data = await r.json().catch(() => ({}));
+      if (!data || data.ok !== true || !Array.isArray(data.tasks)) return null;
+      __omRestoreDoneSig.set(chat.id, sig);
+      let anyUpdated = false;
+      for (const snap of data.tasks) {
+        if (!snap || !snap.task_id) continue;
+        const binding = bindings.find(b => b.task_id === snap.task_id);
+        if (!binding) continue;
+        if (applyRestoredTaskSnapshot(chat, binding, snap)) anyUpdated = true;
+        const hasPr = !!(snap.pr_number && snap.pr_url && isSafeGithubPrUrl(snap.pr_url));
+        if (snap.poll_required === true && !isTerminalRestoreClientStatus(snap.status, hasPr)) {
+          ensureRestoredTaskPoller(chat, binding);
+        } else {
+          stopTaskPoller(snap.task_id);
+        }
+      }
+      if (anyUpdated) {
+        save(false);
+        if (!busy && cur === chat.id) render();
+      }
+      return data;
+    } catch {
+      return null; // Keep existing card intact on transient errors.
+    } finally {
+      __omRestoreInFlight.delete(sig);
+    }
+  })();
+  __omRestoreInFlight.set(sig, p);
+  return p;
+}
+async function requestServerClassification(text, options = {}) {
+  const clean = String(text || "").trim();
+  if (!clean) return null;
+  if (typeof authToken === "undefined" || !authToken || typeof authFetch !== "function") return null;
+  try {
+    const r = await authFetch(GATEWAY + "/api/chat/classify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: clean,
+        previous_intent: options.previous_intent || "",
+        correction_intent: options.correction_intent || "",
+        chat_id: options.chat_id || "",
+        task_id: options.task_id || ""
+      })
+    });
+    if (!r.ok) return null;
+    const d = await r.json().catch(() => ({}));
+    if (d && d.ok && d.classification) {
+      const normalized = normalizeClientClassification(d.classification);
+      if (normalized && d.note) normalized.note = String(d.note);
+      return normalized;
+    }
+  } catch {}
+  return null;
+}
+function applyClassificationToChatMessages(c, um, am, cls) {
+  if (!cls) return;
+  if (um) {
+    um.classification = cls;
+    um.task_mode = cls.intent === "direct" ? (um.mode === "route" ? "writing" : "chat") : cls.intent;
+    if (cls.intent === "agent") um.command_mode = true; else delete um.command_mode;
+    if (cls.intent === "code") um.code_mode = true; else delete um.code_mode;
+  }
+  if (am) {
+    am.classification = cls;
+    am.task_mode = cls.intent === "direct" ? (um && um.mode === "route" ? "writing" : "chat") : cls.intent;
+    if (cls.intent === "code") am.code_mode = true; else delete am.code_mode;
+  }
+  if (c) c.commandMode = cls.intent === "agent";
+  const indicator = document.getElementById("auto-intent-indicator");
+  if (indicator) indicator.textContent = "本轮：" + (INTENT_LABELS_ZH[cls.intent] || cls.intent);
+}
+function createIntentClassificationBar(m) {
+  if (!m || m.role !== "assistant") return null;
+  const cls = normalizeClientClassification(m.classification);
+  if (!cls) return null;
+  const bar = document.createElement("div");
+  bar.className = "intent-classify-bar";
+  bar.dataset.intent = cls.intent;
+  const badge = document.createElement("span");
+  badge.className = "intent-classify-label";
+  badge.textContent = "本轮执行类型：" + (INTENT_LABELS_ZH[cls.intent] || cls.intent);
+  const src = document.createElement("span");
+  src.className = "intent-classify-source";
+  src.textContent = INTENT_CLASSIFIER_ZH[cls.classifier] || cls.classifier;
+  const reason = document.createElement("span");
+  reason.className = "intent-classify-reason";
+  reason.textContent = cls.reason || "";
+  const fixBtn = document.createElement("button");
+  fixBtn.type = "button";
+  fixBtn.className = "intent-classify-btn";
+  fixBtn.textContent = "纠正分类";
+  fixBtn.setAttribute("aria-expanded", "false");
+  const menu = document.createElement("div");
+  menu.className = "intent-classify-menu";
+  menu.hidden = true;
+  ["direct", "plan", "code", "agent"].forEach(targetIntent => {
+    const opt = document.createElement("button");
+    opt.type = "button";
+    opt.className = "intent-classify-option";
+    opt.disabled = targetIntent === cls.intent;
+    opt.textContent = INTENT_LABELS_ZH[targetIntent] || targetIntent;
+    opt.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      menu.hidden = true;
+      fixBtn.setAttribute("aria-expanded", "false");
+      if (busy) { if (typeof toast === "function") toast("当前正在回复，请稍后再纠正分类"); return; }
+      const c = typeof getChat === "function" ? getChat() : null;
+      if (!c || !Array.isArray(c.msgs)) return;
+      const idx = c.msgs.indexOf(m);
+      const um = idx > 0 ? c.msgs[idx - 1] : null;
+      if (!um || um.role !== "user") return;
+      const corrected = await requestServerClassification(um.text || "", {
+        previous_intent: cls.intent,
+        correction_intent: targetIntent,
+        chat_id: c.id,
+        task_id: um.task_id || ""
+      }) || {
+        intent: targetIntent,
+        reason: "用户手动纠正为 " + (INTENT_LABELS_ZH[targetIntent] || targetIntent),
+        classifier: "user_correction",
+        confidence: 1,
+        correctable: true,
+        read_only: targetIntent === "plan",
+        task_mode: targetIntent === "direct" ? "chat" : targetIntent
+      };
+      // Create a fresh attempt so prior writes/permissions are never silently rewritten or bypassed.
+      const newUm = Object.assign({}, um, {
+        at: Date.now(),
+        task_id: newTaskId(),
+        parent_task_id: um.task_id || "",
+        correction_intent: targetIntent
+      });
+      const newAm = { at: Date.now(), role: "assistant", task_id: newUm.task_id, text: "" };
+      applyClassificationToChatMessages(c, newUm, newAm, corrected);
+      c.msgs.push(newUm, newAm);
+      if (typeof toast === "function") toast(corrected.note || "已按纠正类型重新发起；既有权限与已执行操作不会被绕过或撤回");
+      save(); render();
+      await requestReply(c, newAm);
+    });
+    menu.appendChild(opt);
+  });
+  fixBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    menu.hidden = !menu.hidden;
+    fixBtn.setAttribute("aria-expanded", menu.hidden ? "false" : "true");
+  });
+  bar.append(badge, src);
+  if (cls.reason) bar.appendChild(reason);
+  if (cls.correctable !== false) bar.append(fixBtn, menu);
+  return bar;
+}
+
 function createTaskStatusUI(m) {
   if (!m || m.role !== "assistant" || !m.taskStatus) return null;
   if (!isLiveSessionTaskMessage(m)) return null;
@@ -2769,6 +3153,10 @@ function bubble(m) {
   }
   else if (m.nearby && typeof window.__omNearbyUI === "function") b.appendChild(window.__omNearbyUI(m));
   else b.appendChild(fmt(m.text || "", m));
+  if (m.role === "assistant") {
+    const intentBar = createIntentClassificationBar(m);
+    if (intentBar) b.appendChild(intentBar);
+  }
   const taskStatusUI = m.role === "assistant" ? createTaskStatusUI(m) : null;
   if (taskStatusUI) b.appendChild(taskStatusUI.root);
   if (m.role === "assistant" && m.pick && typeof window.__omPickUI === "function") b.appendChild(window.__omPickUI(m));
@@ -2866,7 +3254,7 @@ function renderChatList() {
         const sn = document.createElement("small"); sn.className = "hit-snip"; sn.textContent = (at > 12 ? "…" : "") + raw.slice(Math.max(0, at - 12), at + 40) + (raw.length > at + 40 ? "…" : ""); t.appendChild(sn);
       }
     }
-    it.onclick = () => { if (SEL) { SEL.has(c.id) ? SEL.delete(c.id) : SEL.add(c.id); renderChatList(); return; } JUMP = query ? {id: c.id, q: query} : null; cur = c.id; render(); closeMobileSidebar(); };
+    it.onclick = () => { if (SEL) { SEL.has(c.id) ? SEL.delete(c.id) : SEL.add(c.id); renderChatList(); return; } JUMP = query ? {id: c.id, q: query} : null; cur = c.id; render(); closeMobileSidebar(); if (typeof restoreChatTasks === "function") restoreChatTasks(c, { force: true }); };
     const rn = document.createElement("button"); rn.type = "button"; rn.className = "rn"; rn.textContent = "✎";
     rn.title = "重命名此对话"; rn.setAttribute("aria-label", "重命名对话：" + c.title);
     rn.onclick = e => { e.stopPropagation(); renameChat(c.id); };
@@ -2881,8 +3269,6 @@ function render() {
   updateArtUI();
   const box = $("msgs"); box.innerHTML = "";
   const c = getChat();
-  const agentModeToggle = $("agent-mode-toggle");
-  if (agentModeToggle) agentModeToggle.setAttribute("aria-pressed", c && c.commandMode === true ? "true" : "false");
   $("title").textContent = c ? c.title : "聚合体工作空间";
   if (!c || !c.msgs.length) {
     try {
@@ -2929,6 +3315,7 @@ function render() {
   c.msgs.forEach(m => box.appendChild(bubble(m).row));
   if (!jumpToHit(c, box)) box.scrollTop = box.scrollHeight;
   mselDecorate();
+  if (typeof restoreChatTasks === "function") restoreChatTasks(c);
 }
 
 /* ---------- 文件处理 ---------- */
@@ -3088,11 +3475,31 @@ async function send() {
   if (!getChat()) newChat();
   const c = getChat();
   if (!pending.length && window.omTryRemind && window.omTryRemind(text)) return;   // v83：“明天9点提醒我…”直接记成定时任务
-  const resolvedMode = resolveChatMode(text, c.commandMode === true, codeModeOn());
-  c.commandMode = resolvedMode.commandMode;
-  const commandMode = resolvedMode.commandMode;
-  const codeMode = resolvedMode.codeMode;
-  const dispatchError = resolvedMode.dispatchError || null;
+  const prevAssistant = [...(c.msgs || [])].reverse().find(item => item && item.role === "assistant" && item.classification);
+  const previousIntent = prevAssistant && prevAssistant.classification ? String(prevAssistant.classification.intent || "") : "";
+  const localDispatch = parseChatDispatch(text);
+  const resolvedMode = resolveChatMode(text, false, false);
+  let serverClass = null;
+  if (localDispatch.kind !== "invalid") {
+    serverClass = await requestServerClassification(text, { previous_intent: previousIntent, chat_id: c.id });
+  }
+  const effectiveIntent = serverClass
+    ? serverClass.intent
+    : (resolvedMode.taskMode === "agent" ? "agent" : resolvedMode.taskMode === "code" ? "code" : "direct");
+  const effectiveClass = serverClass || {
+    intent: effectiveIntent,
+    reason: "离线或未登录回退分类",
+    classifier: "deterministic",
+    confidence: 0.5,
+    correctable: true,
+    read_only: effectiveIntent === "plan",
+    task_mode: effectiveIntent === "direct" ? "chat" : effectiveIntent
+  };
+  const commandMode = effectiveIntent === "agent";
+  const codeMode = effectiveIntent === "code";
+  const planMode = effectiveIntent === "plan";
+  c.commandMode = commandMode;
+  const dispatchError = localDispatch.kind === "invalid" ? localDispatch : null;
   const routeClarification = commandMode ? agentCommandClarification(text, c) : "";
   if (commandMode && c.hard && c.hard.state === "await_route") c.hard = null;
   if (!commandMode && !dispatchError && c.hard && c.hard.state === "await_route") {   // 难任务：等用户选路线。输入 A/B/C 就进入下一步，输入别的就当新问题
@@ -3126,17 +3533,21 @@ async function send() {
   const taskId = um.task_id;
   window.__omActiveTaskId = taskId;
   if (window.WorkspaceStores) {
-    window.WorkspaceStores.SessionStore.set({ chatId: c.id, taskId });
-    window.WorkspaceStores.SessionStore.pushTrace({ stage: "understand", action: "提交目标", detail: (text || "(仅上传文件)").slice(0, 120), status: window.WorkspaceStores.SessionStore.get().executionMode });
+    window.WorkspaceStores.SessionStore.set({ chatId: c.id, taskId, executionMode: planMode ? "plan" : "direct" });
+    window.WorkspaceStores.SessionStore.pushTrace({ stage: "understand", action: "提交目标", detail: (text || "(仅上传文件)").slice(0, 120), status: effectiveIntent });
   }
-  um.task_mode = resolvedMode.taskMode;
+  const effectiveTaskMode = dispatchError ? "dispatch_error" : (planMode ? "plan" : (commandMode ? "agent" : codeMode ? "code" : (resolvedMode.writingMode && !pending.length ? "writing" : "chat")));
+  um.task_mode = effectiveTaskMode;
+  um.classification = effectiveClass;
   if (commandMode) um.command_mode = true;
   if (codeMode) um.code_mode = true;
-  if (resolvedMode.writingMode && !pending.length) um.mode = "route";   // 只有明确长文写作才进入写作路线
+  if (resolvedMode.writingMode && effectiveIntent === "direct" && !pending.length) um.mode = "route";
   if (window.__omCtxExtra) { um.ctx = (um.ctx || um.text) + window.__omCtxExtra; window.__omCtxExtra = ""; }   // v71：提取全部链接模式
   c.msgs.push(um);
   if (c.title === "新对话") c.title = (text || pending[0]?.name || "新对话").slice(0, 20);
-  const am = {at: Date.now(), role: "assistant", task_id: taskId, task_mode: resolvedMode.taskMode, ...(codeMode ? {code_mode: true} : {}), text: ""};
+  const am = {at: Date.now(), role: "assistant", task_id: taskId, task_mode: effectiveTaskMode, classification: effectiveClass, ...(codeMode ? {code_mode: true} : {}), text: ""};
+  const indicator = document.getElementById("auto-intent-indicator");
+  if (indicator) indicator.textContent = "本轮：" + (INTENT_LABELS_ZH[effectiveIntent] || effectiveIntent);
   c.msgs.push(am);
   pending = []; renderAtt(); $("inp").value = ""; updateInputUI();
   if (PREFS.haptic && navigator.vibrate) navigator.vibrate(8);
@@ -3188,18 +3599,31 @@ async function resendEdited(um, t) {
   um.task_id = newTaskId();
   um.ctx = (t || "请分析我上传的内容。") + rest;
   um.edited = true;
-  const priorUser = c.msgs.slice(0, idx).reverse().find(m => m && m.role === "user");
-  const editedMode = resolveChatMode(t, !!(priorUser && priorUser.command_mode === true), codeModeOn());
+  const editedDispatch = parseChatDispatch(t);
+  const editedFallback = resolveChatMode(t, false, false);
+  const editedServerClass = editedDispatch.kind !== "invalid" ? await requestServerClassification(t, { chat_id: c.id }) : null;
+  const editedIntent = editedServerClass
+    ? editedServerClass.intent
+    : (editedFallback.taskMode === "agent" ? "agent" : editedFallback.taskMode === "code" ? "code" : "direct");
+  const editedClass = editedServerClass || { intent: editedIntent, reason: "离线或未登录回退分类", classifier: "deterministic", confidence: 0.5, correctable: true, read_only: editedIntent === "plan", task_mode: editedIntent === "direct" ? "chat" : editedIntent };
+  const editedMode = {
+    commandMode: editedIntent === "agent",
+    codeMode: editedIntent === "code",
+    writingMode: editedIntent === "direct" && editedFallback.writingMode,
+    taskMode: editedDispatch.kind === "invalid" ? "dispatch_error" : (editedIntent === "plan" ? "plan" : (editedIntent === "agent" ? "agent" : editedIntent === "code" ? "code" : (editedFallback.writingMode ? "writing" : "chat"))),
+    dispatchError: editedDispatch.kind === "invalid" ? editedDispatch : null
+  };
   c.commandMode = editedMode.commandMode;
   const editDispatchError = editedMode.dispatchError || null;
   const editClarification = editedMode.commandMode ? agentCommandClarification(t, c) : "";
   delete um.command_mode; delete um.code_mode; delete um.mode; delete um.task_mode;
   um.task_mode = editedMode.taskMode;
+  um.classification = editedClass;
   if (editedMode.commandMode) um.command_mode = true;
   if (editedMode.codeMode) um.code_mode = true;
   if (editedMode.writingMode) um.mode = "route";
   c.msgs.splice(idx + 1);
-  const am = {at: Date.now(), role: "assistant", task_id: um.task_id, task_mode: editedMode.taskMode, ...(editedMode.codeMode ? {code_mode: true} : {}), text: ""}; c.msgs.push(am);
+  const am = {at: Date.now(), role: "assistant", task_id: um.task_id, task_mode: editedMode.taskMode, classification: editedClass, ...(editedMode.codeMode ? {code_mode: true} : {}), text: ""}; c.msgs.push(am);
   if (idx === 0) c.title = (t || c.title).slice(0, 20);
   save(); render();
   if (editDispatchError || editClarification) {
@@ -3390,8 +3814,8 @@ function buildMessages(c, am) {
   const last = imgs.length ? [{type: "text", text: ctx}].concat(imgs.map(u => ({type: "image_url", image_url: {url: u}}))) : ctx;
   if (am.cont) return [{role: "system", content: CONT_SYSTEM}, {role: "user", content: ctx}];
   const sys = [{role: "system", content: ARTIFACT_PROTOCOL}];
-  if (window.WorkspaceStores && window.WorkspaceStores.SessionStore.get().executionMode === "plan") {
-    sys.push({role: "system", content: "当前处于 Plan（认知规划）模式：先给出简明的步骤拆解、所需工具/权限范围与验收标准，再执行具体步骤；严禁伪造未实际执行的工具或验证结果。"});
+  if ((um.classification && um.classification.intent === "plan") || um.task_mode === "plan" || am.task_mode === "plan") {
+    sys.push({role: "system", content: "【本轮执行类型：Plan（只读规划）】仅输出清晰的步骤拆解、涉及文件/系统、权限边界与验收标准；本轮只读，不得执行任何工具或文件修改，严禁伪造未实际执行的工具或验证结果。"});
   }
   if (um.mode === "route") sys.push({role: "system", content: WRITING_ROUTE_PROMPT});
   return sys.concat(history, [{role: "user", content: last}]);
@@ -3506,10 +3930,11 @@ function humanizeTaskError(codeOrText, fallback) {
 
 async function requestReply(c, am) {
   const taskMessage = c.msgs[c.msgs.indexOf(am) - 1] || {};
-  const storedTaskMode = ["agent", "code", "writing", "chat"].includes(taskMessage.task_mode) ? taskMessage.task_mode : "";
-  const codeMode = storedTaskMode ? storedTaskMode === "code" : taskMessage.code_mode === true || codeModeOn();
+  const storedTaskMode = ["agent", "code", "writing", "chat", "plan"].includes(taskMessage.task_mode) ? taskMessage.task_mode : "";
+  const codeMode = storedTaskMode ? storedTaskMode === "code" : taskMessage.code_mode === true;
   const commandMode = storedTaskMode ? storedTaskMode === "agent" : taskMessage.command_mode === true && !codeMode;
-  const taskMode = storedTaskMode || (commandMode ? "agent" : codeMode ? "code" : taskMessage.mode === "route" ? "writing" : "chat");
+  const planMode = storedTaskMode === "plan" || !!(taskMessage.classification && taskMessage.classification.intent === "plan");
+  const taskMode = storedTaskMode || (planMode ? "plan" : commandMode ? "agent" : codeMode ? "code" : taskMessage.mode === "route" ? "writing" : "chat");
   const targetMatch = taskMode === "writing" ? String(taskMessage.text || "").match(/(?:不少于|至少|目标|约|大约|写到|写一篇|写出|完成)?\s*(\d{3,5})\s*(?:个)?\s*(?:字|汉字|字符)/) : null;
   const targetChars = targetMatch ? Number(targetMatch[1]) : 0;
   let chatTaskId = taskMessage.task_id || (taskMessage.task_id = newTaskId());
@@ -3572,6 +3997,11 @@ async function requestReply(c, am) {
     taskLastEventAt = Date.now(); taskStatus.warning = false;
     if (type === "task_done" || type === "task_failed" || type === "task_awaiting_approval") { taskTerminal = true; if (taskWatch) clearInterval(taskWatch); }
     if (type === "task_done" || type === "task_awaiting_approval") taskStatus.completed = true;
+    if (type === "intent_classification" && e && e.classification) {
+      const nc = normalizeClientClassification(e.classification);
+      if (nc) { am.classification = nc; const ind = document.getElementById("auto-intent-indicator"); if (ind) ind.textContent = "本轮：" + (INTENT_LABELS_ZH[nc.intent] || nc.intent); }
+      return;
+    }
     if (type === "task_evidence" && codeMode) taskStatus.evidence = mergeTaskEvidence(taskStatus.evidence, e || {});
     if (type === "warning") taskStatus.hallucinationWarning = (e && e.message) || "检测到未经系统验证的引用，已替换为「未获取」";
     const label = taskEventLabel(type, e || {});
@@ -3649,14 +4079,14 @@ async function requestReply(c, am) {
     } catch (e) { requestLocation = null; }
   }
   if (codeMode) { window.__openmanusActiveTaskId = chatTaskId; window.__omActiveTaskId = chatTaskId; }
-  const execMode = window.WorkspaceStores ? window.WorkspaceStores.SessionStore.get().executionMode : "direct";
+  const execMode = planMode ? "plan" : "direct";
   if (window.WorkspaceStores) {
-    window.WorkspaceStores.SessionStore.set({ chatId: c.id, busy: true, taskId: chatTaskId });
+    window.WorkspaceStores.SessionStore.set({ chatId: c.id, busy: true, taskId: chatTaskId, executionMode: execMode });
     window.WorkspaceStores.SessionStore.pushTrace({ stage: commandMode ? "execute" : (execMode === "plan" ? "plan" : "execute"), action: commandMode ? "Agent 工具执行" : "调用模型网关", tool: commandMode ? "Tool Hub" : (modelField() || "auto"), detail: commandMode ? "命令模式：最小上下文" : ("模式：" + execMode), status: "running" });
   }
   const post = stream => authFetch(GATEWAY + "/v1/chat/completions", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(Object.assign({model: modelField(), messages, message: taskMessage.text || "", project_id: projKey(c), code_project: codeMode && window.omStudio && window.omStudio.state && window.omStudio.state.project ? String(window.omStudio.state.project) : (String(projKey(c) || "").split("/").length === 2 && String(projKey(c) || "").split("/").every(part => /^[A-Za-z0-9_.-]+$/.test(part)) ? projKey(c) : ""), location_context: requestLocation, task_id: chatTaskId, parent_task_id: taskMessage.parent_task_id || "", parent_task_mode: taskMessage.explicit_parent_link ? "strict" : "followup", execution_mode: execMode, task_mode: taskMode, code_mode: codeMode}, stream ? {stream: true} : {}, providerField())),
+    body: JSON.stringify(Object.assign({model: modelField(), messages, message: taskMessage.text || "", project_id: projKey(c), code_project: codeMode && window.omStudio && window.omStudio.state && window.omStudio.state.project ? String(window.omStudio.state.project) : (String(projKey(c) || "").split("/").length === 2 && String(projKey(c) || "").split("/").every(part => /^[A-Za-z0-9_.-]+$/.test(part)) ? projKey(c) : ""), location_context: requestLocation, task_id: chatTaskId, parent_task_id: taskMessage.parent_task_id || "", parent_task_mode: taskMessage.explicit_parent_link ? "strict" : "followup", execution_mode: execMode, task_mode: taskMode, code_mode: codeMode, ...(taskMessage.correction_intent ? {correction_intent: taskMessage.correction_intent} : {})}, stream ? {stream: true} : {}, providerField())),
     signal: ctrl.signal
   });
   let reply = "", extra = {}, commandPayload = null;
@@ -3675,6 +4105,7 @@ async function requestReply(c, am) {
       const payload = await r.json().catch(() => ({}));
       if (!r.ok || !payload.ok) throw new Error("Agent 工具执行失败（HTTP " + r.status + "）：" + String(payload.msg || payload.message || "未返回结构化结果").slice(0, 180));
       commandPayload = payload;
+      if (payload.intent_classification) { const nc = normalizeClientClassification(payload.intent_classification); if (nc) am.classification = nc; }
       reply = String(payload.reply || "").trim() || (payload.awaiting ? "等待用户确认后继续。" : "Agent 工具执行已返回。");
       const steps = Array.isArray(payload.steps) ? payload.steps : [];
       const dispatchStep = steps.find(step => step && step.tool === "dispatch_workflow");
@@ -5128,7 +5559,7 @@ const CODE_PROVIDER_MODELS = {
   "Gemini": ["gemini-4-neon", "gemini-4-hydrogen"],
   "英伟达": ["moonshotai/kimi-k3.1-pro"]
 };
-function codeModeOn() { return !!(window.omStudio && window.omStudio.state.on); }
+function codeModeOn() { return false; }
 function updateModelLabel() { const m = selModels[selectedProvider], label = selectedProvider + (m ? " · " + shortModel(m) : ""); $("current-model").textContent = label; const homeLabel = $("workspace-current-model"); if (homeLabel) homeLabel.textContent = label; }
 function renderModelMenu() {
   const list = $("model-list"); if (!list) return;
@@ -9914,13 +10345,8 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
   const stores = window.WorkspaceStores;
   if (!stores) return;
   const chip = g("toolhub-chip"), pop = g("toolhub-popover"), list = g("toolhub-list"), refreshBtn = g("toolhub-refresh");
-  const modeWrap = g("intent-mode-switch"), qWeb = g("toolhub-q-web"), qFetch = g("toolhub-q-fetch"), qVision = g("toolhub-q-vision");
-  const syncModeUI = () => {
-    const mode = stores.SessionStore.get().executionMode;
-    if (modeWrap) modeWrap.querySelectorAll("[data-exec-mode]").forEach(btn => {
-      btn.setAttribute("aria-pressed", btn.dataset.execMode === mode ? "true" : "false");
-    });
-  };
+  const qWeb = g("toolhub-q-web"), qFetch = g("toolhub-q-fetch"), qVision = g("toolhub-q-vision");
+  const syncModeUI = () => {};
   const syncQuickBtns = () => {
     const ws = document.getElementById("websearch"), af = document.getElementById("autofetch"), vs = document.getElementById("vision");
     if (qWeb && ws) qWeb.classList.toggle("on", !!ws.checked);
@@ -9968,24 +10394,6 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
     if (stores.CanvasViewStore.get().tab === "trace" && document.body.classList.contains("wb-open")) renderWorkbenchTracePane();
   });
   stores.ToolHubStore.subscribe(renderToolHub);
-  if (modeWrap) modeWrap.querySelectorAll("[data-exec-mode]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      stores.SessionStore.setExecutionMode(btn.dataset.execMode);
-      const chat = typeof getChat === "function" ? getChat() : null;
-      if (chat) { chat.commandMode = false; save(); }
-      const agentBtn = g("agent-mode-toggle");
-      if (agentBtn) agentBtn.setAttribute("aria-pressed", "false");
-    });
-  });
-  const agentModeBtn = g("agent-mode-toggle");
-  if (agentModeBtn) agentModeBtn.addEventListener("click", () => {
-    let chat = typeof getChat === "function" ? getChat() : null;
-    if (!chat) { newChat(); chat = getChat(); }
-    if (!chat) return;
-    chat.commandMode = chat.commandMode !== true;
-    save();
-    agentModeBtn.setAttribute("aria-pressed", chat.commandMode ? "true" : "false");
-  });
   const bindMirror = (btn, targetId) => {
     if (!btn) return;
     btn.addEventListener("click", () => {
@@ -10013,7 +10421,7 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 })();
 })();
 </script>
-<script src="/studio.js?v=4ac8052c1b32ab17866ef81259c78508f74b51ff"></script>
+<script src="/studio.js?v=595bcd50defb8721968523919de51e404bd40321"></script>
 <link rel="stylesheet" href="/aggregator-studio.css?v=4500f6e2470459b181d81bfc0f55c2a1ca7439fd">
 <link rel="stylesheet" href="/visual-system.css?v=cb7150fc13a9b758ee808e7a4643ad946115d94f">
 <link rel="stylesheet" href="/studio-components.css?v=2580f535707e84ba9049fe4effbcd9dcb806f024">
@@ -10134,5 +10542,15 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 #runner-terminal-inspector-body { max-height:30vh!important; padding:4px 0!important; }
 #runner-terminal-inspector-body .runner-terminal-diff { max-height:22vh!important; padding:4px 0!important; }
 .runner-terminal-stream-notice { margin:0 0 6px!important; padding:0!important; border:0!important; background:transparent!important; }
+.auto-intent-indicator { font-size:11px; color:var(--om-muted,#9ca3af); padding:2px 6px; white-space:nowrap; }
+.intent-classify-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; margin:0 0 6px; font-size:11px; color:var(--om-muted,#9ca3af); }
+.intent-classify-label { font-weight:600; color:inherit; }
+.intent-classify-source { opacity:0.8; }
+.intent-classify-reason { opacity:0.75; }
+.intent-classify-btn { font-size:11px; padding:1px 6px; border:1px solid currentColor; border-radius:4px; background:transparent; color:inherit; cursor:pointer; opacity:0.85; }
+.intent-classify-menu { display:inline-flex; flex-wrap:wrap; gap:4px; }
+.intent-classify-menu[hidden] { display:none!important; }
+.intent-classify-option { font-size:11px; padding:1px 6px; border:1px solid rgba(156,163,175,0.45); border-radius:4px; background:transparent; color:inherit; cursor:pointer; }
+.intent-classify-option:disabled { opacity:0.4; cursor:default; }
 </style>
 </body></html>
