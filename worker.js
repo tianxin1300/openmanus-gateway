@@ -15158,6 +15158,9 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId,
         tool: name, target_workflow: String(args.target_workflow || ""),
         target_ref: String(args.target_ref || ""), target_request_id: requestId,
+        operation: workbenchOperation || undefined,
+        branch: workbenchOperation ? branch : undefined,
+        base_sha: (workbenchOperation === "create_branch" ? expectedHeadSha : expectedBaseSha) || undefined,
         ref: branch, dispatch_ref: String(args.target_ref || ""),
         status: "queued", target_run_pending: true, target_run_id: "", relay_run_id: "",
         head_sha: "", jobs: [], artifacts: [], created_at: new Date().toISOString()
@@ -15311,11 +15314,14 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     });
     const workbenchRelayDispatch = name === "dispatch_workflow" && args.target_workflow === "workbench-github-write.yml";
     const runHasCommitEvidence = /^[0-9a-f]{40}$/i.test(String(runInfo.commit_sha || ""));
+    const workbenchArtifactOp = String(runInfo.artifact_result && runInfo.artifact_result.operation || "").trim();
+    const isCreateBranchDispatch = workbenchRelayDispatch && workbenchOperation === "create_branch";
+    const createBranchArtifactMatches = !isCreateBranchDispatch || !workbenchArtifactOp || workbenchArtifactOp === "create_branch";
     const terminalSuccess = /^Update committed: [0-9a-f]{40}$/i.test(text.split("\n")[0].trim()) ||
-      (runInfo.status === "completed" && runInfo.conclusion === "success" && (!workbenchRelayDispatch || runHasCommitEvidence));
+      (runInfo.status === "completed" && runInfo.conclusion === "success" && (!workbenchRelayDispatch || (runHasCommitEvidence && createBranchArtifactMatches)));
     const terminalFailure = /^Update failed:/i.test(text.split("\n")[0].trim()) ||
       (runInfo.status === "completed" && ((runInfo.conclusion && runInfo.conclusion !== "success") ||
-        (workbenchRelayDispatch && runInfo.conclusion === "success" && !runHasCommitEvidence)));
+        (workbenchRelayDispatch && runInfo.conclusion === "success" && (!runHasCommitEvidence || !createBranchArtifactMatches))));
     const workbenchFinalEvidencePending = name === "dispatch_workflow" && args.target_workflow === "workbench-github-write.yml" &&
       runInfo.status === "completed" && runInfo.conclusion === "success" && !runHasCommitEvidence;
     const monitorTarget = name === "dispatch_workflow" && !!args.target_workflow &&
@@ -15337,6 +15343,9 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       target_workflow: name === "dispatch_workflow" ? String(args.target_workflow || "") : "",
       target_ref: name === "dispatch_workflow" ? String(args.target_ref || "") : "",
       target_request_id: targetRequestId || undefined,
+      operation: workbenchOperation || runInfo.operation || undefined,
+      branch: (workbenchOperation ? branch : "") || runInfo.branch || undefined,
+      base_sha: (workbenchOperation === "create_branch" ? expectedHeadSha : expectedBaseSha) || undefined,
       ref: branch, dispatch_ref: runInfo.dispatch_ref || String(args.target_ref || "main"),
       status: terminalSuccess ? "completed" : terminalFailure ? "failed" : monitorTarget && runInfo.status === "queued" ? "queued" : "running",
       conclusion: terminalSuccess ? "success" : terminalFailure ? "failure" : undefined,
@@ -15354,7 +15363,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       evidence_error: runInfo.evidence_error || undefined,
       commit_sha: runInfo.commit_sha || undefined, artifact_result: runInfo.artifact_result || undefined,
       artifact_log: runInfo.artifact_log ? String(runInfo.artifact_log).slice(-12000) : undefined,
-      changed_paths: runInfo.artifact_result && Array.isArray(runInfo.artifact_result.changed_paths) && runInfo.artifact_result.changed_paths.length ? runInfo.artifact_result.changed_paths : undefined,
+      changed_paths: runInfo.artifact_result && Array.isArray(runInfo.artifact_result.changed_paths) ? runInfo.artifact_result.changed_paths : undefined,
       text: text.slice(0, 12000)
     }).catch(() => null);
     if (runnerTracked) {
@@ -15408,7 +15417,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         }).catch(() => null);
       }
     }
-    const needsFinalDiff = name === "dispatch_workflow" && runInfo.status === "completed" && /^[0-9a-f]{40}$/.test(String(runInfo.commit_sha || ""));
+    const needsFinalDiff = name === "dispatch_workflow" && workbenchOperation !== "create_branch" && runInfo.status === "completed" && /^[0-9a-f]{40}$/.test(String(runInfo.commit_sha || ""));
     if (!monitorTarget && !needsFinalDiff) await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
   }
   return { ok: true, status: 200, request_id: requestId, text, result: rpc.result, expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha };
@@ -18214,14 +18223,18 @@ async function handle(request, env, ctx) {
       if (updateCommitted) commitSha = updateCommitted[1];
       const updateFailed = /^Update failed:/i.test(firstLine);
       const updatePending = /^Update pending:/i.test(firstLine) || dispatched.pending === true || dispatched.status === 202;
+      const runInfo = info && typeof info === "object" ? info : {};
+      const savedOp = String(saved.target_inputs && saved.target_inputs.operation || "").trim();
+      const artifactResult = runInfo.artifact_result && typeof runInfo.artifact_result === "object" ? runInfo.artifact_result : null;
+      const artifactOpMismatch = !!(tool === "dispatch_workflow" && savedOp && artifactResult && String(artifactResult.operation || "").trim() && String(artifactResult.operation || "").trim() !== savedOp);
+      const artifactBranchMismatch = !!(tool === "dispatch_workflow" && artifactResult && String(artifactResult.branch || "").trim() && checkpoint.branch && String(artifactResult.branch || "").trim() !== String(checkpoint.branch));
       const status = tool === "update_file"
         ? (updateCommitted ? "completed" : updateFailed ? "failed" : updatePending ? "running" : "running")
         : (info && info.status === "completed"
-          ? (info.conclusion === "success" && /^[0-9a-f]{40}$/i.test(commitSha) ? "completed" : "failed")
+          ? (info.conclusion === "success" && /^[0-9a-f]{40}$/i.test(commitSha) && !artifactOpMismatch && !artifactBranchMismatch ? "completed" : "failed")
           : "running");
-      const runInfo = info && typeof info === "object" ? info : {};
       const nextIds = codeExtractRunIdsFromPayload(runInfo, repo);
-      const mcpOp = String(runInfo.operation || (saved.target_inputs && saved.target_inputs.operation) || "").trim();
+      const mcpOp = String(runInfo.operation || savedOp || "").trim();
       const opBranch = String(runInfo.branch || (saved.target_inputs && saved.target_inputs.branch) || checkpoint.branch || "").trim();
       const branchActivationStages = ["branch_creation_pending", "chat_branch_creation_pending", "relay_running", "runner_executing", "mcp_request_pending", "mcp_request_reconcile_error", "branch_created"];
       if (status === "completed" && tool === "dispatch_workflow" && mcpOp === "create_branch" &&
@@ -19822,12 +19835,62 @@ export class CodeRunnerDO {
       } else {
         record.artifacts_error = "target_artifacts_http_" + artifactsResponse.status;
       }
-      if (!/^[0-9a-f]{40}$/.test(String(record.commit_sha || ""))) {
-        const resultArtifact = (record.artifacts || []).find(item => !item.expired && /^workbench-result-/.test(item.name));
+      const validateWorkbenchArtifact = (candidate) => {
+        if (!candidate || typeof candidate !== "object") return { ok: false, error: "artifact_result_missing" };
+        if (candidate.request_id !== record.request_id) return { ok: false, error: "artifact_request_id_mismatch" };
+        const resultOp = String(candidate.operation || "").trim();
+        const resultBranch = String(candidate.branch || "").trim();
+        const resultSha = String(candidate.commit_sha || "").trim();
+        if (!/^[0-9a-f]{40}$/.test(resultSha)) return { ok: false, error: "artifact_commit_sha_invalid" };
+        if (record.operation && resultOp !== String(record.operation).trim()) return { ok: false, error: "artifact_operation_mismatch" };
+        if (record.branch && resultBranch && resultBranch !== String(record.branch).trim()) return { ok: false, error: "artifact_branch_mismatch" };
+        if (resultOp === "create_branch" && record.base_sha && resultSha.toLowerCase() !== String(record.base_sha).trim().toLowerCase()) {
+          return { ok: false, error: "artifact_base_sha_mismatch" };
+        }
+        return {
+          ok: true,
+          value: {
+            request_id: candidate.request_id,
+            operation: resultOp,
+            branch: resultBranch,
+            commit_sha: resultSha,
+            changed_paths: Array.isArray(candidate.changed_paths) ? candidate.changed_paths.slice(0, 200) : []
+          }
+        };
+      };
+      let validArtifact = null;
+      if (record.artifact_result && typeof record.artifact_result === "object") {
+        const checked = validateWorkbenchArtifact(record.artifact_result);
+        if (checked.ok) {
+          validArtifact = checked.value;
+          record.artifact_result_error = "";
+          if (!record.operation && validArtifact.operation) record.operation = validArtifact.operation;
+          if (!record.branch && validArtifact.branch) record.branch = validArtifact.branch;
+          if (!/^[0-9a-f]{40}$/.test(String(record.commit_sha || ""))) record.commit_sha = validArtifact.commit_sha;
+          if (!Array.isArray(record.changed_paths)) record.changed_paths = validArtifact.changed_paths;
+        } else {
+          record.artifact_result_error = checked.error;
+        }
+      }
+      if (!validArtifact || !/^[0-9a-f]{40}$/.test(String(record.commit_sha || "")) || !record.operation) {
+        const exactName = "workbench-result-" + String(record.request_id || "");
+        const resultArtifact = (record.artifacts || []).find(item => !item.expired && item.name === exactName) ||
+          (record.artifacts || []).find(item => !item.expired && /^workbench-result-/.test(item.name));
         if (resultArtifact) {
           try {
-            const zipResponse = await fetch(base + "/actions/artifacts/" + encodeURIComponent(resultArtifact.id) + "/zip", { headers, redirect: "follow" });
-            if (zipResponse.ok) {
+            record.artifact_result_error = "";
+            let zipResponse = await fetch(base + "/actions/artifacts/" + encodeURIComponent(resultArtifact.id) + "/zip", { headers, redirect: "manual" });
+            if ([301, 302, 303, 307, 308].includes(zipResponse.status)) {
+              const location = zipResponse.headers.get("Location") || "";
+              if (!location || !/^https:\/\//i.test(location)) {
+                record.artifact_result_error = "artifact_zip_invalid_redirect";
+                zipResponse = null;
+              } else {
+                // Follow signed storage redirect without forwarding GitHub Authorization headers.
+                zipResponse = await fetch(location, { redirect: "follow" });
+              }
+            }
+            if (zipResponse && zipResponse.ok) {
               const buffer = await zipResponse.arrayBuffer();
               const bytes = new Uint8Array(buffer);
               const view = new DataView(buffer);
@@ -19838,6 +19901,7 @@ export class CodeRunnerDO {
               if (eocd >= 0) {
                 const count = view.getUint16(eocd + 10, true);
                 let cursor = view.getUint32(eocd + 16, true);
+                let foundResultEntry = false;
                 for (let index = 0; index < count; index++) {
                   if (view.getUint32(cursor, true) !== 0x02014b50) break;
                   const method = view.getUint16(cursor + 10, true);
@@ -19848,6 +19912,7 @@ export class CodeRunnerDO {
                   const localOffset = view.getUint32(cursor + 42, true);
                   const name = new TextDecoder().decode(bytes.slice(cursor + 46, cursor + 46 + nameLength));
                   if (name === "workbench-result.json") {
+                    foundResultEntry = true;
                     const localNameLength = view.getUint16(localOffset + 26, true);
                     const localExtraLength = view.getUint16(localOffset + 28, true);
                     const dataStart = localOffset + 30 + localNameLength + localExtraLength;
@@ -19857,29 +19922,72 @@ export class CodeRunnerDO {
                     else if (method === 8 && typeof DecompressionStream === "function") {
                       const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
                       raw = new Uint8Array(await new Response(stream).arrayBuffer());
+                    } else {
+                      record.artifact_result_error = "artifact_zip_compression_unsupported";
                     }
                     if (raw) {
-                      const result = JSON.parse(new TextDecoder().decode(raw));
-                      if (result.request_id === record.request_id && /^[0-9a-f]{40}$/.test(String(result.commit_sha || ""))) {
-                        record.commit_sha = result.commit_sha;
-                        record.changed_paths = Array.isArray(result.changed_paths) ? result.changed_paths.slice(0, 200) : [];
-                        record.operation = result.operation || record.operation || "";
-                        record.branch = result.branch || record.branch || "";
+                      const parsed = JSON.parse(new TextDecoder().decode(raw));
+                      const checked = validateWorkbenchArtifact(parsed);
+                      if (checked.ok) {
+                        validArtifact = checked.value;
+                        record.artifact_result = checked.value;
+                        record.commit_sha = checked.value.commit_sha;
+                        record.changed_paths = checked.value.changed_paths;
+                        record.operation = checked.value.operation || record.operation || "";
+                        record.branch = checked.value.branch || record.branch || "";
                         record.result_artifact_id = resultArtifact.id;
+                        record.artifact_result_error = "";
+                      } else {
+                        record.artifact_result_error = checked.error;
                       }
                     }
                     break;
                   }
                   cursor += 46 + nameLength + extraLength + commentLength;
                 }
+                if (!foundResultEntry && !record.artifact_result_error) record.artifact_result_error = "artifact_result_entry_missing";
+              } else {
+                record.artifact_result_error = "artifact_zip_directory_missing";
               }
+            } else if (zipResponse) {
+              record.artifact_result_error = "artifact_zip_http_" + zipResponse.status;
             }
           } catch (artifactError) {
             record.artifact_result_error = String(artifactError && artifactError.message || artifactError).slice(0, 200);
           }
         }
       }
-      if (/^[0-9a-f]{40}$/.test(String(record.commit_sha || ""))) {
+      const effectiveOperation = String(record.operation || (validArtifact && validArtifact.operation) || "").trim();
+      const isCreateBranchOp = effectiveOperation === "create_branch";
+      const workbenchEvidenceRequired = record.target_workflow === "workbench-github-write.yml" && record.conclusion === "success";
+      const artifactOpMatches = !!validArtifact && validArtifact.operation === effectiveOperation &&
+        (!record.operation || validArtifact.operation === String(record.operation).trim());
+      if (isCreateBranchOp) {
+        const targetBranch = String(record.branch || (validArtifact && validArtifact.branch) || "").trim();
+        const expectedCreateSha = String(record.base_sha || (validArtifact && validArtifact.commit_sha) || record.commit_sha || "").trim();
+        if (workbenchEvidenceRequired && artifactOpMatches && targetBranch && /^[0-9a-f]{40}$/.test(expectedCreateSha)) {
+          if (record.branch_verified !== true || String(record.branch_head_sha || "").toLowerCase() !== expectedCreateSha.toLowerCase()) {
+            const refPath = targetBranch.split("/").map(encodeURIComponent).join("/");
+            const refResponse = await fetch(base + "/git/ref/heads/" + refPath, { headers, redirect: "error" });
+            if (refResponse.ok) {
+              const refData = await refResponse.json();
+              const refSha = String(refData && refData.object && refData.object.sha || "").trim();
+              if (/^[0-9a-f]{40}$/.test(refSha) && refSha.toLowerCase() === expectedCreateSha.toLowerCase()) {
+                record.branch_verified = true;
+                record.branch_head_sha = refSha;
+                record.branch_verify_error = "";
+              } else {
+                record.branch_verified = false;
+                record.branch_head_sha = refSha;
+                record.branch_verify_error = "create_branch_ref_sha_mismatch";
+              }
+            } else {
+              record.branch_verified = false;
+              record.branch_verify_error = "create_branch_ref_http_" + refResponse.status;
+            }
+          }
+        }
+      } else if (/^[0-9a-f]{40}$/.test(String(record.commit_sha || ""))) {
         const commitResponse = await fetch(base + "/commits/" + encodeURIComponent(record.commit_sha), { headers, redirect: "error" });
         if (commitResponse.ok) {
           const commitData = await commitResponse.json();
@@ -19908,9 +20016,41 @@ export class CodeRunnerDO {
       record.updated_at = new Date().toISOString();
       record.watch_updated_at = record.updated_at;
       record.target_run_pending = false;
-      const workbenchEvidenceRequired = record.target_workflow === "workbench-github-write.yml" && record.conclusion === "success";
-      const workbenchEvidenceComplete = !workbenchEvidenceRequired || (/^[0-9a-f]{40}$/.test(String(record.commit_sha || "")) && !!record.diff && record.diff.sha === record.commit_sha);
+      const expectedCreateSha = String(record.base_sha || (validArtifact && validArtifact.commit_sha) || record.commit_sha || "").trim();
+      const createBranchEvidenceComplete = isCreateBranchOp && artifactOpMatches && !record.artifact_result_error &&
+        /^[0-9a-f]{40}$/.test(String(record.commit_sha || "")) &&
+        record.branch_verified === true &&
+        /^[0-9a-f]{40}$/.test(expectedCreateSha) &&
+        String(record.branch_head_sha || "").toLowerCase() === expectedCreateSha.toLowerCase();
+      const commitDiffEvidenceComplete = !isCreateBranchOp && !record.artifact_result_error &&
+        /^[0-9a-f]{40}$/.test(String(record.commit_sha || "")) &&
+        !!record.diff && record.diff.sha === record.commit_sha;
+      const workbenchEvidenceComplete = !workbenchEvidenceRequired || (isCreateBranchOp ? createBranchEvidenceComplete : commitDiffEvidenceComplete);
       let terminal = live.status === "completed" && !!record.conclusion && workbenchEvidenceComplete;
+      if (terminal && workbenchEvidenceRequired && workbenchEvidenceComplete) {
+        record.evidence_valid = true;
+        record.evidence_error = "";
+        record.error = "";
+        record.status = "completed";
+        record.state = "success";
+        if (isCreateBranchOp && !Array.isArray(record.changed_paths)) record.changed_paths = [];
+        record.text = JSON.stringify({
+          status: "completed",
+          conclusion: "success",
+          operation: effectiveOperation,
+          branch: record.branch || "",
+          commit_sha: record.commit_sha,
+          changed_paths: Array.isArray(record.changed_paths) ? record.changed_paths : [],
+          relay_run_id: record.relay_run_id || null,
+          relay_run_url: record.relay_run_url || null,
+          target_run_id: record.target_run_id || null,
+          target_run_url: record.target_run_url || null,
+          run_id: record.target_run_id || record.relay_run_id || null,
+          run_url: record.target_run_url || record.relay_run_url || null,
+          artifact_result: validArtifact || null,
+          evidence_valid: true
+        });
+      }
       record.watch_attempts = Number(record.watch_attempts || 0) + 1;
       if (!terminal && record.target_workflow === "test-project.yml" && record.watch_attempts >= 120) {
         record.status = "failed";
@@ -19926,11 +20066,13 @@ export class CodeRunnerDO {
         record.conclusion = "evidence_incomplete";
         record.state = "failure";
         record.evidence_valid = false;
-        record.evidence_error = "target_result_artifact_or_commit_diff_unavailable";
+        record.evidence_error = isCreateBranchOp
+          ? String(record.branch_verify_error || record.artifact_result_error || "create_branch_artifact_or_ref_unavailable").slice(0, 200)
+          : "target_result_artifact_or_commit_diff_unavailable";
         record.error = record.evidence_error;
         terminal = true;
       }
-      if (record.diff && (!Array.isArray(record.changed_paths) || !record.changed_paths.length)) {
+      if (!isCreateBranchOp && record.diff && (!Array.isArray(record.changed_paths) || !record.changed_paths.length)) {
         record.changed_paths = (record.diff.files || []).map(file => file.filename).filter(Boolean).slice(0, 200);
       }
       const phase = codeTaskPhase(record);
@@ -20247,7 +20389,7 @@ export class CodeRunnerDO {
           for (const key of ["request_id", "owner_user", "repo", "task_id", "target_workflow", "target_ref", "target_request_id"]) {
             if (previous[key] !== undefined && previous[key] !== null && previous[key] !== "") next[key] = previous[key];
           }
-          for (const key of ["target_run_id", "target_run_url", "target_request_id", "head_sha", "commit_sha", "diff", "relay_run_id", "relay_run_url", "relay_status", "relay_conclusion", "conclusion"]) {
+          for (const key of ["target_run_id", "target_run_url", "target_request_id", "operation", "branch", "base_sha", "artifact_result", "head_sha", "commit_sha", "diff", "relay_run_id", "relay_run_url", "relay_status", "relay_conclusion", "conclusion"]) {
             if ((body[key] === undefined || body[key] === "" || body[key] === null) && previous[key] !== undefined) next[key] = previous[key];
           }
           for (const key of ["jobs", "artifacts", "changed_paths"]) {
@@ -20260,9 +20402,13 @@ export class CodeRunnerDO {
         return next;
       });
       if (current && current.ok === false) return this.response(current, current.status || 409);
+      const statusLower = String(current.status || "").toLowerCase();
+      const isSuccessStatus = statusLower === "success" || statusLower === "completed";
+      const needsDiffWatch = current.operation !== "create_branch" && /^[0-9a-f]{40}$/.test(String(current.commit_sha || "")) && !current.diff;
+      const needsCreateBranchWatch = current.operation === "create_branch" && current.target_workflow === "workbench-github-write.yml" && isSuccessStatus && current.evidence_valid !== true;
       if ((current.kind === "both" && current.state !== "success" && current.state !== "failure") ||
-          (current.kind === "mcp" && !!current.target_workflow && (!["success", "completed", "failure", "failed", "cancelled", "canceled", "timed_out", "action_required"].includes(String(current.status || "").toLowerCase()) ||
-            (/^[0-9a-f]{40}$/.test(String(current.commit_sha || "")) && !current.diff)))) await this.scheduleWatch();
+          (current.kind === "mcp" && !!current.target_workflow && (!["success", "completed", "failure", "failed", "cancelled", "canceled", "timed_out", "action_required"].includes(statusLower) ||
+            needsDiffWatch || needsCreateBranchWatch))) await this.scheduleWatch();
       return this.response({ ok: true, runner: current });
     }
     if (action === "clear") {
