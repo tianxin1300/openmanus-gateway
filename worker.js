@@ -17218,6 +17218,12 @@ async function handle(request, env, ctx) {
         let commitSha = String(enriched.commit_sha || enriched.head_sha || (mcp && mcp.target_inputs && mcp.target_inputs.operation !== "create_branch" ? mcp.commit_sha : "") || (rs && (rs.head_sha || rs.last_commit_sha)) || "").trim();
         let loadedProposal = null;
         let stepResumed = false;
+        const taskCancelledNow = async () => {
+          try {
+            const latest = await codeTaskLoad(env, user, repo, taskId, { strictRead: true });
+            return !latest || String(latest.status || "").toLowerCase() === "cancelled";
+          } catch { return true; }
+        };
         const ensureActiveBranchRecord = async (verifiedBaseSha) => {
           if (!env || !env.KV || !targetBranch || !/^[0-9a-f]{40}$/i.test(verifiedBaseSha)) return true;
           const bKey = codeWorkbenchBranchKey(user, scopeRepo);
@@ -17245,6 +17251,9 @@ async function handle(request, env, ctx) {
         };
         // Drive create_branch -> save_file (update_file / patch_file) -> verify -> create_pr -> awaiting_approval
         for (let hop = 0; hop < 12; hop++) {
+          if (await taskCancelledNow()) {
+            return json({ ok: true, cancelled: true, resumed: false, status: "cancelled", stage: "cancelled", task_id: taskId, msg: "任务已取消，停止后续续跑。" });
+          }
           if (phase === "create_branch" && targetBranch) {
             const refRes = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + targetBranch));
             const refSha = String(refRes && refRes.data && refRes.data.object && refRes.data.object.sha || "");
@@ -17559,6 +17568,9 @@ async function handle(request, env, ctx) {
             }
             const ev = await codeWorkbenchExecutionEvidence(env, user, repo, taskId, targetBranch);
             if (ev.ok && ev.execution_sha === commitSha) {
+              if (await taskCancelledNow()) {
+                return json({ ok: true, cancelled: true, resumed: false, status: "cancelled", stage: "cancelled", task_id: taskId, msg: "任务已取消，停止 PR 创建。" });
+              }
               const nextResume = { ...(rs || {}), phase: "create_pr", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, execution_run_id: ev.run_id || "" };
               const updated = await codeTaskRecord(env, user, repo, taskId, {
                 status: "running", stage: "verify_completed", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, commit_sha: commitSha,
@@ -17614,6 +17626,9 @@ async function handle(request, env, ctx) {
             return json({ ok: true, resumed: true, pending: true, needs_pr: false, status: "running", stage: "verify_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, verify_request_id: verifyReqId, task: codeEnrichTaskEvidenceView(updated || task) });
           }
           if (phase === "create_pr" && targetBranch) {
+            if (await taskCancelledNow()) {
+              return json({ ok: true, cancelled: true, resumed: false, status: "cancelled", stage: "cancelled", task_id: taskId, msg: "任务已取消，已阻止创建验收 PR。" });
+            }
             const prRes = await codeWorkbenchBranchMergeUnlocked(env, user, {
               repo, branch: targetBranch, task_id: taskId, confirm_merge: true,
               summary: String((rs && rs.summary) || "")
