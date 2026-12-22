@@ -14945,7 +14945,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     try { suppliedAllowedPaths = JSON.parse(String(workbenchInputs.allowed_paths_json || "[]")); } catch {}
     if (options.internalWorkbench !== true || workbenchInputs.repo !== scope || workbenchInputs.branch !== branch ||
         String(workbenchInputs.base_ref || "main") !== baseRef || !codePathOk(patchPath) || codePathProtected(patchPath) ||
-        !allowedPaths.includes(patchPath) || !checkpoint.files || !Object.prototype.hasOwnProperty.call(checkpoint.files, patchPath) ||
+        !(allowedPaths.includes("*") || allowedPaths.includes(patchPath)) || !checkpoint.files || !Object.prototype.hasOwnProperty.call(checkpoint.files, patchPath) ||
         !/^[0-9a-f]{40}$/i.test(checkpointBlobSha) || !Array.isArray(suppliedAllowedPaths) ||
         JSON.stringify([...suppliedAllowedPaths].sort()) !== JSON.stringify([...allowedPaths].sort())) {
       return { ok: false, status: 403, msg: "patch_file 必须绑定当前任务分支、仓库、Manifest.allowed_paths 和 base_ref。" };
@@ -15559,7 +15559,7 @@ async function codeExternalMcpHandle(request, env) {
     }
     branch = targetRef;
   } else {
-    if (args.repo !== repo || !codePathOk(args.path) || codePathProtected(args.path) || !allowedPaths.includes(args.path)) {
+    if (args.repo !== repo || !codePathOk(args.path) || codePathProtected(args.path) || !(allowedPaths.includes("*") || allowedPaths.includes(args.path))) {
       return rpcError(id, -32003, "Repository or file path is outside the configured policy or is a protected secret path", 403);
     }
     if (!codeVerifyRef(branch) || (name === "update_file" && branch === "main")) {
