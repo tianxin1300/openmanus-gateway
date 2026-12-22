@@ -139,7 +139,7 @@ test('MCP Worker still rejects a forged Gateway HMAC signature', async () => {
 
 test('external MCP bridge preserves the existing Service Binding call path', () => {
   assert.match(gateway, /if \(path === "\/api\/external\/mcp"\) return await codeExternalMcpHandle\(request, env\)/);
-  assert.match(gateway, /const result = await codeMcpCall\(env, user, repo, taskId, name, args, \{ entrypoint: "mcp_proxy" \}\)/);
+  assert.match(gateway, /codeMcpCall\(env, user, repo, taskId, name, args, \{ entrypoint: "mcp_proxy" \}\)/);
   assert.match(gateway, /const mcpService = env\.MY_GITHUB_MCP/);
   assert.match(mcpWorker, /await verifyContext\(request, env\)/);
 });
