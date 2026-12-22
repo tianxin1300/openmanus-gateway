@@ -181,7 +181,9 @@ async function main() {
   console.log("Worker binding guard passed: " + result.bindingCount + " names/types preserved.");
 }
 
-main().catch((error) => {
-  console.error("[worker-binding-guard] " + error.message);
-  process.exitCode = 1;
-});
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error("[worker-binding-guard] " + error.message);
+    process.exitCode = 1;
+  });
+}
