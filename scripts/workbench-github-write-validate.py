@@ -16,6 +16,8 @@ if not re.fullmatch(r"[0-9a-f]{40}", v["EXPECTED_HEAD_SHA"]):
     raise SystemExit("expected_head_sha must be a full commit SHA")
 if not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", v["BRANCH"]) or v["BRANCH"].startswith("/") or v["BRANCH"].endswith("/") or "//" in v["BRANCH"] or any(x in {"", ".", ".."} for x in v["BRANCH"].split("/")):
     raise SystemExit("Invalid branch")
+if v["BRANCH"] == "main":
+    raise SystemExit("Direct writes to main are forbidden; use a pull request")
 if not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", v["BASE_REF"]) or v["BASE_REF"].startswith("/") or ".." in v["BASE_REF"].split("/"):
     raise SystemExit("Invalid base_ref")
 try:
