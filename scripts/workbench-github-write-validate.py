@@ -16,22 +16,20 @@ if not re.fullmatch(r"[0-9a-f]{40}", v["EXPECTED_HEAD_SHA"]):
     raise SystemExit("expected_head_sha must be a full commit SHA")
 if not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", v["BRANCH"]) or v["BRANCH"].startswith("/") or v["BRANCH"].endswith("/") or "//" in v["BRANCH"] or any(x in {"", ".", ".."} for x in v["BRANCH"].split("/")):
     raise SystemExit("Invalid branch")
-if not v["BRANCH"].startswith("code/"):
-    raise SystemExit("Workbench operations are restricted to code/* branches")
 if not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", v["BASE_REF"]) or v["BASE_REF"].startswith("/") or ".." in v["BASE_REF"].split("/"):
     raise SystemExit("Invalid base_ref")
 try:
     allowed = json.loads(v["ALLOWED_PATHS_JSON"])
 except Exception:
     raise SystemExit("allowed_paths_json must be valid JSON")
-if not isinstance(allowed, list) or len(allowed) > 500 or any(not isinstance(x, str) for x in allowed):
+if not isinstance(allowed, list) or not allowed or len(allowed) > 500 or any(not isinstance(x, str) for x in allowed) or ("*" in allowed and allowed != ["*"]):
     raise SystemExit("allowed_paths_json must be a bounded string array")
 protected = re.compile(r"(^|/)\.git(/|$)|(^|/)\.env($|[./])|(^|/)(secrets?|credentials?|private|certs?|keys?|tokens?)(/|$)|\.(pem|p12|pfx|key|keystore|jks)$", re.I)
 path = v["PATH_VALUE"]
 if v["OPERATION"] in {"update_file", "patch_file", "delete_file"}:
     if not path or path.startswith("/") or len(path) > 500 or any(x in {"", ".", ".."} for x in path.split("/")) or protected.search(path):
         raise SystemExit("Invalid or protected file path")
-    if path not in allowed:
+    if "*" not in allowed and path not in allowed:
         raise SystemExit("File path is outside task Manifest allowed_paths")
 if v["OPERATION"] == "update_file":
     if len(v["CONTENT_B64"]) > 50000:
@@ -63,10 +61,7 @@ if v["OPERATION"] == "create_pr":
     if not v["PR_TITLE"].strip() or len(v["PR_TITLE"]) > 200 or len(v["PR_BODY"]) > 8000:
         raise SystemExit("create_pr requires a bounded title and body")
 if v["OPERATION"] == "merge_pr":
-    if not re.fullmatch(r"[1-9][0-9]{0,8}", v["PR_NUMBER"]):
-        raise SystemExit("merge_pr requires a valid pr_number")
-    if v["APPROVER"] != "tianxin1300" or v["CONFIRM_MAIN_WRITE"] != "yes":
-        raise SystemExit("merge_pr requires explicit repository-owner approval")
+    raise SystemExit("PR merge is blocked at the external Workbench boundary; create a PR and wait for owner approval")
 if v["OPERATION"] == "merge_branch" and not re.fullmatch(r"[0-9a-f]{40}", v["EXPECTED_BRANCH_SHA"]):
     raise SystemExit("merge_branch requires expected_branch_sha")
 if v["OPERATION"] == "delete_file" and not re.fullmatch(r"[0-9a-f]{40}", v["EXPECTED_BLOB_SHA"]):
