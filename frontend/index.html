@@ -2206,7 +2206,7 @@ function isLiveSessionTaskMessage(m) {
 }
 function isTerminalCodeTaskState(state) {
   const s = String((state && (state.state || state.status)) || "").trim().toLowerCase();
-  return ["done", "completed", "success", "awaiting_approval", "failed", "failure", "cancelled", "canceled", "stopped", "stream_stopped"].includes(s);
+  return ["done", "completed", "success", "awaiting_approval", "failed", "failure", "error", "timed_out", "discarded", "action_required", "expired", "aborted", "cancelled", "canceled", "stopped", "stream_stopped"].includes(s);
 }
 function formatCodeTaskResultLabel(state) {
   const s = String((state && (state.state || state.status)) || "").trim().toLowerCase();
@@ -2227,7 +2227,7 @@ function hasActiveBackgroundTask(am, taskStatus) {
   }
   const ev = taskStatus && taskStatus.evidence;
   const st = String((taskStatus && (taskStatus.status || taskStatus.state)) || "").toLowerCase();
-  if (ev && (ev.relay_run_id || ev.target_run_id || ev.branch) && !["done", "completed", "success", "failed", "failure", "cancelled", "canceled"].includes(st)) {
+  if (ev && (ev.relay_run_id || ev.target_run_id || ev.branch) && !["done", "completed", "success", "failed", "failure", "error", "timed_out", "discarded", "action_required", "expired", "aborted", "cancelled", "canceled"].includes(st)) {
     return true;
   }
   return false;
@@ -2629,14 +2629,14 @@ function collectTaskBindings(chat) {
 }
 function restoreRankOfStatus(status) {
   const s = String(status || "").trim().toLowerCase();
-  if (["completed", "success", "done", "failed", "failure", "cancelled", "canceled", "timed_out", "discarded", "action_required"].includes(s)) return 3;
+  if (["completed", "success", "done", "failed", "failure", "error", "cancelled", "canceled", "timed_out", "discarded", "action_required", "stream_stopped", "expired", "aborted"].includes(s)) return 3;
   if (s === "awaiting_approval") return 2;
   if (["running", "in_progress", "cancelling", "mcp_request_pending", "runner_executing", "authorizing"].includes(s)) return 1;
   return 0;
 }
 function isTerminalRestoreClientStatus(status, hasPr) {
   const s = String(status || "").trim().toLowerCase();
-  if (["completed", "success", "done", "failed", "failure", "cancelled", "canceled", "timed_out", "discarded", "action_required"].includes(s)) return true;
+  if (["completed", "success", "done", "failed", "failure", "error", "cancelled", "canceled", "timed_out", "discarded", "action_required", "stream_stopped", "expired", "aborted"].includes(s)) return true;
   if (s === "awaiting_approval" && hasPr) return true;
   return false;
 }
@@ -2744,22 +2744,58 @@ function stopTaskPoller(taskId) {
     __omActiveTaskPollers.delete(taskId);
   }
 }
+const __OM_RETRY_MAX_MS = 60000;
+const __OM_POLLER_MAX_ERROR_STREAK = 8;
+function parseRetryAfterMs(response) {
+  try {
+    const raw = response && response.headers && typeof response.headers.get === "function" ? response.headers.get("Retry-After") : "";
+    if (!raw) return 0;
+    const trimmed = String(raw).trim();
+    if (/^\d+(?:\.\d+)?$/.test(trimmed)) return Math.max(0, Math.min(__OM_RETRY_MAX_MS, Math.round(Number(trimmed) * 1000)));
+    const dateMs = Date.parse(trimmed);
+    if (Number.isFinite(dateMs)) return Math.max(0, Math.min(__OM_RETRY_MAX_MS, dateMs - Date.now()));
+  } catch {}
+  return 0;
+}
+function computeBackoffDelayMs(attempt, baseMs, retryAfterMs = 0, maxMs = __OM_RETRY_MAX_MS) {
+  if (retryAfterMs > 0) return Math.min(maxMs, retryAfterMs);
+  const exp = Math.min(maxMs, Math.round(baseMs * Math.pow(2, Math.max(0, (Number(attempt) || 1) - 1))));
+  const jitter = Math.round(exp * 0.15 * Math.random());
+  return Math.min(maxMs, exp + jitter);
+}
 function ensureRestoredTaskPoller(chat, binding) {
   const tid = binding.task_id;
   if (__omActiveTaskPollers.has(tid)) return;
-  const entry = { timer: 0, stopped: false, polls: 0 };
+  const entry = { timer: 0, stopped: false, polls: 0, errorStreak: 0, lastDelayMs: 2500 };
   __omActiveTaskPollers.set(tid, entry);
+  const schedule = (delayMs) => {
+    if (entry.stopped) return;
+    entry.lastDelayMs = delayMs;
+    entry.timer = setTimeout(tick, delayMs);
+    if (entry.timer && typeof entry.timer.unref === "function") entry.timer.unref();
+  };
   const tick = async () => {
     if (entry.stopped || entry.polls >= 120) { stopTaskPoller(tid); return; }
     entry.polls++;
     try {
       const reposParam = binding.repo ? ("&repos=" + encodeURIComponent(JSON.stringify({ [tid]: binding.repo }))) : "";
       const r = await authFetch(GATEWAY + "/api/chat/tasks/restore?chat_id=" + encodeURIComponent(chat.id || "") + "&task_ids=" + encodeURIComponent(tid) + reposParam, { cache: "no-store", rawUnauthorized: true });
-      if (!r.ok) {
-        if (entry.polls < 20) entry.timer = setTimeout(tick, 3500);
-        else stopTaskPoller(tid);
+      if (r.status === 401 || r.status === 403) {
+        stopTaskPoller(tid);
         return;
       }
+      if (!r.ok) {
+        entry.errorStreak += 1;
+        if (entry.errorStreak >= __OM_POLLER_MAX_ERROR_STREAK || entry.polls >= 120) {
+          stopTaskPoller(tid);
+          return;
+        }
+        const retryAfterMs = (r.status === 429 || r.status === 503) ? parseRetryAfterMs(r) : 0;
+        const delayMs = computeBackoffDelayMs(entry.errorStreak, (r.status === 429 || r.status === 503) ? 3500 : 3000, retryAfterMs);
+        schedule(delayMs);
+        return;
+      }
+      entry.errorStreak = 0;
       const data = await r.json().catch(() => ({}));
       const snap = Array.isArray(data.tasks) ? data.tasks.find(item => item && item.task_id === tid) : null;
       if (!snap || snap.found === false || snap.forbidden === true) { stopTaskPoller(tid); return; }
@@ -2770,13 +2806,15 @@ function ensureRestoredTaskPoller(chat, binding) {
         stopTaskPoller(tid);
         return;
       }
+      schedule(3000);
     } catch {
-      // Retain existing rendered card on transient API/network errors.
+      // Retain existing rendered card on transient API/network errors, with bounded exponential backoff.
+      entry.errorStreak += 1;
+      if (entry.errorStreak >= __OM_POLLER_MAX_ERROR_STREAK) { stopTaskPoller(tid); return; }
+      schedule(computeBackoffDelayMs(entry.errorStreak, 3000, 0));
     }
-    if (!entry.stopped) entry.timer = setTimeout(tick, 3000);
   };
-  entry.timer = setTimeout(tick, 2500);
-  if (entry.timer && typeof entry.timer.unref === "function") entry.timer.unref();
+  schedule(2500);
 }
 const __OM_RESTORE_PAGE_SIZE = 50;
 const __OM_MISSING_RETRY_DELAYS = [3000, 6000, 12000, 24000, 30000];
@@ -2791,7 +2829,7 @@ function stopMissingTaskRetry(taskId) {
 function ensureMissingTaskRetry(chat, binding) {
   const tid = binding && binding.task_id;
   if (!tid || __omMissingTaskRetries.has(tid) || __omActiveTaskPollers.has(tid)) return;
-  const entry = { timer: 0, attempts: 0, stopped: false };
+  const entry = { timer: 0, attempts: 0, stopped: false, lastDelayMs: __OM_MISSING_RETRY_DELAYS[0] };
   __omMissingTaskRetries.set(tid, entry);
   const tick = async () => {
     if (entry.stopped || entry.attempts >= __OM_MISSING_RETRY_DELAYS.length) {
@@ -2799,10 +2837,17 @@ function ensureMissingTaskRetry(chat, binding) {
       return;
     }
     entry.attempts += 1;
+    let nextDelayOverride = 0;
     try {
       const reposParam = binding.repo ? ("&repos=" + encodeURIComponent(JSON.stringify({ [tid]: binding.repo }))) : "";
       const r = await authFetch(GATEWAY + "/api/chat/tasks/restore?chat_id=" + encodeURIComponent(chat.id || "") + "&task_ids=" + encodeURIComponent(tid) + reposParam, { cache: "no-store", rawUnauthorized: true });
-      if (r.ok) {
+      if (r.status === 401 || r.status === 403) { stopMissingTaskRetry(tid); return; }
+      if (!r.ok) {
+        if (r.status === 429 || r.status === 503) {
+          const retryAfterMs = parseRetryAfterMs(r);
+          nextDelayOverride = computeBackoffDelayMs(entry.attempts, __OM_MISSING_RETRY_DELAYS[entry.attempts] || 3000, retryAfterMs);
+        }
+      } else {
         const data = await r.json().catch(() => ({}));
         const snap = Array.isArray(data.tasks) ? data.tasks.find(item => item && item.task_id === tid) : null;
         if (snap && snap.forbidden === true) { stopMissingTaskRetry(tid); return; }
@@ -2819,7 +2864,8 @@ function ensureMissingTaskRetry(chat, binding) {
       }
     } catch {}
     if (!entry.stopped && entry.attempts < __OM_MISSING_RETRY_DELAYS.length) {
-      const delay = __OM_MISSING_RETRY_DELAYS[entry.attempts];
+      const delay = nextDelayOverride > 0 ? nextDelayOverride : __OM_MISSING_RETRY_DELAYS[entry.attempts];
+      entry.lastDelayMs = delay;
       entry.timer = setTimeout(tick, delay);
       if (entry.timer && typeof entry.timer.unref === "function") entry.timer.unref();
     } else {
@@ -2847,6 +2893,8 @@ async function restoreChatTasks(chat, options = {}) {
       let allPagesOk = true;
       let anyUpdated = false;
       let hasMissing = false;
+      let retryAfterMs = 0;
+      let authStopped = false;
       for (const chunk of chunks) {
         const taskIds = chunk.map(b => b.task_id);
         const repoMap = {};
@@ -2855,6 +2903,12 @@ async function restoreChatTasks(chat, options = {}) {
           "&task_ids=" + encodeURIComponent(taskIds.join(",")) +
           (Object.keys(repoMap).length ? "&repos=" + encodeURIComponent(JSON.stringify(repoMap)) : "");
         const r = await authFetch(GATEWAY + "/api/chat/tasks/restore" + qs, { cache: "no-store", rawUnauthorized: true });
+        if (r.status === 401 || r.status === 403) { allPagesOk = false; authStopped = true; break; }
+        if (r.status === 429 || r.status === 503) {
+          allPagesOk = false;
+          retryAfterMs = parseRetryAfterMs(r) || computeBackoffDelayMs(1, 3500, 0);
+          break;
+        }
         if (!r.ok) { allPagesOk = false; continue; } // Transient failure: keep existing local cards untouched.
         const data = await r.json().catch(() => ({}));
         if (!data || data.ok !== true || !Array.isArray(data.tasks)) { allPagesOk = false; continue; }
@@ -2863,6 +2917,11 @@ async function restoreChatTasks(chat, options = {}) {
           allTasks.push(snap);
           const binding = chunk.find(b => b.task_id === snap.task_id) || bindings.find(b => b.task_id === snap.task_id);
           if (!binding) continue;
+          if (snap.forbidden === true) {
+            stopMissingTaskRetry(snap.task_id);
+            stopTaskPoller(snap.task_id);
+            continue;
+          }
           if (snap.found === false) {
             hasMissing = true;
             ensureMissingTaskRetry(chat, binding);
@@ -2894,8 +2953,9 @@ async function restoreChatTasks(chat, options = {}) {
         save(false);
         if (!busy && cur === chat.id) render();
       }
-      if (!allTasks.length && !allPagesOk) return null;
-      return { ok: allPagesOk, chat_id: chat.id, pages: chunks.length, has_missing: hasMissing, tasks: allTasks };
+      if (authStopped) return { ok: false, forbidden: true, chat_id: chat.id, pages: chunks.length, has_missing: hasMissing, tasks: allTasks };
+      if (!allTasks.length && !allPagesOk) return retryAfterMs > 0 ? { ok: false, rate_limited: true, retry_after_ms: retryAfterMs, chat_id: chat.id, pages: chunks.length, has_missing: hasMissing, tasks: [] } : null;
+      return { ok: allPagesOk, chat_id: chat.id, pages: chunks.length, has_missing: hasMissing, ...(retryAfterMs > 0 ? { rate_limited: true, retry_after_ms: retryAfterMs } : {}), tasks: allTasks };
     } catch {
       return null; // Keep existing card intact on transient errors.
     } finally {
@@ -10543,7 +10603,7 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 })();
 })();
 </script>
-<script src="/studio.js?v=eb6dc7bdd3facd17ce3c7872dd74459e6e4d8626"></script>
+<script src="/studio.js?v=135cd6515636c318be52abd10ddd04ffa4838640"></script>
 <link rel="stylesheet" href="/aggregator-studio.css?v=4500f6e2470459b181d81bfc0f55c2a1ca7439fd">
 <link rel="stylesheet" href="/visual-system.css?v=cb7150fc13a9b758ee808e7a4643ad946115d94f">
 <link rel="stylesheet" href="/studio-components.css?v=2580f535707e84ba9049fe4effbcd9dcb806f024">

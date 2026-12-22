@@ -349,8 +349,11 @@ test("PR5B-TASK-CANCEL-01: stop persists cancelled, immediately stops frontend p
   const statusStart = studioJs.indexOf("function renderMcpTaskStatus");
   const statusEnd = studioJs.indexOf("function ", statusStart + 10);
   const statusCode = studioJs.slice(statusStart, statusEnd > statusStart ? statusEnd : undefined);
-  assert.match(statusCode, /stopButton\.hidden = stopIsTerminal/);
-  assert.match(statusCode, /\["completed", "failed", "cancelled", "awaiting_approval"\]/);
+  assert.match(studioJs, /function isTerminalTaskStatus\(status\)/);
+  assert.match(studioJs, /stopButton\.hidden = isTerminal;/);
+  assert.match(studioJs, /stopButton\.disabled = isTerminal \|\| isCancelling \|\| !canCancel;/);
+  assert.match(statusCode, /isTerminalTaskStatus\(taskStatusForStop\)/);
+  assert.match(statusCode, /syncStopButtonState\(stopButton,/);
   assert.ok(statusCode.includes('String(data.task_status || data.status || "queued")'));
 
   const stopStart = studioJs.indexOf("async function stopCurrentMcpTask()");
@@ -361,5 +364,5 @@ test("PR5B-TASK-CANCEL-01: stop persists cancelled, immediately stops frontend p
   assert.match(stopCode, /mcpPollTimer = 0/);
   assert.match(stopCode, /runnerEventController\.abort\(\)/);
   assert.match(stopCode, /window\.__omActiveTaskStatus = "cancelled"/);
-  assert.match(stopCode, /button\.hidden = true/);
+  assert.match(stopCode, /syncStopButtonState\(button, \{ isTerminal: true, isCancelling: false, canCancel: false \}\)/);
 });

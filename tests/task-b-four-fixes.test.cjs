@@ -462,7 +462,7 @@ test('TASKID-UI-TERMINAL-01: Terminal failed task syncs top header status/stage/
     toast: () => {}, openApprovalReview: () => {}, state: { project: 'tianxin1300/openmanus-gateway' }
   };
   vm.runInNewContext(
-    studioSrc.slice(start, end) +
+    studioSrc.slice(studioSrc.indexOf('function isTerminalTaskStatus(status)'), studioSrc.indexOf('function ls(k, v)')) + '\n' + studioSrc.slice(start, end) +
     '\nglobalThis.renderDetail = renderPersistedTaskDetail; globalThis.renderMcp = renderMcpTaskStatus;',
     ctx
   );

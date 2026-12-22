@@ -14718,11 +14718,17 @@ async function fsApprovalDigest(tool, args, cx) {
 }
 async function fsAgentExec(cx, tool, args, confirmed) {
   args = args && typeof args === "object" ? args : {};
+  if (confirmed && cx.pend && cx.pend.tool && cx.pend.tool !== tool.name) {
+    await fsPendDel(cx.env, cx.pkey); cx.pend = null;
+    return { ok: false, rejected: true, text: "策略拒绝：待确认审批的工具与当前调用不匹配；已作废，请重新发起操作并确认。" };
+  }
   const pending = cx.pend && cx.pend.tool === tool.name ? cx.pend : null;
   if (confirmed && pending) {
     const approval = pending.approval, scope = cx.toolPolicy || {};
     const validApproval = !!(approval && approval.version === 1 &&
       Number(approval.expires_at) > Date.now() &&
+      Date.now() - Number(pending.at || 0) >= 0 &&
+      Date.now() - Number(pending.at || 0) < FS_PEND_TTL &&
       approval.principal === String(scope.principal || "") &&
       approval.session === String(scope.session || "") &&
       approval.taskKey === String(scope.taskKey || "") &&
@@ -14731,7 +14737,7 @@ async function fsAgentExec(cx, tool, args, confirmed) {
       approval.args_digest === await fsApprovalDigest(tool, pending.args, cx));
     if (!validApproval) {
       await fsPendDel(cx.env, cx.pkey); cx.pend = null;
-      return { ok: false, text: "策略拒绝：待确认审批已过期，或与当前身份、任务、工具及原始参数不匹配；请重新发起操作并确认。" };
+      return { ok: false, rejected: true, text: "策略拒绝：待确认审批已过期，或与当前身份、任务、工具及原始参数不匹配；请重新发起操作并确认。" };
     }
   }
   // Confirmation executes the persisted approval payload, so authorization must be
@@ -19855,6 +19861,10 @@ async function handle(request, env, ctx) {
           delivery_conclusion: runner.delivery_conclusion || null,
           outcome_attribution: runner.outcome_attribution || null,
           watch_error: runner.watch_error || "",
+          rate_limited: runner.rate_limited === true,
+          watch_status: runner.watch_status || "",
+          next_poll_at: runner.next_poll_at || null,
+          rate_limit_attempts: Number(runner.rate_limit_attempts || 0),
           jobs_error: runner.jobs_error || "",
           artifacts_error: runner.artifacts_error || "",
           delivery_error: runner.delivery_error || "",
@@ -20175,7 +20185,18 @@ async function handle(request, env, ctx) {
           }
           const cancelRunId = String((fbRunner && fbRunner.target_run_id) || fbReq.target_run_id || (fbRunner && fbRunner.relay_run_id) || fbReq.relay_run_id || "");
           if (!/^\d{1,20}$/.test(cancelRunId)) {
-            return json({ ok: false, status: 409, msg: "Target Run 尚未关联，暂时无法停止；请刷新后重试。" }, 409);
+            const fbPreAt = new Date().toISOString();
+            if (fbRunner) {
+              await codeRunnerCall(env, user, fbReq.request_id, "update", {
+                ...fbRunner, status: "cancelled", state: "cancelled", cancel_requested: true, cancel_requested_at: fbPreAt, cancel_source: "cancelled_by_user"
+              }).catch(() => null);
+            }
+            await codeTaskRecord(env, user, fallbackRepo, taskId, {
+              status: "cancelled", stage: "task_cancelled", cancel_requested: true, cancel_requested_at: fbPreAt, cancel_source: "cancelled_by_user",
+              mcp_request: { ...fbReq, status: "cancelled", cancel_requested: true, cancel_requested_at: fbPreAt },
+              event: { type: "task_cancelled_before_target_run", request_id: fbReq.request_id, cancel_source: "cancelled_by_user" }
+            }).catch(() => null);
+            return json({ ok: true, cancel_requested: true, confirmed_cancelled: true, task_id: taskId, workflow: "workbench-github-write.yml", status: "cancelled", task_status: "cancelled", stage: "task_cancelled", msg: "已取消后台任务并停止监控。" });
           }
           const fbCancelEnv = { ...env, __codeGithubUser: String(user) };
           const fbCancelled = await codeGhApi(fbCancelEnv,
@@ -20244,7 +20265,32 @@ async function handle(request, env, ctx) {
           return json({ ok: true, cancel_requested: true, confirmed_cancelled: true, task_id: taskId, task_status: "cancelled", status: "cancelled", stage: "task_cancelled", msg: "Runner 已结束，已取消后续流水线阶段。" });
         }
         const targetRunId = String(runner.target_run_id || "");
-        if (!/^\d{1,20}$/.test(targetRunId)) return json({ ok: false, status: 409, msg: "Target Run 尚未关联，暂时无法停止；请刷新后重试。" }, 409);
+        if (!/^\d{1,20}$/.test(targetRunId)) {
+          const preAt = new Date().toISOString();
+          const relayRunId = String(runner.relay_run_id || "");
+          if (/^\d{1,20}$/.test(relayRunId)) {
+            const relayCancelEnv = { ...env, __codeGithubUser: String(user) };
+            await codeGhApi(relayCancelEnv,
+              "https://api.github.com/repos/" + index.repo + "/actions/runs/" + encodeURIComponent(relayRunId) + "/cancel",
+              { method: "POST" }).catch(() => null);
+          }
+          const aggPre = await codeTaskAggregateTransition(env, user, cancelRepoHint || index.repo, taskId, {
+            status: "cancelled", stage: "task_cancelled", cancel_requested: true, cancel_requested_at: preAt
+          });
+          if (aggPre && aggPre.ok !== true && aggPre.unavailable !== true) {
+            return json({ ok: false, status: 503, error_code: "cancel_aggregate_failed", msg: "权威任务状态取消写入失败，请刷新重试。" }, 503);
+          }
+          await codeRunnerCall(env, user, index.request_id, "update", {
+            ...runner, status: "cancelled", state: "cancelled", cancel_requested: true, cancel_requested_at: preAt, cancel_source: "cancelled_by_user"
+          }).catch(() => null);
+          const savedPre = await codeTaskRecord(env, user, index.repo, taskId, {
+            status: "cancelled", stage: "task_cancelled", cancel_requested: true, cancel_requested_at: preAt, cancel_source: "cancelled_by_user",
+            mcp_request: { ...saved, status: "cancelled", cancel_requested: true, cancel_requested_at: preAt },
+            event: { type: "task_cancelled_before_target_run", request_id: index.request_id, ...(relayRunId ? { relay_run_id: relayRunId } : {}), cancel_source: "cancelled_by_user" }
+          }).catch(() => null);
+          if (!savedPre) return json({ ok: false, status: 503, error_code: "cancel_persist_failed", msg: "取消意图已记录，但任务状态持久化失败；请刷新重试。" }, 503);
+          return json({ ok: true, cancel_requested: true, confirmed_cancelled: true, task_id: taskId, ...(relayRunId ? { relay_run_id: relayRunId } : {}), status: "cancelled", task_status: "cancelled", stage: "task_cancelled", msg: "已取消后台任务并停止监控。" });
+        }
         const at = new Date().toISOString();
         // Record cancel intent atomically BEFORE calling GitHub cancel to block concurrent resume/create_pr.
         const aggIntent = await codeTaskAggregateTransition(env, user, cancelRepoHint || index.repo, taskId, {
@@ -21570,11 +21616,68 @@ export class CodeRunnerDO {
   constructor(state, env) { this.state = state; this.storage = state.storage; this.env = env || {}; }
   async load() { return (await this.storage.get("runner")) || null; }
   response(value, status = 200) { return new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } }); }
-  async scheduleWatch() {
-    if (this.state && this.state.storage && this.state.storage.setAlarm) await this.state.storage.setAlarm(Date.now() + 15000);
+  isGitHubRateLimit(status, message, headers) {
+    const code = Number(status || 0);
+    if (code === 429) return true;
+    if (code !== 403) return false;
+    const remaining = headers && typeof headers.get === "function" ? headers.get("x-ratelimit-remaining") : null;
+    if (remaining === "0") return true;
+    return /rate.?limit|secondary rate limit|abuse detection/i.test(String(message || ""));
+  }
+  computeGitHubRetryDelayMs(headers, attempt = 1, explicitRetryAfterMs = 0) {
+    const MAX_EXPLICIT_MS = 900000;
+    const MAX_DEFAULT_MS = 300000;
+    const explicit = Number(explicitRetryAfterMs || 0);
+    if (Number.isFinite(explicit) && explicit > 0) return Math.max(15000, Math.min(MAX_EXPLICIT_MS, Math.round(explicit)));
+    try {
+      const retryAfter = headers && typeof headers.get === "function" ? headers.get("retry-after") : "";
+      if (retryAfter) {
+        const trimmed = String(retryAfter).trim();
+        if (/^\d+(?:\.\d+)?$/.test(trimmed)) return Math.max(15000, Math.min(MAX_EXPLICIT_MS, Math.round(Number(trimmed) * 1000)));
+        const dt = Date.parse(trimmed);
+        if (Number.isFinite(dt)) return Math.max(15000, Math.min(MAX_EXPLICIT_MS, dt - Date.now()));
+      }
+      const reset = headers && typeof headers.get === "function" ? headers.get("x-ratelimit-reset") : "";
+      if (reset && /^\d+$/.test(String(reset).trim())) {
+        const delta = Number(reset) * 1000 - Date.now();
+        if (delta > 0) return Math.max(15000, Math.min(MAX_EXPLICIT_MS, delta));
+      }
+    } catch {}
+    return Math.min(MAX_DEFAULT_MS, Math.round(30000 * Math.pow(2, Math.max(0, (Number(attempt) || 1) - 1))));
+  }
+  async deferForRateLimit(record, reason, headers = null, explicitRetryAfterMs = 0) {
+    const nextAttempts = Number(record.rate_limit_attempts || 0) + 1;
+    const delayMs = this.computeGitHubRetryDelayMs(headers, nextAttempts, explicitRetryAfterMs);
+    record.rate_limited = true;
+    record.rate_limit_attempts = nextAttempts;
+    record.watch_status = "rate_limited_waiting";
+    record.next_poll_at = new Date(Date.now() + delayMs).toISOString();
+    record.watch_error = String(reason || "github_rate_limit_403").slice(0, 300);
+    record.updated_at = new Date().toISOString();
+    record.watch_updated_at = record.updated_at;
+    // Never increment watch_attempts or fail a running/verified task because GitHub rate-limited monitoring.
+    await this.storage.put("runner", record);
+    await this.scheduleWatch(delayMs, record);
+    return delayMs;
+  }
+  async scheduleWatch(delayMs = null, record = null) {
+    if (!this.state || !this.state.storage || !this.state.storage.setAlarm) return;
+    let waitMs = Number(delayMs);
+    if (!Number.isFinite(waitMs) || waitMs <= 0) {
+      const attempts = Number(record && record.watch_attempts || 0);
+      if (record && record.rate_limited === true && record.next_poll_at) {
+        const remaining = Date.parse(record.next_poll_at) - Date.now();
+        if (Number.isFinite(remaining) && remaining > 0) waitMs = remaining;
+      }
+      if (!Number.isFinite(waitMs) || waitMs <= 0) {
+        waitMs = attempts >= 12 ? 60000 : attempts >= 4 ? 30000 : 15000;
+      }
+    }
+    await this.state.storage.setAlarm(Date.now() + Math.max(5000, waitMs));
   }
   async failTestProjectMonitor(record, reason) {
     if (record.target_workflow !== "test-project.yml") return false;
+    if (this.isGitHubRateLimit(0, reason, null)) return false;
     record.watch_attempts = Number(record.watch_attempts || 0) + 1;
     if (record.watch_attempts < 120) return false;
     record.status = "failed";
@@ -21590,19 +21693,39 @@ export class CodeRunnerDO {
     return true;
   }
   async watchMcp(record) {
+    if (["cancelled", "canceled"].includes(String(record.status || "").toLowerCase())) {
+      await this.storage.delete("active");
+      if (this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
+      return;
+    }
     if (!record.target_workflow || !/^[A-Za-z0-9._-]+\.ya?ml$/.test(String(record.target_workflow))) {
       record.watch_error = "target_workflow_missing_or_invalid";
       if (await this.failTestProjectMonitor(record, record.watch_error)) return;
       await this.storage.put("runner", record);
-      await this.scheduleWatch();
+      await this.scheduleWatch(null, record);
       return;
     }
-    const appAccess = await githubAppAccess(this.env, record.owner_user, record.repo);
+    const accessCacheKey = String(record.owner_user || "") + "|" + String(record.repo || "").toLowerCase();
+    const cachedAccess = this._cachedAppAccess;
+    let appAccess;
+    if (cachedAccess && cachedAccess.key === accessCacheKey && cachedAccess.expiresAt > Date.now() && cachedAccess.value && cachedAccess.value.token) {
+      appAccess = cachedAccess.value;
+    } else {
+      appAccess = await githubAppAccess(this.env, record.owner_user, record.repo);
+      if (appAccess && appAccess.ok && appAccess.token) {
+        this._cachedAppAccess = { key: accessCacheKey, expiresAt: Date.now() + 180000, value: appAccess };
+      }
+    }
     if (!appAccess.ok || !appAccess.token) {
-      record.watch_error = appAccess.msg || "GitHub App Installation 未授权，Target Run 监控已拒绝请求";
+      const accessMsg = appAccess.msg || "GitHub App Installation 未授权，Target Run 监控已拒绝请求";
+      if (appAccess.rate_limited === true || this.isGitHubRateLimit(appAccess.github_http_status || appAccess.status, accessMsg, null)) {
+        await this.deferForRateLimit(record, accessMsg, null, Number(appAccess.retry_after_ms || 0));
+        return;
+      }
+      record.watch_error = accessMsg;
       if (await this.failTestProjectMonitor(record, record.watch_error)) return;
       await this.storage.put("runner", record);
-      await this.scheduleWatch();
+      await this.scheduleWatch(null, record);
       return;
     }
     const base = "https://api.github.com/repos/" + record.repo;
@@ -21627,6 +21750,12 @@ export class CodeRunnerDO {
             record.target_run_pending = false;
           }
         } else {
+          const listedErrText = await listed.text().catch(() => "");
+          if (listed.status === 401) this._cachedAppAccess = null;
+          if (this.isGitHubRateLimit(listed.status, listedErrText, listed.headers)) {
+            await this.deferForRateLimit(record, "GitHub API 限流（HTTP " + listed.status + "），降级等待查询 Target Run", listed.headers);
+            return;
+          }
           record.watch_error = "target_run_lookup_http_" + listed.status;
         }
       }
@@ -21654,7 +21783,19 @@ export class CodeRunnerDO {
         return;
       }
       const response = await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.target_run_id)), { headers, redirect: "error" });
-      if (!response.ok) throw new Error("target_run_status_http_" + response.status);
+      if (!response.ok) {
+        const respErrText = await response.text().catch(() => "");
+        if (response.status === 401) this._cachedAppAccess = null;
+        if (this.isGitHubRateLimit(response.status, respErrText, response.headers)) {
+          await this.deferForRateLimit(record, "GitHub API 限流（HTTP " + response.status + "），降级等待监控 Target Run", response.headers);
+          return;
+        }
+        throw new Error("target_run_status_http_" + response.status);
+      }
+      record.rate_limited = false;
+      record.rate_limit_attempts = 0;
+      record.watch_status = "ok";
+      record.next_poll_at = null;
       const live = await response.json();
       const priorCancelRequested = record.cancel_requested === true || ["cancelling", "cancelled"].includes(String(record.status || "").toLowerCase());
       record.target_run_url = live.html_url || record.target_run_url || "";
@@ -21676,8 +21817,13 @@ export class CodeRunnerDO {
       record.run_id = String(record.target_run_id);
       record.run_url = record.target_run_url;
       record.watch_error = "";
-      const jobsResponse = await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.target_run_id)) + "/jobs?per_page=100", { headers, redirect: "error" });
-      if (jobsResponse.ok) {
+      const skipJobsFetch = live.status === "completed" && record.jobs_available === true && record.jobs_fetched_for_status === "completed" && Array.isArray(record.jobs) && record.jobs.length > 0;
+      const jobsResponse = skipJobsFetch ? null : await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.target_run_id)) + "/jobs?per_page=100", { headers, redirect: "error" });
+      if (jobsResponse && !jobsResponse.ok && this.isGitHubRateLimit(jobsResponse.status, "", jobsResponse.headers)) {
+        await this.deferForRateLimit(record, "GitHub API 限流（jobs HTTP " + jobsResponse.status + "），保留当前进度等待重试", jobsResponse.headers);
+        return;
+      }
+      if (jobsResponse && jobsResponse.ok) {
         const jobsData = await jobsResponse.json();
         record.jobs = (jobsData.jobs || []).map(job => ({
           id: String(job.id), name: String(job.name || ""), status: job.status || "queued",
@@ -21688,6 +21834,7 @@ export class CodeRunnerDO {
           }))
         }));
         record.jobs_available = true;
+        record.jobs_fetched_for_status = String(live.status || "");
         const fastValidation = record.jobs.find(job => /L1\/L2 impact-based tests/i.test(job.name));
         const runnerStream = record.jobs.find(job => /runner[ -]log[ -]stream/i.test(job.name));
         const deliveryGate = record.jobs.find(job => /runner log delivery outcome gate/i.test(job.name));
@@ -21735,18 +21882,23 @@ export class CodeRunnerDO {
         if (testConclusion === "failure") record.test_error = "runner_tests_failed";
         // Keep the GitHub Target Run conclusion as the task conclusion; never replace
         // it with a single-cause label when tests and delivery fail independently.
-      } else {
+      } else if (jobsResponse) {
         record.jobs_available = false;
         record.jobs_error = "target_jobs_http_" + jobsResponse.status;
       }
-      const artifactsResponse = await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.target_run_id)) + "/artifacts?per_page=100", { headers, redirect: "error" });
-      if (artifactsResponse.ok) {
+      const skipArtifactsFetch = live.status === "completed" && record.artifact_result && typeof record.artifact_result === "object" && !record.artifact_result_error && Array.isArray(record.artifacts) && record.artifacts.length > 0;
+      const artifactsResponse = skipArtifactsFetch ? null : await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.target_run_id)) + "/artifacts?per_page=100", { headers, redirect: "error" });
+      if (artifactsResponse && !artifactsResponse.ok && this.isGitHubRateLimit(artifactsResponse.status, "", artifactsResponse.headers)) {
+        await this.deferForRateLimit(record, "GitHub API 限流（artifacts HTTP " + artifactsResponse.status + "），保留当前进度等待重试", artifactsResponse.headers);
+        return;
+      }
+      if (artifactsResponse && artifactsResponse.ok) {
         const artifactsData = await artifactsResponse.json();
         record.artifacts = (artifactsData.artifacts || []).map(item => ({
           id: String(item.id), name: String(item.name || ""), expired: !!item.expired,
           size_in_bytes: Number(item.size_in_bytes || 0), created_at: item.created_at || ""
         }));
-      } else {
+      } else if (artifactsResponse) {
         record.artifacts_error = "target_artifacts_http_" + artifactsResponse.status;
       }
       const validateWorkbenchArtifact = (candidate) => {
@@ -21901,7 +22053,7 @@ export class CodeRunnerDO {
             }
           }
         }
-      } else if (/^[0-9a-f]{40}$/.test(String(record.commit_sha || ""))) {
+      } else if (/^[0-9a-f]{40}$/.test(String(record.commit_sha || "")) && !(record.diff && record.diff.sha === record.commit_sha)) {
         const commitResponse = await fetch(base + "/commits/" + encodeURIComponent(record.commit_sha), { headers, redirect: "error" });
         if (commitResponse.ok) {
           const commitData = await commitResponse.json();
@@ -21918,7 +22070,7 @@ export class CodeRunnerDO {
           record.diff_error = "commit_diff_http_" + commitResponse.status;
         }
       }
-      if (record.relay_run_id) {
+      if (record.relay_run_id && !(record.relay_status === "completed" && record.relay_conclusion)) {
         const relayResponse = await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.relay_run_id)), { headers, redirect: "error" });
         if (relayResponse.ok) {
           const relay = await relayResponse.json();
@@ -22022,14 +22174,19 @@ export class CodeRunnerDO {
           }).catch(() => null);
         }
       } else {
-        await this.scheduleWatch();
+        await this.scheduleWatch(null, record);
       }
     } catch (error) {
-      record.watch_error = String(error && error.message || error).slice(0, 300);
+      const errMsg = String(error && error.message || error).slice(0, 300);
+      if (error && error.rate_limited === true || this.isGitHubRateLimit(error && error.status, errMsg, null)) {
+        await this.deferForRateLimit(record, errMsg, null, Number(error && error.retry_after_ms || 0));
+        return;
+      }
+      record.watch_error = errMsg;
       if (await this.failTestProjectMonitor(record, record.watch_error)) return;
       record.updated_at = new Date().toISOString();
       await this.storage.put("runner", record);
-      await this.scheduleWatch();
+      await this.scheduleWatch(null, record);
     }
   }
   async alarm() {
@@ -22450,9 +22607,12 @@ export class CodeRunnerDO {
       const isSuccessStatus = statusLower === "success" || statusLower === "completed";
       const needsDiffWatch = current.operation !== "create_branch" && /^[0-9a-f]{40}$/.test(String(current.commit_sha || "")) && !current.diff;
       const needsCreateBranchWatch = current.operation === "create_branch" && current.target_workflow === "workbench-github-write.yml" && isSuccessStatus && current.evidence_valid !== true;
-      if ((current.kind === "both" && current.state !== "success" && current.state !== "failure") ||
+      if (["cancelled", "canceled"].includes(statusLower)) {
+        await this.storage.delete("active");
+        if (this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
+      } else if ((current.kind === "both" && current.state !== "success" && current.state !== "failure") ||
           (current.kind === "mcp" && !!current.target_workflow && (!["success", "completed", "failure", "failed", "cancelled", "canceled", "timed_out", "action_required"].includes(statusLower) ||
-            needsDiffWatch || needsCreateBranchWatch))) await this.scheduleWatch();
+            needsDiffWatch || needsCreateBranchWatch))) await this.scheduleWatch(null, current);
       return this.response({ ok: true, runner: current });
     }
     if (action === "task-append" || action === "task-append-batch") {
