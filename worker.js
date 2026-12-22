@@ -14732,14 +14732,11 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         return { ok: false, status: 403, msg: "L4 dispatch requires the exact Gateway service scope: test-project.yml, main, authorize_l4=yes and the signed task_id." };
       }
     } else {
-      const taskBoundWorkbenchRef = /^code\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(targetRef) &&
-        (!inputs.task_id || String(inputs.task_id) === taskId);
       if (scope !== "tianxin1300/openmanus-gateway" ||
-          !codeVerifyRef(targetRef) || !(/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+)$/.test(targetRef) || taskBoundWorkbenchRef) ||
-          targetRef === "main" || String(inputs.ref || "") !== targetRef ||
+          !codeVerifyRef(targetRef) || targetRef === "main" || String(inputs.ref || "") !== targetRef ||
           String(inputs.authorize_l4 || "") !== "no" ||
           (inputs.task_id && String(inputs.task_id) !== taskId)) {
-        return { ok: false, status: 403, msg: "test-project.yml 仅允许本仓库 ci/*、fix/p0-* 或显式绑定同一 task_id 的 code/* 分支；ref 必须匹配，authorize_l4 必须为 no，且不得调度 main。" };
+        return { ok: false, status: 403, msg: "test-project.yml 仅允许本仓库有效的非 main 分支；ref 必须匹配，authorize_l4 必须为 no。" };
       }
     }
     args = { ...args, target_inputs: { ...inputs, task_id: taskId } };
