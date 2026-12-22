@@ -68,4 +68,5 @@ test("update_file initializes Runner identity before MCP dispatch and logs stay 
   assert.match(worker, /log_delivery_state/);
   assert.match(worker, /write_commit_verified/);
   assert.match(worker, /runner_request_not_found/);
+  assert.match(worker, /workbenchLogTracked = runnerWorkflow === "workbench-github-write\\.yml" \\|\\| name === "update_file"/);
 });
