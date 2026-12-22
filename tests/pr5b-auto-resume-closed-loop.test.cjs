@@ -329,3 +329,29 @@ test("PR5B-VERIFY-AUTORESUME-01: successful test-project Runner terminal state r
   assert.match(runnerStatusCode, /resume_phase: verifyResumeReady \? "verify" : ""/);
   assert.match(runnerStatusCode, /task_status: verifyResumeReady \? "running"/);
 });
+
+test("PR5B-TASK-CANCEL-01: stop persists cancelled, immediately stops frontend polling, and hides stop for terminal tasks", () => {
+  const cancelStart = workerSource.indexOf('if (path === "/api/code/mcp/cancel" && request.method === "POST")');
+  const cancelEnd = workerSource.indexOf("// ---- v105：代码助手的预览面板接口", cancelStart);
+  assert.ok(cancelStart > 0 && cancelEnd > cancelStart);
+  const cancelCode = workerSource.slice(cancelStart, cancelEnd);
+  assert.match(cancelCode, /status: "cancelled", state: "cancelled", conclusion: "cancelled"/);
+  assert.match(cancelCode, /status: "cancelled", stage: "cancelled"/);
+  assert.match(cancelCode, /confirmed_cancelled: true/);
+
+  const statusStart = studioJs.indexOf("function renderMcpTaskStatus");
+  const statusEnd = studioJs.indexOf("function ", statusStart + 10);
+  const statusCode = studioJs.slice(statusStart, statusEnd > statusStart ? statusEnd : undefined);
+  assert.match(statusCode, /stopButton\.hidden = stopIsTerminal/);
+  assert.match(statusCode, /\["completed", "failed", "cancelled", "awaiting_approval"\]/);
+
+  const stopStart = studioJs.indexOf("async function stopCurrentMcpTask()");
+  const stopEnd = studioJs.indexOf("function bindRunnerTerminalControls()", stopStart);
+  assert.ok(stopStart > 0 && stopEnd > stopStart);
+  const stopCode = studioJs.slice(stopStart, stopEnd);
+  assert.match(stopCode, /clearTimeout\(mcpPollTimer\)/);
+  assert.match(stopCode, /mcpPollTimer = 0/);
+  assert.match(stopCode, /runnerEventController\.abort\(\)/);
+  assert.match(stopCode, /window\.__omActiveTaskStatus = "cancelled"/);
+  assert.match(stopCode, /button\.hidden = true/);
+});
