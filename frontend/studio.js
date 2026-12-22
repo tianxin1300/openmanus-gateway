@@ -964,8 +964,10 @@
     window.__omActiveTaskStatus = terminalStatus;
     if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(terminalStatus);
     if (stopButton) {
-      stopButton.disabled = !/^\d{1,20}$/.test(String(data.target_run_id || "")) ||
-        ["completed", "failed", "cancelled"].includes(terminalStatus) || terminalStatus === "cancelling";
+      var stopIsTerminal = ["completed", "failed", "cancelled", "awaiting_approval"].includes(terminalStatus) ||
+        ["completed", "failed", "cancelled", "awaiting_approval"].includes(rawTaskStatus);
+      stopButton.hidden = stopIsTerminal;
+      stopButton.disabled = !/^\d{1,20}$/.test(String(data.target_run_id || "")) || stopIsTerminal || terminalStatus === "cancelling";
     }
     if (!content || !links) return;
     content.replaceChildren(); links.replaceChildren();
@@ -1920,9 +1922,17 @@
       });
       var result = await response.json().catch(function () { return {}; });
       if (!response.ok || !result.ok) throw new Error(result.msg || ("HTTP " + response.status));
-      runnerTerminalStatus("已请求 GitHub 停止 · 等待 Actions 确认最终状态");
-      if (typeof toast === "function") toast("已提交停止请求，最终状态以 GitHub Actions 确认结果为准");
-      refreshMcpStatus();
+      if (mcpPollTimer) clearTimeout(mcpPollTimer);
+      mcpPollTimer = 0;
+      if (runnerEventController) { try { runnerEventController.abort(); } catch (e) {} runnerEventController = null; }
+      window.__omActiveTaskStatus = "cancelled";
+      runnerTerminalStatus("已取消");
+      var statusLabel = document.getElementById("wb-task-status-label");
+      if (statusLabel) statusLabel.textContent = "已取消";
+      if (button) { button.disabled = true; button.hidden = true; }
+      if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots("cancelled");
+      if (typeof toast === "function") toast("任务已取消，状态轮询已停止");
+      refreshPersistedTaskDetail(taskId, requestedTaskRepo || state.project);
     } catch (error) {
       if (button) button.disabled = false;
       if (typeof toast === "function") toast("停止失败：" + (error && error.message || error));
