@@ -802,6 +802,14 @@ test("SRES-005: pr_creation_pending converges automatically via workbench-github
       log_delivery_complete: true
     }
   });
+  const verifyRunnerEntry = runnerNs.instances.get("runner:19279885917:" + verifyReqId);
+  await verifyRunnerEntry.storage.put("log_sequence", 12);
+  await verifyRunnerEntry.storage.put("uploader_confirmed_count", 12);
+  await verifyRunnerEntry.storage.put("last_pushed_sequence", 12);
+  await verifyRunnerEntry.storage.put("last_received_record", {
+    sequence: 12, source_sequence: 12, uploader_confirmed_count: 12,
+    event_type: "stream_complete", received_at: new Date().toISOString()
+  });
 
   let createPrReqId = "";
   const ghMock = makeGithubMockFetch({
@@ -1060,7 +1068,8 @@ test("SRES-009: 1407/1407 + stream_complete survives stale watchMcp update and s
     const incompleteRunner = await runnerEntry.storage.get("runner");
     assert.equal(incompleteRunner.log_delivery_complete, false);
     const pendingTask = await kv.get("code:task:19279885917:tianxin1300/openmanus-gateway:" + taskId, "json");
-    assert.equal(pendingTask.status, "verify_pending");
+    assert.equal(pendingTask.stage, "verify_pending");
+    assert.equal(pendingTask.status, "running");
     assert.equal(pendingTask.pr_number, undefined);
 
     const pushed = await runnerEntry.instance.fetch(new Request("https://runner/mark-pushed", {
