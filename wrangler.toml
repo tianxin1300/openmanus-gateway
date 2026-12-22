@@ -8,7 +8,6 @@ MCP_EXTERNAL_ALLOWED_PATHS = '["worker.js","tests/code-create-branch-reconcile.t
 # Credential-like historical plain_text bindings are intentionally excluded;
 # provision those as Worker secrets after owner review.
 BRIEF_CITY = "上海"
-CODE_OWNER = "19279885917"
 CODE_PREVIEW_URL = "https://zhineng-et5.pages.dev/"
 COZE_API_BASE = "https://api.coze.cn/"
 COZE_BOT_ID = "7709079086123548699"
