@@ -26,12 +26,12 @@ except Exception:
     raise SystemExit("allowed_paths_json must be valid JSON")
 if not isinstance(allowed, list) or len(allowed) > 500 or any(not isinstance(x, str) for x in allowed):
     raise SystemExit("allowed_paths_json must be a bounded string array")
-protected = re.compile(r"(^|/)\.git(/|$)|(^|/)\.env($|[./])|(^|/)(secrets?|credentials?|private|certs?|keys?|tokens?)(/|$)|\.(pem|p12|pfx|key|keystore|jks)$", re.I)
+protected = re.compile(r"(^|/)\.git(?:/|$)|(^|/)\.env(?:$|[./])|(^|/)(?:\.aws|\.ssh|\.azure|\.gcloud|\.docker|\.kube)(?:/|$)|(^|/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(?:/|$)|(^|/)(?:id_rsa|id_ed25519|id_ecdsa|credentials\.json|service-account[^/]*\.json|service[_-]?account[^/]*\.(?:json|ya?ml)|client[_-]?secret[^/]*\.(?:json|ya?ml)|oauth[_-]?token[^/]*\.(?:json|ya?ml))$|(^|/)(?:secrets?|credentials?|tokens?|private(?:[-_]?key)?|api[-_]?keys?)(?:\.(?:json|ya?ml|toml|ini|txt|env|config|db))?$|(^|/)(?:\.npmrc|\.pypirc|\.netrc|\.git-credentials|kubeconfig)$|\.(?:pem|p12|pfx|key|keystore|jks)$|(^|/)[^/]*\.(?:secret|token|credentials)(?:\.[^/]*)?$|_\.key|_token_|_secret[^/]*$", re.I)
 path = v["PATH_VALUE"]
 if v["OPERATION"] in {"update_file", "patch_file", "delete_file"}:
     if not path or path.startswith("/") or len(path) > 500 or any(x in {"", ".", ".."} for x in path.split("/")) or protected.search(path):
         raise SystemExit("Invalid or protected file path")
-    if path not in allowed:
+    if path not in allowed and "*" not in allowed:
         raise SystemExit("File path is outside task Manifest allowed_paths")
 if v["OPERATION"] == "update_file":
     if len(v["CONTENT_B64"]) > 50000:

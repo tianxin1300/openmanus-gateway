@@ -39,11 +39,23 @@ recreate, or print the production secret as part of routine builds.
 
 ## MCP tool inventory
 
+## Request authentication and execution paths
+
+The public Connector remains connected directly to:
+
+`https://my-github-mcp.tianxinyuan881.workers.dev/mcp`
+
+Every public MCP request must pass the existing `Authorization: Bearer <MCP_DISPATCH_TOKEN>` check at the Worker HTTP boundary. A direct Bearer call does not need caller-supplied Gateway HMAC headers. The MCP Worker obtains a short-lived GitHub App Installation Token for the fixed repository and configured `AGENT_USER` through the existing private `GATEWAY` Service Binding. That token is never returned to the Connector and is used only inside the MCP Worker for GitHub API reads and the existing Relay dispatch flow.
+
+Gateway-originated internal calls continue to use the existing signed `X-Openmanus-Context` / `X-Openmanus-Signature` path and its existing task Manifest, request correlation, SHA checks and HMAC verification. The direct Bearer path and the internal HMAC path coexist; the public Connector is not redirected to Gateway and no OAuth flow is introduced.
+
+Direct Bearer operations are restricted server-side: writes to `main`, merge/rollback operations, path traversal and sensitive Secrets/credential paths are rejected. Other repository reads, non-main file updates through the existing Relay, and allowed workflow dispatches remain available. The Gateway token broker is private to the Service Binding and independently verifies a short-lived HMAC context bound to the fixed repository, task ID and request ID.
+
 The Worker currently declares these tools in its MCP `tools/list` response:
 
 | Tool | Purpose |
 | --- | --- |
-| `dispatch_workflow` | Dispatch through the controlled Relay using signed Gateway context; the only context-free adapter request is the fixed main L4 validation described below. |
+| `dispatch_workflow` | Dispatch through the controlled Relay using either a direct Bearer-authenticated Installation Token or signed Gateway context; the fixed main L4 adapter remains available. |
 | `get_task_status` | Read persisted Runner status and log-delivery evidence for the Gateway-configured `AGENT_USER`; read-only and service-authenticated. |
 | `get_file` | Read a file from the allowlisted repository. |
 | `update_file` | Update a file in the allowlisted repository. |
@@ -79,8 +91,10 @@ Installation actor, exact main/ref/authorization inputs, and Gateway-generated I
 No caller-provided task identity or extra input is accepted by this adapter. It does
 not authorize other workflows, refs, merge operations, or production deployments.
 The `GATEWAY` Service Binding is restricted to this internal Gateway endpoint by code;
-all ordinary MCP operations continue to require their existing signed Gateway
-authorization context. This exception does not disable or weaken that validation.
+Gateway-originated ordinary MCP operations continue to require their existing signed
+Gateway authorization context. Direct Connector calls use the separately described
+Bearer-authenticated path and private token broker; this does not disable or weaken
+HMAC validation for Gateway-originated requests.
 In particular, `get_task_status` must only be invoked with its intended
 service-authenticated context. If Gateway authorization-context validation fails,
 fix the legitimate server-side context injection; never bypass authorization or

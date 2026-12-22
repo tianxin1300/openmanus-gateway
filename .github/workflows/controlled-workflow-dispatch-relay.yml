@@ -260,7 +260,8 @@ jobs:
                   raise SystemExit("Workbench allowed_paths_json must be a bounded string array")
               if inputs["operation"] in {"update_file", "patch_file", "delete_file"}:
                   path = str(inputs.get("path", ""))
-                  if not path or path.startswith("/") or len(path) > 500 or any(p in ("", ".", "..") for p in path.split("/")) or path not in allowed_paths:
+                  protected_path = re.compile(r"(^|/)\.git(?:/|$)|(^|/)\.env(?:$|[./])|(^|/)(?:\.aws|\.ssh|\.azure|\.gcloud|\.docker|\.kube)(?:/|$)|(^|/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(?:/|$)|(^|/)(?:id_rsa|id_ed25519|id_ecdsa|credentials\.json|service-account[^/]*\.json|service[_-]?account[^/]*\.(?:json|ya?ml)|client[_-]?secret[^/]*\.(?:json|ya?ml)|oauth[_-]?token[^/]*\.(?:json|ya?ml))$|(^|/)(?:secrets?|credentials?|tokens?|private(?:[-_]?key)?|api[-_]?keys?)(?:\.(?:json|ya?ml|toml|ini|txt|env|config|db))?$|(^|/)(?:\.npmrc|\.pypirc|\.netrc|\.git-credentials|kubeconfig)$|\.(?:pem|p12|pfx|key|keystore|jks)$|(^|/)[^/]*\.(?:secret|token|credentials)(?:\.[^/]*)?$|_\.key|_token_|_secret[^/]*$", re.I)
+                  if not path or path.startswith("/") or len(path) > 500 or any(p in ("", ".", "..") for p in path.split("/")) or protected_path.search(path) or (path not in allowed_paths and "*" not in allowed_paths):
                       raise SystemExit("Workbench file path is outside allowed_paths")
               if inputs["operation"] == "update_file" and len(str(inputs.get("content_b64", ""))) > 50000:
                   raise SystemExit("Workbench file content exceeds the Relay limit")
