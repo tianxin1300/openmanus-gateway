@@ -1,6 +1,8 @@
 name = "openmanus-gateway"
 main = "worker.js"
 compatibility_date = "2026-12-17"
+compatibility_flags = ["fetch_redirect_error"]
+keep_vars = true
 
 [vars]
 MCP_EXTERNAL_ALLOWED_PATHS = '["worker.js","tests/code-create-branch-reconcile.test.cjs","tests/external-mcp-bridge.test.cjs"]'
@@ -20,8 +22,6 @@ GITHUB_APP_SLUG = "openmanus-gateway-app"
 TOTER_MODELS = "claude-sonnet-4-5,claude-opus-4-5,gemini-3-flash,gemini-3.1-pro,gemini-2.5-pro,deepseek-v4.1-flash,入梦 Flash"
 VOLCANO_MODEL = "ep-20261117170151-hvwss"
 YOUDAO_FANYI_APPID = "1e5e689de2b93e37"
-compatibility_flags = ["fetch_redirect_error"]
-keep_vars = true
 [[kv_namespaces]]
 binding = "KV"
 id = "b7af651ce05a42049c6da51921ccbcd7"
