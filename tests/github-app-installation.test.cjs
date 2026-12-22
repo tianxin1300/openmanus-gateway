@@ -41,6 +41,11 @@ function githubMock({ repositories = repoRows, failInstall = false, oauthError =
       if (oauthError) return new Response(JSON.stringify(oauthError), { status: 200, headers: { 'Content-Type': 'application/json' } });
       return ok({ access_token: 'user-access-token-test' });
     }
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway' && method === 'GET') return ok({
+      id: 88001, full_name: 'tianxin1300/openmanus-gateway',
+      html_url: 'https://github.com/tianxin1300/openmanus-gateway',
+      default_branch: 'main', private: false
+    });
     if (url.pathname === '/app' && method === 'GET') return ok(appIdentity);
     if (url.pathname === '/user' && method === 'GET') return ok({ id: 77, login: 'alice' });
     if (url.pathname === '/user/installations') return ok({ total_count: authorizedInstallations.length, installations: authorizedInstallations });
@@ -119,6 +124,7 @@ function env(kv) {
     GITHUB_APP_SLUG: 'openmanus-gateway-app',
     GITHUB_APP_PRIVATE_KEY: privatePem,
     GITHUB_APP_FRONTEND_URL: 'https://zhineng-et5.pages.dev',
+    GATEWAY_GITHUB_TOKEN: 'gateway-repository-probe-token',
     GITHUB_TOKEN: 'legacy-global-token-must-not-be-used'
   };
 }
@@ -599,4 +605,27 @@ test('targeted Workbench ACL still fails closed when the minted token lacks Acti
     assert.equal(denied.reason, 'installation_permissions_insufficient');
     assert.equal(mock.calls.length, 1, 'permission denial occurs from token metadata without a repository read');
   } finally { globalThis.fetch = originalFetch; }
+});
+
+
+test('GitHub status confirms repository reachability without a user Installation binding', async () => {
+  const { githubAppRoute } = await githubAppModule;
+  const e = { KV: memoryKV(), GATEWAY_GITHUB_TOKEN: 'gateway-repository-probe-token' };
+  const mock = githubMock();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = mock.fetchMock;
+  try {
+    const response = await githubAppRoute(request('/api/github/app/status'), e, 'product-user-without-installation');
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.ok, true);
+    assert.equal(result.repository_reachable, true);
+    assert.equal(result.connected, false);
+    assert.equal(result.repository.full_name, 'tianxin1300/openmanus-gateway');
+    const probe = mock.calls.find(call => call.path === '/repos/tianxin1300/openmanus-gateway');
+    assert.ok(probe, 'status must call the GitHub repository endpoint');
+    assert.equal(probe.authorization, 'Bearer gateway-repository-probe-token');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
