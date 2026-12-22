@@ -3584,6 +3584,387 @@ async function codeWorkflowContext(env, user, body = {}, operation = "workbench.
   if (!policyDecision.ok) return { ok: false, status: 403, msg: "统一策略拒绝：" + policyDecision.reason };
   return { ok: true, repo, ref, task_id: resolvedTaskId, policy_scope: policyDecision.scope };
 }
+function codeTaskStreamId(env, user, taskId) {
+  const ns = codeRunnerNamespace(env);
+  if (!ns || !taskId) return null;
+  return ns.idFromName("runner:" + String(user || "") + ":task-stream:" + String(taskId || ""));
+}
+async function codeTaskStreamCall(env, user, taskId, action, payload) {
+  const ns = codeRunnerNamespace(env);
+  const id = codeTaskStreamId(env, user, taskId);
+  if (!ns || !id) return null;
+  try {
+    const r = await ns.get(id).fetch("https://runner/" + action, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {})
+    });
+    return await r.json().catch(() => null);
+  } catch {
+    return null;
+  }
+}
+const CODE_TASK_TERMINAL_STATES = new Set(["cancelled", "failed", "completed"]);
+const CODE_TASK_STAGE_ORDER = {
+  created: 1,
+  branch_pending: 2,
+  branch_creation_pending: 2,
+  chat_branch_creation_pending: 2,
+  branch_created: 3,
+  branch_ready_for_write: 4,
+  write_pending: 5,
+  save_file_pending: 5,
+  patch_file_pending: 5,
+  update_file_pending: 5,
+  patch_file_completed: 6,
+  write_completed: 6,
+  verify_pending: 7,
+  verify_completed: 8,
+  diff_verified: 9,
+  pr_creation_pending: 10,
+  awaiting_approval: 11
+};
+function codeTaskIsCancelled(task, aggregate) {
+  const ts = String((task && task.status) || "").toLowerCase();
+  const ast = String((aggregate && aggregate.status) || "").toLowerCase();
+  return !!(
+    (task && task.cancel_requested === true) ||
+    (aggregate && aggregate.cancel_requested === true) ||
+    ts === "cancelled" || ts === "canceled" || ts === "cancelling" ||
+    ast === "cancelled" || ast === "canceled" || ast === "cancelling"
+  );
+}
+async function codeTaskAggregateGet(env, user, taskId) {
+  const res = await codeTaskStreamCall(env, user, taskId, "task-state-get", { task_id: String(taskId || "") });
+  return res && res.ok === true ? (res.state || null) : null;
+}
+async function codeTaskAggregateTransition(env, user, repo, taskId, patch = {}) {
+  const res = await codeTaskStreamCall(env, user, taskId, "task-state-transition", {
+    ...patch,
+    owner_user: String(user || ""),
+    repo: String(repo || "").trim().toLowerCase(),
+    task_id: String(taskId || "")
+  });
+  return res || { ok: false, unavailable: true };
+}
+async function codeTaskLockClaim(env, user, taskId, token, ttlMs = 90000) {
+  const res = await codeTaskStreamCall(env, user, taskId, "task-lock-claim", {
+    task_id: String(taskId || ""), token: String(token || ""), ttl_ms: Number(ttlMs || 90000)
+  });
+  return res || null;
+}
+async function codeTaskLockRelease(env, user, taskId, token) {
+  const res = await codeTaskStreamCall(env, user, taskId, "task-lock-release", {
+    task_id: String(taskId || ""), token: String(token || "")
+  });
+  return res || null;
+}
+function codeComputeUnifiedResumeSignal(task, runnerStatus, runnerOp, hasRealPrDone, cancelRequested, opts = {}) {
+  if (cancelRequested) return { needs_resume: false, resume_phase: "" };
+  const stage = String((task && task.stage) || "").trim();
+  const status = String((task && task.status) || "").toLowerCase();
+  const rsPhase = String((task && task.resume_state && task.resume_state.phase) || "").trim();
+  const rsVerifyReqId = String((task && task.resume_state && task.resume_state.verify_request_id) || "").trim();
+  if (hasRealPrDone || ["failed", "cancelled", "canceled", "cancelling", "completed"].includes(status)) {
+    return { needs_resume: false, resume_phase: "" };
+  }
+  const rStatus = String(runnerStatus || "").toLowerCase();
+  const resumableStage = ["branch_created", "branch_ready_for_write", "save_file_pending", "patch_file_completed", "write_completed", "verify_pending", "verify_completed", "diff_verified", "pr_creation_pending"].includes(stage);
+  if (rStatus === "completed" && (stage === "verify_pending" || rsPhase === "verify" || rsVerifyReqId)) {
+    const conclusion = String(opts.conclusion ?? "").toLowerCase();
+    const hasLogMeta = opts.log_delivery_complete !== undefined || opts.gateway_received_count !== undefined;
+    const logsComplete = !hasLogMeta || (opts.log_delivery_complete === true && Number(opts.last_pushed_sequence || 0) >= Number(opts.gateway_received_count || 0));
+    const conclusionOk = opts.conclusion === undefined || conclusion === "success";
+    if (conclusionOk && logsComplete) return { needs_resume: true, resume_phase: "verify" };
+    return { needs_resume: false, resume_phase: "" };
+  }
+  if (rStatus === "completed" && runnerOp === "create_branch") {
+    return { needs_resume: true, resume_phase: "save_file" };
+  }
+  if (rStatus === "completed" && runnerOp === "patch_file") {
+    return { needs_resume: true, resume_phase: "patch_file" };
+  }
+  if (rStatus === "completed" && runnerOp === "update_file" && ["update_file", "save_file", "patch_file"].includes(rsPhase)) {
+    return { needs_resume: true, resume_phase: "update_file" };
+  }
+  if (rStatus === "completed" && resumableStage && rsPhase) {
+    return { needs_resume: true, resume_phase: rsPhase };
+  }
+  return { needs_resume: false, resume_phase: "" };
+}
+function codeBuildStructuredErrorEvidence(params = {}) {
+  const { task = null, requestId = "", stage = "", errorCode = "", message = "", runner = null, hasWritten = null, hasPr = null, nextAction = "" } = params;
+  const t = task && typeof task === "object" ? task : {};
+  const r = runner && typeof runner === "object" ? runner : {};
+  const failedJob = Array.isArray(r.jobs) ? r.jobs.find(j => j && j.conclusion && j.conclusion !== "success") : null;
+  const failedStep = failedJob && Array.isArray(failedJob.steps) ? failedJob.steps.find(s => s && s.conclusion && s.conclusion !== "success") : null;
+  return {
+    task_id: String(t.task_id || params.taskId || ""),
+    request_id: String(requestId || r.request_id || (t.mcp_request && t.mcp_request.request_id) || ""),
+    stage: String(stage || t.stage || ""),
+    error_code: String(errorCode || t.error_code || "task_error"),
+    msg: String(message || t.error || ""),
+    relay_run_url: String(r.relay_run_url || t.relay_run_url || ""),
+    target_run_url: String(r.target_run_url || t.target_run_url || ""),
+    failed_job: failedJob ? String(failedJob.name || "") : "",
+    failed_step: failedStep ? String(failedStep.name || "") : "",
+    commit_sha: String(r.commit_sha || t.commit_sha || t.head_sha || ""),
+    has_written: hasWritten != null ? !!hasWritten : !!(t.commit_sha && t.commit_sha !== t.base_sha),
+    has_pr: hasPr != null ? !!hasPr : !!(t.pr_number && t.pr_url),
+    next_action: String(nextAction || "inspect_logs_or_retry")
+  };
+}
+function codeTaskStreamNormalizeLogLine(raw) {
+  let line = String(raw == null ? "" : raw).replace(/\r$/, "");
+  line = line.replace(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s?/, "");
+  if (line.startsWith("##[group]")) line = "▸ " + line.slice(9).trim();
+  else if (line === "##[endgroup]") return "";
+  return codeVerifyRedact(line).slice(0, 8000);
+}
+function codeTaskStreamExtractTestResult(lines, meta = {}) {
+  const list = Array.isArray(lines) ? lines : String(lines || "").split(/\r?\n/);
+  let tests = null, pass = null, fail = null, skipped = null, cancelled = null, durationMs = null;
+  for (const raw of list) {
+    const line = String(raw || "");
+    let m;
+    if ((m = /^\s*(?:ℹ|#)\s*tests\s+(\d+)\b/i.exec(line))) tests = Number(m[1]);
+    else if ((m = /^\s*(?:ℹ|#)\s*pass\s+(\d+)\b/i.exec(line))) pass = Number(m[1]);
+    else if ((m = /^\s*(?:ℹ|#)\s*fail\s+(\d+)\b/i.exec(line))) fail = Number(m[1]);
+    else if ((m = /^\s*(?:ℹ|#)\s*skipped\s+(\d+)\b/i.exec(line))) skipped = Number(m[1]);
+    else if ((m = /^\s*(?:ℹ|#)\s*cancelled\s+(\d+)\b/i.exec(line))) cancelled = Number(m[1]);
+    else if ((m = /^\s*(?:ℹ|#)\s*duration_ms\s+([0-9.]+)/i.exec(line))) durationMs = Number(m[1]);
+  }
+  const hasCounts = tests !== null || pass !== null || fail !== null;
+  const conclusion = String(meta.conclusion || (fail && fail > 0 ? "failure" : hasCounts ? "success" : "unknown"));
+  if (!hasCounts && !meta.conclusion) return null;
+  const parts = [];
+  if (tests !== null) parts.push("tests " + tests);
+  if (pass !== null) parts.push("pass " + pass);
+  if (fail !== null) parts.push("fail " + fail);
+  if (skipped !== null && skipped > 0) parts.push("skipped " + skipped);
+  if (durationMs !== null) parts.push(Math.round(durationMs) + "ms");
+  return {
+    type: "test_result",
+    source: meta.source || "github_reconcile",
+    workflow: String(meta.workflow || "test-project.yml"),
+    run_id: String(meta.run_id || ""),
+    run_url: String(meta.run_url || ""),
+    request_id: String(meta.request_id || ""),
+    conclusion,
+    tests, pass, fail, skipped, cancelled, duration_ms: durationMs,
+    text: "测试结果 · " + conclusion + (parts.length ? " (" + parts.join(", ") + ")" : "")
+  };
+}
+function codeTaskIsTrueTerminal(status) {
+  return ["success", "completed", "failure", "failed", "cancelled", "canceled", "timed_out", "action_required"].includes(String(status || "").toLowerCase());
+}
+async function codeTaskStreamEmit(env, user, taskId, event) {
+  if (!taskId || !event || typeof event !== "object") return null;
+  return await codeTaskStreamCall(env, user, taskId, "task-append", {
+    task_id: String(taskId),
+    event: {
+      ...event,
+      task_id: String(taskId),
+      source: event.source || "ai_mcp",
+      ts: event.ts || new Date().toISOString()
+    }
+  });
+}
+async function codeTaskStreamEmitBatch(env, user, taskId, events) {
+  if (!taskId || !Array.isArray(events) || !events.length) return null;
+  const now = new Date().toISOString();
+  return await codeTaskStreamCall(env, user, taskId, "task-append-batch", {
+    task_id: String(taskId),
+    events: events.filter(item => item && typeof item === "object").map(item => ({
+      ...item,
+      task_id: String(taskId),
+      source: item.source || "actions_runner",
+      ts: item.ts || now
+    }))
+  });
+}
+async function codeTaskStreamEmitFromTaskRecord(env, user, repo, taskId, record, event) {
+  if (!event && !(record && (record.stage || record.status))) return null;
+  const evt = event && typeof event === "object" ? event : {};
+  const evtType = String(evt.type || (record && record.stage) || (record && record.status) || "task_status");
+  const requestId = String(evt.request_id || (record && record.mcp_request && record.mcp_request.request_id) || (record && record.mcp_request_id) || "");
+  const runId = String(evt.target_run_id || evt.run_id || evt.relay_run_id || (record && (record.target_run_id || record.relay_run_id)) || "");
+  const status = String(evt.status || (record && record.status) || "");
+  const stage = String(evt.stage || (record && record.stage) || "");
+  const branch = String(evt.branch || (record && record.branch) || (record && record.checkpoint && record.checkpoint.branch) || "");
+  const summaryParts = [evtType];
+  if (evt.phase) summaryParts.push("phase=" + evt.phase);
+  if (evt.next_phase) summaryParts.push("→ " + evt.next_phase);
+  if (evt.path) summaryParts.push(evt.path);
+  if (branch) summaryParts.push("branch=" + branch);
+  if (evt.head_sha || evt.commit_sha) summaryParts.push("sha=" + String(evt.head_sha || evt.commit_sha).slice(0, 12));
+  if (evt.pr_number) summaryParts.push("PR #" + evt.pr_number);
+  if (evt.conclusion) summaryParts.push("conclusion=" + evt.conclusion);
+  if (evt.error) summaryParts.push("error=" + codeVerifyRedact(String(evt.error)).slice(0, 240));
+  const dedupeKey = evt.event_id ? "taskevt:" + String(evt.event_id) : ("task:" + evtType + ":" + requestId + ":" + runId + ":" + status + ":" + stage + ":" + String(evt.path || "") + ":" + String(evt.head_sha || evt.commit_sha || "") + ":" + String(evt.pr_number || ""));
+  return await codeTaskStreamEmit(env, user, taskId, {
+    source: "ai_mcp",
+    type: evtType === "mcp_dispatch_status_updated" ? "mcp_dispatch" : "task_event",
+    event_name: evtType,
+    repo: String(repo || ""),
+    request_id: requestId,
+    run_id: runId,
+    relay_run_id: String(evt.relay_run_id || (record && record.relay_run_id) || ""),
+    target_run_id: String(evt.target_run_id || (record && record.target_run_id) || ""),
+    workflow: String(evt.workflow || ""),
+    operation: String(evt.operation || ""),
+    branch,
+    status,
+    stage,
+    conclusion: evt.conclusion || null,
+    commit_sha: String(evt.commit_sha || evt.head_sha || ""),
+    pr_number: evt.pr_number || (record && record.pr_number) || undefined,
+    pr_url: evt.pr_url || (record && record.pr_url) || undefined,
+    text: codeVerifyRedact(summaryParts.join(" · ")).slice(0, 2000),
+    dedupe_key: dedupeKey
+  });
+}
+async function codeTaskStreamEmitDiffAndCommit(env, user, repo, taskId, info, context = {}) {
+  if (!info || typeof info !== "object") return null;
+  const events = [];
+  const requestId = String(context.request_id || info.request_id || "");
+  const runId = String(context.target_run_id || info.target_run_id || info.relay_run_id || "");
+  const runUrl = String(context.target_run_url || info.target_run_url || info.relay_run_url || "");
+  const operation = String(context.operation || info.operation || "");
+  const branch = String(context.branch || info.branch || "");
+  const commitSha = String(info.commit_sha || "");
+  const baseSha = String(context.base_sha || "");
+  const diffText = String(info.diff || (info.artifact_result && info.artifact_result.diff) || "");
+  if (diffText.trim()) {
+    const safeDiff = codeVerifyRedact(diffText).slice(0, 32000);
+    events.push({
+      source: "actions_runner",
+      type: "diff",
+      repo: String(repo || ""),
+      request_id: requestId,
+      run_id: runId,
+      run_url: runUrl,
+      operation,
+      branch,
+      commit_sha: /^[0-9a-f]{40}$/i.test(commitSha) ? commitSha : "",
+      diff: safeDiff,
+      changed_paths: Array.isArray(info.changed_paths) ? info.changed_paths : (info.artifact_result && Array.isArray(info.artifact_result.changed_paths) ? info.artifact_result.changed_paths : []),
+      text: "Diff · " + (branch || operation || "changes"),
+      dedupe_key: "diff:" + requestId + ":" + (commitSha || runId || "latest")
+    });
+  }
+  if (/^[0-9a-f]{40}$/i.test(commitSha) && operation !== "create_branch" && (!baseSha || commitSha.toLowerCase() !== baseSha.toLowerCase())) {
+    const commitUrl = repo ? "https://github.com/" + String(repo).trim() + "/commit/" + commitSha : "";
+    events.push({
+      source: "ai_mcp",
+      type: "commit",
+      repo: String(repo || ""),
+      request_id: requestId,
+      run_id: runId,
+      run_url: runUrl,
+      operation,
+      branch,
+      commit_sha: commitSha,
+      commit_url: commitUrl,
+      text: "Commit " + commitSha.slice(0, 12) + (branch ? " on " + branch : ""),
+      dedupe_key: "commit:" + requestId + ":" + commitSha
+    });
+  }
+  if (!events.length) return null;
+  return await codeTaskStreamEmitBatch(env, user, taskId, events);
+}
+async function codeTaskStreamReconcileGithubLogs(env, user, repo, taskId, opts = {}) {
+  const runId = String(opts.run_id || "").trim();
+  const workflow = String(opts.workflow || "").trim();
+  const requestId = String(opts.request_id || "").trim();
+  const conclusion = String(opts.conclusion || "").trim();
+  const runUrl = String(opts.run_url || (repo && /^\d+$/.test(runId) ? "https://github.com/" + repo + "/actions/runs/" + runId : ""));
+  if (!repo || !taskId || !/^\d{1,20}$/.test(runId)) return null;
+  const claim = await codeTaskStreamCall(env, user, taskId, "task-reconcile-claim", {
+    key: String(repo).toLowerCase() + ":" + runId
+  });
+  if (!claim || claim.ok !== true || claim.claimed !== true) return null;
+  const ghEnv = { ...env, __codeGithubUser: String(user || "") };
+  let runnerLineCount = 0;
+  try {
+    const snap = await codeTaskStreamCall(env, user, taskId, "task-events", { after: 0, limit: 500 });
+    if (snap && Array.isArray(snap.events)) {
+      runnerLineCount = snap.events.filter(e => e && e.source === "actions_runner" && e.type === "log" && String(e.run_id || "") === runId).length;
+    }
+  } catch {}
+  const jobsRes = await codeGhApi(ghEnv, "https://api.github.com/repos/" + repo + "/actions/runs/" + encodeURIComponent(runId) + "/jobs?per_page=20").catch(() => null);
+  const jobs = jobsRes && jobsRes.ok && jobsRes.data && Array.isArray(jobsRes.data.jobs) ? jobsRes.data.jobs : [];
+  const allNormalizedLines = [];
+  const backfillEvents = [];
+  let githubLinesTotal = 0;
+  for (const job of jobs.slice(0, 6)) {
+    const jobId = String(job && job.id || "");
+    if (!/^\d+$/.test(jobId)) continue;
+    let rawText = "";
+    try {
+      const logRes = await codeGhApi(ghEnv, "https://api.github.com/repos/" + repo + "/actions/jobs/" + encodeURIComponent(jobId) + "/logs", { responseType: "text" });
+      if (logRes && logRes.ok) {
+        rawText = typeof logRes.data === "string" ? logRes.data : (typeof logRes.text === "string" ? logRes.text : "");
+      }
+    } catch {}
+    if (!rawText) continue;
+    const jobName = String(job && job.name || ("job-" + jobId));
+    const lines = rawText.split(/\r?\n/);
+    let jobLineSeq = 0;
+    for (const raw of lines) {
+      const clean = codeTaskStreamNormalizeLogLine(raw);
+      if (!clean) continue;
+      jobLineSeq++;
+      githubLinesTotal++;
+      allNormalizedLines.push(clean);
+      if (runnerLineCount === 0 && backfillEvents.length < 400) {
+        backfillEvents.push({
+          source: "github_reconcile",
+          type: "log",
+          repo,
+          request_id: requestId,
+          run_id: runId,
+          run_url: runUrl,
+          workflow,
+          job_id: jobName,
+          step: "GitHub 回读",
+          source_sequence: jobLineSeq,
+          text: clean,
+          line: clean,
+          dedupe_key: "ghlog:" + runId + ":" + jobId + ":" + jobLineSeq
+        });
+      }
+    }
+  }
+  const emitList = [...backfillEvents];
+  if (workflow === "test-project.yml" || allNormalizedLines.some(l => /^\s*(?:ℹ|#)\s*tests\s+\d+\b/i.test(l))) {
+    const testEvt = codeTaskStreamExtractTestResult(allNormalizedLines, {
+      source: "github_reconcile", workflow: workflow || "test-project.yml",
+      run_id: runId, run_url: runUrl, request_id: requestId, conclusion
+    });
+    if (testEvt) {
+      emitList.push({ ...testEvt, repo, dedupe_key: "test:" + runId + ":" + (conclusion || "done") });
+    }
+  }
+  const aligned = runnerLineCount > 0 ? Math.abs(runnerLineCount - githubLinesTotal) <= Math.max(5, Math.floor(githubLinesTotal * 0.1)) : (backfillEvents.length === githubLinesTotal);
+  emitList.push({
+    source: "github_reconcile",
+    type: "reconcile",
+    repo,
+    request_id: requestId,
+    run_id: runId,
+    run_url: runUrl,
+    workflow,
+    conclusion: conclusion || null,
+    runner_lines: runnerLineCount,
+    github_lines: githubLinesTotal,
+    backfilled_lines: backfillEvents.length,
+    aligned,
+    text: "GitHub 日志回读校验 · Run #" + runId + " · Runner " + runnerLineCount + " 行 / GitHub " + githubLinesTotal + " 行" + (backfillEvents.length ? (" · 补齐 " + backfillEvents.length + " 行") : "") + (aligned ? " · 序号对齐" : " · 存在差异"),
+    dedupe_key: "reconcile:" + runId
+  });
+  return await codeTaskStreamEmitBatch(env, user, taskId, emitList);
+}
 const codeTaskKey = (user, repo, taskId) => "code:task:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160) + ":" + String(taskId || "").slice(0, 120);
 async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}, diagnostics = null) {
   const reject = reason => { if (diagnostics && typeof diagnostics === "object") diagnostics.reason = String(reason || "task_record_rejected"); return null; };
@@ -3670,9 +4051,46 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}, diagnost
     const eventType = String(event.type || fields.stage || fields.status || "updated").slice(0, 120);
     events.push({ ...event, schema_version: 1, event_id: "evt-" + Date.now().toString(36) + "-" + rand(8), task_id: taskId, correlation_id: correlationId, parent_task_id: parentTaskId, type: eventType, at: new Date().toISOString() });
   }
+  // Enforce cancel/terminal irreversibility before persisting merged KV snapshot.
+  const priorCancelled = typeof codeTaskIsCancelled === "function"
+    ? codeTaskIsCancelled(old, null)
+    : !!(old.cancel_requested === true || ["cancelled", "canceled", "cancelling"].includes(String(old.status || "").toLowerCase()));
+  const incomingStatus = String(fields.status || "").toLowerCase();
+  const oldStatus = String(old.status || "").toLowerCase();
+  const oldHasRealPr = !!(old.pr_number && old.pr_url && /^[1-9][0-9]*$/.test(String(old.pr_number)));
+  if (priorCancelled && incomingStatus && !["cancelled", "canceled", "cancelling"].includes(incomingStatus)) {
+    fields.status = old.status || "cancelled";
+    fields.stage = old.stage || "task_cancelled";
+    fields.cancel_requested = true;
+  } else if (oldStatus === "awaiting_approval" && oldHasRealPr && ["running", "completed", "queued", "pending"].includes(incomingStatus)) {
+    fields.status = "awaiting_approval";
+    fields.stage = old.stage || "awaiting_approval";
+  }
   const record = { ...old, ...fields, ...(savedCheckpoint ? { checkpoint: savedCheckpoint } : {}), ...(savedManifest ? { task_manifest: savedManifest } : {}), ...(savedVerification ? { verification_result: savedVerification } : {}), ...(savedDelivery ? { delivery_evidence: savedDelivery } : {}), ...(savedContext ? { execution_context: savedContext } : {}), task_id: taskId, parent_task_id: parentTaskId, correlation_id: correlationId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
   try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 31536000 }); }
   catch { return reject("task_record_write_failed"); }
+  if (typeof codeTaskAggregateTransition === "function" && (fields.status || fields.stage || fields.cancel_requested === true || fields.pr_number)) {
+    const aggRes = await codeTaskAggregateTransition(env, user, scope, taskId, {
+      status: record.status || "",
+      stage: record.stage || "",
+      branch: record.branch || "",
+      base_sha: record.base_sha || "",
+      head_sha: record.head_sha || record.commit_sha || "",
+      pr_number: record.pr_number || null,
+      pr_url: record.pr_url || "",
+      pr_head_sha: record.pr_head_sha || "",
+      cancel_requested: record.cancel_requested === true || ["cancelled", "canceled", "cancelling"].includes(String(record.status || "").toLowerCase()),
+      error_code: record.error_code || "",
+      error: record.error || ""
+    }).catch(() => null);
+    if (aggRes && aggRes.ok === true && aggRes.state && Number.isSafeInteger(aggRes.state.version)) {
+      record.aggregate_version = aggRes.state.version;
+    }
+  }
+  if (typeof codeTaskStreamEmitFromTaskRecord === "function" && (event || fields.status || fields.stage)) {
+    const latestEvent = event && events.length ? events[events.length - 1] : null;
+    await codeTaskStreamEmitFromTaskRecord(env, user, scope, taskId, record, latestEvent || { type: fields.stage || fields.status || "updated", status: fields.status, stage: fields.stage }).catch(() => null);
+  }
   if (diagnostics && typeof diagnostics === "object") diagnostics.reason = "";
   return record;
 }
@@ -12911,7 +13329,53 @@ async function runWorkChat(o) {
     else if (modelFail) reply = "❌ 这次没处理成：" + String(modelFail).slice(0, 320) + "。任务已记下。";
     else reply = "❌ 这次没处理成：模型这轮没接上，任务已记下。回复「继续」我再试一次。";
   }
-  return { reply, direct, awaiting, taskDone, taskNote, taskIntent, modelFail, decided, steps: cx.steps, confirmQ: cx.confirmQ, execution: cognitive.execution };
+  const hasSuccessfulToolStep = Array.isArray(cx.steps) && cx.steps.some((s) => s && s.ok === true && s.tool !== "ask");
+  const claimsMutatingSuccess = /(?:已提交|已创建\s*PR|已合并|已推送|已修改文件|已删除文件|已建分支|已完成\s*PR)/i.test(String(reply || ""));
+  let unverifiedActionClaim = false;
+  if (!hasSuccessfulToolStep && !direct && !awaiting && reply && (taskDone || claimsMutatingSuccess) && (claimsMutatingSuccess || commandMode)) {
+    unverifiedActionClaim = true;
+    taskDone = false;
+    reply = String(reply).trim() + "\n\n（未检测到工具执行证据，本轮回复不构成操作完成确认。）";
+  }
+  return { reply, direct, awaiting, taskDone, taskNote, taskIntent, modelFail, decided, unverified_action_claim: unverifiedActionClaim, steps: cx.steps, confirmQ: cx.confirmQ, execution: cognitive.execution };
+}
+function fsBuildCapabilityRegistry(env, cx = null) {
+  const feishuConfigured = typeof feishuHasEnv === "function" ? !!feishuHasEnv(env) : false;
+  const tavilyConfigured = !!(typeof fsCfg === "function" ? fsCfg(env, "TAVILY_KEY") : (env && env.TAVILY_KEY));
+  const githubConfigured = !!(env && (env.GITHUB_APP_ID || env.GITHUB_TOKEN || env.MY_GITHUB_MCP));
+  const entries = (Array.isArray(FS_TOOLS) ? FS_TOOLS : []).map((tool) => {
+    const name = String(tool && tool.name || "");
+    const isDirectModel = name === "ask";
+    const isGithub = ["dispatch_workflow", "get_file", "update_file"].includes(name);
+    const isSearch = name === "search";
+    const isLocal = ["translate", "hotlist", "todo"].includes(name);
+    let status = "registered";
+    let surface = isDirectModel ? "model_direct" : isGithub ? "github_mcp" : isLocal ? "gateway_local" : "feishu_api";
+    if (isDirectModel) status = "callable";
+    else if (isGithub) status = githubConfigured ? "configured" : "unavailable";
+    else if (isSearch) status = tavilyConfigured ? "configured" : "registered";
+    else if (isLocal) status = "callable";
+    else status = feishuConfigured ? "configured" : "unavailable";
+    return {
+      name,
+      surface,
+      kind: isDirectModel ? "model_direct" : "tool",
+      danger: !!(tool && tool.danger),
+      status,
+      authorized: !!(cx && cx.toolPolicy && cx.toolPolicy.ok === true) || isDirectModel || isLocal,
+      callable: status === "callable" || status === "configured"
+    };
+  });
+  const workbenchOps = ["create_branch", "patch_file", "delete_file", "create_pr", "merge_pr", "rollback"].map((name) => ({
+    name,
+    surface: "workbench_workflow",
+    kind: "workflow_operation",
+    danger: name === "merge_pr" || name === "delete_file" || name === "rollback",
+    status: githubConfigured ? "configured" : "unavailable",
+    authorized: false,
+    callable: false
+  }));
+  return { tools: entries, workbench_operations: workbenchOps, generated_at: new Date().toISOString() };
 }
 function fsAgentSystem(cx) {
   const now = Date.now(), tom = fsFullStamp(now + 86400e3).slice(0, 10), T = cx.T, N = T.list.length;
@@ -15267,6 +15731,20 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       }
       if (contractContext) contractContext.toolsValidated = true;
     }
+    if (typeof codeTaskStreamEmit === "function" && options.reconcile !== true) {
+      await codeTaskStreamEmit(env, principal, taskId, {
+        source: "ai_mcp",
+        type: "ai_tool",
+        repo: scope,
+        request_id: requestId,
+        tool: name,
+        operation: workbenchOperation || undefined,
+        workflow: String(args && args.target_workflow || ""),
+        branch,
+        text: "AI 调用工具 " + name + (workbenchOperation ? " (" + workbenchOperation + ")" : "") + (args && args.target_workflow ? " → " + args.target_workflow : "") + (requestedPath ? " · " + requestedPath : ""),
+        dedupe_key: "aitool:" + requestId + ":" + name
+      }).catch(() => null);
+    }
     response = await mcpService.fetch(new Request(endpoint, {
       method: "POST",
       redirect: "error",
@@ -15407,6 +15885,30 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       changed_paths: runInfo.artifact_result && Array.isArray(runInfo.artifact_result.changed_paths) ? runInfo.artifact_result.changed_paths : undefined,
       text: text.slice(0, 12000)
     }).catch(() => null);
+    if (typeof codeTaskStreamEmit === "function") {
+      const dispatchStatus = terminalSuccess ? "completed" : terminalFailure ? "failed" : monitorTarget && runInfo.status === "queued" ? "queued" : "running";
+      await codeTaskStreamEmit(env, principal, taskId, {
+        source: "ai_mcp",
+        type: "mcp_dispatch",
+        repo: scope,
+        request_id: requestId,
+        tool: name,
+        operation: workbenchOperation || runInfo.operation || undefined,
+        workflow: name === "dispatch_workflow" ? String(args.target_workflow || "") : "",
+        branch: (workbenchOperation ? branch : "") || runInfo.branch || undefined,
+        relay_run_id: relayRunId || "",
+        relay_run_url: runInfo.relay_run_url || "",
+        target_run_id: targetRunId || "",
+        target_run_url: targetRunId ? (runInfo.target_run_url || "") : "",
+        run_id: targetRunId || relayRunId || "",
+        run_url: targetRunId ? (runInfo.target_run_url || "") : (runInfo.relay_run_url || ""),
+        status: dispatchStatus,
+        conclusion: terminalSuccess ? "success" : terminalFailure ? "failure" : null,
+        commit_sha: runInfo.commit_sha || "",
+        text: "MCP " + name + (workbenchOperation ? " (" + workbenchOperation + ")" : "") + " · " + dispatchStatus + (targetRunId ? " · Target #" + targetRunId : relayRunId ? " · Relay #" + relayRunId : "") + (runInfo.commit_sha ? " · " + String(runInfo.commit_sha).slice(0, 12) : ""),
+        dedupe_key: "mcp:" + requestId + ":" + dispatchStatus + ":" + targetRunId + ":" + relayRunId + ":" + String(runInfo.commit_sha || "")
+      }).catch(() => null);
+    }
     if (runnerTracked) {
       const currentTask = await codeTaskLoad(env, principal, scope, taskId, { strictRead: true }).catch(() => null);
       const prior = currentTask && currentTask.mcp_request && typeof currentTask.mcp_request === "object" ? currentTask.mcp_request : {};
@@ -15440,8 +15942,10 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         String(prior.relay_run_id || "") !== String(nextDispatchRelayRunId || "") ||
         String(prior.target_run_id || "") !== String(nextDispatchTargetRunId || "") ||
         String(prior.target_request_id || "") !== String(nextDispatchTargetReqId || "");
+      let taskPersistError = "";
       if (runnerTaskChanged || options.reconcile !== true) {
-        await codeTaskRecord(env, principal, scope, taskId, {
+        const persistDiag = {};
+        const savedUpdate = await codeTaskRecord(env, principal, scope, taskId, {
           ...taskStatusPatch,
           mcp_request: {
             ...prior, request_id: requestId, attempt: Number(savedMcpRequest && savedMcpRequest.attempt) || Number(task && task.attempt) || 1, task_id: taskId, repo: scope, tool: "dispatch_workflow",
@@ -15455,7 +15959,21 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
             checked_at: new Date().toISOString()
           },
           event: { type: "mcp_dispatch_status_updated", request_id: requestId, status: nextDispatchStatus, workflow: runnerWorkflow }
-        }).catch(() => null);
+        }, persistDiag).catch((err) => { persistDiag.reason = String(err && err.message || err || "task_record_write_failed"); return null; });
+        if (!savedUpdate) {
+          taskPersistError = String(persistDiag.reason || "task_record_write_failed");
+          console.error("codeMcpCall_task_record_persist_failed", { task_id: taskId, request_id: requestId, reason: taskPersistError });
+        }
+      }
+      if (taskPersistError) {
+        const needsFinalDiffErr = name === "dispatch_workflow" && workbenchOperation !== "create_branch" && runInfo.status === "completed" && /^[0-9a-f]{40}$/.test(String(runInfo.commit_sha || ""));
+        if (!monitorTarget && !needsFinalDiffErr) await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
+        return {
+          ok: true, status: 200, request_id: requestId, text, result: rpc.result,
+          expected_head_sha: expectedHeadSha, expected_blob_sha: expectedBlobSha,
+          task_record_persisted: false, task_persist_error: taskPersistError,
+          ...(logDeliveryState !== "unknown" ? { log_delivery_state: logDeliveryState, log_delivery_error: logDeliveryError, write_commit_verified: true } : {})
+        };
       }
     }
     const needsFinalDiff = name === "dispatch_workflow" && workbenchOperation !== "create_branch" && runInfo.status === "completed" && /^[0-9a-f]{40}$/.test(String(runInfo.commit_sha || ""));
@@ -16832,6 +17350,11 @@ async function handle(request, env, ctx) {
       return json({ ok: true, verdict });
     }
 
+    if (path === "/api/capabilities" && request.method === "GET") {
+      const user = await userFromReq(request, env, url, "");
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      return json({ ok: true, ...fsBuildCapabilityRegistry(env, null) });
+    }
     // ---- v99x：/api/chat —— 前端和飞书同一个脑子（同一个 runWorkChat / 同一份 WORK_SYSTEM_PROMPT / 同一张 FS_TOOLS / 同一个模型轮换）----
     if (path === "/api/chat" && request.method === "POST") {
       const b = await request.json().catch(() => ({}));
@@ -17182,7 +17705,16 @@ async function handle(request, env, ctx) {
       const lockKey = codeTaskResumeLockKey(user, repo, taskId);
       const lockToken = (typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) + "-" + Math.random().toString(36).slice(2);
       let lockAcquired = false;
-      if (env && env.KV && typeof env.KV.get === "function" && typeof env.KV.put === "function") {
+      let doLockAcquired = false;
+      const doLockRes = typeof codeTaskLockClaim === "function" ? await codeTaskLockClaim(env, user, taskId, lockToken, 90000) : null;
+      if (doLockRes && doLockRes.ok === true && doLockRes.acquired === true) {
+        doLockAcquired = true;
+      } else if (doLockRes && doLockRes.busy === true) {
+        const snap = await codeTaskLoad(env, user, repo, taskId, { strictRead: false }).catch(() => null);
+        const snapView = snap ? codeEnrichTaskEvidenceView(snap) : null;
+        return json({ ok: true, resumed: false, pending: true, in_progress: true, status: "running", stage: (snapView && snapView.stage) || "resuming", task_id: taskId, branch: (snapView && snapView.branch) || "", base_sha: (snapView && snapView.base_sha) || "", head_sha: (snapView && snapView.head_sha) || "", ...(snapView ? { task: snapView } : {}), msg: "该任务正在自动续跑中，已跳过重复调度。" });
+      } else if (env && env.KV && typeof env.KV.get === "function" && typeof env.KV.put === "function") {
+        // Fallback lock for environments without a CODE_RUNNER Durable Object binding.
         try {
           const existingLock = await env.KV.get(lockKey, "json");
           if (existingLock && existingLock.token && (Date.now() - Number(existingLock.at || 0)) < 90000) {
@@ -17201,6 +17733,13 @@ async function handle(request, env, ctx) {
         try { task = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
         catch { return json({ ok: false, msg: "读取持久化任务记录失败" }, 503); }
         if (!task) return json({ ok: false, msg: "未找到该任务记录" }, 404);
+        const aggState = typeof codeTaskAggregateGet === "function" ? await codeTaskAggregateGet(env, user, taskId).catch(() => null) : null;
+        const resumeCancelled = typeof codeTaskIsCancelled === "function"
+          ? codeTaskIsCancelled(task, aggState)
+          : !!(task.cancel_requested === true || ["cancelled", "canceled", "cancelling"].includes(String(task.status || "").toLowerCase()));
+        if (resumeCancelled) {
+          return json({ ok: false, resumed: false, pending: false, status: "cancelled", stage: "task_cancelled", error_code: "task_cancelled", task_id: taskId, msg: "任务已请求取消，拒绝继续自动续跑。", task: codeEnrichTaskEvidenceView({ ...task, status: "cancelled", cancel_requested: true }) }, 409);
+        }
         let enriched = codeEnrichTaskEvidenceView(task);
         const curStatus = String(enriched.status || "").toLowerCase();
         const hasRealPrAlready = !!(enriched.pr_number && enriched.pr_url && /^[1-9][0-9]*$/.test(String(enriched.pr_number)));
@@ -17585,6 +18124,15 @@ async function handle(request, env, ctx) {
                   branch: targetBranch, base_sha: baseSha, head_sha: commitSha,
                   event: { type: "verify_failed", request_id: rs.verify_request_id, conclusion: rConcl, branch: targetBranch, head_sha: commitSha }
                 }).catch(() => task);
+                if (typeof codeTaskStreamEmit === "function") {
+                  await codeTaskStreamEmit(env, user, taskId, {
+                    source: "ai_mcp", type: "test_result", repo, request_id: rs.verify_request_id,
+                    workflow: "test-project.yml", run_id: String(runner && runner.target_run_id || ""),
+                    run_url: String(runner && runner.target_run_url || ""), conclusion: rConcl,
+                    text: "test-project.yml 验证失败 · conclusion=" + rConcl,
+                    dedupe_key: "verify_failed:" + rs.verify_request_id
+                  }).catch(() => null);
+                }
                 return json({ ok: false, pending: false, error_code: "verify_failed", status: "failed", stage: "verify_failed", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, verify_request_id: rs.verify_request_id, msg: "test-project.yml 验证失败：" + rConcl, task: codeEnrichTaskEvidenceView(failTask || task) }, 409);
               }
               return json({ ok: true, resumed: false, pending: true, needs_pr: false, status: "running", stage: "verify_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, verify_request_id: rs.verify_request_id, task: enriched });
@@ -17614,6 +18162,14 @@ async function handle(request, env, ctx) {
             return json({ ok: true, resumed: true, pending: true, needs_pr: false, status: "running", stage: "verify_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, verify_request_id: verifyReqId, task: codeEnrichTaskEvidenceView(updated || task) });
           }
           if (phase === "create_pr" && targetBranch) {
+            const prePrAgg = typeof codeTaskAggregateGet === "function" ? await codeTaskAggregateGet(env, user, taskId).catch(() => null) : null;
+            const prePrTask = await codeTaskLoad(env, user, repo, taskId, { strictRead: false }).catch(() => task);
+            const prePrCancelled = typeof codeTaskIsCancelled === "function"
+              ? codeTaskIsCancelled(prePrTask, prePrAgg)
+              : !!(prePrTask && (prePrTask.cancel_requested === true || ["cancelled", "canceled", "cancelling"].includes(String(prePrTask.status || "").toLowerCase())));
+            if (prePrCancelled) {
+              return json({ ok: false, resumed: false, pending: false, status: "cancelled", stage: "task_cancelled", error_code: "task_cancelled", task_id: taskId, branch: targetBranch, msg: "任务已取消，已阻止创建 PR。" }, 409);
+            }
             const prRes = await codeWorkbenchBranchMergeUnlocked(env, user, {
               repo, branch: targetBranch, task_id: taskId, confirm_merge: true,
               summary: String((rs && rs.summary) || "")
@@ -17626,6 +18182,15 @@ async function handle(request, env, ctx) {
                 resume_state: { ...(rs || {}), phase: "awaiting_approval", branch: targetBranch, base_sha: baseSha, head_sha: prRes.head_sha || commitSha, pr_number: prRes.pr_number, pr_url: prRes.pr_url },
                 event: { type: "task_resumed", phase: "create_pr", next_phase: "awaiting_approval", branch: targetBranch, head_sha: prRes.head_sha || commitSha, pr_number: prRes.pr_number }
               });
+              if (typeof codeTaskStreamEmit === "function") {
+                await codeTaskStreamEmit(env, user, taskId, {
+                  source: "ai_mcp", type: "commit", repo, branch: targetBranch,
+                  commit_sha: String(prRes.head_sha || commitSha || ""),
+                  pr_number: prRes.pr_number, pr_url: prRes.pr_url,
+                  text: "PR #" + prRes.pr_number + " 已就绪，等待人工批准合并",
+                  dedupe_key: "awaiting_approval:" + taskId + ":" + prRes.pr_number
+                }).catch(() => null);
+              }
               return json({ ok: true, resumed: true, pending: false, needs_write: false, needs_pr: false, awaiting_approval: true, status: "awaiting_approval", stage: "awaiting_approval", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: prRes.head_sha || commitSha, pr_number: prRes.pr_number, pr_url: prRes.pr_url, remaining_paths: [], task: codeEnrichTaskEvidenceView(updated || task) });
             }
             if (prRes && prRes.ok && prRes.pending) {
@@ -17642,6 +18207,7 @@ async function handle(request, env, ctx) {
         }
         return json({ ok: false, error_code: stepResumed ? "resume_hop_limit" : "no_resumable_state", task_id: taskId, stage: enriched.stage || "", msg: stepResumed ? "自动续跑超过最大步数，请重试。" : "当前任务没有可续跑的 pending 状态。" }, 409);
       } finally {
+        if (doLockAcquired && typeof codeTaskLockRelease === "function") await codeTaskLockRelease(env, user, taskId, lockToken).catch(() => null);
         if (lockAcquired && env && env.KV && typeof env.KV.get === "function" && typeof env.KV.delete === "function") {
           try {
             const held = await env.KV.get(lockKey, "json");
@@ -17849,6 +18415,25 @@ async function handle(request, env, ctx) {
         repo, workflow, run_id: runId, task_id: taskId, sha, line: safeLine
       }).catch(() => null);
       if (!appended || appended.ok !== true) return json({ ok: false, msg: appended && appended.msg || "runner_log_persist_failed" }, 503);
+      if (!appended.duplicate && typeof codeTaskStreamEmit === "function") {
+        const logSource = body.source === "github_reconcile" ? "github_reconcile" : "actions_runner";
+        const isComplete = String(body.event_type || "log") === "stream_complete";
+        await codeTaskStreamEmit(env, index.owner_user, taskId, {
+          source: logSource,
+          type: isComplete ? "runner_stream_complete" : "log",
+          repo,
+          request_id: requestId,
+          workflow,
+          run_id: runId,
+          sha,
+          job_id: String(body.job_id || "").slice(0, 160),
+          step: String(body.step || "").slice(0, 200),
+          source_sequence: Number(body.source_sequence || 0),
+          line: safeLine,
+          text: safeLine,
+          dedupe_key: "rlog:" + requestId + ":" + runId + ":" + String(body.job_id || "") + ":" + String(body.source_attempt || 1) + ":" + String(body.source_sequence || appended.sequence)
+        }).catch(() => null);
+      }
       return json({ ok: true, sequence: appended.sequence, duplicate: !!appended.duplicate }, 202);
     }
     if (path === "/api/code/runner/events" && request.method === "GET") {
@@ -17856,6 +18441,115 @@ async function handle(request, env, ctx) {
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const repo = String(url.searchParams.get("repo") || "").trim().toLowerCase();
       const taskId = codeTaskId(url.searchParams.get("task_id"));
+      const mode = String(url.searchParams.get("mode") || "").trim().toLowerCase();
+      if (mode === "task") {
+        if (!repo || !taskId) return json({ ok: false, msg: "runner_event_scope_invalid" }, 400);
+        const access = await codeRepoReadAccess(env, user, repo);
+        if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
+        const headerCursor = Number(request.headers.get("Last-Event-ID") || 0);
+        const queryAfter = Number(url.searchParams.get("after") || 0);
+        const queryLastSeq = Number(url.searchParams.get("last_seq") || 0);
+        let cursor = Math.max(0, Number.isFinite(headerCursor) ? headerCursor : 0, Number.isFinite(queryAfter) ? queryAfter : 0, Number.isFinite(queryLastSeq) ? queryLastSeq : 0);
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream({
+          start(controller) {
+            const send = (event, data, id) => {
+              const idLine = Number.isSafeInteger(id) && id > 0 ? "id: " + id + "\n" : "";
+              controller.enqueue(encoder.encode(idLine + "event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n"));
+            };
+            (async () => {
+              let lastStatus = "";
+              for (let attempt = 0; attempt < 15; attempt++) {
+                if (request.signal && request.signal.aborted) break;
+                let drainPages = 0;
+                while (drainPages < 100 && !(request.signal && request.signal.aborted)) {
+                  drainPages++;
+                  const snapshot = await codeTaskStreamCall(env, user, taskId, "task-events", { after: cursor, limit: 250 });
+                  if (!snapshot || snapshot.ok !== true) {
+                    send("error", { message: "runner_event_read_failed" });
+                    controller.close();
+                    return;
+                  }
+                  if (snapshot.gap) {
+                    send("gap", {
+                      requested_after: cursor,
+                      oldest_sequence: snapshot.oldest_seq || 0,
+                      current_sequence: snapshot.seq || cursor
+                    });
+                  }
+                  const list = Array.isArray(snapshot.events) ? snapshot.events : [];
+                  for (const entry of list) {
+                    const entrySeq = Number(entry.seq || entry.sequence || 0);
+                    if (!Number.isSafeInteger(entrySeq) || entrySeq <= cursor) continue;
+                    cursor = entrySeq;
+                    const evtType = String(entry.type || "log");
+                    send(evtType, { ...entry, task_id: taskId, seq: cursor, sequence: cursor }, cursor);
+                  }
+                  if (!snapshot.has_more || list.length < 250) break;
+                }
+                const task = await codeTaskLoad(env, user, repo, taskId, { strictRead: false }).catch(() => null);
+                if (task && typeof task === "object") {
+                  const statusStr = String(task.status || "running").toLowerCase();
+                  const hasRealPr = !!(task.pr_number && task.pr_url && /^[1-9][0-9]*$/.test(String(task.pr_number)));
+                  const payloadObj = {
+                    task_id: taskId,
+                    repo,
+                    status: statusStr,
+                    stage: String(task.stage || ""),
+                    conclusion: task.conclusion || null,
+                    relay_run_id: String(task.relay_run_id || ""),
+                    relay_run_url: String(task.relay_run_url || ""),
+                    target_run_id: String(task.target_run_id || ""),
+                    target_run_url: String(task.target_run_url || ""),
+                    branch: String(task.branch || (task.checkpoint && task.checkpoint.branch) || ""),
+                    commit_sha: String(task.commit_sha || task.head_sha || ""),
+                    pr_number: hasRealPr ? String(task.pr_number) : undefined,
+                    pr_url: hasRealPr ? String(task.pr_url) : undefined,
+                    seq: cursor,
+                    final_seq: cursor,
+                    ts: new Date().toISOString()
+                  };
+                  const statusJson = JSON.stringify({ status: payloadObj.status, stage: payloadObj.stage, relay_run_id: payloadObj.relay_run_id, target_run_id: payloadObj.target_run_id, conclusion: payloadObj.conclusion, pr_number: payloadObj.pr_number || "" });
+                  if (statusJson !== lastStatus) {
+                    lastStatus = statusJson;
+                    send("status", payloadObj);
+                  }
+                  const isStreamTerminal = codeTaskIsTrueTerminal(statusStr) || (statusStr === "awaiting_approval" && hasRealPr);
+                  if (isStreamTerminal) {
+                    // Drain one final time so trailing reconcile/test_result events are flushed before stream_complete.
+                    const finalSnap = await codeTaskStreamCall(env, user, taskId, "task-events", { after: cursor, limit: 250 });
+                    if (finalSnap && finalSnap.ok && Array.isArray(finalSnap.events)) {
+                      for (const entry of finalSnap.events) {
+                        const entrySeq = Number(entry.seq || entry.sequence || 0);
+                        if (!Number.isSafeInteger(entrySeq) || entrySeq <= cursor) continue;
+                        cursor = entrySeq;
+                        send(String(entry.type || "log"), { ...entry, task_id: taskId, seq: cursor, sequence: cursor }, cursor);
+                      }
+                    }
+                    const finalPayload = { ...payloadObj, seq: cursor, final_seq: cursor };
+                    send("stream_complete", finalPayload, cursor || undefined);
+                    send("done", finalPayload);
+                    break;
+                  }
+                }
+                if (attempt < 14) {
+                  controller.enqueue(encoder.encode(": keepalive\n\n"));
+                  await new Promise(resolve => setTimeout(resolve, 1000));
+                }
+              }
+              controller.close();
+            })().catch(() => { try { controller.close(); } catch {} });
+          }
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: {
+            ...CORS, "Content-Type": "text/event-stream; charset=utf-8",
+            "Cache-Control": "no-store, no-transform", "Connection": "keep-alive",
+            "X-Accel-Buffering": "no"
+          }
+        });
+      }
       const requestId = String(url.searchParams.get("request_id") || "");
       if (!repo || !taskId || !/^mcp-[0-9a-f]{48}$/.test(requestId)) return json({ ok: false, msg: "runner_event_scope_invalid" }, 400);
       const access = await codeRepoReadAccess(env, user, repo);
@@ -17866,7 +18560,7 @@ async function handle(request, env, ctx) {
         return json({ ok: false, msg: "runner_event_task_not_found" }, 404);
       }
       const headerCursor = Number(request.headers.get("Last-Event-ID") || 0);
-      const queryCursor = Number(url.searchParams.get("after") || 0);
+      const queryCursor = Number(url.searchParams.get("after") || url.searchParams.get("last_seq") || 0);
       let cursor = Math.max(0, Number.isFinite(headerCursor) ? headerCursor : 0, Number.isFinite(queryCursor) ? queryCursor : 0);
       const encoder = new TextEncoder();
       const stream = new ReadableStream({
@@ -18146,11 +18840,44 @@ async function handle(request, env, ctx) {
             }).catch(() => null);
             if (!savedTask) return json({ ok: false, msg: "Runner 终态已读取，但独立状态记录写入失败。" }, 503);
           }
+          if (typeof codeTaskStreamReconcileGithubLogs === "function" && /^\d{1,20}$/.test(String(runner.target_run_id || ""))) {
+            await codeTaskStreamReconcileGithubLogs(env, user, index.repo, taskId, {
+              run_id: runner.target_run_id,
+              run_url: runner.target_run_url || "",
+              workflow: index.target_workflow,
+              request_id: index.request_id,
+              conclusion: runner.conclusion || ""
+            }).catch(() => null);
+          }
         }
+        const aggState = await codeTaskAggregateGet(env, user, taskId).catch(() => null);
+        const isCancelled = codeTaskIsCancelled(task, aggState);
+        const hasRealPrDone = !!(task.pr_number && task.pr_url && /^[1-9][0-9]*$/.test(String(task.pr_number)));
+        const resumeState = task && task.resume_state && typeof task.resume_state === "object" ? task.resume_state : {};
+        const gatewayReceived = Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0);
+        const pushedSequence = Number(logSnapshot && logSnapshot.last_pushed_sequence || 0);
+        const effectiveTaskStatus = isCancelled ? "cancelled" : (hasRealPrDone && String(task.status || "") === "awaiting_approval" ? "awaiting_approval" : String((aggState && aggState.status) || task.status || (terminal ? "completed" : "running")));
+        const effectiveTaskStage = isCancelled ? "task_cancelled" : String((aggState && aggState.stage) || task.stage || "");
+        const verifyResumeReady = !isCancelled && !hasRealPrDone &&
+          String(runner.status || "").toLowerCase() === "completed" &&
+          String(runner.conclusion || "").toLowerCase() === "success" &&
+          String(task.stage || "") === "verify_pending" &&
+          String(resumeState.phase || "") === "verify" &&
+          !!(logSnapshot && logSnapshot.log_delivery_complete === true && pushedSequence >= gatewayReceived);
         return json({
           ok: true, found: true, task_id: taskId, repo: index.repo, request_id: index.request_id,
           workflow: index.target_workflow, ref: targetRef, target_request_id: targetRequestId,
           status: runner.status || "queued", conclusion: runner.conclusion || null,
+          runner_status: runner.status || "queued", runner_conclusion: runner.conclusion || null,
+          task_status: verifyResumeReady ? "running" : effectiveTaskStatus, task_stage: effectiveTaskStage,
+          cancel_requested: isCancelled,
+          needs_resume: verifyResumeReady,
+          resume_phase: verifyResumeReady ? "verify" : "",
+          branch: String(task.branch || (task.checkpoint && task.checkpoint.branch) || targetRef || ""),
+          base_sha: String(task.base_sha || (task.checkpoint && task.checkpoint.base_sha) || ""),
+          commit_sha: String(task.commit_sha || runner.commit_sha || ""),
+          ...(hasRealPrDone ? { pr_number: String(task.pr_number), pr_url: String(task.pr_url) } : {}),
+          ...(aggState && Number.isSafeInteger(aggState.version) ? { task_aggregate_version: aggState.version } : {}),
           relay_run_id: runner.relay_run_id || "", relay_run_url: runner.relay_run_url || "",
           relay_status: runner.relay_status || "", relay_conclusion: runner.relay_conclusion || null,
           target_run_id: runner.target_run_id || "", target_run_url: runner.target_run_url || "",
@@ -18159,6 +18886,13 @@ async function handle(request, env, ctx) {
           test_conclusion: runner.test_conclusion || null,
           delivery_conclusion: runner.delivery_conclusion || null,
           outcome_attribution: runner.outcome_attribution || null,
+          watch_error: runner.watch_error || "",
+          jobs_error: runner.jobs_error || "",
+          artifacts_error: runner.artifacts_error || "",
+          delivery_error: runner.delivery_error || "",
+          test_error: runner.test_error || "",
+          evidence_error: runner.evidence_error || "",
+          artifact_result_error: runner.artifact_result_error || "",
           log_sequence: Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0),
           gateway_received_count: Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0),
           uploader_confirmed_count: Number(logSnapshot && logSnapshot.uploader_confirmed_count || logSnapshot && logSnapshot.last_received_record && logSnapshot.last_received_record.uploader_confirmed_count || 0),
@@ -18372,11 +19106,41 @@ async function handle(request, env, ctx) {
             commit_sha: nextCommitSha, relay_run_id: nextRelayRunId, target_run_id: nextTargetRunId }
         }).catch(() => null);
       }
+      if ((status === "completed" || status === "failed") && typeof codeTaskStreamEmitDiffAndCommit === "function") {
+        await codeTaskStreamEmitDiffAndCommit(env, user, repo, taskId, {
+          ...runInfo,
+          commit_sha: nextCommitSha || runInfo.commit_sha || ""
+        }, {
+          request_id: saved.request_id,
+          target_run_id: nextTargetRunId,
+          target_run_url: nextTargetRunUrl,
+          operation: mcpOp,
+          branch: opBranch,
+          base_sha: taskBaseSha
+        }).catch(() => null);
+      }
+      if ((status === "completed" || status === "failed") && typeof codeTaskStreamReconcileGithubLogs === "function" && /^\d{1,20}$/.test(String(nextTargetRunId || ""))) {
+        await codeTaskStreamReconcileGithubLogs(env, user, repo, taskId, {
+          run_id: nextTargetRunId,
+          run_url: nextTargetRunUrl || "",
+          workflow: saved.target_workflow || "workbench-github-write.yml",
+          request_id: saved.request_id,
+          conclusion: runInfo.conclusion || status
+        }).catch(() => null);
+      }
+      const aggState2 = await codeTaskAggregateGet(env, user, taskId).catch(() => null);
+      const isCancelled2 = codeTaskIsCancelled(task, aggState2);
       const needsResume = (status === "completed" && tool === "dispatch_workflow" && (mcpOp === "patch_file" || mcpOp === "create_branch") && !hasRealPrDone) || updateNeedsResume || (resumableTaskStage && !hasRealPrDone && status === "completed");
       const resumePhase = hasRealPrDone ? "" : ((tool === "dispatch_workflow" && mcpOp === "create_branch" && status === "completed") ? "save_file" : (tool === "dispatch_workflow" && mcpOp === "patch_file") ? "patch_file" : (updateNeedsResume ? "update_file" : (resumableTaskStage ? resumeStatePhase : "")));
+      const finalTaskStatus2 = isCancelled2 ? "cancelled" : nextTaskStatus;
+      const finalTaskStage2 = isCancelled2 ? "task_cancelled" : nextStage;
       return json({
         ok: true, found: true, request_id: saved.request_id, tool, operation: mcpOp || (tool === "update_file" ? "update_file" : ""), status,
+        runner_status: status, runner_conclusion: runInfo.conclusion || null,
         task_status: nextTaskStatus, task_stage: nextStage,
+        cancel_requested: isCancelled2,
+        ...(aggState2 && Number.isSafeInteger(aggState2.version) ? { task_aggregate_version: aggState2.version } : {}),
+        ...(dispatched.task_persist_error ? { task_persist_error: dispatched.task_persist_error } : {}),
         conclusion: runInfo.conclusion || null, commit_sha: nextCommitSha,
         run_id: nextTargetRunId || nextRelayRunId || null, run_url: nextTargetRunUrl || nextRelayRunUrl || null,
         relay_run_id: nextRelayRunId || null, relay_run_url: nextRelayRunUrl || null,
@@ -18388,10 +19152,13 @@ async function handle(request, env, ctx) {
         ...(dispatched.log_delivery_state ? { log_delivery_state: dispatched.log_delivery_state } : {}),
         ...(dispatched.log_delivery_error ? { log_delivery_error: dispatched.log_delivery_error } : {}),
         ...(dispatched.write_commit_verified === true ? { write_commit_verified: true } : {}),
-        stage: nextStage,
+        stage: finalTaskStage2,
         needs_resume: needsResume,
         resume_phase: resumePhase,
-        message: status === "completed"
+        ...(isCancelled2 ? { task_status: finalTaskStatus2, task_stage: finalTaskStage2, needs_resume: false, resume_phase: "" } : {}),
+        message: isCancelled2
+          ? "任务已请求取消，后续阶段不会继续。"
+          : status === "completed"
           ? (tool === "update_file"
             ? (needsResume ? "update_file 已完成并取得 commit SHA；正在自动续跑验证与 PR 阶段。" : "update_file 已通过 Relay 完成并取得 commit SHA。")
             : (saved.target_inputs && saved.target_inputs.operation === "delete_file"
@@ -18419,7 +19186,46 @@ async function handle(request, env, ctx) {
         if (!index || index.owner_user !== String(user) || index.task_id !== taskId ||
             index.target_workflow !== "test-project.yml" || !index.repo ||
             !/^mcp-[0-9a-f]{48}$/.test(String(index.request_id || ""))) {
-          return json({ ok: false, msg: "当前用户没有可停止的 test-project 任务" }, 404);
+          // Fallback: allow cancelling an active workbench-github-write.yml Run bound to (user, repo, taskId).
+          const fallbackRepo = String(body.repo || "").trim().toLowerCase();
+          if (!fallbackRepo || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(fallbackRepo)) {
+            return json({ ok: false, msg: "当前用户没有可停止的 test-project 任务" }, 404);
+          }
+          const fbAccess = await codeRepoReadAccess(env, user, fallbackRepo);
+          if (!fbAccess.ok) return json({ ok: false, msg: fbAccess.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, fbAccess.status);
+          const fbTask = await codeTaskLoad(env, user, fallbackRepo, taskId, { strictRead: true });
+          const fbReq = fbTask && fbTask.mcp_request && typeof fbTask.mcp_request === "object" ? fbTask.mcp_request : null;
+          if (!fbTask || fbTask.owner_user !== String(user) || !fbReq || fbReq.task_id !== taskId ||
+              fbReq.target_workflow !== "workbench-github-write.yml" || !/^mcp-[0-9a-f]{48}$/.test(String(fbReq.request_id || ""))) {
+            return json({ ok: false, msg: "当前用户没有可停止的 test-project 或 Workbench 写入任务" }, 404);
+          }
+          const fbSnap = await codeRunnerCall(env, user, fbReq.request_id, "state", {}).catch(() => null);
+          const fbRunner = fbSnap && fbSnap.runner ? fbSnap.runner : null;
+          const fbStatus = String((fbRunner && fbRunner.status) || fbReq.status || fbTask.status || "").toLowerCase();
+          if (["completed", "failed", "cancelled"].includes(fbStatus)) {
+            return json({ ok: false, status: 409, msg: "任务已结束，无需停止。" }, 409);
+          }
+          const cancelRunId = String((fbRunner && fbRunner.target_run_id) || fbReq.target_run_id || (fbRunner && fbRunner.relay_run_id) || fbReq.relay_run_id || "");
+          if (!/^\d{1,20}$/.test(cancelRunId)) {
+            return json({ ok: false, status: 409, msg: "Target Run 尚未关联，暂时无法停止；请刷新后重试。" }, 409);
+          }
+          const fbCancelEnv = { ...env, __codeGithubUser: String(user) };
+          const fbCancelled = await codeGhApi(fbCancelEnv,
+            "https://api.github.com/repos/" + fallbackRepo + "/actions/runs/" + encodeURIComponent(cancelRunId) + "/cancel",
+            { method: "POST" });
+          if (!fbCancelled.ok) return json({ ok: false, status: fbCancelled.status || 502, msg: fbCancelled.msg || "GitHub 未接受停止请求。" }, fbCancelled.status || 502);
+          const fbAt = new Date().toISOString();
+          if (fbRunner) {
+            await codeRunnerCall(env, user, fbReq.request_id, "update", {
+              ...fbRunner, status: "cancelling", state: "cancelling", cancel_requested_at: fbAt
+            }).catch(() => null);
+          }
+          await codeTaskRecord(env, user, fallbackRepo, taskId, {
+            status: "cancelling", stage: "mcp_request_cancelling",
+            mcp_request: { ...fbReq, status: "cancelling", cancel_requested_at: fbAt },
+            event: { type: "mcp_dispatch_cancel_requested", request_id: fbReq.request_id, target_run_id: cancelRunId }
+          }).catch(() => null);
+          return json({ ok: true, cancel_requested: true, confirmed_cancelled: false, task_id: taskId, workflow: "workbench-github-write.yml", target_run_id: cancelRunId, status: "cancelling" });
         }
         const access = await codeRepoReadAccess(env, user, index.repo);
         if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
@@ -18439,27 +19245,50 @@ async function handle(request, env, ctx) {
           (index.target_request_id && runner.target_request_id !== index.target_request_id)) {
         return json({ ok: false, msg: "Runner 任务关联不可验证，拒绝取消。" }, 403);
       }
+      const cancelRepoHint = String(index && index.repo || body.repo || "").trim().toLowerCase();
       if (["completed", "failed", "cancelled"].includes(String(runner.status || "").toLowerCase())) {
-        return json({ ok: false, status: 409, msg: "任务已结束，无需停止。" }, 409);
+        // Runner already finished, but the Workbench task may still be pending (e.g. verify_pending / pr_creation_pending).
+        const taskPending = task && ["running", "verifying", "queued", "pending", "cancelling"].includes(String(task.status || "").toLowerCase()) &&
+          !(task.pr_number && task.pr_url && String(task.status || "").toLowerCase() === "awaiting_approval");
+        if (!taskPending) {
+          return json({ ok: false, status: 409, msg: "任务已结束，无需停止。" }, 409);
+        }
+        const cancelAt = new Date().toISOString();
+        await codeTaskAggregateTransition(env, user, index.repo, taskId, {
+          status: "cancelled", stage: "task_cancelled", cancel_requested: true, cancel_requested_at: cancelAt
+        }).catch(() => null);
+        const savedCancel = await codeTaskRecord(env, user, index.repo, taskId, {
+          status: "cancelled", stage: "task_cancelled", cancel_requested: true, cancel_requested_at: cancelAt,
+          event: { type: "task_cancelled_after_runner", request_id: index.request_id, prior_runner_status: runner.status }
+        }).catch(() => null);
+        if (!savedCancel) {
+          return json({ ok: false, status: 503, error_code: "cancel_persist_failed", msg: "取消意图已记录，但任务状态持久化失败；请刷新重试。" }, 503);
+        }
+        return json({ ok: true, cancel_requested: true, confirmed_cancelled: true, task_id: taskId, task_status: "cancelled", status: "cancelled", stage: "task_cancelled", msg: "Runner 已结束，已取消后续流水线阶段。" });
       }
       const targetRunId = String(runner.target_run_id || "");
       if (!/^\d{1,20}$/.test(targetRunId)) return json({ ok: false, status: 409, msg: "Target Run 尚未关联，暂时无法停止；请刷新后重试。" }, 409);
+      const at = new Date().toISOString();
+      // Record cancel intent atomically BEFORE calling GitHub cancel to block concurrent resume/create_pr.
+      await codeTaskAggregateTransition(env, user, cancelRepoHint || index.repo, taskId, {
+        status: "cancelling", stage: "mcp_request_cancelling", cancel_requested: true, cancel_requested_at: at
+      }).catch(() => null);
       const cancelEnv = { ...env, __codeGithubUser: String(user) };
       const cancelled = await codeGhApi(cancelEnv,
         "https://api.github.com/repos/" + index.repo + "/actions/runs/" + encodeURIComponent(targetRunId) + "/cancel",
         { method: "POST" });
       if (!cancelled.ok) return json({ ok: false, status: cancelled.status || 502, msg: cancelled.msg || "GitHub 未接受停止请求。" }, cancelled.status || 502);
-      const at = new Date().toISOString();
       const updated = await codeRunnerCall(env, user, index.request_id, "update", {
-        ...runner, status: "cancelling", state: "cancelling", cancel_requested_at: at
+        ...runner, status: "cancelling", state: "cancelling", cancel_requested: true, cancel_requested_at: at
       }).catch(() => null);
       if (!updated || updated.ok !== true) return json({ ok: false, status: 503, cancel_requested: true, msg: "GitHub 已接受停止请求，但 Runner 状态回写失败；请刷新状态。" }, 503);
-      await codeTaskRecord(env, user, index.repo, taskId, {
-        status: "cancelling", stage: "mcp_request_cancelling",
-        mcp_request: { ...saved, status: "cancelling", cancel_requested_at: at },
+      const savedCancelTask = await codeTaskRecord(env, user, index.repo, taskId, {
+        status: "cancelling", stage: "mcp_request_cancelling", cancel_requested: true, cancel_requested_at: at,
+        mcp_request: { ...saved, status: "cancelling", cancel_requested: true, cancel_requested_at: at },
         event: { type: "mcp_dispatch_cancel_requested", request_id: index.request_id, target_run_id: targetRunId }
       }).catch(() => null);
-      return json({ ok: true, cancel_requested: true, confirmed_cancelled: false, task_id: taskId, target_run_id: targetRunId, status: "cancelling" });
+      if (!savedCancelTask) return json({ ok: false, status: 503, cancel_requested: true, msg: "GitHub 已接受停止请求，但任务状态持久化失败；请刷新状态。" }, 503);
+      return json({ ok: true, cancel_requested: true, confirmed_cancelled: false, task_id: taskId, target_run_id: targetRunId, status: "cancelling", task_status: "cancelling" });
     }
     // ---- v105：代码助手的预览面板接口（全部要登录）----
     //   GET  /api/code/pending → 当前待推送的修改（前端预览面板用）    POST /api/code/confirm {yes:true|false} → 推 / 不推（面板按钮用）
@@ -19825,15 +20654,23 @@ export class CodeRunnerDO {
       const response = await fetch(base + "/actions/runs/" + encodeURIComponent(String(record.target_run_id)), { headers, redirect: "error" });
       if (!response.ok) throw new Error("target_run_status_http_" + response.status);
       const live = await response.json();
+      const priorCancelRequested = record.cancel_requested === true || ["cancelling", "cancelled"].includes(String(record.status || "").toLowerCase());
       record.target_run_url = live.html_url || record.target_run_url || "";
       record.head_sha = live.head_sha || record.head_sha || "";
-      record.status = live.status || record.status || "queued";
       record.github_status = live.status || record.github_status || "";
       record.github_conclusion = live.conclusion || null;
-      record.conclusion = live.conclusion || null;
-      record.state = record.conclusion
-        ? (record.conclusion === "success" ? "success" : record.conclusion === "cancelled" ? "cancelled" : "failure")
-        : (record.status || "running");
+      if (priorCancelRequested && live.conclusion !== "cancelled") {
+        // Cancel irreversibility: stale GitHub poll must not revert a cancelling/cancelled Runner back to success/completed.
+        record.status = record.status === "cancelled" ? "cancelled" : "cancelling";
+        record.conclusion = "cancelled";
+        record.state = record.status;
+      } else {
+        record.status = live.status || record.status || "queued";
+        record.conclusion = live.conclusion || null;
+        record.state = record.conclusion
+          ? (record.conclusion === "success" ? "success" : record.conclusion === "cancelled" ? "cancelled" : "failure")
+          : (record.status || "running");
+      }
       record.run_id = String(record.target_run_id);
       record.run_url = record.target_run_url;
       record.watch_error = "";
@@ -20447,6 +21284,16 @@ export class CodeRunnerDO {
             if ((!Array.isArray(body[key]) || !body[key].length) && Array.isArray(previous[key]) && previous[key].length) next[key] = previous[key];
           }
           if (previous.status === "running" && body.status === "queued") next.status = "running";
+          // Cancel/terminal irreversibility for Runner DO updates.
+          const prevStatusLower = String(previous.status || "").toLowerCase();
+          const nextStatusLower = String(body.status || "").toLowerCase();
+          if (previous.cancel_requested === true || prevStatusLower === "cancelled" || prevStatusLower === "cancelling") {
+            next.cancel_requested = true;
+            if (nextStatusLower && !["cancelling", "cancelled"].includes(nextStatusLower)) {
+              next.status = prevStatusLower === "cancelled" ? "cancelled" : "cancelling";
+              next.state = next.status;
+            }
+          }
           if (next.target_run_id) next.target_run_pending = false;
         }
         await txn.put("runner", next);
@@ -20462,6 +21309,169 @@ export class CodeRunnerDO {
             needsDiffWatch || needsCreateBranchWatch))) await this.scheduleWatch();
       return this.response({ ok: true, runner: current });
     }
+    if (action === "task-append" || action === "task-append-batch") {
+      const incoming = action === "task-append-batch"
+        ? (Array.isArray(body.events) ? body.events : [])
+        : (body.event && typeof body.event === "object" ? [body.event] : []);
+      const result = await this.storage.transaction(async (txn) => {
+        const events = (await txn.get("task_stream_events")) || [];
+        const dedupe = (await txn.get("task_stream_dedupe")) || {};
+        let seq = Number((await txn.get("task_stream_seq")) || 0);
+        const appended = [];
+        let duplicates = 0;
+        for (const item of incoming) {
+          if (!item || typeof item !== "object") continue;
+          const dKey = item.dedupe_key ? String(item.dedupe_key).slice(0, 240) : "";
+          if (dKey && Object.prototype.hasOwnProperty.call(dedupe, dKey)) {
+            duplicates++;
+            continue;
+          }
+          seq++;
+          const entry = {
+            ...item,
+            task_id: String(item.task_id || body.task_id || ""),
+            seq,
+            sequence: seq,
+            source: String(item.source || "ai_mcp"),
+            type: String(item.type || "log"),
+            ts: item.ts || new Date().toISOString()
+          };
+          delete entry.dedupe_key;
+          events.push(entry);
+          appended.push(entry);
+          if (dKey) dedupe[dKey] = seq;
+        }
+        if (events.length > 20000) events.splice(0, events.length - 20000);
+        const dedupeKeys = Object.keys(dedupe);
+        if (dedupeKeys.length > 25000) {
+          for (const k of dedupeKeys.slice(0, dedupeKeys.length - 25000)) delete dedupe[k];
+        }
+        const oldestSeq = events.length ? Number(events[0].seq || events[0].sequence || 0) : 0;
+        if (appended.length > 0) {
+          await txn.put("task_stream_events", events);
+          await txn.put("task_stream_seq", seq);
+          await txn.put("task_stream_oldest_seq", oldestSeq);
+          await txn.put("task_stream_dedupe", dedupe);
+        }
+        return { ok: true, seq, sequence: seq, oldest_seq: oldestSeq, appended: appended.length, duplicates };
+      });
+      return this.response(result, 200);
+    }
+    if (action === "task-events") {
+      const after = Math.max(0, Number(body.after || 0));
+      const limit = Math.max(1, Math.min(500, Number(body.limit || 250)));
+      const all = (await this.storage.get("task_stream_events")) || [];
+      const seq = Number((await this.storage.get("task_stream_seq")) || 0);
+      const oldestSeq = all.length ? Number(all[0].seq || all[0].sequence || 0) : 0;
+      const filtered = all.filter(entry => Number(entry.seq || entry.sequence || 0) > after);
+      const slice = filtered.slice(0, limit);
+      const hasMore = filtered.length > limit;
+      return this.response({
+        ok: true, events: slice, seq, sequence: seq, oldest_seq: oldestSeq,
+        has_more: hasMore, gap: oldestSeq > 0 && after < oldestSeq - 1
+      });
+    }
+    if (action === "task-reconcile-claim") {
+      const key = String(body.key || "").slice(0, 200);
+      if (!key) return this.response({ ok: false, msg: "reconcile_key_missing" }, 400);
+      const result = await this.storage.transaction(async (txn) => {
+        const map = (await txn.get("task_stream_reconciled")) || {};
+        if (map[key]) return { ok: true, claimed: false, already: true };
+        map[key] = new Date().toISOString();
+        await txn.put("task_stream_reconciled", map);
+        return { ok: true, claimed: true };
+      });
+      return this.response(result, 200);
+    }
+    if (action === "task-state-get") {
+      const state = (await this.storage.get("task_aggregate")) || null;
+      return this.response({ ok: true, state });
+    }
+    if (action === "task-state-transition") {
+      const result = await this.storage.transaction(async (txn) => {
+        const prev = (await txn.get("task_aggregate")) || null;
+        const prevVersion = Number((prev && prev.version) || 0);
+        if (body.expected_version !== undefined && body.expected_version !== null && Number(body.expected_version) !== prevVersion) {
+          return { ok: false, status: 409, error_code: "version_conflict", expected_version: Number(body.expected_version), actual_version: prevVersion, state: prev };
+        }
+        const prevStatus = String((prev && prev.status) || "").toLowerCase();
+        const prevHasPr = !!(prev && prev.pr_number && prev.pr_url && /^[1-9][0-9]*$/.test(String(prev.pr_number)));
+        const incomingStatus = String(body.status || prevStatus || "created").toLowerCase();
+        const incomingCancel = body.cancel_requested === true || incomingStatus === "cancelled" || incomingStatus === "cancelling";
+        const prevCancelled = !!(prev && (prev.cancel_requested === true || prevStatus === "cancelled" || prevStatus === "cancelling"));
+        let finalStatus = incomingStatus;
+        let finalStage = String(body.stage || (prev && prev.stage) || "");
+        let finalCancel = prevCancelled || incomingCancel;
+        let rejected = false;
+        let rejectReason = "";
+        if (prevCancelled && !incomingCancel && incomingStatus && !["cancelled", "cancelling"].includes(incomingStatus)) {
+          finalStatus = prevStatus === "cancelled" ? "cancelled" : "cancelling";
+          finalStage = (prev && prev.stage) || "task_cancelled";
+          rejected = true;
+          rejectReason = "terminal_cancelled_immutable";
+        } else if (prevStatus === "awaiting_approval" && prevHasPr && !incomingCancel && ["running", "completed", "queued", "pending"].includes(incomingStatus)) {
+          finalStatus = "awaiting_approval";
+          finalStage = (prev && prev.stage) || "awaiting_approval";
+          rejected = true;
+          rejectReason = "awaiting_approval_immutable";
+        }
+        const now = new Date().toISOString();
+        const nextVersion = prevVersion + 1;
+        const next = {
+          ...(prev || {}),
+          task_id: String(body.task_id || (prev && prev.task_id) || ""),
+          owner_user: String(body.owner_user || (prev && prev.owner_user) || ""),
+          repo: String(body.repo || (prev && prev.repo) || ""),
+          branch: String(body.branch || (prev && prev.branch) || ""),
+          base_sha: String(body.base_sha || (prev && prev.base_sha) || ""),
+          head_sha: String(body.head_sha || (prev && prev.head_sha) || ""),
+          pr_number: body.pr_number || (prev && prev.pr_number) || null,
+          pr_url: String(body.pr_url || (prev && prev.pr_url) || ""),
+          pr_head_sha: String(body.pr_head_sha || (prev && prev.pr_head_sha) || ""),
+          status: finalStatus,
+          stage: finalStage,
+          cancel_requested: finalCancel,
+          cancel_requested_at: finalCancel ? String(body.cancel_requested_at || (prev && prev.cancel_requested_at) || now) : "",
+          error_code: String(body.error_code !== undefined ? body.error_code : ((prev && prev.error_code) || "")),
+          error: String(body.error !== undefined ? body.error : ((prev && prev.error) || "")),
+          version: nextVersion,
+          updated_at: now
+        };
+        const history = Array.isArray(prev && prev.history) ? prev.history.slice(-29) : [];
+        history.push({ version: nextVersion, status: finalStatus, stage: finalStage, cancel_requested: finalCancel, at: now, ...(rejected ? { rejected_reason: rejectReason } : {}) });
+        next.history = history;
+        await txn.put("task_aggregate", next);
+        return { ok: true, state: next, version: nextVersion, transition_clamped: rejected, ...(rejected ? { reason: rejectReason } : {}) };
+      });
+      return this.response(result, result.ok ? 200 : result.status || 409);
+    }
+    if (action === "task-lock-claim") {
+      const now = Date.now();
+      const ttlMs = Math.max(1000, Math.min(300000, Number(body.ttl_ms || 90000)));
+      const token = String(body.token || "");
+      if (!token) return this.response({ ok: false, msg: "lock_token_missing" }, 400);
+      const result = await this.storage.transaction(async (txn) => {
+        const active = await txn.get("task_resume_lock");
+        if (active && active.token && Number(active.expires_at || 0) > now && active.token !== token) {
+          return { ok: false, busy: true, held_since: active.at, expires_at: active.expires_at };
+        }
+        const next = { token, at: now, expires_at: now + ttlMs };
+        await txn.put("task_resume_lock", next);
+        return { ok: true, acquired: true, token, expires_at: next.expires_at };
+      });
+      return this.response(result, result.ok ? 200 : 409);
+    }
+    if (action === "task-lock-release") {
+      const token = String(body.token || "");
+      const result = await this.storage.transaction(async (txn) => {
+        const active = await txn.get("task_resume_lock");
+        if (!active) return { ok: true, released: false };
+        if (token && active.token !== token) return { ok: false, status: 409, msg: "lock_token_mismatch" };
+        await txn.delete("task_resume_lock");
+        return { ok: true, released: true };
+      });
+      return this.response(result, result.ok ? 200 : result.status || 409);
+    }
     if (action === "clear") {
       await this.storage.delete("runner");
       await this.storage.delete("logs");
@@ -20470,6 +21480,13 @@ export class CodeRunnerDO {
       await this.storage.delete("last_received_record");
       await this.storage.delete("last_pushed_sequence");
       await this.storage.delete("last_pushed_at");
+      await this.storage.delete("task_stream_events");
+      await this.storage.delete("task_stream_seq");
+      await this.storage.delete("task_stream_oldest_seq");
+      await this.storage.delete("task_stream_dedupe");
+      await this.storage.delete("task_stream_reconciled");
+      await this.storage.delete("task_aggregate");
+      await this.storage.delete("task_resume_lock");
       if (this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
       return this.response({ ok: true });
     }

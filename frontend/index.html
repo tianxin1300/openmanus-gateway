@@ -830,20 +830,20 @@ body.runner-terminal-open{overflow:hidden!important}
 }
 </style>
 <style id="runner-terminal-pipeline-style">
-#runner-terminal-pipeline{flex:0 0 auto;min-width:0;max-height:42vh;overflow:auto;padding:8px 10px;border-bottom:1px solid #354052;background:#131b26;color:#e5eaf2}
+#runner-terminal-pipeline{flex:0 0 auto;min-width:0;max-height:24vh;overflow:auto;padding:5px 10px;border-bottom:1px solid #354052;background:#131b26;color:#e5eaf2}
 #runner-terminal-pipeline[hidden]{display:none!important}
-.rt-pipe-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;margin-bottom:6px;font-size:11px;color:#aebbd0}
+.rt-pipe-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;margin-bottom:4px;font-size:11px;color:#aebbd0}
 .rt-pipe-badge{display:inline-flex;align-items:center;gap:5px;padding:1px 7px;border-radius:999px;font-weight:600;font-size:11px}
 .rt-pipe-badge[data-status="pending"]{background:#1e293b;color:#94a3b8}
 .rt-pipe-badge[data-status="running"]{background:#172554;color:#60a5fa}
 .rt-pipe-badge[data-status="success"],.rt-pipe-badge[data-status="awaiting_approval"]{background:#052e16;color:#4ade80}
 .rt-pipe-badge[data-status="failed"]{background:#450a0a;color:#f87171}
-.rt-pipe-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;align-items:start}
-.rt-step{min-width:0;border:1px solid #2b3546;border-radius:8px;background:#171f2c;color:#94a3b8;overflow:hidden}
+.rt-pipe-grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;align-items:stretch}
+.rt-step{min-width:0;border:1px solid #2b3546;border-radius:6px;background:#171f2c;color:#94a3b8;overflow:hidden}
 .rt-step[data-status="running"]{border-color:#3b82f6;background:#122136;color:#e2e8f0}
 .rt-step[data-status="success"]{border-color:var(--om-ok-ink);background:#10241b;color:#dcfce7}
 .rt-step[data-status="failed"]{border-color:var(--om-err-ink);background:#2a1416;color:#fecaca}
-.rt-step-btn{display:flex;width:100%;align-items:center;gap:6px;padding:7px 8px;border:0;background:transparent;color:inherit;text-align:left;font-size:12px;line-height:1.3;cursor:pointer}
+.rt-step-btn{display:flex;width:100%;align-items:center;gap:4px;padding:4px 6px;border:0;background:transparent;color:inherit;text-align:left;font-size:11px;line-height:1.25;cursor:pointer}
 .rt-step-btn:focus-visible{outline:2px solid #60a5fa;outline-offset:-2px}
 .rt-step-icon{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:0 0 16px;font-size:11px;font-weight:700;border-radius:50%;background:rgba(148,163,184,0.16);color:#94a3b8}
 .rt-step[data-status="running"] .rt-step-icon{border:2px solid rgba(96,165,250,0.3);border-top-color:#60a5fa;background:transparent;animation:rt-pipe-spin 0.9s linear infinite}
@@ -861,6 +861,28 @@ body.runner-terminal-open{overflow:hidden!important}
 .rt-step-ev-key{white-space:nowrap;flex:0 0 auto;color:#94a3b8}
 .rt-step-logs{margin:6px 0 0;padding:5px 7px;border-radius:6px;background:#0d131c;border:1px solid #263142;font:10px/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:120px;overflow:auto;color:#cbd5e1}
 .rt-step-logs-empty{margin-top:5px;font-size:10px;color:#64748b}
+#runner-terminal-approve{margin-left:auto;padding:2px 10px;border:1px solid var(--om-ok-ink);border-radius:6px;background:#14532d;color:#dcfce7;font-size:11px;font-weight:700;cursor:pointer}
+#runner-terminal-approve[hidden]{display:none!important}
+#runner-terminal-approve:disabled{opacity:.42;cursor:not-allowed}
+.wb-source-badge{display:inline-block;margin-right:6px;padding:0 5px;border-radius:4px;font:700 10px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;vertical-align:baseline}
+.wb-source-badge[data-source="ai_mcp"]{background:#1e3a5f;color:#93c5fd}
+.wb-source-badge[data-source="actions_runner"]{background:#14352a;color:#86efac}
+.wb-source-badge[data-source="github_reconcile"]{background:#3b2f13;color:#fde68a}
+.wb-terminal-block{margin:8px 0;border:1px solid #354052;border-radius:6px;background:#0f1622;overflow:hidden;font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.wb-block-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:5px 10px;background:#1c2636;border-bottom:1px solid #2b3546;color:#e5eaf2}
+.wb-block-link{margin-left:auto;color:#93c5fd;text-decoration:underline;font-size:11px}
+.wb-block-body{padding:6px 10px;overflow-x:auto;color:#cbd5e1}
+.wb-diff-file-head{padding:2px 6px;background:#172030;color:#93c5fd;font-weight:700}
+.wb-diff-line{display:block;padding:0 6px;white-space:pre-wrap;overflow-wrap:anywhere}
+.wb-diff-add{background:rgba(34,197,94,0.16);color:#bbf7d0}
+.wb-diff-del{background:rgba(239,68,68,0.18);color:#fecaca}
+.wb-diff-hunk{background:rgba(59,130,246,0.12);color:#93c5fd}
+.wb-diff-ctx{color:#cbd5e1}
+.wb-terminal-test-block[data-conclusion="success"]{border-color:var(--om-ok-ink)}
+.wb-terminal-test-block[data-conclusion="failure"],.wb-terminal-test-block[data-conclusion="failed"]{border-color:var(--om-err-ink)}
+.wb-terminal-commit-block{border-color:#2563eb}
+.wb-terminal-reconcile-block{border-color:#a16207}
+.wb-terminal-status-line{margin-top:8px;padding:6px 10px;border-top:1px dashed #475569;color:#e2e8f0;font:700 12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 @keyframes rt-pipe-spin{to{transform:rotate(360deg)}}
 @media(max-width:760px){#runner-terminal-pipeline{max-height:46vh;padding:8px}.rt-pipe-grid{grid-template-columns:1fr!important;gap:6px}.rt-step-title{white-space:normal}}
 </style>
@@ -871,7 +893,6 @@ body.runner-terminal-open{overflow:hidden!important}
   <div class="om-side-scroll">
     <button id="new" class="om-new-chat" type="button" title="新建一个对话" aria-label="新建一个对话">＋ 新对话</button>
     <section class="om-side-section"><div class="om-side-heading"><span>项目</span><button id="project-add" class="om-mini-btn" type="button" title="新建项目">＋</button></div><div id="project-list" class="om-project-list"><button class="om-project-item on" type="button" data-project="全部对话"><span class="om-project-dot">◈</span><span>全部对话</span></button><button class="om-project-item" type="button" data-project="工作项目"><span class="om-project-dot">◇</span><span>工作项目</span></button></div></section>
-        <section class="om-side-section"><button id="kb-open" class="om-project-item" type="button" title="我的论文、查过的链接、草稿"><span class="om-project-dot">▥</span><span>我的资料</span></button></section>
     <section class="om-side-section om-recent-section"><div class="om-side-heading"><span>最近</span><span style="display:flex;gap:4px"><button id="side-select-toggle" class="om-mini-btn" type="button" title="多选删除对话" aria-label="多选删除对话">☑</button><button id="side-search-toggle" class="om-mini-btn" type="button" title="搜索对话">⌕</button></span></div><div class="search-wrap om-search-wrap"><input id="chat-search" type="search" placeholder="搜索对话内容或文件名" aria-label="搜索最近对话"></div><div id="sel-bar" class="sel-bar" hidden><b id="sel-count">已选 0 个</b><button type="button" id="sel-all">全选</button><button type="button" id="sel-del" class="danger" disabled>删除</button><button type="button" id="sel-done">完成</button></div><div id="list"></div><button id="view-all" class="om-view-all" type="button">查看全部 <span>›</span></button><button id="wipe" class="sec om-wipe" type="button" title="删除本地保存的全部对话" aria-label="清空全部对话">清空全部对话</button></section>
     <section class="om-side-section"><div class="om-side-heading"><span>模型</span><span id="current-model" class="om-current-model">自动选择</span></div><div id="model-list" class="om-model-list"><button type="button" data-model="Groq"><span>G</span>Groq</button><button type="button" data-model="Gemini"><span>✦</span>Gemini</button><button type="button" data-model="OpenRouter"><span>O</span>OpenRouter</button><button type="button" data-model="英伟达"><span>N</span>英伟达</button><button type="button" data-model="智谱"><span>智</span>智谱</button><button type="button" data-model="GitHub Models"><span>GH</span>GitHub Models</button><button type="button" data-model="Coze"><span>C</span>Coze</button><button type="button" data-model="火山豆包"><span>火</span>火山豆包</button><button type="button" data-model="Dify Agent"><span>D</span>Dify 智能体</button></div></section>
     <section class="om-side-section"><div class="om-side-heading"><span>文件 / 资料库</span><button id="library-refresh" class="om-mini-btn" type="button" title="刷新资料库">↻</button></div><div id="library-list" class="om-library-list"><div class="om-library-empty">当前对话中的文件会显示在这里</div></div></section>
@@ -3507,7 +3528,7 @@ async function requestReply(c, am) {
   let live = bubble(am); const old = findRow(); old ? box.replaceChild(live.row, old) : box.appendChild(live.row);
   box.scrollTop = box.scrollHeight;
 
-  busy = true; $("send").textContent = "停止"; $("send").classList.add("is-stop");
+  busy = true; $("send").textContent = "停止"; $("send").classList.add("is-stop"); $("send").title = "停止当前浏览器回复生成（不会取消后台 GitHub 任务）";
   ctrl = new AbortController();
   const t0 = Date.now(); let got = false;
   let taskLastEventAt = Date.now(), taskState = "running", taskTerminal = false, taskWatch = null;
@@ -3740,19 +3761,23 @@ async function requestReply(c, am) {
     const stillRunning = lastContinueIdx > lastDoneIdx;
     const awaitingApproval = taskStatus.state === "awaiting_approval" || statusEvents.some(item => item && item.status === "task_awaiting_approval");
     taskStatus.warning = false; taskStatus.chars = finalChars;
+    const asyncDispatchAccepted = !!(am && am.dispatchReceipt && am.dispatchReceipt.accepted === true && am.dispatchReceipt.status !== "failed");
     if (awaitingApproval) {
       taskStatus.state = "awaiting_approval";
       taskStatus.summary = "等待审批：修改预览已生成，尚未合并或交付";
+    } else if (asyncDispatchAccepted && !hasServerDone) {
+      taskStatus.state = "running";
+      taskStatus.summary = "已受理，正在等待后台 Runner 执行与核验";
     } else if (stillRunning && !hasServerDone) {
       taskStatus.state = "running";
       taskStatus.summary = am.awaitingConfirmation ? "等待用户确认后继续" : "后台任务仍在运行，尚未完成";
     } else {
-      taskStatus.state = am.awaitingConfirmation ? "warning" : "done";
-      taskStatus.summary = am.awaitingConfirmation ? "等待用户确认后继续" : (commandMode ? "Agent 工具执行完成" : ("任务完成，共 " + finalChars + (targetChars ? " / " + targetChars : "") + " 字"));
+      taskStatus.state = am.awaitingConfirmation ? "warning" : (hasServerDone ? "done" : (commandMode ? "warning" : "done"));
+      taskStatus.summary = am.awaitingConfirmation ? "等待用户确认后继续" : (hasServerDone ? (commandMode ? "Agent 工具执行完成" : ("任务完成，共 " + finalChars + (targetChars ? " / " + targetChars : "") + " 字")) : (commandMode ? "本轮命令请求已返回（未收到服务端任务终态）" : ("回复已返回，共 " + finalChars + (targetChars ? " / " + targetChars : "") + " 字（未收到服务端完成事件）")));
       if (!hasServerDone) {
         taskStatus.expanded = false;
         taskStatus.completedServerTime = null;
-        taskStatus.events.push({time:"服务器完成时间缺失",serverTime:null,label:taskStatus.summary,status:"task_done",chars:finalChars});
+        taskStatus.events.push({time:"未收到服务端终态",serverTime:null,label:taskStatus.summary,status:"reply_finished",chars:finalChars});
       }
     }
   } else {
@@ -7948,7 +7973,7 @@ const bestPlace = (list, q) => {
     <span class="sp"></span>
     <button id="wb-reload" class="sec" type="button" title="重新从 GitHub 读取 index.html（会丢掉未保存的修改）">重新读取</button>
     <button id="wb-save" type="button" title="只保存到当前项目临时分支（Ctrl/Cmd+S）">保存到临时分支</button>
-    <button id="wb-push" class="sec" type="button" title="把已接受文件合并到 main">推</button>
+    <button id="wb-push" class="sec" type="button" title="核验 Diff 与范围后创建待审批 PR（不会直接合并 main）">推</button>
     <button id="wb-discard" class="sec" type="button" title="删除当前项目临时分支，不改 main">丢弃</button>
     <button id="wb-new-branch" class="sec" type="button" title="为当前项目创建新的临时分支" hidden>新建分支</button>
     <button id="wb-branch-preview" class="sec" type="button" title="检查 main 正式来源并打开生产站点；不代表活动分支部署">生产预览</button>
@@ -8009,7 +8034,7 @@ const bestPlace = (list, q) => {
 <div class="runner-terminal-meta"><small>状态</small><span id="wb-terminal-status" aria-live="polite">等待任务状态</span></div>
 <button id="runner-terminal-stop" type="button" disabled>停止</button>
 </header><section id="runner-terminal-pipeline" aria-label="任务步骤流水线" hidden></section><details id="runner-terminal-inspector" hidden><summary>Diff · SHA · 审批</summary><div id="runner-terminal-inspector-body"></div><div id="runner-terminal-approval"></div></details><div id="runner-terminal-mount"><section id="wb-terminal" role="region" aria-label="GitHub Actions Runner 实时日志">
-        <div class="wb-terminal-head"><strong>GitHub Actions Runner 实时日志</strong></div>
+        <div class="wb-terminal-head"><strong>GitHub Actions Runner 实时日志</strong><button id="runner-terminal-approve" type="button" hidden>批准并合并</button></div>
         <div id="wb-terminal-output" role="log" aria-live="polite" aria-relevant="additions text"></div>
       </section></div></section><div id="wb-legacy-runlog-storage" hidden><strong id="wb-runlogs-title">运行日志（历史记录 · Pages · Worker）</strong><section id="wb-task-panel" role="region" aria-label="Agent 任务状态数据" hidden>
         <div class="wb-terminal-head"><strong>Agent 任务状态</strong><span id="wb-task-status-label" class="wb-terminal-hint" aria-live="polite">等待 task_id</span></div>
@@ -8018,8 +8043,8 @@ const bestPlace = (list, q) => {
       </section><div id="wb-runlogs" aria-label="Pages 与 Worker 运行日志">
         <div id="wb-history" aria-label="历史运行日志"></div>
         <section id="wb-run-detail" class="wb-logbox" aria-live="polite" aria-label="任务最终状态"><div class="wb-logtitle">选择一条历史任务查看 Runner 最终状态</div><pre id="wb-run-detail-content">选择一条历史任务查看 Runner 对 Pages 和 Worker 的分别确认结果。</pre><div id="wb-run-detail-links"></div></section>
-        <div class="wb-logbox"><div class="wb-logtitle">Pages 前端日志 · <a id="wb-pages-run-link" href="https://github.com/tianxin1300/openmanus-gateway/actions/runs/45809262138" target="_blank" rel="noopener">打开 Pages Actions Run</a></div><pre id="wb-front-log"></pre></div>
-        <div class="wb-logbox"><div class="wb-logtitle">Worker 后端日志 · <a id="wb-worker-run-link" href="https://github.com/tianxin1300/openmanus-gateway/actions/runs/45809265485" target="_blank" rel="noopener">打开 Worker Actions Run</a></div><pre id="wb-back-log"></pre></div>
+        <div class="wb-logbox"><div class="wb-logtitle">Pages 前端日志 · <a id="wb-pages-run-link" target="_blank" rel="noopener" hidden>打开 Pages Actions Run</a></div><pre id="wb-front-log"></pre></div>
+        <div class="wb-logbox"><div class="wb-logtitle">Worker 后端日志 · <a id="wb-worker-run-link" target="_blank" rel="noopener" hidden>打开 Worker Actions Run</a></div><pre id="wb-back-log"></pre></div>
       </div></div><script id="wb-devbench">
 /* 开发台：Monaco 编辑器 + 实时预览 + GitHub Actions 运行日志；文件读写直接走 MCP。 */
 (function () {
@@ -9988,7 +10013,7 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 })();
 })();
 </script>
-<script src="/studio.js?v=9b199d832170f388bea6d8d0edb31f78f13c76ab"></script>
+<script src="/studio.js?v=79a0495d92306803a672fd36a436d020b26eb4e0"></script>
 <link rel="stylesheet" href="/aggregator-studio.css?v=4500f6e2470459b181d81bfc0f55c2a1ca7439fd">
 <link rel="stylesheet" href="/visual-system.css?v=cb7150fc13a9b758ee808e7a4643ad946115d94f">
 <link rel="stylesheet" href="/studio-components.css?v=2580f535707e84ba9049fe4effbcd9dcb806f024">

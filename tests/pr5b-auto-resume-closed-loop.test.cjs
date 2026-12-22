@@ -313,3 +313,51 @@ test("PR5B-STATUS-UPDATE-FILE-01: /api/code/mcp/status handles update_file needs
   assert.match(statusCode, /&& !hasRealPrDone\) \|\| updateNeedsResume/);
   assert.match(statusCode, /\.\.\.\(hasRealPrDone \? \{ pr_number: String\(task\.pr_number\), pr_url: String\(task\.pr_url\) \} : \{\}\)/);
 });
+
+
+test("PR5B-VERIFY-AUTORESUME-01: successful test-project Runner terminal state re-arms verify_pending resume instead of stopping frontend polling", () => {
+  const statusStart = workerSource.indexOf('if (path === "/api/code/mcp/status" && request.method === "GET")');
+  const statusEnd = workerSource.indexOf('if (path === "/api/code/mcp/status" && request.method === "GET")', statusStart + 1);
+  assert.ok(statusStart > 0 && statusEnd > statusStart, "task-bound test-project status branch and MCP write reconciliation branch both exist");
+  const runnerStatusCode = workerSource.slice(statusStart, statusEnd);
+  assert.match(runnerStatusCode, /String\(task\.stage \|\| ""\) === "verify_pending"/);
+  assert.match(runnerStatusCode, /String\(resumeState\.phase \|\| ""\) === "verify"/);
+  assert.match(runnerStatusCode, /String\(runner\.conclusion \|\| ""\)\.toLowerCase\(\) === "success"/);
+  assert.match(runnerStatusCode, /logSnapshot\.log_delivery_complete === true/);
+  assert.match(runnerStatusCode, /pushedSequence >= gatewayReceived/);
+  assert.match(runnerStatusCode, /needs_resume: verifyResumeReady/);
+  assert.match(runnerStatusCode, /resume_phase: verifyResumeReady \? "verify" : ""/);
+  assert.match(runnerStatusCode, /task_status: verifyResumeReady \? "running"/);
+});
+
+test("PR5B-TASK-CANCEL-01: stop persists cancelled, immediately stops frontend polling, and hides stop for terminal tasks", () => {
+  const cancelStart = workerSource.indexOf('if (path === "/api/code/mcp/cancel" && request.method === "POST")');
+  const cancelEnd = workerSource.indexOf("// ---- v105：代码助手的预览面板接口", cancelStart);
+  assert.ok(cancelStart > 0 && cancelEnd > cancelStart);
+  const cancelCode = workerSource.slice(cancelStart, cancelEnd);
+  assert.match(cancelCode, /codeTaskAggregateTransition/);
+  assert.match(cancelCode, /status: "cancelling", stage: "mcp_request_cancelling", cancel_requested: true/);
+  assert.match(cancelCode, /status: "cancelled", stage: "task_cancelled", cancel_requested: true/);
+  assert.match(cancelCode, /confirmed_cancelled: true/);
+  assert.match(cancelCode, /confirmed_cancelled: false/);
+  assert.match(workerSource, /const prePrCancelled = typeof codeTaskIsCancelled === "function"/);
+  assert.match(workerSource, /if \(prePrCancelled\)/);
+  assert.match(workerSource, /任务已取消，已阻止创建 PR。/);
+
+  const statusStart = studioJs.indexOf("function renderMcpTaskStatus");
+  const statusEnd = studioJs.indexOf("function ", statusStart + 10);
+  const statusCode = studioJs.slice(statusStart, statusEnd > statusStart ? statusEnd : undefined);
+  assert.match(statusCode, /stopButton\.hidden = stopIsTerminal/);
+  assert.match(statusCode, /\["completed", "failed", "cancelled", "awaiting_approval"\]/);
+  assert.ok(statusCode.includes('String(data.task_status || data.status || "queued")'));
+
+  const stopStart = studioJs.indexOf("async function stopCurrentMcpTask()");
+  const stopEnd = studioJs.indexOf("function bindRunnerTerminalControls()", stopStart);
+  assert.ok(stopStart > 0 && stopEnd > stopStart);
+  const stopCode = studioJs.slice(stopStart, stopEnd);
+  assert.match(stopCode, /clearTimeout\(mcpPollTimer\)/);
+  assert.match(stopCode, /mcpPollTimer = 0/);
+  assert.match(stopCode, /runnerEventController\.abort\(\)/);
+  assert.match(stopCode, /window\.__omActiveTaskStatus = "cancelled"/);
+  assert.match(stopCode, /button\.hidden = true/);
+});

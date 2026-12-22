@@ -4,6 +4,7 @@
 name = "my-github-mcp"
 main = "worker.js"
 compatibility_date = "2026-11-23"
+compatibility_flags = ["fetch_redirect_error"]
 keep_vars = true
 
 # Production runtime bindings: MCP_DISPATCH_TOKEN (secret_text) and the dedicated

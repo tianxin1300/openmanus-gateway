@@ -327,6 +327,7 @@ def main():
                 "request_id": request_id, "task_id": task_id, "repo": repo,
                 "workflow": workflow, "run_id": run_id, "sha": sha, "job_id": job_id,
                 "source_attempt": int(run_attempt), "step": step,
+                "source": "actions_runner",
                 "source_sequence": source_sequence, "uploader_confirmed_count": source_sequence,
                 "line": line[:8000]
             }
@@ -369,7 +370,7 @@ def main():
     marker = {
         "request_id": request_id, "task_id": task_id, "repo": repo, "workflow": workflow,
         "run_id": run_id, "sha": sha, "job_id": job_id, "source_attempt": int(run_attempt),
-        "step": step, "source_sequence": source_sequence, "event_type": "stream_complete",
+        "step": step, "source": "actions_runner", "source_sequence": source_sequence, "event_type": "stream_complete",
         "line": "Runner log stream completed"
     }
     marker["uploader_confirmed_count"] = source_sequence

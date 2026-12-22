@@ -776,16 +776,128 @@
     if (node) node.textContent = String(value || "");
     if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(window.__omActiveTaskStatus || "running");
   }
+  function runnerSourceTag(source) {
+    var s = String(source || "");
+    if (s === "actions_runner") return { key: "actions_runner", label: "[Actions]" };
+    if (s === "github_reconcile") return { key: "github_reconcile", label: "[GitHub 回读]" };
+    return { key: "ai_mcp", label: "[AI/MCP]" };
+  }
+  function runnerSafeGithubUrl(raw) {
+    var u = String(raw || "");
+    return /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:actions\/runs\/\d+|commit\/[0-9a-f]{7,40}|pull\/[1-9]\d*)(?:[/?#].*)?$/i.test(u) ? u : "";
+  }
+  function renderRunnerStructuredBlock(entry) {
+    var entryType = String(entry && entry.type || "");
+    var blockType = entryType === "test_result" ? "test" : entryType;
+    var block = document.createElement("div");
+    block.className = "wb-terminal-block wb-terminal-" + blockType + "-block";
+    if (entry && entry.conclusion) block.dataset.conclusion = String(entry.conclusion).toLowerCase();
+    if (entry && entry.source) block.dataset.source = String(entry.source);
+    var head = document.createElement("div");
+    head.className = "wb-block-head";
+    var src = runnerSourceTag(entry && entry.source);
+    var badge = document.createElement("span");
+    badge.className = "wb-source-badge";
+    badge.dataset.source = src.key;
+    badge.textContent = src.label;
+    head.appendChild(badge);
+    var title = document.createElement("strong");
+    title.textContent = entryType === "diff"
+      ? String(entry.text || ("Diff · " + (entry.branch || entry.operation || "")))
+      : entryType === "test_result"
+        ? String(entry.text || ("测试结果 · " + (entry.conclusion || "")))
+        : entryType === "commit"
+          ? String(entry.text || ("Commit " + String(entry.commit_sha || "").slice(0, 12)))
+          : String(entry.text || "GitHub 日志回读校验");
+    head.appendChild(title);
+    var linkUrl = runnerSafeGithubUrl(entry && (entry.pr_url || entry.commit_url || entry.run_url));
+    if (linkUrl) {
+      var link = document.createElement("a");
+      link.className = "wb-block-link";
+      link.href = linkUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = entry.pr_number ? ("PR #" + entry.pr_number) : entry.commit_url ? String(entry.commit_sha || "").slice(0, 8) : ("Run #" + String(entry.run_id || ""));
+      head.appendChild(link);
+    }
+    block.appendChild(head);
+    var body = document.createElement("div");
+    body.className = "wb-block-body";
+    if (entryType === "diff") {
+      String(entry.diff || "").split(/\r?\n/).forEach(function (dLine) {
+        var row = document.createElement("div");
+        if (dLine.indexOf("diff --git ") === 0 || dLine.indexOf("--- ") === 0 || dLine.indexOf("+++ ") === 0) {
+          row.className = "wb-diff-file-head";
+        } else if (dLine.indexOf("@@") === 0) {
+          row.className = "wb-diff-line wb-diff-hunk";
+        } else if (dLine.indexOf("+") === 0) {
+          row.className = "wb-diff-line wb-diff-add";
+        } else if (dLine.indexOf("-") === 0) {
+          row.className = "wb-diff-line wb-diff-del";
+        } else {
+          row.className = "wb-diff-line wb-diff-ctx";
+        }
+        row.textContent = dLine || " ";
+        body.appendChild(row);
+      });
+    } else if (entryType === "test_result") {
+      var parts = [];
+      if (entry.workflow) parts.push("workflow=" + entry.workflow);
+      if (entry.tests != null) parts.push("tests=" + entry.tests);
+      if (entry.pass != null) parts.push("pass=" + entry.pass);
+      if (entry.fail != null) parts.push("fail=" + entry.fail);
+      if (entry.skipped != null && entry.skipped > 0) parts.push("skipped=" + entry.skipped);
+      if (entry.duration_ms != null) parts.push("duration=" + Math.round(Number(entry.duration_ms)) + "ms");
+      body.textContent = parts.join(" · ") || String(entry.text || "");
+    } else if (entryType === "commit") {
+      var commitParts = [];
+      if (entry.commit_sha) commitParts.push("SHA " + entry.commit_sha);
+      if (entry.branch) commitParts.push("分支 " + entry.branch);
+      if (entry.pr_number) commitParts.push("PR #" + entry.pr_number);
+      body.textContent = commitParts.join(" · ") || String(entry.text || "");
+    } else if (entryType === "reconcile") {
+      body.textContent = "Runner " + String(entry.runner_lines || 0) + " 行 · GitHub " + String(entry.github_lines || 0) + " 行" +
+        (entry.backfilled_lines ? (" · 补齐 " + String(entry.backfilled_lines) + " 行") : "") +
+        (entry.aligned ? " · 序号对齐" : " · 存在差异");
+    }
+    block.appendChild(body);
+    return block;
+  }
+  function syncRunnerApproveButton(task) {
+    var btn = document.getElementById("runner-terminal-approve");
+    if (!btn) return;
+    var statusVal = String(task && (task.approval_status || task.status) || "").toLowerCase();
+    var prUrl = String(task && task.pr_url || "");
+    var prNum = String(task && task.pr_number || "");
+    var validPr = /^[1-9]\d*$/.test(prNum) && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[1-9]\d*$/.test(prUrl);
+    var show = statusVal === "awaiting_approval" && validPr;
+    btn.hidden = !show;
+    btn.disabled = !show;
+    if (show && btn.dataset) {
+      btn.dataset.taskId = String(task.task_id || requestedTaskId || "");
+      btn.dataset.repo = String(task.repo || requestedTaskRepo || state.project || "");
+      btn.dataset.prNumber = prNum;
+    }
+  }
   function appendRunnerTerminalEntry(entry, eventId) {
     var output = document.getElementById("wb-terminal-output");
     if (!output || !entry) return;
-    var sequence = Number(entry.sequence || eventId || 0);
+    var sequence = Number(entry.seq || entry.sequence || eventId || 0);
     if (!Number.isSafeInteger(sequence) || sequence <= runnerLastSeq) return;
     var notice = document.getElementById("runner-terminal-stream-notice");
     if (notice) notice.remove();
     runnerLastSeq = sequence;
-    var prefix = [entry.job_id, entry.step].filter(Boolean).join(" / ") || "Runner";
-    var line = String(entry.line || "");
+    var entryType = String(entry.type || "log");
+    var scrollToLatest = function () { output.scrollTop = output.scrollHeight; };
+    if (entryType === "diff" || entryType === "test_result" || entryType === "commit" || entryType === "reconcile") {
+      output.appendChild(renderRunnerStructuredBlock(entry));
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(scrollToLatest);
+      else scrollToLatest();
+      return;
+    }
+    var src = runnerSourceTag(entry.source || (entryType === "ai_tool" || entryType === "mcp_dispatch" || entryType === "task_event" ? "ai_mcp" : "actions_runner"));
+    var prefix = src.label + " " + ([entry.job_id, entry.step].filter(Boolean).join(" / ") || (src.key === "ai_mcp" ? "Agent" : "Runner"));
+    var line = String(entry.line != null ? entry.line : (entry.text || ""));
     var level = /\b(error|failed|failure|fatal|exception)\b|❌|错误|失败/i.test(line) ? "error" :
       /\b(warn|warning)\b|⚠|警告/i.test(line) ? "warn" :
       /\b(success|passed|pass|completed)\b|✓|✔|成功|通过/i.test(line) ? "success" : "info";
@@ -794,10 +906,17 @@
       group = document.createElement("details");
       group.className = "runner-log-group";
       group.dataset.groupKey = prefix;
+      group.dataset.source = src.key;
       group.open = true;
       var summary = document.createElement("summary");
       summary.className = "runner-log-prefix";
-      summary.textContent = prefix;
+      var badge = document.createElement("span");
+      badge.className = "wb-source-badge";
+      badge.dataset.source = src.key;
+      badge.textContent = src.label;
+      var sumLabel = document.createElement("span");
+      sumLabel.textContent = [entry.job_id, entry.step].filter(Boolean).join(" / ") || (src.key === "ai_mcp" ? "Agent / MCP" : "Runner");
+      summary.append(badge, sumLabel);
       var lines = document.createElement("div");
       lines.className = "runner-log-lines";
       group.append(summary, lines);
@@ -807,6 +926,7 @@
     var lineNode = document.createElement("div");
     lineNode.className = "runner-log-line";
     lineNode.dataset.level = level;
+    lineNode.dataset.seq = String(sequence);
     lineNode.textContent = line;
     lineHost.appendChild(lineNode);
     while (output.textContent.length > 60000 && output.firstElementChild && output.firstElementChild !== group) {
@@ -815,7 +935,6 @@
     while (output.textContent.length > 60000 && lineHost.firstElementChild && lineHost.firstElementChild !== lineNode) {
       lineHost.firstElementChild.remove();
     }
-    var scrollToLatest = function () { output.scrollTop = output.scrollHeight; };
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(scrollToLatest);
     else scrollToLatest();
   }
@@ -834,11 +953,15 @@
     output.scrollTop = output.scrollHeight;
   }
   function applyRunnerTerminalEvent(type, data, eventId) {
-    if (type === "log") appendRunnerTerminalEntry(data, eventId);
-    else if (type === "status") {
+    if (type === "log" || type === "ai_tool" || type === "mcp_dispatch" || type === "task_event" ||
+        type === "runner_stream_complete" || type === "diff" || type === "test_result" ||
+        type === "commit" || type === "reconcile") {
+      appendRunnerTerminalEntry(Object.assign({}, data || {}, { type: (data && data.type) || type }), eventId);
+    } else if (type === "status") {
       var relay = data.relay_run_id ? "Relay #" + data.relay_run_id : "Relay 等待关联";
       var target = data.target_run_id ? "Target #" + data.target_run_id : "Target 等待关联";
       runnerTerminalStatus(relay + " · " + target + " · " + String(data.status || "queued") + (data.conclusion ? " / " + data.conclusion : ""));
+      if (data.status === "awaiting_approval" && typeof syncRunnerApproveButton === "function") syncRunnerApproveButton(data);
     } else if (type === "gap") {
       runnerTerminalStatus("日志回放窗口存在序号缺口：从 " + String(data.oldest_sequence || 0) + " 起补齐可用记录；当前序号 " + String(data.current_sequence || 0));
     } else if (type === "done") {
@@ -852,6 +975,21 @@
       var message = "日志读取异常" + (statusCode ? " · HTTP " + statusCode : "") + " · " + (category || "stream_error");
       runnerTerminalStatus(message);
       runnerTerminalNotice(message);
+    } else if (type === "stream_complete") {
+      var finalSeq = Number(data && (data.final_seq != null ? data.final_seq : data.seq) || runnerLastSeq || 0);
+      if (finalSeq > runnerLastSeq) runnerLastSeq = finalSeq;
+      var termState = String(data && (data.conclusion || data.status) || "completed");
+      runnerTerminalStatus("终态：" + termState + " · 最终序号 #" + String(finalSeq));
+      var termOutput = document.getElementById("wb-terminal-output");
+      if (termOutput && !termOutput.querySelector(".wb-terminal-status-line")) {
+        var endLine = document.createElement("div");
+        endLine.className = "wb-terminal-status-line";
+        endLine.dataset.status = String(data && data.status || "completed").toLowerCase();
+        endLine.textContent = "■ 日志流已完成 · " + termState + " · seq=" + String(finalSeq);
+        termOutput.appendChild(endLine);
+      }
+      if (typeof syncRunnerApproveButton === "function") syncRunnerApproveButton(data);
+      if (runnerEventController) runnerEventController.abort();
     }
   }
   function parseRunnerSseBlock(block) {
@@ -867,28 +1005,29 @@
   function connectRunnerTerminal(requestId, taskId, repo) {
     var terminalPage = document.getElementById("runner-terminal-page");
     if (terminalPage && terminalPage.hidden) return;
-    if (!requestId || !taskId || !repo || !loggedIn() || (!state.on && !requestedTaskId)) return;
+    if (!taskId || !repo || !loggedIn() || (!state.on && !requestedTaskId)) return;
     var panel = document.getElementById("wb-terminal");
     var output = document.getElementById("wb-terminal-output");
     if (!panel || !output || typeof AbortController !== "function" || typeof ReadableStream === "undefined") return;
-    var key = String(repo) + "|" + String(taskId) + "|" + String(requestId);
+    var key = String(repo) + "|" + String(taskId);
     if (runnerEventKey === key && runnerEventController) return;
     closeRunnerTerminal();
     runnerEventKey = key;
     runnerLastSeq = 0;
     output.replaceChildren();
-    runnerTerminalNotice("正在连接 Gateway Runner 日志流，等待首条真实日志…");
-    runnerTerminalStatus("OIDC 认证 · 等待 Runner 事件");
+    runnerTerminalNotice("正在连接 Gateway 统一任务终端流，等待首条真实事件…");
+    runnerTerminalStatus("等待 AI/MCP 与 GitHub Actions 事件");
     var controller = new AbortController();
     runnerEventController = controller;
-    var query = "?repo=" + encodeURIComponent(repo) + "&task_id=" + encodeURIComponent(taskId) + "&request_id=" + encodeURIComponent(requestId);
+    var query = "?mode=task&repo=" + encodeURIComponent(repo) + "&task_id=" + encodeURIComponent(taskId) + (requestId ? "&request_id=" + encodeURIComponent(requestId) : "");
     (async function () {
       while (!controller.signal.aborted) {
         try {
-          var response = await api("/api/code/runner/events" + query + "&after=" + encodeURIComponent(String(runnerLastSeq)), {
+          var cursorStr = String(runnerLastSeq);
+          var response = await api("/api/code/runner/events" + query + "&after=" + encodeURIComponent(cursorStr) + "&last_seq=" + encodeURIComponent(cursorStr), {
             cache: "no-store",
             signal: controller.signal,
-            headers: { "Accept": "text/event-stream", "Last-Event-ID": String(runnerLastSeq) }
+            headers: { "Accept": "text/event-stream", "Last-Event-ID": cursorStr }
           });
           if (!response.ok || !response.body || typeof response.body.getReader !== "function") {
             throw new Error("Runner SSE HTTP " + response.status);
@@ -932,18 +1071,29 @@
     var links = document.getElementById("wb-task-run-links");
     if (!data) return;
     var rawTaskStatus = String(data.task_status || "").toLowerCase();
-    var taskIsFailed = ["failed", "failure", "error", "timed_out", "cancelled", "canceled"].includes(rawTaskStatus) ||
+    var runnerStatus = String(data.runner_status || data.status || "queued").toLowerCase();
+    var taskIsCancelled = rawTaskStatus === "cancelled" || rawTaskStatus === "canceled" || data.cancel_requested === true;
+    var taskIsFailed = ["failed", "failure", "error", "timed_out"].includes(rawTaskStatus) ||
       (lastPipelineTask && String(lastPipelineTask.task_id || "") === String(data.task_id || "") &&
-       ["failed", "failure", "error", "timed_out", "cancelled", "canceled"].includes(String(lastPipelineTask.status || "").toLowerCase()));
+       ["failed", "failure", "error", "timed_out"].includes(String(lastPipelineTask.status || "").toLowerCase()));
+    var taskStillRunning = ["running", "verifying", "queued", "pending", "cancelling"].includes(rawTaskStatus) || data.needs_resume === true;
     var effectiveStage = String(data.task_stage || data.stage || (lastPipelineTask && lastPipelineTask.stage) || "");
     var effectiveStageLabel = humanizeTaskStage(effectiveStage);
-    var terminalStatus = taskIsFailed ? "failed" : String(data.status || "queued").toLowerCase();
-    var statusText = taskIsFailed
+    var terminalStatus = taskIsCancelled ? "cancelled" : taskIsFailed ? "failed" : (taskStillRunning && runnerStatus === "completed" ? "running" : runnerStatus);
+    var statusText = taskIsCancelled
+      ? ("已取消" + (effectiveStageLabel ? " · " + effectiveStageLabel : ""))
+      : taskIsFailed
       ? ("已失败" + (effectiveStageLabel ? " · " + effectiveStageLabel : ""))
+      : (taskStillRunning && runnerStatus === "completed")
+      ? ("Runner 已完成 · 任务进行中" + (effectiveStageLabel ? " · " + effectiveStageLabel : ""))
       : (String(data.status || "queued") + (data.conclusion ? " · conclusion=" + data.conclusion : "") +
         (data.test_conclusion ? " · tests=" + data.test_conclusion : "") +
         (data.delivery_conclusion ? " · delivery=" + data.delivery_conclusion : "") +
         (data.log_delivery_state ? " · logs=" + data.log_delivery_state : ""));
+    if (data.watch_error || data.jobs_error || data.artifacts_error || data.evidence_error) {
+      var errParts = [data.watch_error, data.jobs_error, data.artifacts_error, data.evidence_error].filter(Boolean);
+      statusText += " · ⚠ " + errParts.join(" / ");
+    }
     if (label) label.textContent = statusText;
     var headerTask = document.getElementById("runner-terminal-task-id");
     var headerRun = document.getElementById("runner-terminal-run-id");
@@ -964,8 +1114,13 @@
     window.__omActiveTaskStatus = terminalStatus;
     if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(terminalStatus);
     if (stopButton) {
-      stopButton.disabled = !/^\d{1,20}$/.test(String(data.target_run_id || "")) ||
-        ["completed", "failed", "cancelled"].includes(terminalStatus) || terminalStatus === "cancelling";
+      var taskStatusForStop = String(data.task_status || data.status || "queued").toLowerCase();
+      var stopIsTerminal = ["completed", "failed", "cancelled", "awaiting_approval"].includes(taskStatusForStop) ||
+        ["completed", "failed", "cancelled", "awaiting_approval"].includes(terminalStatus);
+      var hasCancellableRun = /^\d{1,20}$/.test(String(data.target_run_id || "")) || /^\d{1,20}$/.test(String(data.relay_run_id || ""));
+      var canCancelPendingTask = taskStillRunning && !taskIsCancelled && !taskIsFailed && rawTaskStatus !== "awaiting_approval" && rawTaskStatus !== "cancelling";
+      stopButton.hidden = stopIsTerminal;
+      stopButton.disabled = stopIsTerminal || (!hasCancellableRun && !canCancelPendingTask) || rawTaskStatus === "cancelling";
     }
     if (!content || !links) return;
     content.replaceChildren(); links.replaceChildren();
@@ -1733,6 +1888,7 @@
       });
       bodyNode.appendChild(approvalButton);
     }
+    if (typeof syncRunnerApproveButton === "function") syncRunnerApproveButton(task);
     inspector.hidden = !(evidence.childNodes.length || prUrl || !diffButton.disabled || showApprovalBtn);
     if (!inspector.dataset.userToggled) inspector.open = false;
     if (inspector.hidden) inspector.open = false;
@@ -1821,7 +1977,11 @@
                   toast("自动续跑失败：" + String(rj.msg || rj.error_code || "未知错误"));
                 }
               })
-              .catch(function () {})
+              .catch(function (resumeErr) {
+                var resumeMsg = String((resumeErr && resumeErr.message) || resumeErr || "网络错误");
+                runnerTerminalStatus("自动续跑请求失败 · " + resumeMsg);
+                if (typeof toast === "function") toast("自动续跑失败：" + resumeMsg);
+              })
               .finally(function () { mcpResumeInFlight = false; });
           }
         }
@@ -1888,7 +2048,12 @@
     renderTaskPipeline({ task_id: id, repo: requestedTaskRepo || state.project, status: "running", stage: "created", events: [] });
     var output = document.getElementById("wb-terminal-output");
     if (output && !runnerEventController) output.textContent = "正在读取真实 GitHub Actions Runner 日志…";
+    if (typeof syncRunnerApproveButton === "function") syncRunnerApproveButton(null);
     refreshPersistedTaskDetail(id, requestedTaskRepo || state.project).then(function (task) {
+      var taskRepo = (task && task.repo) || requestedTaskRepo || state.project;
+      if (task && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(taskRepo || ""))) {
+        connectRunnerTerminal("", id, String(taskRepo));
+      }
       if (task && (task.approval_status === "awaiting_approval" || task.status === "awaiting_approval") &&
           task.pr_url && task.pr_number &&
           window.omStudio && typeof window.omStudio.openTaskApproval === "function") {
@@ -1916,13 +2081,22 @@
       var response = await api("/api/code/mcp/cancel", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ task_id: taskId })
+        body: JSON.stringify({ task_id: taskId, repo: String(requestedTaskRepo || state.project || "") })
       });
       var result = await response.json().catch(function () { return {}; });
       if (!response.ok || !result.ok) throw new Error(result.msg || ("HTTP " + response.status));
-      runnerTerminalStatus("已请求 GitHub 停止 · 等待 Actions 确认最终状态");
-      if (typeof toast === "function") toast("已提交停止请求，最终状态以 GitHub Actions 确认结果为准");
-      refreshMcpStatus();
+      if (result.confirmed_cancelled === true || result.status === "cancelled") {
+        if (mcpPollTimer) clearTimeout(mcpPollTimer); mcpPollTimer = 0;
+        if (runnerEventController) { try { runnerEventController.abort(); } catch (e) {} }
+        window.__omActiveTaskStatus = "cancelled";
+        if (button) { button.hidden = true; button.disabled = true; }
+        runnerTerminalStatus("任务已取消 · 后续流水线阶段已停止");
+        if (typeof toast === "function") toast(result.msg || "任务已取消");
+      } else {
+        runnerTerminalStatus("已请求 GitHub 停止 · 等待 Actions 确认最终状态");
+        if (typeof toast === "function") toast("已提交停止请求，最终状态以 GitHub Actions 确认结果为准");
+        refreshMcpStatus();
+      }
     } catch (error) {
       if (button) button.disabled = false;
       if (typeof toast === "function") toast("停止失败：" + (error && error.message || error));
@@ -1954,6 +2128,17 @@
     if (stop && !stop.__runnerTerminalBound) {
       stop.__runnerTerminalBound = true;
       stop.addEventListener("click", stopCurrentMcpTask);
+    }
+    var approve = document.getElementById("runner-terminal-approve");
+    if (approve && !approve.__runnerTerminalBound) {
+      approve.__runnerTerminalBound = true;
+      approve.addEventListener("click", function () {
+        var id = String((approve.dataset && approve.dataset.taskId) || requestedTaskId || window.__omActiveTaskId || "");
+        var repo = String((approve.dataset && approve.dataset.repo) || requestedTaskRepo || state.project || "");
+        if (id && window.omStudio && typeof window.omStudio.openTaskApproval === "function") {
+          window.omStudio.openTaskApproval(id, repo);
+        }
+      });
     }
   }
 
