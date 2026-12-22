@@ -56,7 +56,7 @@ test('external MCP bridge accepts a valid token, creates a server task and prese
   const response = await handle(request({
     jsonrpc: '2.0', id: 1, method: 'tools/call',
     params: { name: 'get_file', arguments: { repo: 'tianxin1300/openmanus-gateway', path: 'worker.js', branch: 'main' } }
-  }), { MCP_DISPATCH_TOKEN: 'bridge-secret', MCP_EXTERNAL_ALLOWED_PATHS: '["worker.js"]', AGENT_USER: 'agent-user', KV: {} });
+  }), { MCP_DISPATCH_TOKEN: 'bridge-secret', MCP_EXTERNAL_ALLOWED_PATHS: '["worker.js"]', AGENT_USER: 'agent-user', KV: { get: async () => null, put: async () => {} } });
   const payload = await response.json();
   assert.equal(response.status, 200);
   assert.equal(payload.result.structuredContent.task_id, 'task-bridge-12345678');
@@ -72,7 +72,7 @@ test('external MCP bridge rejects a missing service token before creating a task
   const response = await handle(request({
     jsonrpc: '2.0', id: 2, method: 'tools/call',
     params: { name: 'get_file', arguments: { repo: 'tianxin1300/openmanus-gateway', path: 'worker.js' } }
-  }, ''), { MCP_DISPATCH_TOKEN: 'bridge-secret', MCP_EXTERNAL_ALLOWED_PATHS: '["worker.js"]', AGENT_USER: 'agent-user', KV: {} });
+  }, ''), { MCP_DISPATCH_TOKEN: 'bridge-secret', MCP_EXTERNAL_ALLOWED_PATHS: '["worker.js"]', AGENT_USER: 'agent-user', KV: { get: async () => null, put: async () => {} } });
   assert.equal(response.status, 401);
   assert.equal(called, false);
 });
@@ -83,7 +83,7 @@ test('external MCP bridge rejects a path outside the server-side allowlist', asy
   const response = await handle(request({
     jsonrpc: '2.0', id: 3, method: 'tools/call',
     params: { name: 'get_file', arguments: { repo: 'tianxin1300/openmanus-gateway', path: 'secrets/prod.env', branch: 'main' } }
-  }), { MCP_DISPATCH_TOKEN: 'bridge-secret', MCP_EXTERNAL_ALLOWED_PATHS: '["worker.js"]', AGENT_USER: 'agent-user', KV: {} });
+  }), { MCP_DISPATCH_TOKEN: 'bridge-secret', MCP_EXTERNAL_ALLOWED_PATHS: '["worker.js"]', AGENT_USER: 'agent-user', KV: { get: async () => null, put: async () => {} } });
   const payload = await response.json();
   assert.equal(response.status, 403);
   assert.match(payload.error.message, /allowlist/);
@@ -104,7 +104,7 @@ test('external MCP bridge builds an optimistic checkpoint for a scoped code/* up
       repo: 'tianxin1300/openmanus-gateway', path: 'worker.js',
       branch: 'code/bridge-test', content: 'updated'
     } }
-  }), { MCP_DISPATCH_TOKEN: 'bridge-secret', MCP_EXTERNAL_ALLOWED_PATHS: '["worker.js"]', AGENT_USER: 'agent-user', KV: {} });
+  }), { MCP_DISPATCH_TOKEN: 'bridge-secret', MCP_EXTERNAL_ALLOWED_PATHS: '["worker.js"]', AGENT_USER: 'agent-user', KV: { get: async () => null, put: async () => {} } });
   const payload = await response.json();
   assert.equal(response.status, 200);
   assert.equal(payload.result.structuredContent.task_id, 'task-bridge-12345678');
@@ -142,4 +142,16 @@ test('external MCP bridge preserves the existing Service Binding call path', () 
   assert.match(gateway, /const result = await codeMcpCall\(env, user, repo, taskId, name, args, \{ entrypoint: "mcp_proxy" \}\)/);
   assert.match(gateway, /const mcpService = env\.MY_GITHUB_MCP/);
   assert.match(mcpWorker, /await verifyContext\(request, env\)/);
+});
+
+
+test('external MCP bridge fails closed when the server-side path allowlist is not configured', async () => {
+  let called = false;
+  const handle = loadBridge({ codeMcpCall: async () => { called = true; return { ok: true }; } });
+  const response = await handle(request({
+    jsonrpc: '2.0', id: 5, method: 'tools/call',
+    params: { name: 'get_file', arguments: { repo: 'tianxin1300/openmanus-gateway', path: 'worker.js' } }
+  }), { MCP_DISPATCH_TOKEN: 'bridge-secret', AGENT_USER: 'agent-user', KV: { get: async () => null, put: async () => {} } });
+  assert.equal(response.status, 503);
+  assert.equal(called, false);
 });

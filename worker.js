@@ -15542,6 +15542,7 @@ async function codeExternalMcpHandle(request, env) {
   let branch = String(args.branch || "main");
   if (!codeVerifyRef(branch)) return rpcError(id, -32602, "Invalid branch");
   if (name === "dispatch_workflow") {
+    if (!args.target_inputs || typeof args.target_inputs !== "object" || Array.isArray(args.target_inputs)) return rpcError(id, -32602, "target_inputs must be an object");
     const targetRef = String(args.target_ref || "");
     if (!codeVerifyRef(targetRef) || targetRef === "main" ||
         !(/^(?:ci\/[A-Za-z0-9._/-]+|fix\/p0-[A-Za-z0-9._/-]+|code\/[A-Za-z0-9._/-]+)$/.test(targetRef))) {
@@ -15593,7 +15594,9 @@ async function codeExternalMcpHandle(request, env) {
     return rpcError(id, -32002, "Server-side task Manifest/checkpoint persistence failed", 503);
   }
   console.info("external_mcp_bridge_request", { tool: name, repo, task_id: taskId, branch, allowed_path_count: allowedPaths.length });
-  const result = await codeMcpCall(env, user, repo, taskId, name, args, { entrypoint: "mcp_proxy" });
+  let result;
+  try { result = await codeMcpCall(env, user, repo, taskId, name, args, { entrypoint: "mcp_proxy" }); }
+  catch (error) { return rpcError(id, -32000, "MCP tool execution failed: " + String(error && error.message || "unknown").slice(0, 220)); }
   if (!result || result.ok !== true) return rpcError(id, -32000, "MCP tool execution failed: " + String(result && result.msg || "unknown").slice(0, 220));
   const mcpResult = result.result && typeof result.result === "object" ? result.result : { content: [{ type: "text", text: String(result.text || "") }] };
   return rpcResult(id, {
