@@ -6,12 +6,12 @@ main = "worker.js"
 compatibility_date = "2026-11-23"
 keep_vars = true
 
-# Production runtime bindings: MCP_DISPATCH_TOKEN (secret_text) and the dedicated
-# GATEWAY Service Binding. The service binding is the only Worker-to-Worker path
-# for the fixed L4 adapter; it does not expose a public URL or arbitrary dispatch.
-# Wrangler does not declare or store secret values in this file. The existing
-# Cloudflare secret binding is provisioned out-of-band and must never be copied
-# into [vars] or committed here.
+# Required production secret_text bindings: MCP_DISPATCH_TOKEN and
+# GATEWAY_GITHUB_TOKEN. Create/update both in the Cloudflare Worker settings;
+# this file intentionally stores neither secret value. GATEWAY_GITHUB_TOKEN is
+# used by the direct Bearer GitHub API path in worker.js.
+# GATEWAY remains the dedicated Service Binding for Gateway-originated internal
+# HMAC calls and the fixed L4 adapter; it is not the direct GitHub token source.
 
 [[services]]
 binding = "GATEWAY"
