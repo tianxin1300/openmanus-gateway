@@ -18352,6 +18352,9 @@ async function handle(request, env, ctx) {
           ...saved, status, commit_sha: persistedReqCommitSha,
           relay_run_id: nextRelayRunId, relay_run_url: nextRelayRunUrl,
           target_run_id: nextTargetRunId, target_run_url: nextTargetRunUrl,
+          ...(dispatched.log_delivery_state ? { log_delivery_state: dispatched.log_delivery_state } : {}),
+          ...(dispatched.log_delivery_error ? { log_delivery_error: dispatched.log_delivery_error } : {}),
+          ...(dispatched.write_commit_verified === true ? { write_commit_verified: true } : {}),
           checked_at: new Date().toISOString()
         };
         await codeTaskRecord(env, user, repo, taskId, {
@@ -18359,6 +18362,9 @@ async function handle(request, env, ctx) {
           ...(nextRelayRunId ? { relay_run_id: nextRelayRunId, relay_run_url: nextRelayRunUrl } : {}),
           ...(nextTargetRunId ? { target_run_id: nextTargetRunId, target_run_url: nextTargetRunUrl } : {}),
           ...(nextCommitSha ? { commit_sha: nextCommitSha, head_sha: nextCommitSha } : {}),
+          ...(dispatched.log_delivery_state ? { log_delivery_state: dispatched.log_delivery_state } : {}),
+          ...(dispatched.log_delivery_error ? { log_delivery_error: dispatched.log_delivery_error } : {}),
+          ...(dispatched.write_commit_verified === true ? { write_commit_verified: true } : {}),
           mcp_request: reconciledReq,
           mcp_requests: codeUpsertMcpRequestHistory(task.mcp_requests, reconciledReq),
           event: { type: isCreateBranchOp && status === "completed" ? "branch_created" : "mcp_request_reconciled",
