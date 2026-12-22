@@ -1068,7 +1068,7 @@ async function authFetch(url, options = {}) {
   const headers = new Headers(options.headers || {});
   if (authToken) headers.set("Authorization", "Bearer " + authToken);
   const res = await fetch(url, {...options, headers});
-  if (res.status === 401) { logout("登录已失效，请重新登录"); throw new Error("登录已失效"); }
+  if (res.status === 401 && !options.rawUnauthorized) { logout("登录已失效，请重新登录"); throw new Error("登录已失效"); }
   return res;
 }
 // Explicit cross-script boundary: Workbench runs in its own IIFE and must not
@@ -2731,7 +2731,7 @@ function ensureRestoredTaskPoller(chat, binding) {
     entry.polls++;
     try {
       const reposParam = binding.repo ? ("&repos=" + encodeURIComponent(JSON.stringify({ [tid]: binding.repo }))) : "";
-      const r = await authFetch(GATEWAY + "/api/chat/tasks/restore?chat_id=" + encodeURIComponent(chat.id || "") + "&task_ids=" + encodeURIComponent(tid) + reposParam, { cache: "no-store" });
+      const r = await authFetch(GATEWAY + "/api/chat/tasks/restore?chat_id=" + encodeURIComponent(chat.id || "") + "&task_ids=" + encodeURIComponent(tid) + reposParam, { cache: "no-store", rawUnauthorized: true });
       if (!r.ok) {
         if (entry.polls < 20) entry.timer = setTimeout(tick, 3500);
         else stopTaskPoller(tid);
@@ -2756,6 +2756,7 @@ function ensureRestoredTaskPoller(chat, binding) {
   if (entry.timer && typeof entry.timer.unref === "function") entry.timer.unref();
 }
 async function restoreChatTasks(chat, options = {}) {
+  if (typeof window !== "undefined" && window.__OM_WORKBENCH_PREVIEW__ === true) return null;
   if (!chat || !chat.id || typeof authToken === "undefined" || !authToken || typeof authFetch !== "function") return null;
   const bindings = collectTaskBindings(chat);
   if (!bindings.length) return null;
@@ -2770,7 +2771,7 @@ async function restoreChatTasks(chat, options = {}) {
       const qs = "?chat_id=" + encodeURIComponent(chat.id) +
         "&task_ids=" + encodeURIComponent(taskIds.join(",")) +
         (Object.keys(repoMap).length ? "&repos=" + encodeURIComponent(JSON.stringify(repoMap)) : "");
-      const r = await authFetch(GATEWAY + "/api/chat/tasks/restore" + qs, { cache: "no-store" });
+      const r = await authFetch(GATEWAY + "/api/chat/tasks/restore" + qs, { cache: "no-store", rawUnauthorized: true });
       if (!r.ok) return null; // Transient failure: keep existing local cards untouched.
       const data = await r.json().catch(() => ({}));
       if (!data || data.ok !== true || !Array.isArray(data.tasks)) return null;
