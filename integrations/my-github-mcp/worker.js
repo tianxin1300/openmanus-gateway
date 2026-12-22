@@ -737,7 +737,7 @@ async function callTool(name, args, context, env) {
     if (args.repo !== REPO || !validPath(args.path) || typeof args.content !== "string" || args.content.length > 1000000) {
       throw new Error("repository_path_or_content_invalid");
     }
-    if (!context.task_id || !context.branch || context.branch === "main" || !context.expected_head_sha || !/^[0-9a-f]{40}$/.test(context.expected_head_sha) ||
+    if (!context.task_id || !context.branch || (context.direct_bearer === true && context.branch === "main") || !context.expected_head_sha || !/^[0-9a-f]{40}$/.test(context.expected_head_sha) ||
         (!context.allowed_paths.includes("*") && !context.allowed_paths.includes(args.path)) || (args.branch && args.branch !== context.branch)) {
       throw new Error("task_manifest_or_expected_sha_missing");
     }
