@@ -1114,10 +1114,13 @@
     window.__omActiveTaskStatus = terminalStatus;
     if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(terminalStatus);
     if (stopButton) {
+      var taskStatusForStop = String(data.task_status || data.status || "queued").toLowerCase();
+      var stopIsTerminal = ["completed", "failed", "cancelled", "awaiting_approval"].includes(taskStatusForStop) ||
+        ["completed", "failed", "cancelled", "awaiting_approval"].includes(terminalStatus);
       var hasCancellableRun = /^\d{1,20}$/.test(String(data.target_run_id || "")) || /^\d{1,20}$/.test(String(data.relay_run_id || ""));
       var canCancelPendingTask = taskStillRunning && !taskIsCancelled && !taskIsFailed && rawTaskStatus !== "awaiting_approval" && rawTaskStatus !== "cancelling";
-      stopButton.disabled = (!hasCancellableRun && !canCancelPendingTask) ||
-        ["completed", "failed", "cancelled", "awaiting_approval", "cancelling"].includes(terminalStatus);
+      stopButton.hidden = stopIsTerminal;
+      stopButton.disabled = stopIsTerminal || (!hasCancellableRun && !canCancelPendingTask) || rawTaskStatus === "cancelling";
     }
     if (!content || !links) return;
     content.replaceChildren(); links.replaceChildren();
@@ -2083,13 +2086,17 @@
       var result = await response.json().catch(function () { return {}; });
       if (!response.ok || !result.ok) throw new Error(result.msg || ("HTTP " + response.status));
       if (result.confirmed_cancelled === true || result.status === "cancelled") {
+        if (mcpPollTimer) clearTimeout(mcpPollTimer); mcpPollTimer = 0;
+        if (runnerEventController) { try { runnerEventController.abort(); } catch (e) {} }
+        window.__omActiveTaskStatus = "cancelled";
+        if (button) { button.hidden = true; button.disabled = true; }
         runnerTerminalStatus("任务已取消 · 后续流水线阶段已停止");
         if (typeof toast === "function") toast(result.msg || "任务已取消");
       } else {
         runnerTerminalStatus("已请求 GitHub 停止 · 等待 Actions 确认最终状态");
         if (typeof toast === "function") toast("已提交停止请求，最终状态以 GitHub Actions 确认结果为准");
+        refreshMcpStatus();
       }
-      refreshMcpStatus();
     } catch (error) {
       if (button) button.disabled = false;
       if (typeof toast === "function") toast("停止失败：" + (error && error.message || error));

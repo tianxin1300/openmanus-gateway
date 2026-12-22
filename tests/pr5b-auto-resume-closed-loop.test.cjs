@@ -335,12 +335,14 @@ test("PR5B-TASK-CANCEL-01: stop persists cancelled, immediately stops frontend p
   const cancelEnd = workerSource.indexOf("// ---- v105：代码助手的预览面板接口", cancelStart);
   assert.ok(cancelStart > 0 && cancelEnd > cancelStart);
   const cancelCode = workerSource.slice(cancelStart, cancelEnd);
-  assert.match(cancelCode, /status: "cancelled", state: "cancelled", conclusion: "cancelled"/);
-  assert.match(cancelCode, /status: "cancelled", stage: "cancelled"/);
+  assert.match(cancelCode, /codeTaskAggregateTransition/);
+  assert.match(cancelCode, /status: "cancelling", stage: "mcp_request_cancelling", cancel_requested: true/);
+  assert.match(cancelCode, /status: "cancelled", stage: "task_cancelled", cancel_requested: true/);
   assert.match(cancelCode, /confirmed_cancelled: true/);
-  assert.match(workerSource, /const taskCancelledNow = async \(\) =>/);
-  assert.match(workerSource, /if \(await taskCancelledNow\(\)\)/);
-  assert.match(workerSource, /已阻止创建验收 PR/);
+  assert.match(cancelCode, /confirmed_cancelled: false/);
+  assert.match(workerSource, /const prePrCancelled = typeof codeTaskIsCancelled === "function"/);
+  assert.match(workerSource, /if \(prePrCancelled\)/);
+  assert.match(workerSource, /任务已取消，已阻止创建 PR。/);
 
   const statusStart = studioJs.indexOf("function renderMcpTaskStatus");
   const statusEnd = studioJs.indexOf("function ", statusStart + 10);

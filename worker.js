@@ -3659,7 +3659,7 @@ async function codeTaskLockRelease(env, user, taskId, token) {
   });
   return res || null;
 }
-function codeComputeUnifiedResumeSignal(task, runnerStatus, runnerOp, hasRealPrDone, cancelRequested) {
+function codeComputeUnifiedResumeSignal(task, runnerStatus, runnerOp, hasRealPrDone, cancelRequested, opts = {}) {
   if (cancelRequested) return { needs_resume: false, resume_phase: "" };
   const stage = String((task && task.stage) || "").trim();
   const status = String((task && task.status) || "").toLowerCase();
@@ -3671,7 +3671,12 @@ function codeComputeUnifiedResumeSignal(task, runnerStatus, runnerOp, hasRealPrD
   const rStatus = String(runnerStatus || "").toLowerCase();
   const resumableStage = ["branch_created", "branch_ready_for_write", "save_file_pending", "patch_file_completed", "write_completed", "verify_pending", "verify_completed", "diff_verified", "pr_creation_pending"].includes(stage);
   if (rStatus === "completed" && (stage === "verify_pending" || rsPhase === "verify" || rsVerifyReqId)) {
-    return { needs_resume: true, resume_phase: "verify" };
+    const conclusion = String(opts.conclusion ?? "").toLowerCase();
+    const hasLogMeta = opts.log_delivery_complete !== undefined || opts.gateway_received_count !== undefined;
+    const logsComplete = !hasLogMeta || (opts.log_delivery_complete === true && Number(opts.last_pushed_sequence || 0) >= Number(opts.gateway_received_count || 0));
+    const conclusionOk = opts.conclusion === undefined || conclusion === "success";
+    if (conclusionOk && logsComplete) return { needs_resume: true, resume_phase: "verify" };
+    return { needs_resume: false, resume_phase: "" };
   }
   if (rStatus === "completed" && runnerOp === "create_branch") {
     return { needs_resume: true, resume_phase: "save_file" };
@@ -18848,24 +18853,26 @@ async function handle(request, env, ctx) {
         const aggState = await codeTaskAggregateGet(env, user, taskId).catch(() => null);
         const isCancelled = codeTaskIsCancelled(task, aggState);
         const hasRealPrDone = !!(task.pr_number && task.pr_url && /^[1-9][0-9]*$/.test(String(task.pr_number)));
+        const resumeState = task && task.resume_state && typeof task.resume_state === "object" ? task.resume_state : {};
+        const gatewayReceived = Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0);
+        const pushedSequence = Number(logSnapshot && logSnapshot.last_pushed_sequence || 0);
         const effectiveTaskStatus = isCancelled ? "cancelled" : (hasRealPrDone && String(task.status || "") === "awaiting_approval" ? "awaiting_approval" : String((aggState && aggState.status) || task.status || (terminal ? "completed" : "running")));
         const effectiveTaskStage = isCancelled ? "task_cancelled" : String((aggState && aggState.stage) || task.stage || "");
-        const resumeSig = codeComputeUnifiedResumeSignal(
-          { ...task, status: effectiveTaskStatus, stage: effectiveTaskStage },
-          runner.status || "",
-          String(runner.operation || ""),
-          hasRealPrDone,
-          isCancelled
-        );
+        const verifyResumeReady = !isCancelled && !hasRealPrDone &&
+          String(runner.status || "").toLowerCase() === "completed" &&
+          String(runner.conclusion || "").toLowerCase() === "success" &&
+          String(task.stage || "") === "verify_pending" &&
+          String(resumeState.phase || "") === "verify" &&
+          !!(logSnapshot && logSnapshot.log_delivery_complete === true && pushedSequence >= gatewayReceived);
         return json({
           ok: true, found: true, task_id: taskId, repo: index.repo, request_id: index.request_id,
           workflow: index.target_workflow, ref: targetRef, target_request_id: targetRequestId,
           status: runner.status || "queued", conclusion: runner.conclusion || null,
           runner_status: runner.status || "queued", runner_conclusion: runner.conclusion || null,
-          task_status: effectiveTaskStatus, task_stage: effectiveTaskStage,
+          task_status: verifyResumeReady ? "running" : effectiveTaskStatus, task_stage: effectiveTaskStage,
           cancel_requested: isCancelled,
-          needs_resume: resumeSig.needs_resume,
-          resume_phase: resumeSig.resume_phase,
+          needs_resume: verifyResumeReady,
+          resume_phase: verifyResumeReady ? "verify" : "",
           branch: String(task.branch || (task.checkpoint && task.checkpoint.branch) || targetRef || ""),
           base_sha: String(task.base_sha || (task.checkpoint && task.checkpoint.base_sha) || ""),
           commit_sha: String(task.commit_sha || runner.commit_sha || ""),
