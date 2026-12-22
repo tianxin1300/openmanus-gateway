@@ -31,11 +31,10 @@ repository root, whose `wrangler.toml` targets `openmanus-gateway`. The
 
 ## Runtime credentials and bindings
 
-Production currently uses the existing `MCP_DISPATCH_TOKEN` secret-text binding.
-Its value is provisioned in Cloudflare and must never be placed in this repository,
+Production requires the existing `MCP_DISPATCH_TOKEN` and the server-side `GATEWAY_GITHUB_TOKEN` secret-text bindings. Both values are provisioned in Cloudflare and must never be placed in this repository,
 a Wrangler `[vars]` section, build environment variables, documentation, or logs.
 The Wrangler configuration deliberately contains no secret value. Do not replace,
-recreate, or print the production secret as part of routine builds.
+recreate, or print either production secret as part of routine builds.
 
 ## MCP tool inventory
 
@@ -45,9 +44,9 @@ The public Connector remains connected directly to:
 
 `https://my-github-mcp.tianxinyuan881.workers.dev/mcp`
 
-Every public MCP request must pass the existing `Authorization: Bearer <MCP_DISPATCH_TOKEN>` check at the Worker HTTP boundary. A direct Bearer call does not need caller-supplied Gateway HMAC headers. The MCP Worker obtains a short-lived GitHub App Installation Token for the fixed repository and configured `AGENT_USER` through the existing private `GATEWAY` Service Binding. That token is never returned to the Connector and is used only inside the MCP Worker for GitHub API reads and the existing Relay dispatch flow.
+Every public MCP request must pass the existing `Authorization: Bearer <MCP_DISPATCH_TOKEN>` check at the Worker HTTP boundary. A direct Bearer call does not need caller-supplied Gateway HMAC headers or a GitHub App user-installation binding. For direct GitHub API operations, the Worker uses its server-side `GATEWAY_GITHUB_TOKEN` secret; the token is never returned to the Connector. The existing `MCP_DISPATCH_TOKEN` remains the Connector access credential and is not repurposed as the GitHub API token.
 
-Gateway-originated internal calls continue to use the existing signed `X-Openmanus-Context` / `X-Openmanus-Signature` path and its existing task Manifest, request correlation, SHA checks and HMAC verification. The direct Bearer path and the internal HMAC path coexist; the public Connector is not redirected to Gateway and no OAuth flow is introduced.
+Gateway-originated internal calls continue to use the existing signed `X-Openmanus-Context` / `X-Openmanus-Signature` path, including the Gateway-provided Installation Token, task Manifest, request correlation, SHA checks and HMAC verification. The direct Bearer path and the internal HMAC path coexist; the public Connector is not redirected to Gateway and no OAuth flow is introduced.
 
 Direct Bearer operations are restricted server-side: writes to `main`, merge/rollback operations, path traversal and sensitive Secrets/credential paths are rejected. Other repository reads, non-main file updates through the existing Relay, and allowed workflow dispatches remain available. The Gateway token broker is private to the Service Binding and independently verifies a short-lived HMAC context bound to the fixed repository, task ID and request ID.
 
