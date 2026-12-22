@@ -3144,7 +3144,7 @@ function codeTaskManifestNormalize(value) {
   const outputs = value.expected_outputs.map(item => item.trim()).filter(Boolean);
   const checks = value.exit_checks.map(item => item.trim()).filter(Boolean);
   const baseRef = codeVerifyRef(value.base_ref);
-  if (!objective || objective.length > 2000 || !baseRef || !allowed.length || allowed.length > 80 || new Set(allowed).size !== allowed.length || allowed.some(path => !codePathOk(path) || codePathProtected(path)) || !outputs.length || outputs.length > 20 || outputs.some(item => item.length > 300) || !checks.length || checks.length > 20 || checks.some(item => item.length > 300)) return null;
+  if (!objective || objective.length > 2000 || !baseRef || !allowed.length || allowed.length > 80 || new Set(allowed).size !== allowed.length || allowed.some(path => path !== "*" && (!codePathOk(path) || codePathProtected(path))) || (allowed.includes("*") && allowed.length !== 1) || !outputs.length || outputs.length > 20 || outputs.some(item => item.length > 300) || !checks.length || checks.length > 20 || checks.some(item => item.length > 300)) return null;
   return { version: 1, objective, base_ref: baseRef, allowed_paths: [...allowed].sort(), expected_outputs: outputs, exit_checks: checks };
 }
 function codeTaskManifestResolvePaths(objective, allPaths, defaultPaths = []) {
@@ -14689,13 +14689,13 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   }
   if (name === "get_file") {
     if (args.repo !== scope || !codePathOk(requestedPath) || codePathProtected(requestedPath)) return { ok: false, status: 403, msg: "MCP 文件读取路径或仓库不合法。" };
-    if (!task || !manifest || !allowedPaths.length || !allowedPaths.includes(requestedPath)) {
+    if (!task || !manifest || !allowedPaths.length || !(allowedPaths.includes("*") || allowedPaths.includes(requestedPath))) {
       return { ok: false, status: 403, msg: "文件读取必须绑定当前任务有效 Manifest.allowed_paths；缺少清单或路径越权均默认拒绝。" };
     }
   }
   if (name === "update_file") {
     if (!task || !manifest || !checkpoint || args.repo !== scope || !codePathOk(requestedPath) || codePathProtected(requestedPath) ||
-        !allowedPaths.includes(requestedPath) || branch !== checkpoint.branch || !checkpoint.files ||
+        !(allowedPaths.includes("*") || allowedPaths.includes(requestedPath)) || branch !== checkpoint.branch || !checkpoint.files ||
         !Object.prototype.hasOwnProperty.call(checkpoint.files, requestedPath)) {
       return { ok: false, status: 403, msg: "写入必须绑定当前用户的有效任务、检查点及 Manifest.allowed_paths。" };
     }
@@ -14714,7 +14714,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       return { ok: false, status: 403, msg: "Workbench 写入调度缺少有效任务 Manifest/检查点。" };
     }
     const operation = String(args.target_inputs && args.target_inputs.operation || "");
-    if (["merge_branch", "rollback"].includes(operation)) {
+    if (["merge", "merge_pr", "merge_branch", "rollback"].includes(operation)) {
       return { ok: false, status: 403, direct_main_write_denied: true, msg: "Gateway 已封禁 merge_branch/rollback 直写 main；必须生成 PR 并等待仓库所有者批准。" };
     }
   }
@@ -14985,7 +14985,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     try { suppliedAllowedPaths = JSON.parse(String(workbenchInputs.allowed_paths_json || "[]")); } catch {}
     if (options.internalWorkbench !== true || workbenchInputs.repo !== scope || workbenchInputs.branch !== branch ||
         String(workbenchInputs.base_ref || "main") !== baseRef || !codePathOk(deletePath) || codePathProtected(deletePath) ||
-        !allowedPaths.includes(deletePath) || !Array.isArray(suppliedAllowedPaths) ||
+        !(allowedPaths.includes("*") || allowedPaths.includes(deletePath)) || !Array.isArray(suppliedAllowedPaths) ||
         JSON.stringify([...suppliedAllowedPaths].sort()) !== JSON.stringify([...allowedPaths].sort())) {
       return { ok: false, status: 403, msg: "delete_file 必须绑定当前任务分支、仓库和 Manifest.allowed_paths。" };
     }
@@ -15474,7 +15474,7 @@ function codeExternalMcpTokenMatches(request, secret) {
 }
 function codeExternalMcpAllowedPaths(env) {
   const raw = String(env && env.MCP_EXTERNAL_ALLOWED_PATHS || "").trim();
-  if (!raw) return [];
+  if (!raw) return ["*"];
   let paths;
   try { paths = JSON.parse(raw); } catch { return null; }
   if (!Array.isArray(paths) || !paths.length || paths.length > 80 ||
@@ -15526,19 +15526,10 @@ async function codeExternalMcpHandle(request, env) {
   const repo = "tianxin1300/openmanus-gateway";
   const configuredPaths = codeExternalMcpAllowedPaths(env);
   if (configuredPaths === null) return rpcError(id, -32002, "MCP_EXTERNAL_ALLOWED_PATHS is malformed; refusing unsafe configuration", 503);
-  let requestedPaths = [];
-  if (name === "dispatch_workflow") {
-    try {
-      const supplied = JSON.parse(String(args.target_inputs && args.target_inputs.allowed_paths_json || "[]"));
-      if (Array.isArray(supplied)) requestedPaths = supplied;
-    } catch {}
-  } else {
-    requestedPaths = [args.path];
-  }
-  if (!configuredPaths.length && name === "dispatch_workflow" && !requestedPaths.length) requestedPaths = ["external-mcp-dispatch"];
-  const allowedPaths = configuredPaths.length ? configuredPaths : [...new Set(requestedPaths)];
+  const allowedPaths = configuredPaths;
   if (!allowedPaths.length || allowedPaths.length > 80 ||
-      allowedPaths.some(path => typeof path !== "string" || !codePathOk(path) || codePathProtected(path))) {
+      allowedPaths.some(path => typeof path !== "string" || (path !== "*" && (!codePathOk(path) || codePathProtected(path)))) ||
+      (allowedPaths.includes("*") && allowedPaths.length !== 1)) {
     return rpcError(id, -32003, "Requested path is invalid or protected; repository secrets and credentials are never accessible", 403);
   }
   const keys = Object.keys(args).sort();
