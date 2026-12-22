@@ -2584,6 +2584,34 @@ async function codeWorkbenchExecutionEvidence(env, user, repo, taskIdValue, bran
     test_conclusion: testConclusion, delivery_conclusion: deliveryConclusion,
     log_delivery_complete: true, log_sequence: logSequence };
 }
+async function codeMcpVerifyDirectAccessContext(request, env) {
+  const secret = String(env && env.MCP_DISPATCH_TOKEN || "");
+  if (!secret || request.method !== "POST" || request.headers.get("Authorization") !== "Bearer " + secret) return null;
+  const payload = request.headers.get("X-Openmanus-Context") || "";
+  const signature = request.headers.get("X-Openmanus-Signature") || "";
+  if (!payload || payload.length > 8192 || !signature || signature.length > 512) return null;
+  try {
+    const decode = value => {
+      const normalized = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+      const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+      return Uint8Array.from(atob(padded), char => char.charCodeAt(0));
+    };
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    if (!await crypto.subtle.verify("HMAC", key, decode(signature), new TextEncoder().encode(payload))) return null;
+    const context = JSON.parse(new TextDecoder().decode(decode(payload)));
+    const now = Math.floor(Date.now() / 1000);
+    if (!context || context.iss !== "my-github-mcp" || context.aud !== "openmanus-gateway-mcp-direct-access" ||
+        context.scope !== "github.installation.token.read" || context.method !== "POST" ||
+        context.path !== "/api/internal/mcp/direct-access" ||
+        !Number.isInteger(context.iat) || context.iat > now + 10 || now - context.iat > 90 ||
+        !Number.isInteger(context.exp) || context.exp < now || context.exp > now + 90 ||
+        context.repo !== "tianxin1300/openmanus-gateway" || !codeTaskId(context.task_id) ||
+        typeof context.request_id !== "string" || !/^mcp-[0-9a-f]{48}$/.test(context.request_id) ||
+        typeof context.nonce !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(context.nonce)) return null;
+    return context;
+  } catch { return null; }
+}
 async function codeMcpVerifyTaskStatusContext(request, env) {
   const secret = String(env && env.MCP_DISPATCH_TOKEN || "");
   if (!secret || request.method !== "POST" || request.headers.get("Authorization") !== "Bearer " + secret) return null;
@@ -17854,6 +17882,22 @@ async function handle(request, env, ctx) {
           "X-Accel-Buffering": "no"
         }
       });
+    }
+    if (path === "/api/internal/mcp/direct-access" && request.method === "POST") {
+      const service = await codeMcpVerifyDirectAccessContext(request, env);
+      if (!service) return json({ ok: false, code: "SERVICE_AUTH_REQUIRED", msg: "Authenticated MCP direct-access identity required." }, 401);
+      const body = await request.json().catch(() => ({}));
+      if (!body || Object.keys(body).sort().join(",") !== "request_id,task_id" ||
+          String(body.task_id || "") !== service.task_id || String(body.request_id || "") !== service.request_id) {
+        return json({ ok: false, code: "DIRECT_ACCESS_CONTEXT_MISMATCH", msg: "Signed direct-access identity does not match the request body." }, 400);
+      }
+      const user = String(env.AGENT_USER || "").trim();
+      if (!user) return json({ ok: false, code: "DIRECT_ACCESS_OWNER_UNCONFIGURED", msg: "Configured MCP direct-access owner identity is unavailable." }, 503);
+      const access = await githubAppAccess(env, user, service.repo);
+      if (!access.ok || !access.token) return json({ ok: false, code: access.reason || "DIRECT_ACCESS_DENIED",
+        msg: access.msg || "GitHub App Installation access is unavailable." }, access.status || 403);
+      return json({ ok: true, repo: service.repo, installation_id: access.installation_id,
+        installation_token: access.token, expires_in: 3600 }, 200);
     }
     if (path === "/api/internal/mcp/l4-dispatch" && request.method === "POST") {
       const service = await codeMcpVerifyL4DispatchContext(request, env);
