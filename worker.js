@@ -15078,8 +15078,8 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   // Workbench Git writes already run an OIDC uploader in their target workflow.
   // Persist only the immutable request index here: the legacy Workbench status
   // route remains authoritative and continues reconciling Relay/Target state.
-  if (workbenchLogTracked) {
-    if (!env.KV || String(args.target_ref || "") !== "main") {
+  if (workbenchLogTracked && options.reconcile !== true) {
+    if (!env.KV || String(args.target_ref || (name === "update_file" ? "main" : "")) !== "main") {
       return { ok: false, status: 503, msg: "Workbench Runner log correlation storage or main ref is invalid; dispatch refused." };
     }
     const runnerIndex = {
