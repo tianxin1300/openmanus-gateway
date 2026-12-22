@@ -316,8 +316,8 @@ test('TASKB-04: Proposal builder auto-corrects mismatched task_id (including tas
 });
 
 test('TASKID-RESUME-01: Resume save_file auto-corrects task_live_20261221_9581 and records proposal_task_id_corrected event', async () => {
-  const start = workerSrc.indexOf('            let entryContent = String(fileEntry.content == null ? "" : fileEntry.content);');
-  const end = workerSrc.indexOf('            const writePolicy = codeWorkbenchPolicyEvaluate({', start);
+  const start = workerSrc.indexOf('        let entryContent = String(fileEntry.content == null ? "" : fileEntry.content);');
+  const end = workerSrc.indexOf('        const writePolicy = codeWorkbenchPolicyEvaluate({', start);
   assert.ok(start > 0 && end > start, 'resume save_file auto-correction block must exist');
   const snippet = workerSrc.slice(start, end);
 

@@ -115,7 +115,6 @@ test('P2-PROJECT-008: Agent projects use the shared GitHub App status and retain
   assert.match(studio, /githubRepos\.filter\(function \(repo\) \{ return codeByName\.has/);
   assert.match(studio, /代码访问未启用/);
   assert.match(studio, /GitHub App Installation 仓库访问门禁/);
-  assert.match(studio, /loadProjects\(true\)\.then\(function \(\)/);
   assert.match(studio, /if \(!PROJECTS\.length\)[\s\S]{0,180}state\.on = false/);
 });
 

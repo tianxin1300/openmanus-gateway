@@ -1133,26 +1133,20 @@ for (const relativeFile of ['frontend/studio.js']) {
   test(`${relativeFile}: syncToggle re-renders providers when code mode changes`, () => {
     const source = fs.readFileSync(path.join(root, relativeFile), 'utf8');
     const state = { on: true };
-    const box = element('button');
-    const input = element('textarea');
-    input.setAttribute('placeholder', 'ordinary chat');
-    let renders = 0;
+    const sel = element('select');
+    const hintEl = element();
     const context = vm.createContext({
-      state, box, sel: element('select'), hintEl: element(), hint0: null,
-      document: { getElementById: id => id === 'inp' ? input : null },
-      renderModelMenu() { renders++; }
+      state, sel, hintEl, PROJECTS: []
     });
     vm.runInContext(extract(source, 'function syncToggle()', 'function mountToggle()'),
       context, { filename: relativeFile + '.sync-toggle.vm.js', timeout: 1000 });
     context.syncToggle();
-    // Functional: aria-pressed tracks state.on; call renderModelMenu only when source wires it
-    assert.equal(box.getAttribute('aria-pressed'), 'true');
-    if (source.includes('renderModelMenu')) assert.equal(renders, 1);
-    state.on = false;
+    assert.equal(state.on, false, 'legacy client code mode toggle stays disabled');
+    assert.equal(sel.hidden, true, 'project selector hides when no authorized projects loaded');
+    context.PROJECTS = [{ repo: 'tianxin1300/openmanus-gateway' }];
     context.syncToggle();
-    assert.equal(box.getAttribute('aria-pressed'), 'false');
-    if (source.includes('renderModelMenu')) assert.equal(renders, 2);
-    assert.equal(input.getAttribute('placeholder'), 'ordinary chat');
+    assert.equal(sel.hidden, false, 'project selector displays when authorized projects are available');
+    assert.equal(hintEl.hidden, false);
   });
 
   test(`${relativeFile}: omStudio and success marker are exposed after eager init`, () => {
@@ -1936,40 +1930,11 @@ test('persistent runner watchdog aggregates mixed child results and releases the
 });
 
 
-test('chat-to-work: homepage code toggle adds selected project to the actual chat completion request', async () => {
-  const start = frontendStudioSource.indexOf('  /* ---------- 开着代码模式时，聊天请求带上 code_mode ---------- */');
-  const end = frontendStudioSource.indexOf('  /* ---------- 改动预览面板 ---------- */', start);
-  assert.ok(start >= 0 && end > start, 'chat request interceptor must exist');
-  const calls = [];
-  const sandbox = {
-    window: {
-      fetch(input, init) {
-        calls.push({ input, init });
-        return Promise.resolve({ clone() { return { text: () => Promise.resolve('') }; } });
-      }
-    },
-    state: { on: true, project: 'tianxin1300/openmanus-gateway' },
-    panelState: '',
-    hide() {},
-    check() {},
-    setTimeout() {},
-    Promise,
-    JSON
-  };
-  vm.runInNewContext(frontendStudioSource.slice(start, end), sandbox);
-  const body = { model: 'chat-model', messages: [{ role: 'user', content: '修复这个项目的测试' }] };
-  await sandbox.window.fetch('https://gateway.example/v1/chat/completions', { method: 'POST', body: JSON.stringify(body) });
-  assert.equal(calls.length, 1);
-  const sent = JSON.parse(calls[0].init.body);
-  assert.equal(sent.code_mode, true);
-  assert.equal(sent.code_project, 'tianxin1300/openmanus-gateway');
-  assert.equal(sent.task_mode, 'code');
-  assert.equal(sent.messages[0].content, '修复这个项目的测试');
-
-  sandbox.state.on = false;
-  await sandbox.window.fetch('https://gateway.example/v1/chat/completions', { method: 'POST', body: JSON.stringify(body) });
-  assert.equal(calls.length, 2);
-  assert.equal(JSON.parse(calls[1].init.body).code_mode, undefined, 'normal chat stays on the original path');
+test('chat-to-work: studio.js no longer intercepts window.fetch to auto-inject code_mode', () => {
+  assert.doesNotMatch(frontendStudioSource, /b\.code_mode\s*=\s*true/, 'client fetch interceptor must not force code_mode');
+  assert.doesNotMatch(frontendStudioSource, /window\.fetch\s*=\s*function/, 'studio.js must not monkey-patch window.fetch');
+  assert.doesNotMatch(frontendStudioSource, /id\s*=\s*"om-code-toggle"/, 'Code Mode toggle button must be removed');
+  assert.doesNotMatch(frontendStudioSource, /KEY_ON\s*=\s*"om_code_mode"/, 'om_code_mode localStorage toggle must be removed');
 });
 
 test('chat-to-work: Worker routes forced chat messages to the selected GitHub App Installation project without keyword guessing', async () => {

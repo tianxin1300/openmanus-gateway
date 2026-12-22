@@ -79,7 +79,7 @@ test("Polymorphic Workbench DOM exposes Intent Router Bar and 4-state Right Canv
     "composer-toolbar",
     "toolhub-chip",
     "toolhub-popover",
-    "intent-mode-switch",
+    "auto-intent-indicator",
     "wb-trace",
     "wb-artifacts",
   ]) {

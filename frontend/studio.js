@@ -20,7 +20,7 @@
   "use strict";
   if (window.__omStudio) return;
 
-  var KEY_ON = "om_code_mode", KEY_PROJ = "om_code_project", PROJECTS = [];
+  var KEY_PROJ = "om_code_project", PROJECTS = [];
   var state = { on: false, project: window.OM_CODE_PROJECT || "聚合体" };
   var requestedTaskId = "";
   var requestedTaskRepo = "";
@@ -42,7 +42,7 @@
     try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {}
     return null;
   }
-  state.on = ls(KEY_ON) === "1";
+  state.on = false;
   var saved = ls(KEY_PROJ); if (saved) state.project = saved;
 
   function gw() {
@@ -103,25 +103,22 @@
         if (selectedProject) ls(KEY_PROJ, state.project);
       }
       if (!PROJECTS.length) {
-        state.on = false; ls(KEY_ON, "0");
-        if (box) box.disabled = true;
+        state.on = false;
         if (hintEl) hintEl.textContent = githubRepos.length
           ? "GitHub 已连接 · 已授权仓库 " + githubRepos.length + " 个，但未通过 GitHub App Installation 仓库访问门禁"
           : "GitHub 已连接，但尚未选择授权仓库";
         syncToggle();
       } else {
-        if (box) box.disabled = false;
         if (hintEl) hintEl.textContent = "GitHub 已连接 · 已授权仓库 " + githubRepos.length + " 个 · Agent 可访问 " + PROJECTS.length + " 个";
         syncToggle();
       }
     }).catch(function (error) {
       PROJECTS = [];
-      state.on = false; ls(KEY_ON, "0");
+      state.on = false;
       if (sel) { sel.replaceChildren(); sel.disabled = true; }
-      if (box) box.disabled = true;
       if (hintEl) hintEl.textContent = "GitHub/代码仓库状态读取失败：" + (error && error.message || error);
       syncToggle();
-      toast("开发台 GitHub 仓库状态读取失败，已禁用代码模式");
+      toast("开发台 GitHub 仓库状态读取失败");
     });
   }
   function el(tag, cls, text) {
@@ -142,17 +139,12 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, 3200);
   }
 
-  /* ---------- 开关：输入框上面的一行小药丸 ---------- */
-  var box = null, sel = null, hintEl = null, hint0 = null;
+  /* ---------- 项目选择器与工作台快捷栏（意图由服务端统一分类，不再提供客户端代码模式开关） ---------- */
+  var box = null, sel = null, hintEl = null;
   function syncToggle() {
-    if (!box) return;
-    box.classList.toggle("om-on", state.on);
-    box.setAttribute("aria-pressed", state.on ? "true" : "false");
-    box.title = state.on ? "代码模式：开。点一下关闭" : "代码模式：关。打开后，发的消息会直接进入「改代码 → 预览 → 推 / 不推」流程";
-    if (sel) sel.hidden = !state.on;
-    if (hintEl) hintEl.hidden = !state.on;
-    var inp = document.getElementById("inp");
-    if (inp) { if (hint0 === null) hint0 = inp.getAttribute("placeholder") || ""; inp.setAttribute("placeholder", state.on ? "代码模式：说想改什么…" : hint0); }
+    state.on = false;
+    if (sel) sel.hidden = !PROJECTS.length;
+    if (hintEl) hintEl.hidden = false;
   }
   var ghAppPanel = null, ghAppBackdrop = null, ghAppCloseButton = null, ghAppStatus = null, ghAppRepos = [], ghAppSelected = [], ghAppConnected = false, ghAppConnectButton = null, ghAppSavedNotice = null, ghAppSavedNoticeTimer = 0, ghAppStatusPromise = null, ghAppStatusValue = null, ghAppStatusAt = 0, ghAppUnauthorizedUntil = 0, ghAppRetryAt = 0, ghAppBackoffMs = 5000;
   function ghAppUpdateConnectionStatus() {
@@ -405,43 +397,24 @@
   }
 
   function mountToggle() {
-    if (document.getElementById("om-code-toggle")) return;
-    box = el("button", "om-chip"); box.id = "om-code-toggle"; box.type = "button";
-    box.appendChild(document.createElement("i")); box.appendChild(el("span", "", "代码模式"));
-    sel = el("select"); sel.id = "om-code-project"; sel.setAttribute("aria-label", "代码模式要改的项目"); sel.disabled = true;
+    if (document.getElementById("om-code-bar")) return;
+    box = null;
+    sel = el("select"); sel.id = "om-code-project"; sel.setAttribute("aria-label", "工作台默认项目仓库"); sel.disabled = true;
     sel.value = state.project;
-    hintEl = el("span", "om-hint", "改完先预览，点「推」才推");
+    hintEl = el("span", "om-hint", "执行类型由服务端自动识别");
     var bothBtn = el("button", "", "同时启动"); bothBtn.id = "om-both-start"; bothBtn.type = "button";
     var bothStatus = el("span", ""); bothStatus.id = "om-both-status"; bothStatus.setAttribute("role", "status"); bothStatus.setAttribute("aria-live", "polite");
     var historyBtn = el("button", "om-refresh", "历史版本"); historyBtn.type = "button"; historyBtn.addEventListener("click", showHistory);
     bothBtn.addEventListener("click", startBoth);
-    sel.addEventListener("change", function () { state.project = sel.value; ls(KEY_PROJ, state.project); currentPending = null; hide(); toast("代码模式：现在改「" + state.project + "」"); refreshPending(true); });
-    box.addEventListener("click", function () {
-      if (state.on) {
-        state.on = false; ls(KEY_ON, "0"); syncToggle();
-        toast("代码模式已关：回到普通聊天"); hide();
-        return;
-      }
-      state.on = true; ls(KEY_ON, "1"); syncToggle();
-      loadProjects(true).then(function () {
-        if (!state.on) return;
-        if (!PROJECTS.length) {
-          state.on = false; ls(KEY_ON, "0"); syncToggle();
-          toast("当前没有同时通过 GitHub 授权与 Worker 代码访问门禁的仓库");
-          return;
-        }
-        toast("代码模式已开：之后每条消息都直接改「" + state.project + "」的代码");
-        check();
-      });
-    });
+    sel.addEventListener("change", function () { state.project = sel.value; ls(KEY_PROJ, state.project); currentPending = null; hide(); toast("当前工作台仓库：「" + state.project + "」"); refreshPending(true); });
     var toolbar = document.getElementById("composer-toolbar");
     var inner = document.getElementById("composer-inner");
     if (toolbar || inner) {
-      var bar = el("div"); bar.id = "om-code-bar"; bar.appendChild(box); bar.appendChild(sel); bar.appendChild(hintEl); bar.appendChild(bothBtn); bar.appendChild(historyBtn); bar.appendChild(bothStatus);
+      var bar = el("div"); bar.id = "om-code-bar"; bar.appendChild(sel); bar.appendChild(hintEl); bar.appendChild(bothBtn); bar.appendChild(historyBtn); bar.appendChild(bothStatus);
       mountGitHubApp(bar);
       if (toolbar) toolbar.insertBefore(bar, toolbar.firstChild);
-      else inner.insertBefore(bar, inner.firstChild);   // 放在输入框区域最上面；输入框收起时它也跟着收起
-    } else { box.classList.add("om-float"); document.body.appendChild(box); document.body.appendChild(sel); sel.style.cssText = "position:fixed;left:130px;bottom:94px;z-index:999"; }   // 页面上没有输入框区域时的备用位置
+      else inner.insertBefore(bar, inner.firstChild);
+    } else { document.body.appendChild(sel); sel.style.cssText = "position:fixed;left:130px;bottom:94px;z-index:999"; }
     syncToggle();
   }
 
@@ -524,23 +497,7 @@
       .finally(function () { bothBusy = false; if (bothButton && bothButton.textContent === "启动中…") { bothButton.disabled = false; bothButton.textContent = "同时启动"; } });
   }
 
-  /* ---------- 开着代码模式时，聊天请求带上 code_mode ---------- */
-  var realFetch = window.fetch.bind(window);
-  window.fetch = function (input, init) {
-    try {
-      var url = typeof input === "string" ? input : (input && input.url) || "";
-      if (state.on && /\/v1\/chat\/completions(?:[?#]|$)/.test(url) && init && typeof init.body === "string") {
-        var b = JSON.parse(init.body);
-        b.code_mode = true; b.code_project = state.project; b.task_mode = "code";
-        if (panelState === "pending") hide();   // v108：新消息一发出，上一个没处理的预览就收掉（后端同时把它从 KV 里丢掉）
-        var p = realFetch(input, Object.assign({}, init, { body: JSON.stringify(b) }));
-        var after = function () { setTimeout(check, 300); };
-        p.then(function (r) { try { r.clone().text().then(after, after); } catch (e) { after(); } }, function () {});
-        return p;
-      }
-    } catch (e) { /* 改写失败就原样发，别影响正常聊天 */ }
-    return realFetch(input, init);
-  };
+  /* ---------- 不再由前端强行注入 code_mode；意图路由统一由服务端分类器决定 ---------- */
 
   /* ---------- 改动预览面板 ---------- */
   var panel = null, stEl = null, yesBtn = null, noBtn = null, fcBtn = null, footer = null, closeTimer = 0, expTimer = 0, reopenBtn = null, currentPending = null, panelCollapsed = false, refreshBusy = false;
@@ -1007,7 +964,7 @@
   function connectRunnerTerminal(requestId, taskId, repo) {
     var terminalPage = document.getElementById("runner-terminal-page");
     if (terminalPage && terminalPage.hidden) return;
-    if (!taskId || !repo || !loggedIn() || (!state.on && !requestedTaskId)) return;
+    if (!taskId || !repo || !loggedIn()) return;
     var panel = document.getElementById("wb-terminal");
     var output = document.getElementById("wb-terminal-output");
     if (!panel || !output || typeof AbortController !== "function" || typeof ReadableStream === "undefined") return;
@@ -1915,7 +1872,7 @@
 
   /* ---------- 读取 task_id 对应的 dispatch 任务 ---------- */
   function refreshMcpStatus() {
-    if ((!state.on && !requestedTaskId) || !loggedIn()) {
+    if (!loggedIn()) {
       if (mcpPollTimer) clearTimeout(mcpPollTimer); mcpPollTimer = 0;
       if (!requestedTaskId) closeRunnerTerminal();
       return Promise.resolve(null);
@@ -2016,9 +1973,9 @@
       });
   }
   function check() {
-    if (!state.on || !loggedIn()) return;
-    refreshPending(true);
-    refreshMcpStatus();
+    if (!loggedIn()) return;
+    if (PROJECTS.length && state.project) refreshPending(true);
+    if (requestedTaskId || window.__omActiveTaskId) refreshMcpStatus();
   }
 
   function mountRunnerTerminalPage() {
@@ -2192,8 +2149,8 @@
         if (panel) { panel.hidden = true; if (panel.parentNode !== document.body) document.body.appendChild(panel); }
         if (reopenBtn) reopenBtn.classList.remove("on");
       },
-      enable: function () { if (!state.on && box) box.click(); },
-      disable: function () { if (state.on && box) box.click(); }
+      enable: function () { return false; },
+      disable: function () { state.on = false; return false; }
     };
     window.__omStudio = true;
     if (requestedTaskId) {

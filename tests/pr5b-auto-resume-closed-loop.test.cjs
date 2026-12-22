@@ -194,6 +194,7 @@ test("PR5B-RESUME-CLOSED-LOOP-01: /api/code/tasks/resume drives create_branch ->
     sourceFor("codeTaskProposalPersist") + "\n" +
     sourceFor("codeTaskResumeLockKey") + "\n" +
     sourceFor("codeTaskProposalLoad") + "\n" +
+    sourceFor("codeTaskResumeDrive") + "\n" +
     "globalThis.buildProp = codeTaskProposalBuild;\n" +
     "globalThis.persistProp = codeTaskProposalPersist;\n" +
     "globalThis.lockKeyFn = codeTaskResumeLockKey;\n" +
@@ -324,6 +325,7 @@ test("PR5B-VERIFY-AUTORESUME-01: successful test-project Runner terminal state r
   assert.match(runnerStatusCode, /String\(resumeState\.phase \|\| ""\) === "verify"/);
   assert.match(runnerStatusCode, /String\(runner\.conclusion \|\| ""\)\.toLowerCase\(\) === "success"/);
   assert.match(runnerStatusCode, /logSnapshot\.log_delivery_complete === true/);
+  assert.match(runnerStatusCode, /const logsPersistedComplete = !!\(logSnapshot && logSnapshot\.log_delivery_complete === true/);
   assert.match(runnerStatusCode, /pushedSequence >= gatewayReceived/);
   assert.match(runnerStatusCode, /needs_resume: verifyResumeReady/);
   assert.match(runnerStatusCode, /resume_phase: verifyResumeReady \? "verify" : ""/);

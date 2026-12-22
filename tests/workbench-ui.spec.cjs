@@ -107,6 +107,9 @@ async function installApiFixtures(page, state) {
   await page.route("**/api/connectors**", route => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, connectors: [], groups: [] })
   }));
+  await page.route("**/api/chat/tasks/restore**", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, tasks: [] })
+  }));
   await page.route("**/api/feishu/bind", route => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, bound: false })
   }));

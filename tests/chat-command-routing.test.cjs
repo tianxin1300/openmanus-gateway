@@ -82,14 +82,15 @@ test('CHAT-CMD-002: explicit command mode is sticky until explicit exit or writi
   assert.equal(intent.isStructuredCommand('{"target_workflow":"verify-project.yml","target_ref":"main","target_inputs":{}}'), true, 'legacy dispatch without protocol_version remains valid');
   assert.equal(intent.isCommandModeExit('切回普通聊天'), true);
   assert.match(frontend, /const\s+resolveChatMode\s*=\s*\(text,\s*currentCommandMode\s*=\s*false,\s*explicitCodeMode\s*=\s*false\)/);
-  assert.match(frontend, /const resolvedMode = resolveChatMode\(text, c\.commandMode === true, codeModeOn\(\)\)/);
-  assert.match(frontend, /const commandMode = resolvedMode\.commandMode/);
-  assert.match(frontend, /const editedMode = resolveChatMode\(t,/);
+  assert.match(frontend, /const resolvedMode = resolveChatMode\(text, false, false\)/);
+  assert.match(frontend, /serverClass = await requestServerClassification\(text/);
+  assert.match(frontend, /const commandMode = effectiveIntent === "agent"/);
+  assert.match(frontend, /const editedServerClass = editedDispatch\.kind !== "invalid" \? await requestServerClassification/);
   assert.match(frontend, /if \(commandMode\) um\.command_mode = true/);
 });
 
 test('CHAT-CMD-003: command mode invokes the existing Agent tool API with an empty history', () => {
-  assert.match(frontend, /const storedTaskMode = \["agent", "code", "writing", "chat"\]/);
+  assert.match(frontend, /const storedTaskMode = \["agent", "code", "writing", "chat", "plan"\]/);
   assert.match(frontend, /storedTaskMode \? storedTaskMode === "agent" : taskMessage\.command_mode === true && !codeMode/);
   assert.match(frontend, /authFetch\(GATEWAY \+ \"\/api\/chat\"/);
   assert.match(frontend, /message: taskMessage\.text \|\| "", history: \[\]/);
@@ -367,14 +368,17 @@ test('CHAT-ROUTE-001: the full input matrix selects chat, Agent, code, or writin
   assert.equal(agentWhileCodeMode.task_mode, 'agent', 'an explicit Agent command outranks the Studio Code Mode toggle');
 });
 
-test('CHAT-ROUTE-002: visible Agent toggle persists per chat and Direct/Plan exits Agent mode', () => {
-  assert.match(frontend, /id="agent-mode-toggle"/);
-  assert.match(frontend, /chat\.commandMode = chat\.commandMode !== true/);
-  assert.match(frontend, /chat\.commandMode = false; save\(\)/);
-  assert.match(frontend, /localStorage\.setItem\(KEY, JSON\.stringify\(chats, stripThumb\)\)/);
-  assert.match(frontend, /const storedTaskMode = \["agent", "code", "writing", "chat"\]/);
+test('CHAT-ROUTE-002: mode buttons are removed in favor of unified server-side classification with per-message visibility and correction', () => {
+  assert.doesNotMatch(frontend, /id="intent-mode-switch"/);
+  assert.doesNotMatch(frontend, /id="agent-mode-toggle"/);
+  assert.doesNotMatch(frontend, /data-exec-mode="direct"/);
+  assert.doesNotMatch(frontend, /data-exec-mode="plan"/);
+  assert.match(frontend, /id="auto-intent-indicator"/);
+  assert.match(frontend, /function createIntentClassificationBar\(m\)/);
+  assert.match(frontend, /const storedTaskMode = \["agent", "code", "writing", "chat", "plan"\]/);
   assert.match(frontend, /const commandMode = storedTaskMode \? storedTaskMode === "agent"/);
-  assert.match(frontend, /um\.task_mode = resolvedMode\.taskMode/);
+  assert.match(frontend, /um\.task_mode = effectiveTaskMode/);
+  assert.match(frontend, /um\.classification = effectiveClass/);
 });
 
 test('CHAT-ROUTE-003: explicit code edits enter the existing code assistant path', () => {
@@ -383,7 +387,7 @@ test('CHAT-ROUTE-003: explicit code edits enter the existing code assistant path
   assert.equal(intent.isCodeModificationRequest('请解释一下 worker.js 的路由逻辑'), false);
   assert.match(frontend, /if \(codeMode\) um\.code_mode = true/);
   assert.match(frontend, /code_mode: codeMode/);
-  assert.match(worker, /const codeForced = b\.code_mode === true/);
+  assert.match(worker, /const codeForced = !explicitPlanOverride && \(b\.code_mode === true \|\| b\.code_mode === "true" \|\| b\.code_mode === 1\)/);
 });
 
 test('CHAT-ROUTE-004: task labels distinguish chat, Agent, code and explicit writing', () => {

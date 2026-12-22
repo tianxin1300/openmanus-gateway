@@ -1789,6 +1789,7 @@ async function codeWorkbenchBranchDiscard(env, user, body = {}) {
   return codeWorkbenchWithLock(env, user, repo, "discard", () => codeWorkbenchBranchDiscardUnlocked(env, user, body));
 }
 async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
+  if (user && (!env || env.__codeGithubUser !== String(user))) env = { ...(env || {}), __codeGithubUser: String(user) };
   const repo = String(body.repo || "");
   if (!codeRepoOk(env, repo) || !env.KV) return { ok: false, msg: "项目仓库或 KV 配置不可用" };
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
@@ -1953,7 +1954,7 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
       diffHeadSha !== expectedHeadSha || diffBaseSha !== previousSha) {
     return { ok: false, status: 409, conflict: true, msg: "Diff base/head SHA 与当前基线/分支 HEAD 不一致，拒绝创建 PR。" };
   }
-  const executionEvidence = await codeWorkbenchExecutionEvidence(env, user, repo, taskId, record.branch);
+  const executionEvidence = await codeWorkbenchExecutionEvidence(env, user, repo, taskId, record.branch, body && body.runnerOverride ? body.runnerOverride : null);
   if (!executionEvidence.ok || executionEvidence.execution_sha !== diffHeadSha) {
     return { ok: false, status: executionEvidence.status || 409, conflict: true, code: executionEvidence.code || "workbench_execution_sha_mismatch",
       diff_head_sha: diffHeadSha, execution_sha: executionEvidence.execution_sha || "",
@@ -2008,12 +2009,38 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
     }
   };
   const requestId = await codeMcpRequestId(user, taskId, "dispatch_workflow", dispatchArgs);
-  const dispatched = await codeMcpCall(env, user, repo, taskId, "dispatch_workflow", dispatchArgs, {
-    internalWorkbench: true, requestId
-  });
+  const matchingCreatePrOverride = body && body.runnerOverride && body.runnerOverride.request_id === requestId && body.runnerOverride.runner
+    ? body.runnerOverride.runner : null;
+  let dispatched;
+  if (matchingCreatePrOverride && String(matchingCreatePrOverride.status || "").toLowerCase() === "completed") {
+    dispatched = matchingCreatePrOverride.text
+      ? { ok: true, text: matchingCreatePrOverride.text, replayed: true }
+      : { ok: false, status: 502, msg: String(matchingCreatePrOverride.error || matchingCreatePrOverride.evidence_error || "create_pr Runner 缺少完整结果。") };
+  } else {
+    dispatched = await codeMcpCall(env, user, repo, taskId, "dispatch_workflow", dispatchArgs, {
+      internalWorkbench: true, requestId
+    });
+  }
   if (!dispatched.ok) return { ok: false, status: dispatched.status || 502, conflict: !!dispatched.conflict || dispatched.status === 409 || dispatched.status === 422, files, msg: "创建 PR 的受控 Relay 调度失败；临时分支保留：" + (dispatched.msg || "MCP 调度失败") };
   let prInfo = null;
   try { prInfo = JSON.parse(String(dispatched.text || "{}").split("\n")[0] || "{}"); } catch {}
+  if (prInfo && prInfo.status === "completed" && prInfo.conclusion === "success" &&
+      String(prInfo.commit_sha || "") === expectedHeadSha &&
+      (!/^[1-9][0-9]{0,8}$/.test(String(prInfo.pr_number || "")) ||
+       !/^https:\/\/github\.com\/tianxin1300\/openmanus-gateway\/pull\/[1-9][0-9]{0,8}$/.test(String(prInfo.pr_url || "")))) {
+    const owner = String(repo.split("/")[0] || "").trim();
+    const listUrl = "https://api.github.com/repos/" + repo + "/pulls?state=open&base=main&head=" + encodeURIComponent(owner + ":" + record.branch) + "&per_page=10";
+    const listedPrs = await codeGhApi(env, listUrl).catch(() => null);
+    const prList = listedPrs && listedPrs.ok && Array.isArray(listedPrs.data) ? listedPrs.data : [];
+    const matchedPr = prList.find(item =>
+      item && item.state === "open" &&
+      String(item.base && item.base.ref || "") === "main" &&
+      String(item.head && item.head.ref || "") === record.branch &&
+      String(item.head && item.head.sha || "") === expectedHeadSha);
+    if (matchedPr && /^[1-9][0-9]{0,8}$/.test(String(matchedPr.number || ""))) {
+      prInfo = { ...prInfo, pr_number: Number(matchedPr.number), pr_url: String(matchedPr.html_url || "") };
+    }
+  }
   if (!prInfo || prInfo.status !== "completed" || prInfo.conclusion !== "success" ||
       String(prInfo.commit_sha || "") !== expectedHeadSha || !/^[1-9][0-9]{0,8}$/.test(String(prInfo.pr_number || "")) ||
       !/^https:\/\/github\.com\/tianxin1300\/openmanus-gateway\/pull\/[1-9][0-9]{0,8}$/.test(String(prInfo.pr_url || ""))) {
@@ -2579,7 +2606,7 @@ async function codeRunnerCall(env, user, requestId, action, payload) {
   return await r.json().catch(() => null);
 }
 
-async function codeWorkbenchExecutionEvidence(env, user, repo, taskIdValue, branchValue) {
+async function codeWorkbenchExecutionEvidence(env, user, repo, taskIdValue, branchValue, runnerOverride = null) {
   const taskId = codeTaskId(taskIdValue), branch = String(branchValue || "");
   if (!env || !env.KV || !taskId || !branch || !codeRepoOk(env, repo)) return { ok: false, status: 409, code: "workbench_execution_binding_missing" };
   let index;
@@ -2590,7 +2617,11 @@ async function codeWorkbenchExecutionEvidence(env, user, repo, taskIdValue, bran
       !/^mcp-[0-9a-f]{48}$/.test(String(index.request_id || "")) ||
       !/^[A-Za-z0-9._:-]{8,160}$/.test(String(index.target_request_id || ""))) return { ok: false, status: 409, code: "workbench_execution_binding_mismatch" };
   let snapshot;
-  try { snapshot = await codeRunnerCall(env, user, index.request_id, "state", {}); } catch { snapshot = null; }
+  if (runnerOverride && runnerOverride.request_id === index.request_id && runnerOverride.runner) {
+    snapshot = { ok: true, runner: runnerOverride.runner };
+  } else {
+    try { snapshot = await codeRunnerCall(env, user, index.request_id, "state", {}); } catch { snapshot = null; }
+  }
   const runner = snapshot && snapshot.ok === true ? snapshot.runner : null;
   const executionSha = String(runner && runner.head_sha || "");
   if (!runner || runner.owner_user !== String(user) || String(runner.repo || "").toLowerCase() !== String(repo).toLowerCase() ||
@@ -3702,7 +3733,8 @@ function codeComputeUnifiedResumeSignal(task, runnerStatus, runnerOp, hasRealPrD
   if (rStatus === "completed" && (stage === "verify_pending" || rsPhase === "verify" || rsVerifyReqId)) {
     const conclusion = String(opts.conclusion ?? "").toLowerCase();
     const hasLogMeta = opts.log_delivery_complete !== undefined || opts.gateway_received_count !== undefined;
-    const logsComplete = !hasLogMeta || (opts.log_delivery_complete === true && Number(opts.last_pushed_sequence || 0) >= Number(opts.gateway_received_count || 0));
+    const logsComplete = !hasLogMeta || (opts.log_delivery_complete === true &&
+      (Number(opts.gateway_received_count || 0) >= 1 || Number(opts.uploader_confirmed_count || 0) >= 1 || Number(opts.last_pushed_sequence || 0) >= Number(opts.gateway_received_count || 0)));
     const conclusionOk = opts.conclusion === undefined || conclusion === "success";
     if (conclusionOk && logsComplete) return { needs_resume: true, resume_phase: "verify" };
     return { needs_resume: false, resume_phase: "" };
@@ -4372,6 +4404,646 @@ async function codeTaskLoad(env, user, repo, taskIdValue, options = {}) {
     }
   }
   return item && String(item.owner_user || "") === String(user || "") && String(item.repo || "").toLowerCase() === scope.toLowerCase() && String(item.task_id || "") === taskId ? item : null;
+}
+
+async function codeTaskResumeDrive(env, user, repoValue, taskIdValue, body = {}, options = {}) {
+  const ret = (payload, status = 200) => ({ status, body: payload });
+  if (user && (!env || env.__codeGithubUser !== String(user))) env = { ...(env || {}), __codeGithubUser: String(user) };
+  const repo = String(repoValue || "").trim();
+  const taskId = codeTaskId(taskIdValue);
+  if (!repo || !taskId) return ret({ ok: false, error_code: "invalid_resume_scope", msg: "缺少有效的 repo 或 task_id" }, 400);
+  if (!env || !env.KV) return ret({ ok: false, error_code: "kv_unavailable", msg: "KV 存储不可用" }, 503);
+  const scopeRepo = repo.toLowerCase();
+  const lockKey = codeTaskResumeLockKey(user, scopeRepo, taskId);
+  const lockToken = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : (Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10));
+  let lockAcquired = false;
+  let doLockAcquired = false;
+  try {
+    if (typeof codeTaskLockClaim === "function") {
+      const doClaim = await codeTaskLockClaim(env, user, taskId, lockToken, 90000).catch(() => null);
+      if (doClaim && doClaim.busy) {
+        return ret({ ok: false, pending: true, error_code: "resume_in_progress", msg: "相同任务的自动续跑正在执行，请稍后再试。" }, 409);
+      }
+      if (doClaim && doClaim.ok && doClaim.acquired) doLockAcquired = true;
+    }
+    const existingLock = await env.KV.get(lockKey, "json").catch(() => null);
+    if (existingLock && Number(existingLock.expires_at || 0) > Date.now()) {
+      return ret({ ok: false, pending: true, error_code: "resume_in_progress", msg: "相同任务的自动续跑正在执行，请稍后再试。" }, 409);
+    }
+    await env.KV.put(lockKey, JSON.stringify({ token: lockToken, task_id: taskId, expires_at: Date.now() + 90000 }), { expirationTtl: 120 });
+    lockAcquired = true;
+
+    let task = null;
+    try { task = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
+    catch { return ret({ ok: false, error_code: "task_load_failed", msg: "读取持久化任务失败，拒绝盲目续跑。" }, 503); }
+    if (!task) return ret({ ok: false, error_code: "task_not_found", msg: "未找到当前用户与仓库对应的任务记录。" }, 404);
+    const aggState = typeof codeTaskAggregateGet === "function" ? await codeTaskAggregateGet(env, user, taskId).catch(() => null) : null;
+    const isCancelled = typeof codeTaskIsCancelled === "function"
+      ? codeTaskIsCancelled(task, aggState)
+      : !!(task.cancel_requested === true || ["cancelled", "canceled", "cancelling"].includes(String(task.status || "").toLowerCase()));
+    if (isCancelled) {
+      return ret({ ok: false, pending: false, status: "cancelled", stage: "task_cancelled", error_code: "task_cancelled", task_id: taskId, msg: "任务已取消，已阻止续跑。" }, 409);
+    }
+    let enriched = codeEnrichTaskEvidenceView(task);
+    const existingPrDone = !!(enriched.pr_number && enriched.pr_url && /^[1-9][0-9]*$/.test(String(enriched.pr_number)) &&
+      ["awaiting_approval", "completed", "committed"].includes(String(enriched.status || "").toLowerCase()));
+    if (existingPrDone) {
+      return ret({
+        ok: true, already_resumed: true, pending: false,
+        awaiting_approval: String(enriched.status || "").toLowerCase() === "awaiting_approval",
+        status: enriched.status, stage: enriched.stage || enriched.status,
+        task_id: taskId, branch: enriched.branch || "", base_sha: enriched.base_sha || "",
+        head_sha: enriched.head_sha || enriched.commit_sha || "",
+        pr_number: enriched.pr_number, pr_url: enriched.pr_url, task: enriched
+      }, 200);
+    }
+
+    let rs = task.resume_state && typeof task.resume_state === "object" ? { ...task.resume_state } : {};
+    const manifest = task.task_manifest ? codeTaskManifestNormalize(task.task_manifest) : null;
+    const mcp = task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
+    const mcpInputs = mcp && mcp.target_inputs && typeof mcp.target_inputs === "object" ? mcp.target_inputs : {};
+    const targetBranch = String(enriched.branch || (rs && rs.branch) || (task.checkpoint && task.checkpoint.branch) || mcpInputs.branch || "").trim();
+    let baseSha = String(enriched.base_sha || (rs && rs.base_sha) || (task.checkpoint && task.checkpoint.base_sha) || "").trim();
+    let commitSha = String(enriched.head_sha || enriched.commit_sha || (mcp && mcp.commit_sha) || (rs && (rs.head_sha || rs.last_commit_sha)) || "").trim();
+    const curStage = String(enriched.stage || task.stage || "").trim();
+    const mcpOp = String(mcpInputs.operation || (mcp && mcp.operation) || "").trim();
+    const mcpTool = String((mcp && mcp.tool) || "").trim();
+    let phase = String((rs && rs.phase) || "").trim();
+    if (curStage === "verify_completed") phase = "create_pr";
+    else if (curStage === "pr_creation_pending") phase = "create_pr";
+    else if (curStage === "verify_pending" && !phase) phase = "verify";
+    else if (curStage === "write_completed" && (!phase || phase === "save_file" || phase === "update_file")) phase = "verify";
+    else if (curStage === "patch_file_completed" && (!phase || phase === "save_file")) phase = "patch_file";
+    else if (!phase) {
+      if (mcpTool === "update_file") phase = "update_file";
+      else if (mcpOp === "create_branch" || curStage === "branch_created" || curStage === "branch_creation_pending") phase = "create_branch";
+      else if (mcpOp === "patch_file" || curStage === "patch_file_pending") phase = "patch_file";
+      else if (mcpOp === "create_pr") phase = "create_pr";
+      else if (curStage === "branch_ready_for_write" || curStage === "save_file_pending") phase = "save_file";
+    }
+    let loadedProposal = null;
+    let stepResumed = false;
+    const runnerOverride = options && options.runnerOverride && options.runnerOverride.runner ? options.runnerOverride : null;
+
+    const ensureActiveBranchRecord = async (verifiedBaseSha) => {
+      if (!env || !env.KV || !targetBranch || !/^[0-9a-f]{40}$/i.test(verifiedBaseSha)) return true;
+      const bKey = codeWorkbenchBranchKey(user, scopeRepo);
+      const existing = await env.KV.get(bKey, "json").catch(() => null);
+      if (existing && existing.branch === targetBranch && existing.task_id === taskId && existing.baseCommit === verifiedBaseSha && existing.status === "active") return true;
+      const previewConfig = typeof codePreviewConfig === "function" ? codePreviewConfig(scopeRepo) : null;
+      const branchRecord = {
+        task_id: taskId, project: String(task.project || scopeRepo.split("/").pop()).slice(0, 80),
+        repo: scopeRepo, branch: targetBranch, baseBranch: String((rs && rs.base_ref) || (task.checkpoint && task.checkpoint.base_ref) || "main"),
+        baseCommit: verifiedBaseSha, created_by: String(user),
+        created_at: (existing && existing.created_at) || new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        status: "active", preview_mode: previewConfig ? previewConfig.mode : "none",
+        preview_supported: !!previewConfig, preview_status: "idle", preview_url: ""
+      };
+      await env.KV.put(bKey, JSON.stringify(branchRecord), { expirationTtl: 2592000 });
+      return true;
+    };
+    const ensureProposal = async () => {
+      if (loadedProposal) return { ok: true, proposal: loadedProposal };
+      const loaded = await codeTaskProposalLoad(env, user, scopeRepo, taskId, (rs && rs.proposal_key) || task.proposal_key || "", (rs && rs.proposal_sha256) || task.proposal_sha256 || "");
+      if (!loaded.ok) return loaded;
+      loadedProposal = loaded.proposal;
+      return { ok: true, proposal: loadedProposal, key: loaded.key };
+    };
+    // Drive create_branch -> save_file (update_file / patch_file) -> verify -> create_pr -> awaiting_approval
+    for (let hop = 0; hop < 12; hop++) {
+      if (phase === "create_branch" && targetBranch) {
+        const refRes = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + targetBranch));
+        const refSha = String(refRes && refRes.data && refRes.data.object && refRes.data.object.sha || "");
+        if (!refRes.ok || !/^[0-9a-f]{40}$/i.test(refSha)) {
+          return ret({ ok: false, pending: true, error_code: "branch_not_ready", stage: "branch_creation_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, msg: "临时分支尚未落盘，请等待 Relay Job 完成。" }, 409);
+        }
+        if (baseSha && refSha !== baseSha) {
+          return ret({ ok: false, error_code: "branch_sha_mismatch", task_id: taskId, branch: targetBranch, expected_sha: baseSha, actual_sha: refSha, msg: "临时分支 SHA 与检查点基线不一致，已拒绝续跑。" }, 409);
+        }
+        try { await ensureActiveBranchRecord(refSha); } catch {
+          return ret({ ok: false, error_code: "branch_record_persist_failed", task_id: taskId, branch: targetBranch, msg: "临时分支已创建但活动分支记录保存失败，请重试续跑。" }, 503);
+        }
+        const cpFiles = (rs && rs.checkpoint_files) || (task.checkpoint && task.checkpoint.files) || {};
+        const propCheck = await ensureProposal();
+        if (!propCheck.ok) {
+          const failTask = await codeTaskRecord(env, user, repo, taskId, {
+            status: "failed", stage: propCheck.error_code || "proposal_missing", error_code: propCheck.error_code || "proposal_missing",
+            branch: targetBranch, base_sha: refSha,
+            event: { type: propCheck.error_code || "proposal_missing", phase: "create_branch", branch: targetBranch }
+          }).catch(() => task);
+          return ret({ ok: false, pending: false, error_code: propCheck.error_code || "proposal_missing", status: "failed", stage: propCheck.error_code || "proposal_missing", task_id: taskId, branch: targetBranch, base_sha: refSha, msg: propCheck.msg || "缺少可核验的持久化提案正文，无法自动续跑写入。", task: codeEnrichTaskEvidenceView(failTask || task) }, 409);
+        }
+        const propPaths = Object.keys(propCheck.proposal.files || {}).sort();
+        const nextResume = {
+          ...(rs || {}), phase: "save_file", branch: targetBranch, base_sha: refSha,
+          paths: propPaths, remaining_paths: propPaths, completed_paths: [],
+          proposal_key: propCheck.key || (rs && rs.proposal_key) || "",
+          proposal_sha256: propCheck.proposal.proposal_sha256
+        };
+        const updated = await codeTaskRecord(env, user, repo, taskId, {
+          status: "running", stage: "branch_ready_for_write", branch: targetBranch, base_sha: refSha,
+          ...(!task.checkpoint ? { checkpoint: { base_ref: String((rs && rs.base_ref) || "main"), base_sha: refSha, branch: targetBranch, files: cpFiles } } : {}),
+          resume_state: nextResume,
+          event: { type: "task_resumed", phase: "create_branch", next_phase: "save_file", branch: targetBranch, base_sha: refSha }
+        });
+        task = updated || task;
+        enriched = codeEnrichTaskEvidenceView(task);
+        rs = nextResume;
+        baseSha = refSha;
+        phase = "save_file";
+        stepResumed = true;
+        if (body.stop_after_branch_ready === true) {
+          return ret({ ok: true, resumed: true, needs_write: true, status: "running", stage: "branch_ready_for_write", task_id: taskId, branch: targetBranch, base_sha: refSha, remaining_paths: propPaths, task: enriched });
+        }
+        continue;
+      }
+      if ((phase === "patch_file" || phase === "update_file") && targetBranch) {
+        const hasRealCommit = /^[0-9a-f]{40}$/i.test(commitSha) && (!baseSha || commitSha.toLowerCase() !== baseSha.toLowerCase());
+        if (!hasRealCommit) {
+          return ret({ ok: false, pending: true, error_code: "patch_commit_pending", stage: phase === "update_file" ? "update_file_pending" : "patch_file_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, msg: phase + " 尚未取得不同于基线的新 commit SHA，请等待写入完成。" }, 409);
+        }
+        const finishedPath = String((rs && rs.path) || mcpInputs.path || (mcp && mcp.args && mcp.args.path) || "").trim();
+        const completedPaths = [...new Set([...(Array.isArray(rs && rs.completed_paths) ? rs.completed_paths : []), ...(finishedPath ? [finishedPath] : [])])];
+        const remaining = (Array.isArray(rs && rs.remaining_paths) ? rs.remaining_paths.filter(Boolean) : []).filter((p) => p !== finishedPath);
+        if (remaining.length > 0) {
+          const nextResume = { ...(rs || {}), phase: "save_file", branch: targetBranch, base_sha: baseSha, last_commit_sha: commitSha, head_sha: commitSha, remaining_paths: remaining, completed_paths: completedPaths };
+          const updated = await codeTaskRecord(env, user, repo, taskId, {
+            status: "running", stage: "save_file_pending", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, commit_sha: commitSha, resume_state: nextResume,
+            event: { type: "task_resumed", phase, next_phase: "save_file", remaining_paths: remaining, head_sha: commitSha }
+          });
+          task = updated || task;
+          enriched = codeEnrichTaskEvidenceView(task);
+          rs = nextResume;
+          phase = "save_file";
+          stepResumed = true;
+          continue;
+        }
+        const hasRealPr = !!(enriched.pr_number && enriched.pr_url && /^[1-9][0-9]*$/.test(String(enriched.pr_number)));
+        if (hasRealPr) {
+          const updated = await codeTaskRecord(env, user, repo, taskId, {
+            status: "awaiting_approval", stage: "awaiting_approval", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, commit_sha: commitSha,
+            resume_state: { ...(rs || {}), phase: "awaiting_approval", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, remaining_paths: [], completed_paths: completedPaths },
+            event: { type: "task_resumed", phase, next_phase: "awaiting_approval", branch: targetBranch, head_sha: commitSha }
+          });
+          return ret({ ok: true, resumed: true, needs_write: false, awaiting_approval: true, status: "awaiting_approval", stage: "awaiting_approval", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, pr_number: enriched.pr_number, pr_url: enriched.pr_url, remaining_paths: [], task: codeEnrichTaskEvidenceView(updated || task) });
+        }
+        const nextResume = { ...(rs || {}), phase: "verify", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, remaining_paths: [], completed_paths: completedPaths };
+        const isPatchDone = phase === "patch_file";
+        const doneStage = isPatchDone ? "patch_file_completed" : "write_completed";
+        const updated = await codeTaskRecord(env, user, repo, taskId, {
+          status: "running", stage: doneStage, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, commit_sha: commitSha,
+          resume_state: nextResume,
+          event: { type: doneStage, phase, next_phase: "verify", branch: targetBranch, head_sha: commitSha }
+        });
+        task = updated || task;
+        enriched = codeEnrichTaskEvidenceView(task);
+        rs = nextResume;
+        phase = "verify";
+        stepResumed = true;
+        if (body.stop_after_write === true) {
+          if (isPatchDone) {
+            return ret({ ok: true, resumed: true, needs_write: false, needs_pr: true, awaiting_approval: false, status: "running", stage: "patch_file_completed", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, remaining_paths: [], task: enriched });
+          }
+          return ret({ ok: true, resumed: true, needs_write: false, needs_pr: true, awaiting_approval: false, status: "running", stage: "write_completed", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, remaining_paths: [], task: enriched });
+        }
+        continue;
+      }
+      if (phase === "save_file" && targetBranch) {
+        const propCheck = await ensureProposal();
+        if (!propCheck.ok) {
+          const failTask = await codeTaskRecord(env, user, repo, taskId, {
+            status: "failed", stage: propCheck.error_code || "proposal_missing", error_code: propCheck.error_code || "proposal_missing",
+            event: { type: propCheck.error_code || "proposal_missing", phase: "save_file", branch: targetBranch }
+          }).catch(() => task);
+          return ret({ ok: false, pending: false, error_code: propCheck.error_code || "proposal_missing", status: "failed", stage: propCheck.error_code || "proposal_missing", task_id: taskId, branch: targetBranch, base_sha: baseSha, msg: propCheck.msg || "无法加载提案正文", task: codeEnrichTaskEvidenceView(failTask || task) }, 409);
+        }
+        const proposal = propCheck.proposal;
+        const completedPaths = Array.isArray(rs && rs.completed_paths) ? [...new Set(rs.completed_paths.filter(Boolean))] : [];
+        const remainingPaths = (Array.isArray(rs && rs.remaining_paths) && rs.remaining_paths.length ? rs.remaining_paths : Object.keys(proposal.files || {}).sort())
+          .filter((p) => p && !completedPaths.includes(p));
+        if (!remainingPaths.length) {
+          phase = "verify";
+          continue;
+        }
+        const nextPath = remainingPaths[0];
+        const fileEntry = proposal.files && proposal.files[nextPath];
+        if (!fileEntry || !codePathOk(nextPath) || codePathProtected(nextPath) || !manifest || !Array.isArray(manifest.allowed_paths) || !manifest.allowed_paths.includes(nextPath)) {
+          const failTask = await codeTaskRecord(env, user, repo, taskId, {
+            status: "failed", stage: "manifest_path_violation", error_code: "manifest_path_violation",
+            event: { type: "manifest_path_violation", path: nextPath, phase: "save_file" }
+          }).catch(() => task);
+          return ret({ ok: false, error_code: "manifest_path_violation", status: "failed", stage: "manifest_path_violation", task_id: taskId, branch: targetBranch, msg: "续跑写入路径超出 Manifest.allowed_paths 或无效：" + nextPath, task: codeEnrichTaskEvidenceView(failTask || task) }, 403);
+        }
+        let entryContent = String(fileEntry.content == null ? "" : fileEntry.content);
+        const resumeCorr = new Map();
+        const recordResumeCorr = (foundId) => {
+          if (!foundId || foundId === taskId) return;
+          resumeCorr.set(foundId, (resumeCorr.get(foundId) || 0) + 1);
+        };
+        entryContent = entryContent.replace(/\btask_live_\d{8}_\d+\b/gi, (matched) => {
+          if (matched === taskId) return matched;
+          recordResumeCorr(matched);
+          return taskId;
+        });
+        if (/\.(?:md|txt|mdx)$/i.test(nextPath)) {
+          const labeledResumeRe = /((?:[*`"']{0,2}\btask_id\b[*`"']{0,2}|任务\s*ID)\s*[:：=]\s*[`"']?)(task[-_][A-Za-z0-9][A-Za-z0-9._-]{3,100})([`"']?)/gi;
+          entryContent = entryContent.replace(labeledResumeRe, (full, prefix, foundId, suffix) => {
+            if (!foundId || foundId === taskId) return full;
+            recordResumeCorr(foundId);
+            return prefix + taskId + suffix;
+          });
+        }
+        if (resumeCorr.size) {
+          fileEntry.content = entryContent;
+          for (const [from, count] of resumeCorr.entries()) {
+            const correctedTask = await codeTaskRecord(env, user, repo, taskId, {
+              status: "running", stage: "proposal_task_id_corrected",
+              event: {
+                type: "proposal_task_id_corrected", phase: "save_file",
+                path: nextPath, from, to: taskId,
+                found_task_id: from, expected_task_id: taskId,
+                count, summary: from + " → " + taskId
+              }
+            }).catch(() => task);
+            task = correctedTask || task;
+          }
+        }
+        const writePolicy = codeWorkbenchPolicyEvaluate({
+          operation: "workbench.branch.save_file", user, repo: scopeRepo, ref: targetBranch, taskId,
+          taskRecord: task, manifest, paths: [nextPath]
+        });
+        if (!writePolicy.ok) {
+          const failTask = await codeTaskRecord(env, user, repo, taskId, {
+            status: "failed", stage: "write_policy_denied", error_code: "write_policy_denied",
+            event: { type: "write_policy_denied", path: nextPath, reason: writePolicy.reason }
+          }).catch(() => task);
+          return ret({ ok: false, error_code: "write_policy_denied", status: "failed", stage: "write_policy_denied", task_id: taskId, branch: targetBranch, msg: "统一策略拒绝续跑写入：" + writePolicy.reason, task: codeEnrichTaskEvidenceView(failTask || task) }, 403);
+        }
+        const current = await codeGetFile(env, repo, nextPath, targetBranch, user);
+        const expectedBlob = (task.checkpoint && task.checkpoint.files && task.checkpoint.files[nextPath] && task.checkpoint.files[nextPath].base_blob_sha) || fileEntry.base_blob_sha || null;
+        const isNewFile = fileEntry.is_new_file === true || expectedBlob === null;
+        if (!current.ok || (isNewFile ? current.exists : !current.exists)) {
+          const errStage = isNewFile ? "new_file_checkpoint_conflict" : "checkpoint_file_missing";
+          const failTask = await codeTaskRecord(env, user, repo, taskId, {
+            status: "failed", stage: errStage, error_code: errStage,
+            event: { type: errStage, path: nextPath }
+          }).catch(() => task);
+          return ret({ ok: false, error_code: errStage, status: "failed", stage: errStage, task_id: taskId, branch: targetBranch, msg: isNewFile ? "续跑冲突：新文件已存在于临时分支 " + nextPath : "续跑失败：无法读取目标文件 " + nextPath, task: codeEnrichTaskEvidenceView(failTask || task) }, 409);
+        }
+        if (!isNewFile && (!expectedBlob || current.sha !== expectedBlob)) {
+          const failTask = await codeTaskRecord(env, user, repo, taskId, {
+            status: "failed", stage: "checkpoint_conflict", error_code: "checkpoint_conflict",
+            event: { type: "checkpoint_conflict", path: nextPath, expected_blob_sha: expectedBlob || "", actual_blob_sha: current.sha || "" }
+          }).catch(() => task);
+          return ret({ ok: false, error_code: "checkpoint_conflict", status: "failed", stage: "checkpoint_conflict", task_id: taskId, branch: targetBranch, msg: "续跑冲突：文件 Blob SHA 与检查点不一致：" + nextPath, task: codeEnrichTaskEvidenceView(failTask || task) }, 409);
+        }
+        const restPaths = remainingPaths.slice(1);
+        const summaryText = String((rs && rs.summary) || proposal.summary || "auto resume").slice(0, 60);
+        const useUpdateFile = scopeRepo !== "tianxin1300/openmanus-gateway" || fileEntry.mode === "update_file" || isNewFile || !current.exists || !String(current.text || "").endsWith("\n") || /\r/.test(String(current.text || ""));
+        if (useUpdateFile) {
+          const staged = await codeUpdateFile(env, repo, nextPath, fileEntry.content, "OpenManus resume: " + summaryText, targetBranch, current.sha, user, taskId);
+          if (staged.ok && /^[0-9a-f]{40}$/i.test(String(staged.commit_sha || "")) && String(staged.commit_sha).toLowerCase() !== baseSha.toLowerCase()) {
+            commitSha = String(staged.commit_sha);
+            completedPaths.push(nextPath);
+            const nextPhase = restPaths.length ? "save_file" : "verify";
+            const nextResume = { ...(rs || {}), phase: nextPhase, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, last_commit_sha: commitSha, remaining_paths: restPaths, completed_paths: completedPaths };
+            const updated = await codeTaskRecord(env, user, repo, taskId, {
+              status: "running", stage: restPaths.length ? "save_file_pending" : "write_completed",
+              branch: targetBranch, base_sha: baseSha, head_sha: commitSha, commit_sha: commitSha, resume_state: nextResume,
+              event: { type: "update_file_completed", path: nextPath, branch: targetBranch, head_sha: commitSha, request_id: staged.request_id || "" }
+            });
+            task = updated || task;
+            enriched = codeEnrichTaskEvidenceView(task);
+            rs = nextResume;
+            phase = nextPhase;
+            stepResumed = true;
+            continue;
+          }
+          if (staged.pending) {
+            const nextResume = { ...(rs || {}), phase: "update_file", request_id: staged.request_id || "", branch: targetBranch, base_sha: baseSha, path: nextPath, remaining_paths: restPaths, completed_paths: completedPaths };
+            const updated = await codeTaskRecord(env, user, repo, taskId, {
+              status: "running", stage: "update_file_pending", branch: targetBranch, base_sha: baseSha,
+              ...(staged.request_id ? { mcp_request_id: staged.request_id } : {}),
+              resume_state: nextResume,
+              event: { type: "update_file_pending", path: nextPath, branch: targetBranch, request_id: staged.request_id || "" }
+            });
+            return ret({ ok: true, resumed: true, pending: true, needs_write: false, status: "running", stage: "update_file_pending", task_id: taskId, request_id: staged.request_id || "", branch: targetBranch, base_sha: baseSha, path: nextPath, remaining_paths: restPaths, task: codeEnrichTaskEvidenceView(updated || task) });
+          }
+          const failTask = await codeTaskRecord(env, user, repo, taskId, {
+            status: "failed", stage: "update_file_failed", error_code: "update_file_failed",
+            event: { type: "update_file_failed", path: nextPath, error: String(staged.msg || "").slice(0, 200) }
+          }).catch(() => task);
+          return ret({ ok: false, pending: false, error_code: "update_file_failed", status: "failed", stage: "update_file_failed", task_id: taskId, branch: targetBranch, msg: "update_file 续跑失败：" + (staged.msg || "未知错误"), task: codeEnrichTaskEvidenceView(failTask || task) }, staged.status || 502);
+        }
+        const patchText = codeUnifiedPatch(nextPath, current.text, fileEntry.content);
+        const patchB64 = patchText ? codeMcpBase64(patchText) : "";
+        if (!patchText || !patchB64 || patchB64.length > CODE_PROPOSAL_MAX_PATCH_B64_CHARS) {
+          const failTask = await codeTaskRecord(env, user, repo, taskId, {
+            status: "failed", stage: "proposal_patch_invalid", error_code: "proposal_patch_invalid",
+            event: { type: "proposal_patch_invalid", path: nextPath }
+          }).catch(() => task);
+          return ret({ ok: false, error_code: "proposal_patch_invalid", status: "failed", stage: "proposal_patch_invalid", task_id: taskId, branch: targetBranch, msg: "无法为 " + nextPath + " 生成合法且未超限的补丁", task: codeEnrichTaskEvidenceView(failTask || task) }, 409);
+        }
+        const dispatchArgs = {
+          target_workflow: "workbench-github-write.yml",
+          target_ref: "main",
+          target_inputs: {
+            operation: "patch_file", repo, branch: targetBranch, base_ref: String((rs && rs.base_ref) || (task.checkpoint && task.checkpoint.base_ref) || "main"),
+            path: nextPath, patch_b64: patchB64, message: "OpenManus resume: " + summaryText,
+            expected_blob_sha: expectedBlob,
+            allowed_paths_json: JSON.stringify(manifest.allowed_paths)
+          }
+        };
+        const reqId = await codeMcpRequestId(user, taskId, "dispatch_workflow", dispatchArgs);
+        const dispatched = await codeMcpCall(env, user, repo, taskId, "dispatch_workflow", dispatchArgs, {
+          internalWorkbench: true, requestId: reqId
+        });
+        if (!dispatched.ok) {
+          const failTask = await codeTaskRecord(env, user, repo, taskId, {
+            status: "failed", stage: "patch_file_failed", error_code: "patch_file_failed",
+            event: { type: "patch_file_failed", path: nextPath, error: String(dispatched.msg || "").slice(0, 200) }
+          }).catch(() => task);
+          return ret({ ok: false, error_code: "patch_file_failed", status: "failed", stage: "patch_file_failed", task_id: taskId, branch: targetBranch, request_id: reqId, msg: "patch_file 续跑派发失败：" + (dispatched.msg || "MCP 调度失败"), task: codeEnrichTaskEvidenceView(failTask || task) }, dispatched.status || 502);
+        }
+        let patchRes = null;
+        try { patchRes = JSON.parse(String(dispatched.text || "{}").split("\n")[0] || "{}"); } catch {}
+        const pIds = typeof codeExtractRunIdsFromPayload === "function" ? codeExtractRunIdsFromPayload(patchRes || {}, repo) : { relay_run_id: "", relay_run_url: "", target_run_id: "", target_run_url: "" };
+        const pCommit = String(patchRes && patchRes.commit_sha || "");
+        if (patchRes && patchRes.status === "completed" && patchRes.conclusion === "success" && /^[0-9a-f]{40}$/i.test(pCommit) && pCommit.toLowerCase() !== baseSha.toLowerCase()) {
+          commitSha = pCommit;
+          completedPaths.push(nextPath);
+          const nextPhase = restPaths.length ? "save_file" : "verify";
+          const nextResume = { ...(rs || {}), phase: nextPhase, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, last_commit_sha: commitSha, remaining_paths: restPaths, completed_paths: completedPaths };
+          const updated = await codeTaskRecord(env, user, repo, taskId, {
+            status: "running", stage: restPaths.length ? "save_file_pending" : "patch_file_completed",
+            branch: targetBranch, base_sha: baseSha, head_sha: commitSha, commit_sha: commitSha,
+            ...(pIds.relay_run_id ? { relay_run_id: pIds.relay_run_id, relay_run_url: pIds.relay_run_url || "" } : {}),
+            ...(pIds.target_run_id ? { target_run_id: pIds.target_run_id, target_run_url: pIds.target_run_url || "" } : {}),
+            resume_state: nextResume,
+            event: { type: "patch_file_completed", path: nextPath, branch: targetBranch, head_sha: commitSha, request_id: reqId, relay_run_id: pIds.relay_run_id || "", target_run_id: pIds.target_run_id || "" }
+          });
+          task = updated || task;
+          enriched = codeEnrichTaskEvidenceView(task);
+          rs = nextResume;
+          phase = nextPhase;
+          stepResumed = true;
+          continue;
+        }
+        if (patchRes && patchRes.status === "completed" && patchRes.conclusion !== "success") {
+          const failTask = await codeTaskRecord(env, user, repo, taskId, {
+            status: "failed", stage: "patch_file_failed", error_code: "patch_file_failed",
+            event: { type: "patch_file_failed", path: nextPath, conclusion: patchRes.conclusion || "" }
+          }).catch(() => task);
+          return ret({ ok: false, error_code: "patch_file_failed", status: "failed", stage: "patch_file_failed", task_id: taskId, branch: targetBranch, request_id: reqId, msg: "patch_file 目标 Job 失败：" + (patchRes.conclusion || "unknown"), task: codeEnrichTaskEvidenceView(failTask || task) }, 502);
+        }
+        const pendingMcpReq = {
+          request_id: reqId, task_id: taskId, repo, tool: "dispatch_workflow",
+          target_workflow: "workbench-github-write.yml", target_ref: "main",
+          target_inputs: { ...dispatchArgs.target_inputs, task_id: taskId }, status: "running",
+          ...(pIds.relay_run_id ? { relay_run_id: pIds.relay_run_id, relay_run_url: pIds.relay_run_url || "" } : {}),
+          ...(pIds.target_run_id ? { target_run_id: pIds.target_run_id, target_run_url: pIds.target_run_url || "" } : {})
+        };
+        const nextResume = { ...(rs || {}), phase: "patch_file", request_id: reqId, branch: targetBranch, base_sha: baseSha, path: nextPath, remaining_paths: restPaths, completed_paths: completedPaths };
+        const updated = await codeTaskRecord(env, user, repo, taskId, {
+          status: "running", stage: "patch_file_pending", branch: targetBranch, base_sha: baseSha, mcp_request_id: reqId,
+          ...(pIds.relay_run_id ? { relay_run_id: pIds.relay_run_id, relay_run_url: pIds.relay_run_url || "" } : {}),
+          ...(pIds.target_run_id ? { target_run_id: pIds.target_run_id, target_run_url: pIds.target_run_url || "" } : {}),
+          resume_state: nextResume, mcp_request: pendingMcpReq,
+          event: { type: "patch_file_pending", request_id: reqId, path: nextPath, relay_run_id: pIds.relay_run_id || "", target_run_id: pIds.target_run_id || "" }
+        });
+        return ret({ ok: true, resumed: true, pending: true, status: "running", stage: "patch_file_pending", task_id: taskId, request_id: reqId, branch: targetBranch, base_sha: baseSha, path: nextPath, remaining_paths: restPaths, relay_run_id: pIds.relay_run_id || "", target_run_id: pIds.target_run_id || "", task: codeEnrichTaskEvidenceView(updated || task) });
+      }
+      if (phase === "verify" && targetBranch) {
+        if (!/^[0-9a-f]{40}$/i.test(commitSha) || (baseSha && commitSha.toLowerCase() === baseSha.toLowerCase())) {
+          const refRes = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + targetBranch));
+          const liveHead = String(refRes && refRes.data && refRes.data.object && refRes.data.object.sha || "");
+          if (refRes.ok && /^[0-9a-f]{40}$/i.test(liveHead) && (!baseSha || liveHead.toLowerCase() !== baseSha.toLowerCase())) {
+            commitSha = liveHead;
+          } else {
+            return ret({ ok: false, pending: true, error_code: "write_commit_pending", stage: "write_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, msg: "尚无不同于基线的新 commit SHA，无法启动验证。" }, 409);
+          }
+        }
+        const ev = await codeWorkbenchExecutionEvidence(env, user, repo, taskId, targetBranch, runnerOverride);
+        if (ev.ok && ev.execution_sha === commitSha) {
+          const nextResume = { ...(rs || {}), phase: "create_pr", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, execution_run_id: ev.run_id || "" };
+          const updated = await codeTaskRecord(env, user, repo, taskId, {
+            status: "running", stage: "verify_completed", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, commit_sha: commitSha,
+            diff_base_sha: baseSha, diff_head_sha: commitSha,
+            execution_sha: ev.execution_sha, execution_run_id: ev.run_id || "",
+            test_conclusion: ev.test_conclusion || "success",
+            delivery_conclusion: ev.delivery_conclusion || "success",
+            log_delivery_complete: ev.log_delivery_complete === true,
+            log_sequence: Number(ev.log_sequence || 0),
+            resume_state: nextResume,
+            event: { type: "verify_completed", branch: targetBranch, head_sha: commitSha, run_id: ev.run_id || "" }
+          });
+          if (typeof codeTaskStreamEmitDiffAndCommit === "function") {
+            await codeTaskStreamEmitDiffAndCommit(env, user, repo, taskId, {
+              commit_sha: commitSha,
+              target_run_id: ev.run_id || "",
+              target_run_url: ev.run_url || "",
+              operation: "verify",
+              branch: targetBranch
+            }, {
+              request_id: String((rs && rs.verify_request_id) || ev.request_id || ""),
+              target_run_id: ev.run_id || "",
+              target_run_url: ev.run_url || "",
+              operation: "verify",
+              branch: targetBranch,
+              base_sha: baseSha
+            }).catch(() => null);
+          }
+          task = updated || task;
+          enriched = codeEnrichTaskEvidenceView(task);
+          rs = nextResume;
+          phase = "create_pr";
+          stepResumed = true;
+          continue;
+        }
+        if (rs && rs.verify_request_id) {
+          let snap = null;
+          if (runnerOverride && runnerOverride.request_id === rs.verify_request_id && runnerOverride.runner) {
+            snap = { ok: true, runner: runnerOverride.runner };
+          } else {
+            try { snap = await codeRunnerCall(env, user, rs.verify_request_id, "state", {}); } catch {}
+          }
+          const runner = snap && snap.ok ? snap.runner : null;
+          const rStatus = String(runner && runner.status || "").toLowerCase();
+          const rConcl = String(runner && runner.conclusion || "").toLowerCase();
+          if (rStatus === "completed" && rConcl && rConcl !== "success") {
+            const failTask = await codeTaskRecord(env, user, repo, taskId, {
+              status: "failed", stage: "verify_failed", error_code: "verify_failed",
+              branch: targetBranch, base_sha: baseSha, head_sha: commitSha,
+              event: { type: "verify_failed", request_id: rs.verify_request_id, conclusion: rConcl, branch: targetBranch, head_sha: commitSha }
+            }).catch(() => task);
+            if (typeof codeTaskStreamEmit === "function") {
+              await codeTaskStreamEmit(env, user, taskId, {
+                source: "ai_mcp", type: "test_result", repo, request_id: rs.verify_request_id,
+                workflow: "test-project.yml", run_id: String(runner && runner.target_run_id || ""),
+                run_url: String(runner && runner.target_run_url || ""), conclusion: rConcl,
+                text: "test-project.yml 验证失败 · conclusion=" + rConcl,
+                dedupe_key: "verify_failed:" + rs.verify_request_id
+              }).catch(() => null);
+            }
+            return ret({ ok: false, pending: false, error_code: "verify_failed", status: "failed", stage: "verify_failed", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, verify_request_id: rs.verify_request_id, msg: "test-project.yml 验证失败：" + rConcl, task: codeEnrichTaskEvidenceView(failTask || task) }, 409);
+          }
+          return ret({ ok: true, resumed: false, pending: true, needs_pr: false, status: "running", stage: "verify_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, verify_request_id: rs.verify_request_id, task: enriched });
+        }
+        const verifyArgs = {
+          target_workflow: "test-project.yml",
+          target_ref: targetBranch,
+          target_inputs: { ref: targetBranch, authorize_l4: "no" }
+        };
+        const verifyReqId = await codeMcpRequestId(user, taskId, "dispatch_workflow", verifyArgs);
+        const verifyDispatched = await codeMcpCall(env, user, repo, taskId, "dispatch_workflow", verifyArgs, {
+          internalWorkbench: true, requestId: verifyReqId
+        });
+        if (!verifyDispatched.ok) {
+          const failTask = await codeTaskRecord(env, user, repo, taskId, {
+            status: "failed", stage: "verify_dispatch_failed", error_code: "verify_dispatch_failed",
+            event: { type: "verify_dispatch_failed", request_id: verifyReqId, error: String(verifyDispatched.msg || "").slice(0, 200) }
+          }).catch(() => task);
+          return ret({ ok: false, error_code: "verify_dispatch_failed", status: "failed", stage: "verify_dispatch_failed", task_id: taskId, branch: targetBranch, head_sha: commitSha, msg: "test-project.yml 派发失败：" + (verifyDispatched.msg || "MCP 调度失败"), task: codeEnrichTaskEvidenceView(failTask || task) }, verifyDispatched.status || 502);
+        }
+        const writeParentRequestId = String((rs && (rs.write_request_id || rs.parent_request_id)) || (mcp && mcp.request_id) || "");
+        const nextResume = {
+          ...(rs || {}),
+          phase: "verify",
+          branch: targetBranch,
+          base_sha: baseSha,
+          head_sha: commitSha,
+          write_commit_sha: commitSha,
+          parent_request_id: writeParentRequestId,
+          verify_request_id: verifyReqId,
+          verify_started_at: new Date().toISOString()
+        };
+        const updated = await codeTaskRecord(env, user, repo, taskId, {
+          status: "running", stage: "verify_pending", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, commit_sha: commitSha,
+          write_commit_sha: commitSha,
+          parent_request_id: writeParentRequestId,
+          resume_state: nextResume,
+          event: {
+            type: "verify_dispatched",
+            request_id: verifyReqId,
+            parent_request_id: writeParentRequestId,
+            task_id: taskId,
+            branch: targetBranch,
+            head_sha: commitSha,
+            write_commit_sha: commitSha
+          }
+        });
+        return ret({ ok: true, resumed: true, pending: true, needs_pr: false, status: "running", stage: "verify_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, write_commit_sha: commitSha, parent_request_id: writeParentRequestId, verify_request_id: verifyReqId, task: codeEnrichTaskEvidenceView(updated || task) });
+      }
+      if (phase === "create_pr" && targetBranch) {
+        const prePrAgg = typeof codeTaskAggregateGet === "function" ? await codeTaskAggregateGet(env, user, taskId).catch(() => null) : null;
+        const prePrTask = await codeTaskLoad(env, user, repo, taskId, { strictRead: false }).catch(() => task);
+        const prePrCancelled = typeof codeTaskIsCancelled === "function"
+          ? codeTaskIsCancelled(prePrTask, prePrAgg)
+          : !!(prePrTask && (prePrTask.cancel_requested === true || ["cancelled", "canceled", "cancelling"].includes(String(prePrTask.status || "").toLowerCase())));
+        if (prePrCancelled) {
+          return ret({ ok: false, resumed: false, pending: false, status: "cancelled", stage: "task_cancelled", error_code: "task_cancelled", task_id: taskId, branch: targetBranch, msg: "任务已取消，已阻止创建 PR。" }, 409);
+        }
+        const prRes = await codeWorkbenchBranchMergeUnlocked(env, user, {
+          repo, branch: targetBranch, task_id: taskId, confirm_merge: true,
+          summary: String((rs && rs.summary) || ""),
+          runnerOverride
+        });
+        if (prRes && prRes.ok && prRes.awaiting_approval && prRes.pr_number && prRes.pr_url) {
+          const updated = await codeTaskRecord(env, user, repo, taskId, {
+            status: "awaiting_approval", stage: "awaiting_approval", branch: targetBranch, base_sha: baseSha,
+            head_sha: prRes.head_sha || commitSha, commit_sha: prRes.head_sha || commitSha,
+            diff_base_sha: baseSha, diff_head_sha: prRes.head_sha || commitSha,
+            execution_sha: prRes.head_sha || commitSha,
+            pr_number: prRes.pr_number, pr_url: prRes.pr_url,
+            resume_state: { ...(rs || {}), phase: "awaiting_approval", branch: targetBranch, base_sha: baseSha, head_sha: prRes.head_sha || commitSha, pr_number: prRes.pr_number, pr_url: prRes.pr_url },
+            event: { type: "task_resumed", phase: "create_pr", next_phase: "awaiting_approval", branch: targetBranch, head_sha: prRes.head_sha || commitSha, pr_number: prRes.pr_number }
+          });
+          if (typeof codeTaskStreamEmit === "function") {
+            await codeTaskStreamEmit(env, user, taskId, {
+              source: "ai_mcp", type: "commit", repo, branch: targetBranch,
+              commit_sha: String(prRes.head_sha || commitSha || ""),
+              pr_number: prRes.pr_number, pr_url: prRes.pr_url,
+              text: "PR #" + prRes.pr_number + " 已就绪，等待人工批准合并",
+              dedupe_key: "awaiting_approval:" + taskId + ":" + prRes.pr_number
+            }).catch(() => null);
+          }
+          return ret({ ok: true, resumed: true, pending: false, needs_write: false, needs_pr: false, awaiting_approval: true, status: "awaiting_approval", stage: "awaiting_approval", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: prRes.head_sha || commitSha, pr_number: prRes.pr_number, pr_url: prRes.pr_url, remaining_paths: [], task: codeEnrichTaskEvidenceView(updated || task) });
+        }
+        if (prRes && prRes.ok && prRes.pending) {
+          const nextResume = { ...(rs || {}), phase: "create_pr", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, pr_request_id: prRes.request_id || "" };
+          const updated = await codeTaskRecord(env, user, repo, taskId, {
+            status: "running", stage: "pr_creation_pending", branch: targetBranch, base_sha: baseSha, head_sha: commitSha,
+            resume_state: nextResume
+          });
+          return ret({ ok: true, resumed: true, pending: true, needs_write: false, needs_pr: true, awaiting_approval: false, status: "running", stage: "pr_creation_pending", task_id: taskId, request_id: prRes.request_id || "", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, task: codeEnrichTaskEvidenceView(updated || task) });
+        }
+        return ret({ ok: false, pending: false, error_code: (prRes && prRes.code) || "pr_creation_failed", status: "running", stage: "pr_creation_failed", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, msg: (prRes && prRes.msg) || "受控 create_pr 失败，临时分支已保留。", task: enriched }, (prRes && prRes.status) || 409);
+      }
+      break;
+    }
+    return ret({ ok: false, error_code: stepResumed ? "resume_hop_limit" : "no_resumable_state", task_id: taskId, stage: enriched.stage || "", msg: stepResumed ? "自动续跑超过最大步数，请重试。" : "当前任务没有可续跑的 pending 状态。" }, 409);
+  } finally {
+    if (doLockAcquired && typeof codeTaskLockRelease === "function") await codeTaskLockRelease(env, user, taskId, lockToken).catch(() => null);
+    if (lockAcquired && env && env.KV && typeof env.KV.get === "function" && typeof env.KV.delete === "function") {
+      try {
+        const held = await env.KV.get(lockKey, "json");
+        if (held && held.token === lockToken) await env.KV.delete(lockKey);
+      } catch {}
+    }
+  }
+}
+
+async function codeTaskAutoResumeFromRunner(env, record, reason = "runner_complete", options = {}) {
+  try {
+    if (!env || !env.KV || !record || typeof record !== "object") return { ok: false, skipped: true, reason: "invalid_runner_record" };
+    const user = String(record.owner_user || "").trim();
+    const repo = String(record.repo || "").trim().toLowerCase();
+    const taskId = codeTaskId(record.task_id);
+    if (!user || !repo || !taskId) return { ok: false, skipped: true, reason: "missing_scope" };
+    const wf = String(record.target_workflow || "").trim();
+    if (wf !== "test-project.yml" && wf !== "workbench-github-write.yml") {
+      return { ok: false, skipped: true, reason: "non_resumable_workflow" };
+    }
+    if (String(record.status || "").toLowerCase() !== "completed" || String(record.conclusion || "").toLowerCase() !== "success") {
+      return { ok: false, skipped: true, reason: "runner_not_success" };
+    }
+    if (wf === "test-project.yml" && record.log_delivery_complete !== true) {
+      return { ok: false, pending: true, reason: "waiting_log_delivery_complete" };
+    }
+    const task = await codeTaskLoad(env, user, repo, taskId, { strictRead: false }).catch(() => null);
+    if (!task) return { ok: false, skipped: true, reason: "task_not_found" };
+    if (typeof codeTaskIsCancelled === "function" && codeTaskIsCancelled(task)) {
+      return { ok: false, skipped: true, reason: "task_cancelled" };
+    }
+    const hasRealPr = !!(task.pr_number && task.pr_url && /^[1-9][0-9]*$/.test(String(task.pr_number)));
+    const tStatus = String(task.status || "").toLowerCase();
+    if (hasRealPr && ["awaiting_approval", "completed", "committed"].includes(tStatus)) {
+      return { ok: true, already_resumed: true, status: tStatus };
+    }
+    const stage = String(task.stage || "").trim();
+    const rsPhase = String((task.resume_state && task.resume_state.phase) || "").trim();
+    const resumableStages = [
+      "branch_creation_pending", "branch_created", "branch_ready_for_write",
+      "save_file_pending", "patch_file_pending", "patch_file_completed",
+      "update_file_pending", "write_completed", "verify_pending",
+      "verify_completed", "pr_creation_pending"
+    ];
+    if (!rsPhase && !resumableStages.includes(stage)) {
+      return { ok: false, skipped: true, reason: "not_resumable_stage", stage };
+    }
+    const runnerOverride = options && options.runnerOverride
+      ? options.runnerOverride
+      : { request_id: String(record.request_id || ""), runner: record };
+    return await codeTaskResumeDrive(env, user, repo, taskId, { reason }, {
+      source: reason,
+      runnerOverride
+    });
+  } catch (err) {
+    return { ok: false, error: String(err && err.message || err).slice(0, 200) };
+  }
 }
 
 
@@ -13308,12 +13980,268 @@ function fsAgentHistoryMessages(history, currentText) {
   return kept.reverse();
 }
 
+const CHAT_INTENT_VALUES = ["direct", "plan", "code", "agent"];
+const CHAT_INTENT_LABELS = { direct: "Direct（直接对话）", plan: "Plan（只读规划）", code: "Code（代码与仓库）", agent: "Agent（工具执行）" };
+const PLAN_READONLY_SYSTEM_PROMPT = "【本轮执行类型：Plan（只读规划）】你现在处于严格只读规划模式。只输出清晰的分步计划、涉及文件/系统、权限边界与验收标准。严禁声称已修改文件、已创建分支/PR、已触发 workflow、已调用工具或已完成任何外部操作；本轮不得产生任何副作用。";
+
+function normalizeChatIntentValue(raw) {
+  const value = String(raw || "").trim().toLowerCase();
+  if (value === "chat" || value === "writing") return "direct";
+  return CHAT_INTENT_VALUES.includes(value) ? value : "";
+}
+
+function buildIntentClassification(intent, reason, classifier, confidence = 0.9, extra = {}) {
+  const safeIntent = CHAT_INTENT_VALUES.includes(intent) ? intent : "direct";
+  const safeClassifier = ["deterministic", "model_fallback", "user_correction"].includes(classifier) ? classifier : "deterministic";
+  const safeConfidence = Number.isFinite(Number(confidence)) ? Math.max(0, Math.min(1, Number(confidence))) : 0.5;
+  const taskMode = safeIntent === "direct" ? "chat" : safeIntent;
+  return {
+    intent: safeIntent,
+    reason: String(reason || "已按服务端规则分类").slice(0, 200),
+    classifier: safeClassifier,
+    confidence: safeConfidence,
+    correctable: true,
+    read_only: safeIntent === "plan",
+    task_mode: taskMode,
+    ...extra
+  };
+}
+
+function parseServerChatDispatch(t) {
+  const source = String(t || "").trim();
+  if (!source) return { kind: "none" };
+  const fenced = source.match(/\x60{3}(?:json|javascript|js)?\s*([\s\S]*?)\x60{3}/i);
+  const hasJsonBoundary = !!fenced || /[{[]/.test(source);
+  const dispatchMarker = /["']?(?:protocol_version|target_workflow|target_ref|target_inputs)["']?/i.test(source) ||
+    (/["']request_id["']\s*:/i.test(source) && /["']ref["']\s*:/i.test(source));
+  if (!hasJsonBoundary || !dispatchMarker) return { kind: "none" };
+  let candidate = "";
+  if (fenced) candidate = fenced[1].trim();
+  else {
+    const a = source.indexOf("{"), b = source.lastIndexOf("}");
+    candidate = a >= 0 ? source.slice(a, b >= a ? b + 1 : source.length).trim() : source;
+  }
+  let value;
+  try {
+    if (!candidate.startsWith("{")) throw new Error("not object");
+    value = JSON.parse(candidate);
+  } catch {
+    return { kind: "invalid", errorCode: "json_syntax_error", message: "JSON dispatch 语法错误：请提供完整、合法的 JSON 对象。" };
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { kind: "invalid", errorCode: "invalid_dispatch_schema", message: "JSON dispatch 格式错误：顶层必须是 JSON 对象。" };
+  }
+  const reqFields = ["target_workflow", "target_ref", "target_inputs"];
+  if (!reqFields.some((k) => Object.prototype.hasOwnProperty.call(value, k))) {
+    if (Object.prototype.hasOwnProperty.call(value, "request_id") && Object.prototype.hasOwnProperty.call(value, "ref")) {
+      return { kind: "invalid", errorCode: "missing_dispatch_fields", missingFields: ["target_workflow"], message: "JSON dispatch 字段缺失：target_workflow。" };
+    }
+    return { kind: "none" };
+  }
+  const missing = reqFields.filter((k) => !Object.prototype.hasOwnProperty.call(value, k));
+  if (missing.length) return { kind: "invalid", errorCode: "missing_dispatch_fields", missingFields: missing, message: "JSON dispatch 字段缺失：" + missing.join("、") + "。" };
+  if (Object.prototype.hasOwnProperty.call(value, "protocol_version") && value.protocol_version !== 1) {
+    return { kind: "invalid", errorCode: "unsupported_dispatch_version", message: "不支持的 JSON dispatch 协议版本；当前仅支持 protocol_version=1。" };
+  }
+  const workflow = String(value.target_workflow || ""), ref = String(value.target_ref || "");
+  if (!/^[A-Za-z0-9._-]{1,120}\.ya?ml$/i.test(workflow) || !/^[A-Za-z0-9._/-]{1,120}$/.test(ref) || !value.target_inputs || typeof value.target_inputs !== "object" || Array.isArray(value.target_inputs)) {
+    return { kind: "invalid", errorCode: "invalid_dispatch_schema", message: "JSON dispatch 字段格式错误。" };
+  }
+  return { kind: "valid", value };
+}
+
+function isExplicitExecutionOverride(t) {
+  const value = String(t || "").trim();
+  if (!value) return false;
+  if (/(?:暂时|先|暂且|目前)?\s*(?:不要|别|不必|无需|不需要|不用|不想|禁止|避免)\s*(?:直接|立即|马上|现在)?\s*执行/i.test(value)) return false;
+  return /(?:直接执行|开始执行|立即执行|马上执行|现在执行|执行这个任务|执行这个命令|执行该任务|按计划执行|确认执行)/i.test(value);
+}
+
+function isReadOnlyPlanIntent(t) {
+  const value = String(t || "").trim();
+  if (!value) return false;
+  if (isExplicitExecutionOverride(value)) return false;
+  const hasExplicitPlan = /(?:先\s*(?:规划|计划|给(?:我|出)?(?:一个|个)?[^。！？\n]{0,30}(?:计划|方案|规划)|出(?:一个|个)?[^。！？\n]{0,30}(?:计划|方案)|设计|拆解步骤|做(?:一个|个)?(?:计划|方案))|只\s*(?:规划|设计|出方案|给计划|做计划)|仅\s*(?:规划|设计|出方案|给计划|做计划)|制定(?:一个|个)?(?:执行)?计划|拆解(?:一下)?(?:任务|步骤))/i.test(value);
+  if (hasExplicitPlan) return true;
+  const explainOnly = /(?:只\s*解释|仅\s*解释|解释(?:一下)?原因|说明(?:一下)?原因|回答问题|简要回答)/i.test(value);
+  if (explainOnly) return false;
+  if (/(?:(?:暂时|先|暂且|目前)?(?:不要|别|暂不)\s*(?:执行|动手|改代码|修改|改文件|改|写入|提交|部署))/i.test(value)) {
+    return true;
+  }
+  return false;
+}
+
+function isExplicitCodeEditIntent(t) {
+  const value = String(t || "").trim();
+  if (!value) return false;
+  if (parseServerChatDispatch(value).kind !== "none") return false;
+  if (/(?:不要|别|不必|无需|不需要|不用|不想|不愿意|不希望|禁止|避免|暂时不要|先不要|暂不)\s*(?:再)?\s*(?:修改|改(?:一下|动)?|编辑|修复|重构|更新|新增|新建|创建|写入|生成|添加|删除|实现|接入|调整|补测试|加测试)/i.test(value)) return false;
+  if (/(?:写|撰写|创作|起草|编写|续写|扩写)[^。！？\n]{0,40}(?:长文|文章|论文|报告|说明书|白皮书|博客|专栏|故事|作文|邮件|散文|诗)/i.test(value) && !/\.(?:js|mjs|cjs|ts|tsx|jsx|py|go|rs|json|yaml|yml|toml|html|css|md|sql|sh)\b/i.test(value)) return false;
+  if (typeof CODE_EDIT_RE !== "undefined" && CODE_EDIT_RE && CODE_EDIT_RE.test(value)) return true;
+  const action = /(?:修改|改(?:一下|动)?|编辑|修复|重构|更新|补丁|新增|添加|新建|创建|写入|写到|写一个|写个|生成|删除|实现|接入|调整|补充|补上|加上|补测试|加测试|新增测试|补充测试|fix|patch|refactor|implement|update|create|add|edit|write|generate)/i;
+  const fileTarget = /(?:^|[\s"'`（(,:：/\\])[\w./-]+\.(?:js|mjs|cjs|ts|tsx|jsx|py|go|rs|json|yaml|yml|toml|html|css|md|sql|sh|txt)\b/i;
+  const codeTarget = /(?:代码|源码|仓库|项目文件|文件|函数|模块|Worker|Gateway|前端|后端|测试|页面|组件|界面|样式|CSS|UI|聊天页|脚本|配置|接口|路由)/i;
+  const hasPrOrWorkflowOnly = /(?:^|[\s请帮我麻烦])(?:查(?:一下|看)?|查询|查看|看|检查)\s*(?:一下)?\s*(?:PR|pull request|workflow|Actions)/i.test(value);
+  if (hasPrOrWorkflowOnly && !fileTarget.test(value) && !/(?:修改|修复|重构|更新|新建|创建|写入|生成|编辑|实现|补测试|加测试)/i.test(value)) return false;
+  return action.test(value) && (fileTarget.test(value) || codeTarget.test(value));
+}
+
+function isExplicitAgentToolIntent(t) {
+  const value = String(t || "").trim();
+  if (!value) return false;
+  if (/(?:不要|别|不必|无需|不需要|不用|不想|禁止|避免|暂时不要|先不要|暂不)\s*(?:再)?\s*(?:执行|运行|调用|派发|触发|部署|合并|发消息|发送)/i.test(value)) return false;
+  if (parseServerChatDispatch(value).kind === "valid") return true;
+  if (/workflow_dispatch|\bworkflow\b|工作流|Actions|GitHub Actions/i.test(value) && /(?:跑|运行|触发|派发|执行|调用|dispatch|trigger|run)/i.test(value)) return true;
+  if (/(?:飞书|feishu|外部系统|调用工具|发(?:一条|个)?(?:飞书)?消息|提醒我|待办|todo|日程|日历|部署|deploy|合并\s*PR|merge\s*pr)/i.test(value) && !/(?:解释|说明|什么是|为什么|原理|区别|介绍|怎么理解|含义)/i.test(value)) return true;
+  if (isExplicitExecutionOverride(value)) return true;
+  if (/(?:执行|运行|触发|派发|调用)\s*(?:这个|该|上述|当前)?\s*(?:任务|命令|工具|工作流|workflow|脚本|操作)/i.test(value)) return true;
+  return false;
+}
+
+function isExplicitRepoQueryIntent(t) {
+  const value = String(t || "").trim();
+  if (!value) return false;
+  if (/(?:解释|说明|什么是|为什么|原理|区别|是什么意思|怎么理解|含义)\b/i.test(value) && !/(?:PR\s*#?\d+|仓库里|分支|commit|提交记录|运行测试|跑测试)/i.test(value)) return false;
+  const queryAction = /(?:查(?:一下|看)?|查询|查看|检查|看(?:一下)?|读取|列出|拉取|拉出来|核对|对比|比较|浏览|检索|搜索|跑(?:一下)?|运行|执行)/i;
+  const repoTarget = /(?:\bPR(?:\s*#?\d+)?\b|pull request|分支|branch|提交记录|commit|commits|仓库|repo|repository|源码|代码库|文件内容|目录结构|diff|测试|test|tests|unit\s*test|npm\s+test)/i;
+  const fileTarget = /(?:^|[\s"'`（(,:：/\\])[\w./-]+\.(?:js|mjs|cjs|ts|tsx|jsx|py|go|rs|json|yaml|yml|toml|html|css|md|sql|sh)\b/i;
+  const explainOnly = /(?:^|[\s，,])(?:请|帮我)?\s*(?:解释|说明|讲解|分析一下原理|介绍)(?:一下)?\s*/i.test(value) && !/\b(?:PR\s*#?\d+|分支|commit|提交记录|运行测试|跑测试|看(?:一下)?文件|查看文件|读取文件)\b/i.test(value);
+  if (explainOnly) return false;
+  if (queryAction.test(value) && (repoTarget.test(value) || fileTarget.test(value))) return true;
+  if (/(?:查看|看(?:一下)?|读(?:一下|取)?)\s*(?:仓库|项目|代码|文件|PR|分支|提交)/i.test(value)) return true;
+  if (/(?:PR\s*#?\d+)\s*(?:的)?\s*(?:状态|检查|CI|详情|结论|结果)/i.test(value)) return true;
+  return false;
+}
+
+function isDirectQaOrWritingIntent(t) {
+  const value = String(t || "").trim();
+  if (!value) return false;
+  if (/^(?:你好|您好|嗨|哈喽|早上好|下午好|晚上好|在吗|谢谢|感谢|拜拜|再见|hello|hi|hey|thanks|thank you)[!！。.？?\s]*$/i.test(value)) return true;
+  if (/(?:翻译|translate|译成|译为)/i.test(value)) return true;
+  if (/(?:写|撰写|创作|起草|编写|续写|扩写|润色|总结|概括)[^。！？\n]{0,40}(?:长文|文章|论文|报告|说明书|白皮书|博客|专栏|故事|作文|邮件|散文|诗|摘要|文案)/i.test(value)) return true;
+  if (/(?:什么是|为什么|如何理解|怎么理解|解释一下|讲解一下|介绍一下|区别是什么|是什么意思|有什么区别|举个例子|帮我解释|帮我说明|简要回答)/i.test(value)) return true;
+  if (/(?:不要|别|不想|无需|不用)\s*(?:再)?\s*(?:写长文|修改|改|执行|运行|部署)/i.test(value)) return true;
+  return false;
+}
+
+async function classifyChatIntent(text, context = {}) {
+  const value = String(text || "").trim();
+  const ctx = context && typeof context === "object" ? context : {};
+
+  // Explicit user correction always takes highest priority for classification label/routing,
+  // while never bypassing backend ACL/Manifest/Tool Policy/confirmations.
+  if (ctx.correction_intent !== undefined && ctx.correction_intent !== null && String(ctx.correction_intent).trim() !== "") {
+    const corrected = normalizeChatIntentValue(ctx.correction_intent);
+    if (!corrected) {
+      return {
+        ...buildIntentClassification("direct", "无效的纠正类型，已回退为直接对话", "deterministic", 0, { invalid_correction: true }),
+        ok: false
+      };
+    }
+    return buildIntentClassification(
+      corrected,
+      "用户手动纠正为 " + (CHAT_INTENT_LABELS[corrected] || corrected),
+      "user_correction",
+      1,
+      { corrected_from: normalizeChatIntentValue(ctx.previous_intent) || "" }
+    );
+  }
+
+  if (!value) {
+    return buildIntentClassification("direct", "空消息默认直接对话", "deterministic", 1);
+  }
+
+  // Invalid or valid structured workflow dispatch JSON (always deterministic).
+  const dispatch = parseServerChatDispatch(value);
+  if (dispatch.kind === "invalid") {
+    return buildIntentClassification("agent", "检测到不合法的 JSON dispatch 请求：" + dispatch.message, "deterministic", 1, {
+      dispatch_error: dispatch
+    });
+  }
+  if (dispatch.kind === "valid") {
+    return buildIntentClassification("agent", "检测到结构化 workflow dispatch 请求", "deterministic", 1, {
+      structured_dispatch: true
+    });
+  }
+
+  // P3 read-only planning guard BEFORE code edit so "先规划…暂时不要修改 worker.js" stays Plan (read-only).
+  if (isReadOnlyPlanIntent(value)) {
+    return buildIntentClassification("plan", "命中只读规划规则（先规划/设计/暂不执行或修改）", "deterministic", 0.96);
+  }
+
+  // P0: explicit code edit/fix/create/new/write/generate project file -> code
+  if (isExplicitCodeEditIntent(value)) {
+    return buildIntentClassification("code", "命中代码变更规则（修改/修复/新建/写入/生成项目文件）", "deterministic", 0.95, { code_action: "edit" });
+  }
+
+  // P1: explicit repo query / inspect file / PR status / branches / commits / run tests -> code
+  if (isExplicitRepoQueryIntent(value)) {
+    return buildIntentClassification("code", "命中仓库查询/检查规则（PR/分支/提交/文件/测试）", "deterministic", 0.92, { code_action: "query" });
+  }
+
+  // P2: explicit tool execution / Feishu / workflow_dispatch / external system / "执行这个任务" / "直接执行" -> agent
+  if (isExplicitAgentToolIntent(value)) {
+    return buildIntentClassification("agent", "命中工具执行规则（workflow/飞书/外部系统/显式执行指令）", "deterministic", 0.93, {
+      overrides_previous_plan: normalizeChatIntentValue(ctx.previous_intent) === "plan"
+    });
+  }
+
+  // P4: general Q&A / explanation / translation / writing article / casual chat -> direct
+  if (isDirectQaOrWritingIntent(value)) {
+    return buildIntentClassification("direct", "命中通用问答/解释/翻译/写作规则", "deterministic", 0.9);
+  }
+
+  // P5: ambiguous -> optional model fallback (NEVER overrides deterministic matches above).
+  if (ctx.allowModelFallback === true && typeof ctx.modelClassify === "function") {
+    try {
+      const raw = await ctx.modelClassify(value, ctx);
+      let parsed = raw && typeof raw === "object" ? raw : null;
+      if (!parsed && typeof raw === "string") {
+        const m = raw.match(/\{[\s\S]*\}/);
+        if (m) parsed = JSON.parse(m[0]);
+      }
+      const modelIntent = parsed ? normalizeChatIntentValue(parsed.intent) : "";
+      if (modelIntent) {
+        return buildIntentClassification(
+          modelIntent,
+          String(parsed.reason || "语义模糊，由模型兜底分类为 " + modelIntent).slice(0, 180),
+          "model_fallback",
+          Number.isFinite(Number(parsed.confidence)) ? Number(parsed.confidence) : 0.65
+        );
+      }
+    } catch {
+      return buildIntentClassification("direct", "语义模糊且模型分类暂不可用，已回退为直接对话", "deterministic", 0.4, {
+        fallback_reason: "model_unavailable"
+      });
+    }
+  }
+
+  return buildIntentClassification("direct", "未命中专项规则，默认直接对话", "deterministic", 0.55, {
+    ambiguous: true
+  });
+}
+
 // ===== 唯一的聊天核心：前端 /api/chat 和飞书都调它 =====
 // o = { env, request, ctx, text, cx }；cx 里有 chat / openId / T / deadline / pend / last / task 这些会话态
 async function runWorkChat(o) {
   const env = o.env, cx = o.cx, text = String(o.text == null ? (cx.userText || "") : o.text).trim();
   cx.userText = text;
   cx.T = cx.T || fsTables(env);
+  if (cx.readOnlyPlan === true) {
+    const planMsgs = [
+      { role: "system", content: PLAN_READONLY_SYSTEM_PROMPT },
+      ...(Array.isArray(o.history) ? o.history.slice(-6) : []),
+      { role: "user", content: text }
+    ];
+    const info = { task_id: cx.task_id || env.__codeTaskId || "", request_id: cx.request_id || "", task_mode: "plan", command_mode: false };
+    const raw = await fsLLMMsgs(env, planMsgs, info, Math.min(18000, Math.max(3500, cx.deadline - Date.now() - 2000)), (x) => String(x || "").trim().length > 0);
+    return {
+      reply: raw ? String(raw).trim() : "当前规划模式模型暂不可用，未执行任何工具或文件修改。",
+      direct: true, awaiting: false, taskDone: false, taskNote: "read_only_plan",
+      taskIntent: { intent: "plan", read_only: true }, modelFail: raw ? "" : "模型暂不可用",
+      decided: true, steps: [], confirmQ: "", execution: null
+    };
+  }
   const commandMode = cx.commandMode === true;
   // A complete dispatch JSON is an executable request, not prose for the model to reinterpret.
   // Keep the normal server-side tool policy and identity checks by routing it through fsAgentExec.
@@ -17414,6 +18342,208 @@ async function handle(request, env, ctx) {
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       return json({ ok: true, ...fsBuildCapabilityRegistry(env, null) });
     }
+    // ---- Unified server-side chat intent classification (no side effects) ----
+    if (path === "/api/chat/classify" && request.method === "POST") {
+      const b = await request.json().catch(() => ({}));
+      const user = await userFromReq(request, env, url, String(b.token || "")).catch(() => null);
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const text = String(b.text == null ? (b.message || b.q || "") : b.text).trim().slice(0, 8000);
+      if (!text) return json({ ok: false, msg: "缺少 text" }, 400);
+      if (b.correction_intent !== undefined && b.correction_intent !== null && String(b.correction_intent).trim() !== "") {
+        if (!normalizeChatIntentValue(b.correction_intent)) {
+          return json({ ok: false, msg: "correction_intent 必须是 direct / plan / code / agent" }, 400);
+        }
+      }
+      const classification = await classifyChatIntent(text, {
+        previous_intent: b.previous_intent,
+        correction_intent: b.correction_intent,
+        allowModelFallback: b.allow_model_fallback !== false,
+        modelClassify: async (inputText) => {
+          const info = { task_id: codeTaskId(b.task_id) || "", request_id: "classify-" + rand(6), task_mode: "classify" };
+          const msgs = [
+            { role: "system", content: "你是意图分类器。仅输出一个 JSON 对象：{\"intent\":\"direct|plan|code|agent\",\"reason\":\"简短中文原因\",\"confidence\":0.0-1.0}。禁止执行任何操作。" },
+            { role: "user", content: inputText.slice(0, 2000) }
+          ];
+          return await fsLLMMsgs(env, msgs, info, 4500, (x) => /"intent"\s*:/.test(String(x || "")));
+        }
+      });
+      const isCorrection = classification.classifier === "user_correction";
+      return json({
+        ok: true,
+        classification,
+        note: isCorrection ? "已按用户纠正切换本轮执行类型；不会绕过 ACL、Manifest、Tool Policy 或确认门禁，也不会撤回已执行操作。" : ""
+      });
+    }
+    // ---- Authenticated read-only task restoration for chat refresh / switch / re-login ----
+    if (path === "/api/chat/tasks/restore" && request.method === "GET") {
+      const user = await userFromReq(request, env, url, "").catch(() => null);
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const chatId = String(url.searchParams.get("chat_id") || "").trim().slice(0, 160);
+      const rawTaskIds = String(url.searchParams.get("task_ids") || "").trim();
+      const repoHint = String(url.searchParams.get("repo") || "").trim();
+      let repoMap = {};
+      const rawRepos = String(url.searchParams.get("repos") || "").trim();
+      if (rawRepos) {
+        try {
+          const parsed = JSON.parse(rawRepos);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) repoMap = parsed;
+        } catch {}
+      }
+      const ids = [...new Set(rawTaskIds.split(",").map((s) => codeTaskId(s.trim())).filter(Boolean))].slice(0, 50);
+      const isTerminalRestoreStatus = (st, hasPr) => {
+        const s = String(st || "").trim().toLowerCase();
+        if (["completed", "success", "done", "failed", "failure", "cancelled", "canceled", "timed_out", "discarded", "action_required"].includes(s)) return true;
+        if (s === "awaiting_approval" && hasPr) return true;
+        return false;
+      };
+      const tasks = [];
+      let cachedAllowedRepos = null;
+      const getAllowedRepos = async () => {
+        if (cachedAllowedRepos !== null) return cachedAllowedRepos;
+        const listed = await codeRepoReadableList(env, user).catch(() => ({ ok: false, repos: [] }));
+        cachedAllowedRepos = listed && listed.ok && Array.isArray(listed.repos) ? listed.repos : [];
+        return cachedAllowedRepos;
+      };
+      for (const tid of ids) {
+        let entry = null;
+        // 1. Check MCP / Runner dispatch index (strictly scoped to authenticated user)
+        if (env.KV) {
+          let index = null;
+          try { index = await env.KV.get("code:mcp-task:" + encodeURIComponent(String(user)) + ":" + tid, "json"); } catch {}
+          if (index) {
+            if (String(index.owner_user || "") !== String(user) || String(index.task_id || "") !== tid || !index.repo) {
+              tasks.push({ task_id: tid, ok: false, found: true, forbidden: true, error: "unauthorized", status: "forbidden", poll_required: false });
+              continue;
+            }
+            const access = await codeRepoReadAccess(env, user, index.repo);
+            if (!access.ok) {
+              tasks.push({ task_id: tid, ok: false, found: true, forbidden: true, error: "repo_access_denied", status: "forbidden", poll_required: false });
+              continue;
+            }
+            const task = await codeTaskLoad(env, user, index.repo, tid, { strictRead: false }).catch(() => null);
+            const enriched = task ? codeEnrichTaskEvidenceView(task) : {};
+            const snapshot = index.request_id ? await codeRunnerCall(env, user, index.request_id, "state", {}).catch(() => null) : null;
+            const runner = snapshot && snapshot.runner &&
+              String(snapshot.runner.owner_user || "") === String(user) &&
+              String(snapshot.runner.task_id || "") === tid
+              ? snapshot.runner : null;
+            const prNumber = String((enriched && enriched.pr_number) || "");
+            const prUrl = String((enriched && enriched.pr_url) || "");
+            const hasPr = !!(prNumber && prUrl && /^[1-9][0-9]*$/.test(prNumber));
+            const status = String((runner && runner.status) || (enriched && enriched.status) || "queued").toLowerCase();
+            entry = {
+              task_id: tid,
+              ok: true,
+              found: true,
+              repo: String(index.repo || ""),
+              task_mode: (enriched && enriched.task_mode) || "code",
+              dispatch_receipt: true,
+              status,
+              stage: String((runner && runner.stage) || (enriched && enriched.stage) || ""),
+              conclusion: (runner && runner.conclusion) || (enriched && enriched.conclusion) || null,
+              branch: String((enriched && enriched.branch) || index.target_ref || ""),
+              base_sha: String((enriched && enriched.base_sha) || ""),
+              pr_number: prNumber,
+              pr_url: prUrl,
+              relay_run_id: String((runner && runner.relay_run_id) || (enriched && enriched.relay_run_id) || ""),
+              relay_run_url: String((runner && runner.relay_run_url) || (enriched && enriched.relay_run_url) || ""),
+              target_run_id: String((runner && runner.target_run_id) || (enriched && enriched.target_run_id) || ""),
+              target_run_url: String((runner && runner.target_run_url) || (enriched && enriched.target_run_url) || ""),
+              head_sha: String((runner && runner.head_sha) || (enriched && enriched.head_sha) || ""),
+              updated_at: String((runner && runner.updated_at) || (enriched && enriched.updated_at) || ""),
+              events: Array.isArray(enriched && enriched.events) ? enriched.events.slice(-40) : [],
+              poll_required: !isTerminalRestoreStatus(status, hasPr)
+            };
+          }
+        }
+        // 2. Check repository task record (code task)
+        if (!entry) {
+          const explicitRepo = String((repoMap && repoMap[tid]) || repoHint || "").trim();
+          const candidateRepos = explicitRepo ? [explicitRepo] : (await getAllowedRepos()).slice(0, 10);
+          let forbiddenRepo = false;
+          for (const repoCandidate of candidateRepos) {
+            if (!codeRepoOk(env, repoCandidate)) continue;
+            const access = await codeRepoReadAccess(env, user, repoCandidate);
+            if (!access.ok) {
+              if (explicitRepo) forbiddenRepo = true;
+              continue;
+            }
+            const task = await codeTaskLoad(env, user, repoCandidate, tid, { strictRead: false }).catch(() => null);
+            if (task) {
+              if (String(task.owner_user || "") !== String(user)) { forbiddenRepo = true; break; }
+              const enriched = codeEnrichTaskEvidenceView(task);
+              const prNumber = String(enriched.pr_number || "");
+              const prUrl = String(enriched.pr_url || "");
+              const hasPr = !!(prNumber && prUrl && /^[1-9][0-9]*$/.test(prNumber));
+              const status = String(enriched.status || "running").toLowerCase();
+              entry = {
+                task_id: tid,
+                ok: true,
+                found: true,
+                repo: String(enriched.repo || repoCandidate),
+                task_mode: String(enriched.task_mode || "code"),
+                status,
+                stage: String(enriched.stage || ""),
+                conclusion: enriched.conclusion || null,
+                branch: String(enriched.branch || ""),
+                base_sha: String(enriched.base_sha || ""),
+                pr_number: prNumber,
+                pr_url: prUrl,
+                relay_run_id: String(enriched.relay_run_id || ""),
+                relay_run_url: String(enriched.relay_run_url || ""),
+                target_run_id: String(enriched.target_run_id || ""),
+                target_run_url: String(enriched.target_run_url || ""),
+                head_sha: String(enriched.head_sha || ""),
+                updated_at: String(enriched.updated_at || ""),
+                events: Array.isArray(enriched.events) ? enriched.events.slice(-40) : [],
+                poll_required: !isTerminalRestoreStatus(status, hasPr)
+              };
+              break;
+            }
+          }
+          if (!entry && forbiddenRepo) {
+            entry = { task_id: tid, ok: false, found: true, forbidden: true, error: "repo_access_denied", status: "forbidden", poll_required: false };
+          }
+        }
+        // 3. Fallback: channel execution record strictly owned by this user
+        if (!entry && env.KV) {
+          for (const ch of ["web_chat", "openai_api"]) {
+            let chan = null;
+            try { chan = await env.KV.get("execution:channel:" + ch + ":" + tid, "json"); } catch {}
+            if (!chan) continue;
+            const normCtx = typeof codeExecutionContextNormalize === "function" ? codeExecutionContextNormalize(chan.execution_context) : chan.execution_context;
+            const owner = String((normCtx && (normCtx.user || normCtx.owner_user)) || chan.owner_user || "");
+            if (!owner || owner !== String(user) || String(chan.task_id || "") !== tid) {
+              entry = { task_id: tid, ok: false, found: true, forbidden: true, error: "unauthorized", status: "forbidden", poll_required: false };
+              break;
+            }
+            const status = String(chan.status || "completed").toLowerCase();
+            entry = {
+              task_id: tid,
+              ok: true,
+              found: true,
+              repo: "",
+              task_mode: ch === "web_chat" ? "agent" : "chat",
+              status,
+              stage: String(chan.stage || ""),
+              conclusion: chan.conclusion || null,
+              branch: "",
+              pr_number: "",
+              pr_url: "",
+              relay_run_id: "",
+              target_run_id: "",
+              head_sha: "",
+              updated_at: String(chan.updated_at || ""),
+              events: Array.isArray(chan.events) ? chan.events.slice(-40) : [],
+              poll_required: !isTerminalRestoreStatus(status, false)
+            };
+            break;
+          }
+        }
+        tasks.push(entry || { task_id: tid, ok: true, found: false, poll_required: false });
+      }
+      return json({ ok: true, chat_id: chatId, server_time: new Date().toISOString(), tasks });
+    }
     // ---- v99x：/api/chat —— 前端和飞书同一个脑子（同一个 runWorkChat / 同一份 WORK_SYSTEM_PROMPT / 同一张 FS_TOOLS / 同一个模型轮换）----
     if (path === "/api/chat" && request.method === "POST") {
       const b = await request.json().catch(() => ({}));
@@ -17425,19 +18555,25 @@ async function handle(request, env, ctx) {
       const codeRequested = b.code_mode === true || b.code_mode === "true";
       const commandMode = b.command_mode === true;
       if (!user && (selectedRepo || codeRequested)) return json({ ok: false, msg: "代码模式或项目操作请先登录" }, 401);
+      const intentClassification = await classifyChatIntent(text, {
+        previous_intent: b.previous_intent,
+        correction_intent: b.correction_intent,
+        allowModelFallback: false
+      });
+      const readOnlyPlan = intentClassification.intent === "plan" && (!commandMode || b.correction_intent === "plan");
       const anonScope = "anon:" + ((typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2));
       const who = user ? String(user) : anonScope, chat = user ? String(b.chat || b.chat_id || ("web:" + who)) : anonScope;
       const taskId = codeTaskId(b.task_id) || codeNewTaskId();
       const requestId = String(b.request_id || request.headers.get("X-Request-ID") || "web-" + taskId).slice(0, 160);
-      console.info("[chat_route]", JSON.stringify({ task_id: taskId, request_id: requestId, task_mode: "agent", command_mode: commandMode, execution_mode: String(b.execution_mode || "direct"), endpoint: "/api/chat" }));
-      env = { ...env, __codeTaskId: taskId, __chatTaskMode: "agent" };
+      console.info("[chat_route]", JSON.stringify({ task_id: taskId, request_id: requestId, task_mode: readOnlyPlan ? "plan" : "agent", intent: intentClassification.intent, classifier: intentClassification.classifier, command_mode: commandMode, execution_mode: String(b.execution_mode || (readOnlyPlan ? "plan" : "direct")), endpoint: "/api/chat" }));
+      env = { ...env, __codeTaskId: taskId, __chatTaskMode: readOnlyPlan ? "plan" : "agent" };
       const traceId = String(b.trace_id || request.headers.get("X-Trace-ID") || requestId).slice(0, 160);
       const execution = codeChannelExecutionContext("web_chat", who, taskId, requestId, chat);
       if (!execution) return json({ ok: false, msg: "execution context rejected" }, 503);
       execution.trace_id = traceId;
       if (!(await codeChannelExecutionRecordBatch(env, execution, [
           { type: "request_received", path: path },
-          { type: "intent_declared", intent: "web_chat_completion" },
+          { type: "intent_declared", intent: readOnlyPlan ? "web_chat_plan_readonly" : "web_chat_completion", route_intent: intentClassification.intent, classifier: intentClassification.classifier },
           { type: "authorization_decided", decision: "allow", scope: "chat_request", basis: user ? "authenticated_session" : "anonymous_chat_scope" }
         ], { status: "accepted", stage: "authorization_decided" }))) {
         const auditDetail = codeChannelAuditErrorOf(execution);
@@ -17449,7 +18585,7 @@ async function handle(request, env, ctx) {
       const pkey = fsPendKey(chat, who), tkey = fsTurnKey(chat, who), taskKey = fsTaskKey(chat, who), resourceKey = fsResourceKey(chat, who);
       let userLink = null, userLinkUrl = "";
       for (const candidate of (text.match(/https?:\/\/[^\s)）\]>"']+/g) || [])) { const parsed = feishuParse(candidate); if (parsed) { userLink = parsed; userLinkUrl = candidate; break; } }
-      const cx = { request, env, ctx, chat, task_id: taskId, commandMode, tag: "", msg: {}, openId: boundOpenId, feishuIdentityBound: !!boundOpenId, memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", source: "web", operation: "chat", request_id: requestId, trace_id: traceId, ref: String(b.ref || "").slice(0, 160), toolPolicy: { version: 1, mode: "user_task", channel: "web_chat", principal: String(user || ""), session: chat, taskKey }, link: userLink, linkUrl: userLinkUrl, resourceKey, resourceRefs: user ? await fsResourceGet(env, resourceKey) : [], userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: user ? await fsTurnGet(env, tkey) : null, pend: user ? await fsPendGet(env, pkey) : null, task: user ? await fsTaskGet(env, taskKey) : null, taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+      const cx = { request, env, ctx, chat, task_id: taskId, commandMode: readOnlyPlan ? false : commandMode, readOnlyPlan, tag: "", msg: {}, openId: boundOpenId, feishuIdentityBound: !!boundOpenId, memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", source: "web", operation: "chat", request_id: requestId, trace_id: traceId, ref: String(b.ref || "").slice(0, 160), toolPolicy: { version: 1, mode: "user_task", channel: "web_chat", principal: String(user || ""), session: chat, taskKey }, link: userLink, linkUrl: userLinkUrl, resourceKey, resourceRefs: user ? await fsResourceGet(env, resourceKey) : [], userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: user ? await fsTurnGet(env, tkey) : null, pend: user ? await fsPendGet(env, pkey) : null, task: user ? await fsTaskGet(env, taskKey) : null, taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
       const history = Array.isArray(b.history) ? b.history : [];
       if (!(await codeChannelExecutionRecord(env, execution, { type: "execution_started" }, { status: "running", stage: "execution_started" }))) {
         const auditDetail = codeChannelAuditErrorOf(execution);
@@ -17473,7 +18609,8 @@ async function handle(request, env, ctx) {
       if (user && r.awaiting && r.reply) await fsTurnSet(env, tkey, { user: text, reply: String(r.reply).slice(0, 400), at: Date.now() });
       const payload = { ok: terminal.status !== "failed", status: terminal.status, conclusion: terminal.conclusion,
         failed_tools: terminal.failed_tools, build: FS_BUILD, task_id: taskId, request_id: requestId,
-        trace_id: traceId, policy: execution.policy.scope, reply: r.reply || "", awaiting: !!r.awaiting,
+        trace_id: traceId, policy: execution.policy.scope, intent_classification: intentClassification,
+        reply: r.reply || "", awaiting: !!r.awaiting,
         confirm: r.confirmQ || "", execution: r.execution || null,
         tools: (r.steps || []).map((x) => x.tool),
         steps: (r.steps || []).map((x) => ({ tool: x.tool, ok: !!x.ok, held: !!x.held, text: String(x.text || "").slice(0, 1200) })) };
@@ -17761,540 +18898,8 @@ async function handle(request, env, ctx) {
       if (!repo || !taskId) return json({ ok: false, msg: "缺少有效的 repo 或 task_id" }, 400);
       const access = await codeRepoReadAccess(env, user, repo);
       if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
-      const lockKey = codeTaskResumeLockKey(user, repo, taskId);
-      const lockToken = (typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) + "-" + Math.random().toString(36).slice(2);
-      let lockAcquired = false;
-      let doLockAcquired = false;
-      const doLockRes = typeof codeTaskLockClaim === "function" ? await codeTaskLockClaim(env, user, taskId, lockToken, 90000) : null;
-      if (doLockRes && doLockRes.ok === true && doLockRes.acquired === true) {
-        doLockAcquired = true;
-      } else if (doLockRes && doLockRes.busy === true) {
-        const snap = await codeTaskLoad(env, user, repo, taskId, { strictRead: false }).catch(() => null);
-        const snapView = snap ? codeEnrichTaskEvidenceView(snap) : null;
-        return json({ ok: true, resumed: false, pending: true, in_progress: true, status: "running", stage: (snapView && snapView.stage) || "resuming", task_id: taskId, branch: (snapView && snapView.branch) || "", base_sha: (snapView && snapView.base_sha) || "", head_sha: (snapView && snapView.head_sha) || "", ...(snapView ? { task: snapView } : {}), msg: "该任务正在自动续跑中，已跳过重复调度。" });
-      } else if (env && env.KV && typeof env.KV.get === "function" && typeof env.KV.put === "function") {
-        // Fallback lock for environments without a CODE_RUNNER Durable Object binding.
-        try {
-          const existingLock = await env.KV.get(lockKey, "json");
-          if (existingLock && existingLock.token && (Date.now() - Number(existingLock.at || 0)) < 90000) {
-            const snap = await codeTaskLoad(env, user, repo, taskId, { strictRead: false }).catch(() => null);
-            const snapView = snap ? codeEnrichTaskEvidenceView(snap) : null;
-            return json({ ok: true, resumed: false, pending: true, in_progress: true, status: "running", stage: (snapView && snapView.stage) || "resuming", task_id: taskId, branch: (snapView && snapView.branch) || "", base_sha: (snapView && snapView.base_sha) || "", head_sha: (snapView && snapView.head_sha) || "", ...(snapView ? { task: snapView } : {}), msg: "该任务正在自动续跑中，已跳过重复调度。" });
-          }
-          await env.KV.put(lockKey, JSON.stringify({ token: lockToken, at: Date.now() }), { expirationTtl: 120 });
-          lockAcquired = true;
-        } catch {
-          return json({ ok: false, error_code: "resume_lock_unavailable", msg: "无法获取任务续跑幂等锁，已拒绝并发调度。" }, 503);
-        }
-      }
-      try {
-        let task;
-        try { task = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
-        catch { return json({ ok: false, msg: "读取持久化任务记录失败" }, 503); }
-        if (!task) return json({ ok: false, msg: "未找到该任务记录" }, 404);
-        const aggState = typeof codeTaskAggregateGet === "function" ? await codeTaskAggregateGet(env, user, taskId).catch(() => null) : null;
-        const resumeCancelled = typeof codeTaskIsCancelled === "function"
-          ? codeTaskIsCancelled(task, aggState)
-          : !!(task.cancel_requested === true || ["cancelled", "canceled", "cancelling"].includes(String(task.status || "").toLowerCase()));
-        if (resumeCancelled) {
-          return json({ ok: false, resumed: false, pending: false, status: "cancelled", stage: "task_cancelled", error_code: "task_cancelled", task_id: taskId, msg: "任务已请求取消，拒绝继续自动续跑。", task: codeEnrichTaskEvidenceView({ ...task, status: "cancelled", cancel_requested: true }) }, 409);
-        }
-        let enriched = codeEnrichTaskEvidenceView(task);
-        const curStatus = String(enriched.status || "").toLowerCase();
-        const hasRealPrAlready = !!(enriched.pr_number && enriched.pr_url && /^[1-9][0-9]*$/.test(String(enriched.pr_number)));
-        let rs = task.resume_state && typeof task.resume_state === "object" ? { ...task.resume_state } : null;
-        const mcp = task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
-        const mcpInputs = mcp && mcp.target_inputs && typeof mcp.target_inputs === "object" ? mcp.target_inputs : {};
-        let phase = String((rs && rs.phase) || mcpInputs.operation || (mcp && mcp.tool === "update_file" ? "update_file" : "") || "").trim();
-        if (["completed", "failed", "cancelled"].includes(curStatus) || (curStatus === "awaiting_approval" && hasRealPrAlready) || (curStatus === "verifying" && phase !== "verify")) {
-          return json({ ok: true, resumed: false, already_resumed: true, status: curStatus, stage: enriched.stage || curStatus, task_id: taskId, branch: enriched.branch || "", base_sha: enriched.base_sha || "", head_sha: enriched.head_sha || "", ...(hasRealPrAlready ? { pr_number: enriched.pr_number, pr_url: enriched.pr_url } : {}), task: enriched });
-        }
-        const scopeRepo = String(repo).trim().toLowerCase();
-        const manifest = codeTaskManifestNormalize(task.task_manifest);
-        const targetBranch = String((rs && rs.branch) || enriched.branch || mcpInputs.branch || (mcp && mcp.args && mcp.args.branch) || "").trim();
-        let baseSha = String((rs && rs.base_sha) || enriched.base_sha || (task.checkpoint && task.checkpoint.base_sha) || "").trim();
-        let commitSha = String(enriched.commit_sha || enriched.head_sha || (mcp && mcp.target_inputs && mcp.target_inputs.operation !== "create_branch" ? mcp.commit_sha : "") || (rs && (rs.head_sha || rs.last_commit_sha)) || "").trim();
-        let loadedProposal = null;
-        let stepResumed = false;
-        const ensureActiveBranchRecord = async (verifiedBaseSha) => {
-          if (!env || !env.KV || !targetBranch || !/^[0-9a-f]{40}$/i.test(verifiedBaseSha)) return true;
-          const bKey = codeWorkbenchBranchKey(user, scopeRepo);
-          const existing = await env.KV.get(bKey, "json").catch(() => null);
-          if (existing && existing.branch === targetBranch && existing.task_id === taskId && existing.baseCommit === verifiedBaseSha && existing.status === "active") return true;
-          const previewConfig = typeof codePreviewConfig === "function" ? codePreviewConfig(scopeRepo) : null;
-          const branchRecord = {
-            task_id: taskId, project: String(task.project || scopeRepo.split("/").pop()).slice(0, 80),
-            repo: scopeRepo, branch: targetBranch, baseBranch: String((rs && rs.base_ref) || (task.checkpoint && task.checkpoint.base_ref) || "main"),
-            baseCommit: verifiedBaseSha, created_by: String(user),
-            created_at: (existing && existing.created_at) || new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            status: "active", preview_mode: previewConfig ? previewConfig.mode : "none",
-            preview_supported: !!previewConfig, preview_status: "idle", preview_url: ""
-          };
-          await env.KV.put(bKey, JSON.stringify(branchRecord), { expirationTtl: 2592000 });
-          return true;
-        };
-        const ensureProposal = async () => {
-          if (loadedProposal) return { ok: true, proposal: loadedProposal };
-          const loaded = await codeTaskProposalLoad(env, user, scopeRepo, taskId, (rs && rs.proposal_key) || task.proposal_key || "", (rs && rs.proposal_sha256) || task.proposal_sha256 || "");
-          if (!loaded.ok) return loaded;
-          loadedProposal = loaded.proposal;
-          return { ok: true, proposal: loadedProposal, key: loaded.key };
-        };
-        // Drive create_branch -> save_file (update_file / patch_file) -> verify -> create_pr -> awaiting_approval
-        for (let hop = 0; hop < 12; hop++) {
-          if (phase === "create_branch" && targetBranch) {
-            const refRes = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + targetBranch));
-            const refSha = String(refRes && refRes.data && refRes.data.object && refRes.data.object.sha || "");
-            if (!refRes.ok || !/^[0-9a-f]{40}$/i.test(refSha)) {
-              return json({ ok: false, pending: true, error_code: "branch_not_ready", stage: "branch_creation_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, msg: "临时分支尚未落盘，请等待 Relay Job 完成。" }, 409);
-            }
-            if (baseSha && refSha !== baseSha) {
-              return json({ ok: false, error_code: "branch_sha_mismatch", task_id: taskId, branch: targetBranch, expected_sha: baseSha, actual_sha: refSha, msg: "临时分支 SHA 与检查点基线不一致，已拒绝续跑。" }, 409);
-            }
-            try { await ensureActiveBranchRecord(refSha); } catch {
-              return json({ ok: false, error_code: "branch_record_persist_failed", task_id: taskId, branch: targetBranch, msg: "临时分支已创建但活动分支记录保存失败，请重试续跑。" }, 503);
-            }
-            const cpFiles = (rs && rs.checkpoint_files) || (task.checkpoint && task.checkpoint.files) || {};
-            const propCheck = await ensureProposal();
-            if (!propCheck.ok) {
-              const failTask = await codeTaskRecord(env, user, repo, taskId, {
-                status: "failed", stage: propCheck.error_code || "proposal_missing", error_code: propCheck.error_code || "proposal_missing",
-                branch: targetBranch, base_sha: refSha,
-                event: { type: propCheck.error_code || "proposal_missing", phase: "create_branch", branch: targetBranch }
-              }).catch(() => task);
-              return json({ ok: false, pending: false, error_code: propCheck.error_code || "proposal_missing", status: "failed", stage: propCheck.error_code || "proposal_missing", task_id: taskId, branch: targetBranch, base_sha: refSha, msg: propCheck.msg || "缺少可核验的持久化提案正文，无法自动续跑写入。", task: codeEnrichTaskEvidenceView(failTask || task) }, 409);
-            }
-            const propPaths = Object.keys(propCheck.proposal.files || {}).sort();
-            const nextResume = {
-              ...(rs || {}), phase: "save_file", branch: targetBranch, base_sha: refSha,
-              paths: propPaths, remaining_paths: propPaths, completed_paths: [],
-              proposal_key: propCheck.key || (rs && rs.proposal_key) || "",
-              proposal_sha256: propCheck.proposal.proposal_sha256
-            };
-            const updated = await codeTaskRecord(env, user, repo, taskId, {
-              status: "running", stage: "branch_ready_for_write", branch: targetBranch, base_sha: refSha,
-              ...(!task.checkpoint ? { checkpoint: { base_ref: String((rs && rs.base_ref) || "main"), base_sha: refSha, branch: targetBranch, files: cpFiles } } : {}),
-              resume_state: nextResume,
-              event: { type: "task_resumed", phase: "create_branch", next_phase: "save_file", branch: targetBranch, base_sha: refSha }
-            });
-            task = updated || task;
-            enriched = codeEnrichTaskEvidenceView(task);
-            rs = nextResume;
-            baseSha = refSha;
-            phase = "save_file";
-            stepResumed = true;
-            if (body.stop_after_branch_ready === true) {
-              return json({ ok: true, resumed: true, needs_write: true, status: "running", stage: "branch_ready_for_write", task_id: taskId, branch: targetBranch, base_sha: refSha, remaining_paths: propPaths, task: enriched });
-            }
-            continue;
-          }
-          if ((phase === "patch_file" || phase === "update_file") && targetBranch) {
-            const hasRealCommit = /^[0-9a-f]{40}$/i.test(commitSha) && (!baseSha || commitSha.toLowerCase() !== baseSha.toLowerCase());
-            if (!hasRealCommit) {
-              return json({ ok: false, pending: true, error_code: "patch_commit_pending", stage: phase === "update_file" ? "update_file_pending" : "patch_file_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, msg: phase + " 尚未取得不同于基线的新 commit SHA，请等待写入完成。" }, 409);
-            }
-            const finishedPath = String((rs && rs.path) || mcpInputs.path || (mcp && mcp.args && mcp.args.path) || "").trim();
-            const completedPaths = [...new Set([...(Array.isArray(rs && rs.completed_paths) ? rs.completed_paths : []), ...(finishedPath ? [finishedPath] : [])])];
-            const remaining = (Array.isArray(rs && rs.remaining_paths) ? rs.remaining_paths.filter(Boolean) : []).filter((p) => p !== finishedPath);
-            if (remaining.length > 0) {
-              const nextResume = { ...(rs || {}), phase: "save_file", branch: targetBranch, base_sha: baseSha, last_commit_sha: commitSha, head_sha: commitSha, remaining_paths: remaining, completed_paths: completedPaths };
-              const updated = await codeTaskRecord(env, user, repo, taskId, {
-                status: "running", stage: "save_file_pending", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, commit_sha: commitSha, resume_state: nextResume,
-                event: { type: "task_resumed", phase, next_phase: "save_file", remaining_paths: remaining, head_sha: commitSha }
-              });
-              task = updated || task;
-              enriched = codeEnrichTaskEvidenceView(task);
-              rs = nextResume;
-              phase = "save_file";
-              stepResumed = true;
-              continue;
-            }
-            const hasRealPr = !!(enriched.pr_number && enriched.pr_url && /^[1-9][0-9]*$/.test(String(enriched.pr_number)));
-            if (hasRealPr) {
-              const updated = await codeTaskRecord(env, user, repo, taskId, {
-                status: "awaiting_approval", stage: "awaiting_approval", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, commit_sha: commitSha,
-                resume_state: { ...(rs || {}), phase: "awaiting_approval", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, remaining_paths: [], completed_paths: completedPaths },
-                event: { type: "task_resumed", phase, next_phase: "awaiting_approval", branch: targetBranch, head_sha: commitSha }
-              });
-              return json({ ok: true, resumed: true, needs_write: false, awaiting_approval: true, status: "awaiting_approval", stage: "awaiting_approval", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, pr_number: enriched.pr_number, pr_url: enriched.pr_url, remaining_paths: [], task: codeEnrichTaskEvidenceView(updated || task) });
-            }
-            const nextResume = { ...(rs || {}), phase: "verify", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, remaining_paths: [], completed_paths: completedPaths };
-            const isPatchDone = phase === "patch_file";
-            const doneStage = isPatchDone ? "patch_file_completed" : "write_completed";
-            const updated = await codeTaskRecord(env, user, repo, taskId, {
-              status: "running", stage: doneStage, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, commit_sha: commitSha,
-              resume_state: nextResume,
-              event: { type: doneStage, phase, next_phase: "verify", branch: targetBranch, head_sha: commitSha }
-            });
-            task = updated || task;
-            enriched = codeEnrichTaskEvidenceView(task);
-            rs = nextResume;
-            phase = "verify";
-            stepResumed = true;
-            if (body.stop_after_write === true) {
-              if (isPatchDone) {
-                return json({ ok: true, resumed: true, needs_write: false, needs_pr: true, awaiting_approval: false, status: "running", stage: "patch_file_completed", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, remaining_paths: [], task: enriched });
-              }
-              return json({ ok: true, resumed: true, needs_write: false, needs_pr: true, awaiting_approval: false, status: "running", stage: "write_completed", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, remaining_paths: [], task: enriched });
-            }
-            continue;
-          }
-          if (phase === "save_file" && targetBranch) {
-            const propCheck = await ensureProposal();
-            if (!propCheck.ok) {
-              const failTask = await codeTaskRecord(env, user, repo, taskId, {
-                status: "failed", stage: propCheck.error_code || "proposal_missing", error_code: propCheck.error_code || "proposal_missing",
-                event: { type: propCheck.error_code || "proposal_missing", phase: "save_file", branch: targetBranch }
-              }).catch(() => task);
-              return json({ ok: false, pending: false, error_code: propCheck.error_code || "proposal_missing", status: "failed", stage: propCheck.error_code || "proposal_missing", task_id: taskId, branch: targetBranch, base_sha: baseSha, msg: propCheck.msg || "无法加载提案正文", task: codeEnrichTaskEvidenceView(failTask || task) }, 409);
-            }
-            const proposal = propCheck.proposal;
-            const completedPaths = Array.isArray(rs && rs.completed_paths) ? [...new Set(rs.completed_paths.filter(Boolean))] : [];
-            const remainingPaths = (Array.isArray(rs && rs.remaining_paths) && rs.remaining_paths.length ? rs.remaining_paths : Object.keys(proposal.files || {}).sort())
-              .filter((p) => p && !completedPaths.includes(p));
-            if (!remainingPaths.length) {
-              phase = "verify";
-              continue;
-            }
-            const nextPath = remainingPaths[0];
-            const fileEntry = proposal.files && proposal.files[nextPath];
-            if (!fileEntry || !codePathOk(nextPath) || codePathProtected(nextPath) || !manifest || !Array.isArray(manifest.allowed_paths) || !manifest.allowed_paths.includes(nextPath)) {
-              const failTask = await codeTaskRecord(env, user, repo, taskId, {
-                status: "failed", stage: "manifest_path_violation", error_code: "manifest_path_violation",
-                event: { type: "manifest_path_violation", path: nextPath, phase: "save_file" }
-              }).catch(() => task);
-              return json({ ok: false, error_code: "manifest_path_violation", status: "failed", stage: "manifest_path_violation", task_id: taskId, branch: targetBranch, msg: "续跑写入路径超出 Manifest.allowed_paths 或无效：" + nextPath, task: codeEnrichTaskEvidenceView(failTask || task) }, 403);
-            }
-            let entryContent = String(fileEntry.content == null ? "" : fileEntry.content);
-            const resumeCorr = new Map();
-            const recordResumeCorr = (foundId) => {
-              if (!foundId || foundId === taskId) return;
-              resumeCorr.set(foundId, (resumeCorr.get(foundId) || 0) + 1);
-            };
-            entryContent = entryContent.replace(/\btask_live_\d{8}_\d+\b/gi, (matched) => {
-              if (matched === taskId) return matched;
-              recordResumeCorr(matched);
-              return taskId;
-            });
-            if (/\.(?:md|txt|mdx)$/i.test(nextPath)) {
-              const labeledResumeRe = /((?:[*`"']{0,2}\btask_id\b[*`"']{0,2}|任务\s*ID)\s*[:：=]\s*[`"']?)(task[-_][A-Za-z0-9][A-Za-z0-9._-]{3,100})([`"']?)/gi;
-              entryContent = entryContent.replace(labeledResumeRe, (full, prefix, foundId, suffix) => {
-                if (!foundId || foundId === taskId) return full;
-                recordResumeCorr(foundId);
-                return prefix + taskId + suffix;
-              });
-            }
-            if (resumeCorr.size) {
-              fileEntry.content = entryContent;
-              for (const [from, count] of resumeCorr.entries()) {
-                const correctedTask = await codeTaskRecord(env, user, repo, taskId, {
-                  status: "running", stage: "proposal_task_id_corrected",
-                  event: {
-                    type: "proposal_task_id_corrected", phase: "save_file",
-                    path: nextPath, from, to: taskId,
-                    found_task_id: from, expected_task_id: taskId,
-                    count, summary: from + " → " + taskId
-                  }
-                }).catch(() => task);
-                task = correctedTask || task;
-              }
-            }
-            const writePolicy = codeWorkbenchPolicyEvaluate({
-              operation: "workbench.branch.save_file", user, repo: scopeRepo, ref: targetBranch, taskId,
-              taskRecord: task, manifest, paths: [nextPath]
-            });
-            if (!writePolicy.ok) {
-              const failTask = await codeTaskRecord(env, user, repo, taskId, {
-                status: "failed", stage: "write_policy_denied", error_code: "write_policy_denied",
-                event: { type: "write_policy_denied", path: nextPath, reason: writePolicy.reason }
-              }).catch(() => task);
-              return json({ ok: false, error_code: "write_policy_denied", status: "failed", stage: "write_policy_denied", task_id: taskId, branch: targetBranch, msg: "统一策略拒绝续跑写入：" + writePolicy.reason, task: codeEnrichTaskEvidenceView(failTask || task) }, 403);
-            }
-            const current = await codeGetFile(env, repo, nextPath, targetBranch, user);
-            const expectedBlob = (task.checkpoint && task.checkpoint.files && task.checkpoint.files[nextPath] && task.checkpoint.files[nextPath].base_blob_sha) || fileEntry.base_blob_sha || null;
-            const isNewFile = fileEntry.is_new_file === true || expectedBlob === null;
-            if (!current.ok || (isNewFile ? current.exists : !current.exists)) {
-              const errStage = isNewFile ? "new_file_checkpoint_conflict" : "checkpoint_file_missing";
-              const failTask = await codeTaskRecord(env, user, repo, taskId, {
-                status: "failed", stage: errStage, error_code: errStage,
-                event: { type: errStage, path: nextPath }
-              }).catch(() => task);
-              return json({ ok: false, error_code: errStage, status: "failed", stage: errStage, task_id: taskId, branch: targetBranch, msg: isNewFile ? "续跑冲突：新文件已存在于临时分支 " + nextPath : "续跑失败：无法读取目标文件 " + nextPath, task: codeEnrichTaskEvidenceView(failTask || task) }, 409);
-            }
-            if (!isNewFile && (!expectedBlob || current.sha !== expectedBlob)) {
-              const failTask = await codeTaskRecord(env, user, repo, taskId, {
-                status: "failed", stage: "checkpoint_conflict", error_code: "checkpoint_conflict",
-                event: { type: "checkpoint_conflict", path: nextPath, expected_blob_sha: expectedBlob || "", actual_blob_sha: current.sha || "" }
-              }).catch(() => task);
-              return json({ ok: false, error_code: "checkpoint_conflict", status: "failed", stage: "checkpoint_conflict", task_id: taskId, branch: targetBranch, msg: "续跑冲突：文件 Blob SHA 与检查点不一致：" + nextPath, task: codeEnrichTaskEvidenceView(failTask || task) }, 409);
-            }
-            const restPaths = remainingPaths.slice(1);
-            const summaryText = String((rs && rs.summary) || proposal.summary || "auto resume").slice(0, 60);
-            const useUpdateFile = scopeRepo !== "tianxin1300/openmanus-gateway" || fileEntry.mode === "update_file" || isNewFile || !current.exists || !String(current.text || "").endsWith("\n") || /\r/.test(String(current.text || ""));
-            if (useUpdateFile) {
-              const staged = await codeUpdateFile(env, repo, nextPath, fileEntry.content, "OpenManus resume: " + summaryText, targetBranch, current.sha, user, taskId);
-              if (staged.ok && /^[0-9a-f]{40}$/i.test(String(staged.commit_sha || "")) && String(staged.commit_sha).toLowerCase() !== baseSha.toLowerCase()) {
-                commitSha = String(staged.commit_sha);
-                completedPaths.push(nextPath);
-                const nextPhase = restPaths.length ? "save_file" : "verify";
-                const nextResume = { ...(rs || {}), phase: nextPhase, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, last_commit_sha: commitSha, remaining_paths: restPaths, completed_paths: completedPaths };
-                const updated = await codeTaskRecord(env, user, repo, taskId, {
-                  status: "running", stage: restPaths.length ? "save_file_pending" : "write_completed",
-                  branch: targetBranch, base_sha: baseSha, head_sha: commitSha, commit_sha: commitSha, resume_state: nextResume,
-                  event: { type: "update_file_completed", path: nextPath, branch: targetBranch, head_sha: commitSha, request_id: staged.request_id || "" }
-                });
-                task = updated || task;
-                enriched = codeEnrichTaskEvidenceView(task);
-                rs = nextResume;
-                phase = nextPhase;
-                stepResumed = true;
-                continue;
-              }
-              if (staged.pending) {
-                const nextResume = { ...(rs || {}), phase: "update_file", request_id: staged.request_id || "", branch: targetBranch, base_sha: baseSha, path: nextPath, remaining_paths: restPaths, completed_paths: completedPaths };
-                const updated = await codeTaskRecord(env, user, repo, taskId, {
-                  status: "running", stage: "update_file_pending", branch: targetBranch, base_sha: baseSha,
-                  ...(staged.request_id ? { mcp_request_id: staged.request_id } : {}),
-                  resume_state: nextResume,
-                  event: { type: "update_file_pending", path: nextPath, branch: targetBranch, request_id: staged.request_id || "" }
-                });
-                return json({ ok: true, resumed: true, pending: true, needs_write: false, status: "running", stage: "update_file_pending", task_id: taskId, request_id: staged.request_id || "", branch: targetBranch, base_sha: baseSha, path: nextPath, remaining_paths: restPaths, task: codeEnrichTaskEvidenceView(updated || task) });
-              }
-              const failTask = await codeTaskRecord(env, user, repo, taskId, {
-                status: "failed", stage: "update_file_failed", error_code: "update_file_failed",
-                event: { type: "update_file_failed", path: nextPath, error: String(staged.msg || "").slice(0, 200) }
-              }).catch(() => task);
-              return json({ ok: false, pending: false, error_code: "update_file_failed", status: "failed", stage: "update_file_failed", task_id: taskId, branch: targetBranch, msg: "update_file 续跑失败：" + (staged.msg || "未知错误"), task: codeEnrichTaskEvidenceView(failTask || task) }, staged.status || 502);
-            }
-            const patchText = codeUnifiedPatch(nextPath, current.text, fileEntry.content);
-            const patchB64 = patchText ? codeMcpBase64(patchText) : "";
-            if (!patchText || !patchB64 || patchB64.length > CODE_PROPOSAL_MAX_PATCH_B64_CHARS) {
-              const failTask = await codeTaskRecord(env, user, repo, taskId, {
-                status: "failed", stage: "proposal_patch_invalid", error_code: "proposal_patch_invalid",
-                event: { type: "proposal_patch_invalid", path: nextPath }
-              }).catch(() => task);
-              return json({ ok: false, error_code: "proposal_patch_invalid", status: "failed", stage: "proposal_patch_invalid", task_id: taskId, branch: targetBranch, msg: "无法为 " + nextPath + " 生成合法且未超限的补丁", task: codeEnrichTaskEvidenceView(failTask || task) }, 409);
-            }
-            const dispatchArgs = {
-              target_workflow: "workbench-github-write.yml",
-              target_ref: "main",
-              target_inputs: {
-                operation: "patch_file", repo, branch: targetBranch, base_ref: String((rs && rs.base_ref) || (task.checkpoint && task.checkpoint.base_ref) || "main"),
-                path: nextPath, patch_b64: patchB64, message: "OpenManus resume: " + summaryText,
-                expected_blob_sha: expectedBlob,
-                allowed_paths_json: JSON.stringify(manifest.allowed_paths)
-              }
-            };
-            const reqId = await codeMcpRequestId(user, taskId, "dispatch_workflow", dispatchArgs);
-            const dispatched = await codeMcpCall(env, user, repo, taskId, "dispatch_workflow", dispatchArgs, {
-              internalWorkbench: true, requestId: reqId
-            });
-            if (!dispatched.ok) {
-              const failTask = await codeTaskRecord(env, user, repo, taskId, {
-                status: "failed", stage: "patch_file_failed", error_code: "patch_file_failed",
-                event: { type: "patch_file_failed", path: nextPath, error: String(dispatched.msg || "").slice(0, 200) }
-              }).catch(() => task);
-              return json({ ok: false, error_code: "patch_file_failed", status: "failed", stage: "patch_file_failed", task_id: taskId, branch: targetBranch, request_id: reqId, msg: "patch_file 续跑派发失败：" + (dispatched.msg || "MCP 调度失败"), task: codeEnrichTaskEvidenceView(failTask || task) }, dispatched.status || 502);
-            }
-            let patchRes = null;
-            try { patchRes = JSON.parse(String(dispatched.text || "{}").split("\n")[0] || "{}"); } catch {}
-            const pIds = typeof codeExtractRunIdsFromPayload === "function" ? codeExtractRunIdsFromPayload(patchRes || {}, repo) : { relay_run_id: "", relay_run_url: "", target_run_id: "", target_run_url: "" };
-            const pCommit = String(patchRes && patchRes.commit_sha || "");
-            if (patchRes && patchRes.status === "completed" && patchRes.conclusion === "success" && /^[0-9a-f]{40}$/i.test(pCommit) && pCommit.toLowerCase() !== baseSha.toLowerCase()) {
-              commitSha = pCommit;
-              completedPaths.push(nextPath);
-              const nextPhase = restPaths.length ? "save_file" : "verify";
-              const nextResume = { ...(rs || {}), phase: nextPhase, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, last_commit_sha: commitSha, remaining_paths: restPaths, completed_paths: completedPaths };
-              const updated = await codeTaskRecord(env, user, repo, taskId, {
-                status: "running", stage: restPaths.length ? "save_file_pending" : "patch_file_completed",
-                branch: targetBranch, base_sha: baseSha, head_sha: commitSha, commit_sha: commitSha,
-                ...(pIds.relay_run_id ? { relay_run_id: pIds.relay_run_id, relay_run_url: pIds.relay_run_url || "" } : {}),
-                ...(pIds.target_run_id ? { target_run_id: pIds.target_run_id, target_run_url: pIds.target_run_url || "" } : {}),
-                resume_state: nextResume,
-                event: { type: "patch_file_completed", path: nextPath, branch: targetBranch, head_sha: commitSha, request_id: reqId, relay_run_id: pIds.relay_run_id || "", target_run_id: pIds.target_run_id || "" }
-              });
-              task = updated || task;
-              enriched = codeEnrichTaskEvidenceView(task);
-              rs = nextResume;
-              phase = nextPhase;
-              stepResumed = true;
-              continue;
-            }
-            if (patchRes && patchRes.status === "completed" && patchRes.conclusion !== "success") {
-              const failTask = await codeTaskRecord(env, user, repo, taskId, {
-                status: "failed", stage: "patch_file_failed", error_code: "patch_file_failed",
-                event: { type: "patch_file_failed", path: nextPath, conclusion: patchRes.conclusion || "" }
-              }).catch(() => task);
-              return json({ ok: false, error_code: "patch_file_failed", status: "failed", stage: "patch_file_failed", task_id: taskId, branch: targetBranch, request_id: reqId, msg: "patch_file 目标 Job 失败：" + (patchRes.conclusion || "unknown"), task: codeEnrichTaskEvidenceView(failTask || task) }, 502);
-            }
-            const pendingMcpReq = {
-              request_id: reqId, task_id: taskId, repo, tool: "dispatch_workflow",
-              target_workflow: "workbench-github-write.yml", target_ref: "main",
-              target_inputs: { ...dispatchArgs.target_inputs, task_id: taskId }, status: "running",
-              ...(pIds.relay_run_id ? { relay_run_id: pIds.relay_run_id, relay_run_url: pIds.relay_run_url || "" } : {}),
-              ...(pIds.target_run_id ? { target_run_id: pIds.target_run_id, target_run_url: pIds.target_run_url || "" } : {})
-            };
-            const nextResume = { ...(rs || {}), phase: "patch_file", request_id: reqId, branch: targetBranch, base_sha: baseSha, path: nextPath, remaining_paths: restPaths, completed_paths: completedPaths };
-            const updated = await codeTaskRecord(env, user, repo, taskId, {
-              status: "running", stage: "patch_file_pending", branch: targetBranch, base_sha: baseSha, mcp_request_id: reqId,
-              ...(pIds.relay_run_id ? { relay_run_id: pIds.relay_run_id, relay_run_url: pIds.relay_run_url || "" } : {}),
-              ...(pIds.target_run_id ? { target_run_id: pIds.target_run_id, target_run_url: pIds.target_run_url || "" } : {}),
-              resume_state: nextResume, mcp_request: pendingMcpReq,
-              event: { type: "patch_file_pending", request_id: reqId, path: nextPath, relay_run_id: pIds.relay_run_id || "", target_run_id: pIds.target_run_id || "" }
-            });
-            return json({ ok: true, resumed: true, pending: true, status: "running", stage: "patch_file_pending", task_id: taskId, request_id: reqId, branch: targetBranch, base_sha: baseSha, path: nextPath, remaining_paths: restPaths, relay_run_id: pIds.relay_run_id || "", target_run_id: pIds.target_run_id || "", task: codeEnrichTaskEvidenceView(updated || task) });
-          }
-          if (phase === "verify" && targetBranch) {
-            if (!/^[0-9a-f]{40}$/i.test(commitSha) || (baseSha && commitSha.toLowerCase() === baseSha.toLowerCase())) {
-              const refRes = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + targetBranch));
-              const liveHead = String(refRes && refRes.data && refRes.data.object && refRes.data.object.sha || "");
-              if (refRes.ok && /^[0-9a-f]{40}$/i.test(liveHead) && (!baseSha || liveHead.toLowerCase() !== baseSha.toLowerCase())) {
-                commitSha = liveHead;
-              } else {
-                return json({ ok: false, pending: true, error_code: "write_commit_pending", stage: "write_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, msg: "尚无不同于基线的新 commit SHA，无法启动验证。" }, 409);
-              }
-            }
-            const ev = await codeWorkbenchExecutionEvidence(env, user, repo, taskId, targetBranch);
-            if (ev.ok && ev.execution_sha === commitSha) {
-              const nextResume = { ...(rs || {}), phase: "create_pr", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, execution_run_id: ev.run_id || "" };
-              const updated = await codeTaskRecord(env, user, repo, taskId, {
-                status: "running", stage: "verify_completed", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, commit_sha: commitSha,
-                execution_sha: ev.execution_sha, execution_run_id: ev.run_id || "",
-                resume_state: nextResume,
-                event: { type: "verify_completed", branch: targetBranch, head_sha: commitSha, run_id: ev.run_id || "" }
-              });
-              task = updated || task;
-              enriched = codeEnrichTaskEvidenceView(task);
-              rs = nextResume;
-              phase = "create_pr";
-              stepResumed = true;
-              continue;
-            }
-            if (rs && rs.verify_request_id) {
-              let snap = null;
-              try { snap = await codeRunnerCall(env, user, rs.verify_request_id, "state", {}); } catch {}
-              const runner = snap && snap.ok ? snap.runner : null;
-              const rStatus = String(runner && runner.status || "").toLowerCase();
-              const rConcl = String(runner && runner.conclusion || "").toLowerCase();
-              if (rStatus === "completed" && rConcl && rConcl !== "success") {
-                const failTask = await codeTaskRecord(env, user, repo, taskId, {
-                  status: "failed", stage: "verify_failed", error_code: "verify_failed",
-                  branch: targetBranch, base_sha: baseSha, head_sha: commitSha,
-                  event: { type: "verify_failed", request_id: rs.verify_request_id, conclusion: rConcl, branch: targetBranch, head_sha: commitSha }
-                }).catch(() => task);
-                if (typeof codeTaskStreamEmit === "function") {
-                  await codeTaskStreamEmit(env, user, taskId, {
-                    source: "ai_mcp", type: "test_result", repo, request_id: rs.verify_request_id,
-                    workflow: "test-project.yml", run_id: String(runner && runner.target_run_id || ""),
-                    run_url: String(runner && runner.target_run_url || ""), conclusion: rConcl,
-                    text: "test-project.yml 验证失败 · conclusion=" + rConcl,
-                    dedupe_key: "verify_failed:" + rs.verify_request_id
-                  }).catch(() => null);
-                }
-                return json({ ok: false, pending: false, error_code: "verify_failed", status: "failed", stage: "verify_failed", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, verify_request_id: rs.verify_request_id, msg: "test-project.yml 验证失败：" + rConcl, task: codeEnrichTaskEvidenceView(failTask || task) }, 409);
-              }
-              return json({ ok: true, resumed: false, pending: true, needs_pr: false, status: "running", stage: "verify_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, verify_request_id: rs.verify_request_id, task: enriched });
-            }
-            const verifyArgs = {
-              target_workflow: "test-project.yml",
-              target_ref: targetBranch,
-              target_inputs: { ref: targetBranch, authorize_l4: "no" }
-            };
-            const verifyReqId = await codeMcpRequestId(user, taskId, "dispatch_workflow", verifyArgs);
-            const verifyDispatched = await codeMcpCall(env, user, repo, taskId, "dispatch_workflow", verifyArgs, {
-              internalWorkbench: true, requestId: verifyReqId
-            });
-            if (!verifyDispatched.ok) {
-              const failTask = await codeTaskRecord(env, user, repo, taskId, {
-                status: "failed", stage: "verify_dispatch_failed", error_code: "verify_dispatch_failed",
-                event: { type: "verify_dispatch_failed", request_id: verifyReqId, error: String(verifyDispatched.msg || "").slice(0, 200) }
-              }).catch(() => task);
-              return json({ ok: false, error_code: "verify_dispatch_failed", status: "failed", stage: "verify_dispatch_failed", task_id: taskId, branch: targetBranch, head_sha: commitSha, msg: "test-project.yml 派发失败：" + (verifyDispatched.msg || "MCP 调度失败"), task: codeEnrichTaskEvidenceView(failTask || task) }, verifyDispatched.status || 502);
-            }
-            const writeParentRequestId = String((rs && (rs.write_request_id || rs.parent_request_id)) || (mcp && mcp.request_id) || "");
-            const nextResume = {
-              ...(rs || {}),
-              phase: "verify",
-              branch: targetBranch,
-              base_sha: baseSha,
-              head_sha: commitSha,
-              write_commit_sha: commitSha,
-              parent_request_id: writeParentRequestId,
-              verify_request_id: verifyReqId,
-              verify_started_at: new Date().toISOString()
-            };
-            const updated = await codeTaskRecord(env, user, repo, taskId, {
-              status: "running", stage: "verify_pending", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, commit_sha: commitSha,
-              write_commit_sha: commitSha,
-              parent_request_id: writeParentRequestId,
-              resume_state: nextResume,
-              event: {
-                type: "verify_dispatched",
-                request_id: verifyReqId,
-                parent_request_id: writeParentRequestId,
-                task_id: taskId,
-                branch: targetBranch,
-                head_sha: commitSha,
-                write_commit_sha: commitSha
-              }
-            });
-            return json({ ok: true, resumed: true, pending: true, needs_pr: false, status: "running", stage: "verify_pending", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, write_commit_sha: commitSha, parent_request_id: writeParentRequestId, verify_request_id: verifyReqId, task: codeEnrichTaskEvidenceView(updated || task) });
-          }
-          if (phase === "create_pr" && targetBranch) {
-            const prePrAgg = typeof codeTaskAggregateGet === "function" ? await codeTaskAggregateGet(env, user, taskId).catch(() => null) : null;
-            const prePrTask = await codeTaskLoad(env, user, repo, taskId, { strictRead: false }).catch(() => task);
-            const prePrCancelled = typeof codeTaskIsCancelled === "function"
-              ? codeTaskIsCancelled(prePrTask, prePrAgg)
-              : !!(prePrTask && (prePrTask.cancel_requested === true || ["cancelled", "canceled", "cancelling"].includes(String(prePrTask.status || "").toLowerCase())));
-            if (prePrCancelled) {
-              return json({ ok: false, resumed: false, pending: false, status: "cancelled", stage: "task_cancelled", error_code: "task_cancelled", task_id: taskId, branch: targetBranch, msg: "任务已取消，已阻止创建 PR。" }, 409);
-            }
-            const prRes = await codeWorkbenchBranchMergeUnlocked(env, user, {
-              repo, branch: targetBranch, task_id: taskId, confirm_merge: true,
-              summary: String((rs && rs.summary) || "")
-            });
-            if (prRes && prRes.ok && prRes.awaiting_approval && prRes.pr_number && prRes.pr_url) {
-              const updated = await codeTaskRecord(env, user, repo, taskId, {
-                status: "awaiting_approval", stage: "awaiting_approval", branch: targetBranch, base_sha: baseSha,
-                head_sha: prRes.head_sha || commitSha, commit_sha: prRes.head_sha || commitSha,
-                pr_number: prRes.pr_number, pr_url: prRes.pr_url,
-                resume_state: { ...(rs || {}), phase: "awaiting_approval", branch: targetBranch, base_sha: baseSha, head_sha: prRes.head_sha || commitSha, pr_number: prRes.pr_number, pr_url: prRes.pr_url },
-                event: { type: "task_resumed", phase: "create_pr", next_phase: "awaiting_approval", branch: targetBranch, head_sha: prRes.head_sha || commitSha, pr_number: prRes.pr_number }
-              });
-              if (typeof codeTaskStreamEmit === "function") {
-                await codeTaskStreamEmit(env, user, taskId, {
-                  source: "ai_mcp", type: "commit", repo, branch: targetBranch,
-                  commit_sha: String(prRes.head_sha || commitSha || ""),
-                  pr_number: prRes.pr_number, pr_url: prRes.pr_url,
-                  text: "PR #" + prRes.pr_number + " 已就绪，等待人工批准合并",
-                  dedupe_key: "awaiting_approval:" + taskId + ":" + prRes.pr_number
-                }).catch(() => null);
-              }
-              return json({ ok: true, resumed: true, pending: false, needs_write: false, needs_pr: false, awaiting_approval: true, status: "awaiting_approval", stage: "awaiting_approval", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: prRes.head_sha || commitSha, pr_number: prRes.pr_number, pr_url: prRes.pr_url, remaining_paths: [], task: codeEnrichTaskEvidenceView(updated || task) });
-            }
-            if (prRes && prRes.ok && prRes.pending) {
-              const nextResume = { ...(rs || {}), phase: "create_pr", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, pr_request_id: prRes.request_id || "" };
-              const updated = await codeTaskRecord(env, user, repo, taskId, {
-                status: "running", stage: "pr_creation_pending", branch: targetBranch, base_sha: baseSha, head_sha: commitSha,
-                resume_state: nextResume
-              });
-              return json({ ok: true, resumed: true, pending: true, needs_write: false, needs_pr: true, awaiting_approval: false, status: "running", stage: "pr_creation_pending", task_id: taskId, request_id: prRes.request_id || "", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, task: codeEnrichTaskEvidenceView(updated || task) });
-            }
-            return json({ ok: false, pending: false, error_code: (prRes && prRes.code) || "pr_creation_failed", status: "running", stage: "pr_creation_failed", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, msg: (prRes && prRes.msg) || "受控 create_pr 失败，临时分支已保留。", task: enriched }, (prRes && prRes.status) || 409);
-          }
-          break;
-        }
-        return json({ ok: false, error_code: stepResumed ? "resume_hop_limit" : "no_resumable_state", task_id: taskId, stage: enriched.stage || "", msg: stepResumed ? "自动续跑超过最大步数，请重试。" : "当前任务没有可续跑的 pending 状态。" }, 409);
-      } finally {
-        if (doLockAcquired && typeof codeTaskLockRelease === "function") await codeTaskLockRelease(env, user, taskId, lockToken).catch(() => null);
-        if (lockAcquired && env && env.KV && typeof env.KV.get === "function" && typeof env.KV.delete === "function") {
-          try {
-            const held = await env.KV.get(lockKey, "json");
-            if (held && held.token === lockToken) await env.KV.delete(lockKey);
-          } catch {}
-        }
-      }
+      const resumed = await codeTaskResumeDrive(env, user, repo, taskId, body, { source: "http_resume" });
+      return json(resumed.body, resumed.status);
     }
     if (path === "/api/code/history" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
@@ -18495,24 +19100,48 @@ async function handle(request, env, ctx) {
         repo, workflow, run_id: runId, task_id: taskId, sha, line: safeLine
       }).catch(() => null);
       if (!appended || appended.ok !== true) return json({ ok: false, msg: appended && appended.msg || "runner_log_persist_failed" }, 503);
-      if (!appended.duplicate && typeof codeTaskStreamEmit === "function") {
-        const logSource = body.source === "github_reconcile" ? "github_reconcile" : "actions_runner";
-        const isComplete = String(body.event_type || "log") === "stream_complete";
-        await codeTaskStreamEmit(env, index.owner_user, taskId, {
-          source: logSource,
-          type: isComplete ? "runner_stream_complete" : "log",
-          repo,
+      const isComplete = String(body.event_type || "log") === "stream_complete";
+      const logSource = body.source === "github_reconcile" ? "github_reconcile" : "actions_runner";
+      const streamPayload = {
+        source: logSource,
+        type: isComplete ? "runner_stream_complete" : "log",
+        repo,
+        request_id: requestId,
+        workflow,
+        run_id: runId,
+        sha,
+        job_id: String(body.job_id || "").slice(0, 160),
+        step: String(body.step || "").slice(0, 200),
+        source_sequence: Number(body.source_sequence || 0),
+        line: safeLine,
+        text: safeLine,
+        dedupe_key: "rlog:" + requestId + ":" + runId + ":" + String(body.job_id || "") + ":" + String(body.source_attempt || 1) + ":" + String(body.source_sequence || appended.sequence)
+      };
+      if ((!appended.duplicate || isComplete) && typeof codeTaskStreamEmit === "function") {
+        const emitted = await codeTaskStreamEmit(env, index.owner_user, taskId, streamPayload).catch(() => null);
+        if (emitted && emitted.ok && Number(appended.sequence || 0) > 0) {
+          await codeRunnerCall(env, index.owner_user, requestId, "mark-pushed", {
+            sequence: Number(appended.sequence)
+          }).catch(() => null);
+        }
+      }
+      if (isComplete && typeof codeTaskAutoResumeFromRunner === "function") {
+        const runnerCompleteRecord = {
+          ...runner,
           request_id: requestId,
-          workflow,
-          run_id: runId,
-          sha,
-          job_id: String(body.job_id || "").slice(0, 160),
-          step: String(body.step || "").slice(0, 200),
-          source_sequence: Number(body.source_sequence || 0),
-          line: safeLine,
-          text: safeLine,
-          dedupe_key: "rlog:" + requestId + ":" + runId + ":" + String(body.job_id || "") + ":" + String(body.source_attempt || 1) + ":" + String(body.source_sequence || appended.sequence)
-        }).catch(() => null);
+          owner_user: index.owner_user,
+          repo,
+          task_id: taskId,
+          target_workflow: workflow,
+          target_ref: index.target_ref,
+          target_run_id: String(runner.target_run_id || runId || ""),
+          head_sha: String(runner.head_sha || sha || ""),
+          log_sequence: Number(appended.sequence || runner.log_sequence || 0),
+          log_delivery_complete: true
+        };
+        const autoPromise = codeTaskAutoResumeFromRunner(env, runnerCompleteRecord, "stream_complete").catch(() => null);
+        if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(autoPromise);
+        else await autoPromise;
       }
       return json({ ok: true, sequence: appended.sequence, duplicate: !!appended.duplicate }, 202);
     }
@@ -19012,6 +19641,7 @@ async function handle(request, env, ctx) {
               event: { type: "mcp_dispatch_terminal", request_id: index.request_id, status: runner.status, conclusion: runner.conclusion || null }
             }).catch(() => null);
             if (!savedTask) return json({ ok: false, msg: "Runner 终态已读取，但独立状态记录写入失败。" }, 503);
+            task = savedTask;
           }
           if (typeof codeTaskStreamReconcileGithubLogs === "function" && /^\d{1,20}$/.test(String(runner.target_run_id || ""))) {
             await codeTaskStreamReconcileGithubLogs(env, user, index.repo, taskId, {
@@ -19028,15 +19658,39 @@ async function handle(request, env, ctx) {
         const hasRealPrDone = !!(task.pr_number && task.pr_url && /^[1-9][0-9]*$/.test(String(task.pr_number)));
         const resumeState = task && task.resume_state && typeof task.resume_state === "object" ? task.resume_state : {};
         const gatewayReceived = Number(logSnapshot && logSnapshot.sequence || runner.log_sequence || 0);
-        const pushedSequence = Number(logSnapshot && logSnapshot.last_pushed_sequence || 0);
+        let pushedSequence = Number(logSnapshot && logSnapshot.last_pushed_sequence || 0);
+        if (terminal && logSnapshot && logSnapshot.log_delivery_complete === true && pushedSequence < gatewayReceived && gatewayReceived > 0 && typeof codeTaskStreamEmit === "function") {
+          const healedEmit = await codeTaskStreamEmit(env, user, taskId, {
+            source: "actions_runner",
+            type: "runner_stream_complete",
+            repo: index.repo,
+            request_id: index.request_id,
+            workflow: index.target_workflow,
+            run_id: String(runner.target_run_id || ""),
+            sha: String(runner.head_sha || ""),
+            source_sequence: gatewayReceived,
+            line: "runner_stream_complete",
+            text: "runner_stream_complete",
+            dedupe_key: "rlog_complete:" + index.request_id + ":" + gatewayReceived
+          }).catch(() => null);
+          if (healedEmit && healedEmit.ok) {
+            const marked = await codeRunnerCall(env, user, index.request_id, "mark-pushed", { sequence: gatewayReceived }).catch(() => null);
+            if (marked && marked.ok && Number(marked.sequence || 0) >= gatewayReceived) {
+              pushedSequence = Number(marked.sequence);
+              logSnapshot.last_pushed_sequence = pushedSequence;
+            }
+          }
+        }
         const effectiveTaskStatus = isCancelled ? "cancelled" : (hasRealPrDone && String(task.status || "") === "awaiting_approval" ? "awaiting_approval" : String((aggState && aggState.status) || task.status || (terminal ? "completed" : "running")));
         const effectiveTaskStage = isCancelled ? "task_cancelled" : String((aggState && aggState.stage) || task.stage || "");
+        const logsPersistedComplete = !!(logSnapshot && logSnapshot.log_delivery_complete === true &&
+          (gatewayReceived >= 1 || Number(logSnapshot.uploader_confirmed_count || 0) >= 1 || pushedSequence >= gatewayReceived));
         const verifyResumeReady = !isCancelled && !hasRealPrDone &&
           String(runner.status || "").toLowerCase() === "completed" &&
           String(runner.conclusion || "").toLowerCase() === "success" &&
           String(task.stage || "") === "verify_pending" &&
           String(resumeState.phase || "") === "verify" &&
-          !!(logSnapshot && logSnapshot.log_delivery_complete === true && pushedSequence >= gatewayReceived);
+          logsPersistedComplete;
         return json({
           ok: true, found: true, task_id: taskId, repo: index.repo, request_id: index.request_id,
           workflow: index.target_workflow, ref: targetRef, target_request_id: targetRequestId,
@@ -19709,10 +20363,18 @@ async function handle(request, env, ctx) {
           const lastText = textOf(lastUser?.content||"");
           // v100/v101/v105：代码助手。进代码模式的三种方式：1) 前端「代码模式」开关（请求里带 code_mode:true，后端不再猜）；2) 消息里出现“改聚合体 / 改就医伴侣”（任何位置）；3) 选了「OpenRouter → 代码助手」。有待推送的修改时回“推 / 不推”也归这里；其余话走聊天
           const rawMsg = String(b.message || "").trim() || lastText;
-          const codeForced = b.code_mode === true || b.code_mode === "true" || b.code_mode === 1;
-          const codeIn = ["OpenRouter", "Groq"].includes(normProvider(b.provider)) && String(b.model || "").trim() === CODE_MODEL_ID, codeKind = codeShortcutKind(rawMsg) || codeShortcutKind(lastText);
-          apiTaskMode = codeForced || codeIn || codeKind ? "code" : (b.writing_rotation === true || b.task_mode === "writing" ? "writing" : "chat");
-          console.info("[chat_route]", JSON.stringify({ task_id: apiTaskId, request_id: apiRequestId, task_mode: apiTaskMode, execution_mode: String(b.execution_mode || "direct"), code_mode: !!(codeForced || codeIn || codeKind), writing_rotation: b.writing_rotation === true, provider: String(b.provider || ""), requested_model: String(b.model || "") }));
+          const serverIntent = await classifyChatIntent(rawMsg, {
+            previous_intent: b.previous_intent,
+            correction_intent: b.correction_intent,
+            allowModelFallback: b.allow_model_fallback === true
+          });
+          const explicitPlanOverride = serverIntent.intent === "plan" && b.correction_intent !== "code";
+          const codeForced = !explicitPlanOverride && (b.code_mode === true || b.code_mode === "true" || b.code_mode === 1);
+          const codeIn = !explicitPlanOverride && ["OpenRouter", "Groq"].includes(normProvider(b.provider)) && String(b.model || "").trim() === CODE_MODEL_ID;
+          const codeKind = explicitPlanOverride ? null : (codeShortcutKind(rawMsg) || codeShortcutKind(lastText));
+          apiTaskMode = (codeForced || codeIn || codeKind) ? "code" : (explicitPlanOverride ? "plan" : (b.writing_rotation === true || b.task_mode === "writing" ? "writing" : "chat"));
+          if (wantStream) await emitTaskEvent("intent_classification", { classification: serverIntent });
+          console.info("[chat_route]", JSON.stringify({ task_id: apiTaskId, request_id: apiRequestId, task_mode: apiTaskMode, intent: serverIntent.intent, classifier: serverIntent.classifier, execution_mode: String(b.execution_mode || (explicitPlanOverride ? "plan" : "direct")), code_mode: !!(codeForced || codeIn || codeKind), writing_rotation: b.writing_rotation === true, provider: String(b.provider || ""), requested_model: String(b.model || "") }));
           if (codeForced || codeIn || codeKind) {
             let handled = false, codeResult = null;
             try {
@@ -20049,7 +20711,8 @@ async function handle(request, env, ctx) {
           }
           msgs2 = historyCheck.messages;
           const historyNote = historyIssues && historyIssues.detected ? ("\n" + formatHistoryCorrectionNote(historyIssues)) : "";
-          msgs2 = mergeSys(msgs2, ANTI_HALLUCINATION_SYSTEM_PROMPT + "\n" + formatEvidenceSystemNote(knownEvidence) + historyNote);
+          const planNote = explicitPlanOverride ? ("\n" + PLAN_READONLY_SYSTEM_PROMPT) : "";
+          msgs2 = mergeSys(msgs2, ANTI_HALLUCINATION_SYSTEM_PROMPT + "\n" + formatEvidenceSystemNote(knownEvidence) + historyNote + planNote);
           const interceptReasons = [];
           const evSan = evidenceSanitizer(knownEvidence, (rs) => { for (const r of rs) if (!interceptReasons.includes(r)) interceptReasons.push(r); });
           const modelEmit = async (chunk) => {
@@ -20115,7 +20778,7 @@ async function handle(request, env, ctx) {
           if (interrupted) await notify("回复中断：" + interrupted);
           await lmSaveTurn(env, lmUser, b, savedAssistantText || (freeFirst && freeFirst.text) || collected);   // v91：把这次的 user / assistant 文本写回 KV
           if (wantStream) await write("data: [DONE]\n\n");
-          else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
+          else await write(JSON.stringify({ id: cid, object: "chat.completion", created: cts, choices: [{ index: 0, message: { role: "assistant", content: collected || "(空回复)" }, finish_reason: "stop" }], intent_classification: serverIntent }));
         } catch (e) {
           apiOutcome = "failed";
           const rawErr = String((e && e.message) || e || "");
@@ -21193,6 +21856,13 @@ export class CodeRunnerDO {
       if (terminal) {
         await this.storage.delete("active");
         if (this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
+        if (String(record.conclusion || "").toLowerCase() === "success" &&
+            (record.target_workflow === "test-project.yml" || record.target_workflow === "workbench-github-write.yml") &&
+            typeof codeTaskAutoResumeFromRunner === "function") {
+          await codeTaskAutoResumeFromRunner(this.env, record, "watch_mcp_terminal", {
+            runnerOverride: { request_id: record.request_id, runner: record }
+          }).catch(() => null);
+        }
       } else {
         await this.scheduleWatch();
       }

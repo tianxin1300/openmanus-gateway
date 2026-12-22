@@ -243,7 +243,7 @@ test('PR4-BACKEND-GUARDS-01: /api/code/mcp/status distinguishes create_branch an
   assert.match(statusRoute, /task_status: nextTaskStatus,\s*task_stage: nextStage/);
   assert.match(statusRoute, /\? "branch_created"/);
 
-  const resumeRoute = extractSlice(workerSrc, 'if (path === "/api/code/tasks/resume"', 'if (path === "/api/code/history"');
+  const resumeRoute = extractSlice(workerSrc, 'async function codeTaskResumeDrive(', 'async function codeTaskAutoResumeFromRunner(');
   assert.match(resumeRoute, /const hasRealCommit = \/\^\[0-9a-f\]\{40\}\$\/i\.test\(commitSha\) && \(!baseSha \|\| commitSha\.toLowerCase\(\) !== baseSha\.toLowerCase\(\)\)/);
   assert.match(resumeRoute, /const hasRealPr = !!\(enriched\.pr_number && enriched\.pr_url/);
   assert.match(resumeRoute, /stage: "patch_file_completed"/);
