@@ -212,7 +212,7 @@ test('MCP Worker accepts a valid HMAC context carrying repository-wide path scop
     const normalized = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
     return Uint8Array.from(Buffer.from(normalized + '='.repeat((4 - normalized.length % 4) % 4), 'base64'));
   };
-  const sandbox = { crypto: webcrypto, enc: new TextEncoder(), TextEncoder, TextDecoder, Uint8Array, JSON, Number, String, decode64url };
+  const sandbox = { crypto: webcrypto, enc: new TextEncoder(), TextEncoder, TextDecoder, Uint8Array, JSON, Number, String, decode64url, REPO: 'tianxin1300/openmanus-gateway' };
   vm.runInNewContext(source, sandbox);
   const now = Math.floor(Date.now() / 1000);
   const payload = Buffer.from(JSON.stringify({
