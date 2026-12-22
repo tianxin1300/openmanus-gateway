@@ -155,38 +155,15 @@ async function assertDispatchContracts(token, repo, targetWorkflow) {
   return target;
 }
 async function directBearerContext(env, operation, args = {}) {
-  if (!env || !env.MCP_DISPATCH_TOKEN) throw new Error("direct_bearer_service_auth_unavailable");
-  if (!env.GATEWAY || typeof env.GATEWAY.fetch !== "function") throw new Error("direct_bearer_gateway_binding_unavailable");
+  if (!env || typeof env.GATEWAY_GITHUB_TOKEN !== "string" || !env.GATEWAY_GITHUB_TOKEN.trim()) {
+    throw new Error("direct_bearer_github_token_unavailable");
+  }
   const taskId = "task-mcp-" + crypto.randomUUID();
   const random = crypto.getRandomValues(new Uint8Array(24));
   const requestId = "mcp-" + Array.from(random, value => value.toString(16).padStart(2, "0")).join("");
-  const now = Math.floor(Date.now() / 1000);
-  const serviceContext = {
-    iss: "my-github-mcp", aud: "openmanus-gateway-mcp-direct-access",
-    scope: "github.installation.token.read", method: "POST",
-    path: "/api/internal/mcp/direct-access", iat: now, exp: now + 60,
-    repo: REPO, task_id: taskId, request_id: requestId, nonce: crypto.randomUUID()
-  };
-  const payload = encodeB64url(enc.encode(JSON.stringify(serviceContext)));
-  const key = await crypto.subtle.importKey("raw", enc.encode(env.MCP_DISPATCH_TOKEN),
-    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const signature = encodeB64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(payload))));
-  const response = await env.GATEWAY.fetch(new Request("https://gateway.internal/api/internal/mcp/direct-access", {
-    method: "POST", redirect: "manual", cache: "no-store",
-    headers: {
-      Authorization: "Bearer " + env.MCP_DISPATCH_TOKEN,
-      "X-Openmanus-Context": payload, "X-Openmanus-Signature": signature,
-      "Content-Type": "application/json", Accept: "application/json"
-    },
-    body: JSON.stringify({ task_id: taskId, request_id: requestId })
-  }));
-  const data = await response.json().catch(() => null);
-  if (!response.ok || !data || data.ok !== true || data.repo !== REPO || typeof data.installation_token !== "string" || !data.installation_token) {
-    throw new Error(String(data && data.code || "direct_bearer_installation_access_failed_http_" + response.status).slice(0, 120));
-  }
   return {
-    aud: "my-github-mcp", user: "AGENT_USER", installation_id: String(data.installation_id || ""),
-    installation_token: data.installation_token, repo: REPO, task_id: taskId,
+    aud: "my-github-mcp", user: "gateway-service", installation_id: "service-token",
+    installation_token: env.GATEWAY_GITHUB_TOKEN, repo: REPO, task_id: taskId,
     request_id: requestId, operation, branch: "", base_ref: "main",
     expected_head_sha: "", expected_blob_sha: "", allowed_paths: ["*"],
     direct_bearer: true
