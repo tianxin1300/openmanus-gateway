@@ -338,6 +338,9 @@ test("PR5B-TASK-CANCEL-01: stop persists cancelled, immediately stops frontend p
   assert.match(cancelCode, /status: "cancelled", state: "cancelled", conclusion: "cancelled"/);
   assert.match(cancelCode, /status: "cancelled", stage: "cancelled"/);
   assert.match(cancelCode, /confirmed_cancelled: true/);
+  assert.match(workerSource, /const taskCancelledNow = async \(\) =>/);
+  assert.match(workerSource, /if \(await taskCancelledNow\(\)\)/);
+  assert.match(workerSource, /已阻止创建验收 PR/);
 
   const statusStart = studioJs.indexOf("function renderMcpTaskStatus");
   const statusEnd = studioJs.indexOf("function ", statusStart + 10);
