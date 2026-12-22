@@ -15153,6 +15153,23 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         claim.dispatching === true;
       if (hasActiveOrRecordedRelay) context.reconcile_only = true;
     }
+    if (name === "update_file" && workbenchLogTracked && options.reconcile !== true) {
+      // The target workflow's OIDC uploader needs a durable Runner identity before
+      // its first append-log request. Previously update_file claimed the lock but
+      // never initialized this record, so every log append returned 404.
+      const initialRunner = await codeRunnerCall(env, principal, requestId, "update", {
+        kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId,
+        tool: name, target_workflow: "workbench-github-write.yml", target_ref: "main",
+        target_request_id: requestId, operation: "update_file", branch, ref: branch,
+        dispatch_ref: "main", status: "queued", target_run_pending: true,
+        target_run_id: "", relay_run_id: "", head_sha: expectedHeadSha,
+        base_sha: expectedHeadSha, jobs: [], artifacts: [], created_at: new Date().toISOString()
+      }).catch(() => null);
+      if (!initialRunner || initialRunner.ok !== true) {
+        await codeRunnerCall(env, principal, requestId, "release", { request_id: requestId }).catch(() => null);
+        return { ok: false, status: 503, msg: "Workbench update_file Runner 日志关联记录无法持久化；拒绝无关联写入。" };
+      }
+    }
     if (name === "dispatch_workflow" && options.reconcile !== true) {
       const initialRunner = await codeRunnerCall(env, principal, requestId, "update", {
         kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId,
