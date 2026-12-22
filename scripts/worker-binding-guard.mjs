@@ -153,19 +153,20 @@ async function main() {
 
   const accountId = await resolveAccountId();
   const basePath = "/accounts/" + accountId + "/workers/scripts/" + WORKER_NAME;
-  const getBindings = async () => {
-    const settings = await cloudflareGet(basePath + "/settings");
-    return settings.bindings;
-  };
   const getActiveVersionId = async () => {
     const result = await cloudflareGet(basePath + "/deployments");
     const deployments = Array.isArray(result) ? result : result.deployments;
     const active = deployments?.[0];
     const versions = active?.versions || [];
-    if (versions.length !== 1 || versions[0].percentage !== 100) {
+    if (versions.length !== 1 || versions[0].percentage !== 100 || !versions[0].version_id) {
       throw new Error("Worker must have exactly one active 100% deployment before guarded deploy/rollback");
     }
     return versions[0].version_id;
+  };
+  const getBindings = async () => {
+    const activeVersionId = await getActiveVersionId();
+    const version = await cloudflareGet(basePath + "/versions/" + activeVersionId);
+    return version.resources?.bindings;
   };
 
   const result = await runGuardedDeploy({
