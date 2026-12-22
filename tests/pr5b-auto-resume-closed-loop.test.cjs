@@ -344,7 +344,8 @@ test("PR5B-TASK-CANCEL-01: stop persists cancelled, immediately stops frontend p
   const statusCode = studioJs.slice(statusStart, statusEnd > statusStart ? statusEnd : undefined);
   assert.match(statusCode, /stopButton\.hidden = stopIsTerminal/);
   assert.match(statusCode, /\["completed", "failed", "cancelled", "awaiting_approval"\]/);
-  assert.match(statusCode, /String\\(data\\.task_status \\|\\| data\\.status \\|\\| "queued"\\)/);\n
+  assert.match(statusCode, /String\\(data\\.task_status \\|\\| data\\.status \\|\\| "queued"\\)/);
+
   const stopStart = studioJs.indexOf("async function stopCurrentMcpTask()");
   const stopEnd = studioJs.indexOf("function bindRunnerTerminalControls()", stopStart);
   assert.ok(stopStart > 0 && stopEnd > stopStart);
