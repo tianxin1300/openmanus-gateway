@@ -35,8 +35,8 @@ test('ATOMIC-02: /api/code/mcp/cancel acquires shared task lock and surfaces DO 
 });
 
 test('ATOMIC-03: verify dispatch correlates parent_request_id and write_commit_sha to Write step', () => {
-  const start = workerSrc.indexOf('if (path === "/api/code/tasks/resume" && request.method === "POST")');
-  const end = workerSrc.indexOf('if (path === "/api/code/history" && request.method === "GET")', start);
+  const start = workerSrc.indexOf('async function codeTaskResumeDrive(');
+  const end = workerSrc.indexOf('async function codeTaskAutoResumeFromRunner(', start);
   assert.ok(start > 0 && end > start);
   const route = workerSrc.slice(start, end);
   assert.match(route, /const writeParentRequestId = String\(\(rs && \(rs\.write_request_id \|\| rs\.parent_request_id\)\) \|\| \(mcp && mcp\.request_id\) \|\| ""\);/);
