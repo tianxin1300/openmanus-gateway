@@ -313,3 +313,19 @@ test("PR5B-STATUS-UPDATE-FILE-01: /api/code/mcp/status handles update_file needs
   assert.match(statusCode, /&& !hasRealPrDone\) \|\| updateNeedsResume/);
   assert.match(statusCode, /\.\.\.\(hasRealPrDone \? \{ pr_number: String\(task\.pr_number\), pr_url: String\(task\.pr_url\) \} : \{\}\)/);
 });
+
+
+test("PR5B-VERIFY-AUTORESUME-01: successful test-project Runner terminal state re-arms verify_pending resume instead of stopping frontend polling", () => {
+  const statusStart = workerSource.indexOf('if (path === "/api/code/mcp/status" && request.method === "GET")');
+  const statusEnd = workerSource.indexOf('if (path === "/api/code/mcp/status" && request.method === "GET")', statusStart + 1);
+  assert.ok(statusStart > 0 && statusEnd > statusStart, "task-bound test-project status branch and MCP write reconciliation branch both exist");
+  const runnerStatusCode = workerSource.slice(statusStart, statusEnd);
+  assert.match(runnerStatusCode, /String\(task\.stage \|\| ""\) === "verify_pending"/);
+  assert.match(runnerStatusCode, /String\(resumeState\.phase \|\| ""\) === "verify"/);
+  assert.match(runnerStatusCode, /String\(runner\.conclusion \|\| ""\)\.toLowerCase\(\) === "success"/);
+  assert.match(runnerStatusCode, /logSnapshot\.log_delivery_complete === true/);
+  assert.match(runnerStatusCode, /pushedSequence >= gatewayReceived/);
+  assert.match(runnerStatusCode, /needs_resume: verifyResumeReady/);
+  assert.match(runnerStatusCode, /resume_phase: verifyResumeReady \? "verify" : ""/);
+  assert.match(runnerStatusCode, /task_status: verifyResumeReady \? "running"/);
+});
