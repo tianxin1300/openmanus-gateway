@@ -116,3 +116,15 @@ test('WORKER-BINDING-GUARD-09: failed rollback verification is surfaced as a har
     verifyRollback: async () => '22222222-2222-4222-8222-222222222222'
   }), /automatic rollback also failed/);
 });
+
+
+test('WORKER-BINDING-GUARD-10: deploy command failure still performs post-deploy verification', async () => {
+  const guard = await import('../scripts/worker-binding-guard.mjs');
+  await assert.rejects(() => guard.runGuardedDeploy({
+    manifest,
+    getBindings: async () => manifest.bindings,
+    getPreviousVersionId: async () => '11111111-1111-4111-8111-111111111111',
+    deploy: async () => { throw new Error('simulated deploy command failure'); },
+    rollback: async () => { assert.fail('rollback is not needed when bindings remain intact'); }
+  }), /deploy command failed; binding snapshot remains intact/);
+});
