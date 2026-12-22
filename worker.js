@@ -15549,8 +15549,8 @@ async function codeExternalMcpHandle(request, env) {
   if (name === "dispatch_workflow") {
     if (!args.target_inputs || typeof args.target_inputs !== "object" || Array.isArray(args.target_inputs)) return rpcError(id, -32602, "target_inputs must be an object");
     const targetRef = String(args.target_ref || "");
-    if (!codeVerifyRef(targetRef) || targetRef === "main") {
-      return rpcError(id, -32003, "Workflow dispatch to main is forbidden; use a non-main branch", 403);
+    if (!codeVerifyRef(targetRef)) {
+      return rpcError(id, -32003, "Workflow target ref is invalid", 403);
     }
     const operation = String(args.target_inputs && args.target_inputs.operation || "");
     if (args.target_workflow === "workbench-github-write.yml" &&
