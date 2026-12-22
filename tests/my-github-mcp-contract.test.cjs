@@ -339,14 +339,80 @@ test('my-github-mcp never treats Relay success as target workflow success when T
   }
 });
 
-test('my-github-mcp rejects tool calls without a signed Gateway identity context', async () => {
+test('my-github-mcp accepts direct Bearer calls and obtains a scoped Installation Token through the Gateway service binding', async () => {
   const worker = await workerPromise;
-  const response = await worker.fetch(rpc('tools/call', { name: 'get_file', arguments: { repo: context.repo, path: 'README.md' } }, {
-    Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json'
-  }), { MCP_DISPATCH_TOKEN: secret }, {});
-  const payload = await response.json();
-  assert.equal(payload.error.code, -32001);
-  assert.match(payload.error.message, /Gateway authorization context required/);
+  const originalFetch = globalThis.fetch;
+  let brokerCalls = 0, githubCalls = 0;
+  const gatewayBinding = { fetch: async request => {
+    brokerCalls++;
+    assert.equal(request.url, 'https://gateway.internal/api/internal/mcp/direct-access');
+    assert.equal(request.method, 'POST');
+    assert.equal(request.redirect, 'manual');
+    assert.equal(request.headers.get('Authorization'), 'Bearer ' + secret);
+    const payload = request.headers.get('X-Openmanus-Context');
+    const signature = request.headers.get('X-Openmanus-Signature');
+    assert.ok(payload && signature);
+    assert.equal(createHmac('sha256', secret).update(payload).digest('base64url'), signature);
+    const serviceContext = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    assert.equal(serviceContext.aud, 'openmanus-gateway-mcp-direct-access');
+    assert.equal(serviceContext.scope, 'github.installation.token.read');
+    assert.equal(serviceContext.path, '/api/internal/mcp/direct-access');
+    const body = await request.clone().json();
+    assert.equal(body.task_id, serviceContext.task_id);
+    assert.equal(body.request_id, serviceContext.request_id);
+    return new Response(JSON.stringify({ ok: true, repo: context.repo, installation_id: '9001',
+      installation_token: 'installation-token-direct', expires_in: 3600 }), { status: 200 });
+  } };
+  globalThis.fetch = async (input, init = {}) => {
+    githubCalls++;
+    const url = new URL(String(input));
+    assert.equal(url.pathname, '/repos/' + context.repo + '/contents/README.md');
+    assert.equal(url.searchParams.get('ref'), 'main');
+    assert.equal(new Headers(init.headers || {}).get('Authorization'), 'Bearer installation-token-direct');
+    const content = Buffer.from('# direct bearer read').toString('base64');
+    return new Response(JSON.stringify({ encoding: 'base64', content, sha: 'c'.repeat(40) }), { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'get_file', arguments: { repo: context.repo, path: 'README.md' }
+    }, { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' }), {
+      MCP_DISPATCH_TOKEN: secret, GATEWAY: gatewayBinding
+    }, {});
+    const payload = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(payload.result.content[0].text, '# direct bearer read');
+    assert.equal(brokerCalls, 1);
+    assert.equal(githubCalls, 1);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('direct Bearer path blocks main writes, merge operations and sensitive paths before GitHub writes', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  let brokerCalls = 0, githubCalls = 0;
+  const gatewayBinding = { fetch: async () => {
+    brokerCalls++;
+    return new Response(JSON.stringify({ ok: true, repo: context.repo, installation_id: '9001',
+      installation_token: 'installation-token-direct', expires_in: 3600 }), { status: 200 });
+  } };
+  globalThis.fetch = async () => { githubCalls++; return new Response('{}', { status: 200 }); };
+  try {
+    const cases = [
+      { name: 'update_file', arguments: { repo: context.repo, path: 'README.md', branch: 'main', content: 'no' }, expected: 'direct_main_write_forbidden' },
+      { name: 'dispatch_workflow', arguments: { target_workflow: 'workbench-github-write.yml', target_ref: 'main',
+        target_inputs: { operation: 'merge_pr', branch: 'main' } }, expected: 'merge_operations_forbidden' },
+      { name: 'get_file', arguments: { repo: context.repo, path: 'secrets.json' }, expected: 'repository_or_path_not_allowed' }
+    ];
+    for (const item of cases) {
+      const response = await worker.fetch(rpc('tools/call', { name: item.name, arguments: item.arguments }, {
+        Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json'
+      }), { MCP_DISPATCH_TOKEN: secret, GATEWAY: gatewayBinding }, {});
+      const payload = await response.json();
+      assert.equal(payload.error.message, item.expected);
+    }
+    assert.equal(brokerCalls, 3);
+    assert.equal(githubCalls, 0);
+  } finally { globalThis.fetch = originalFetch; }
 });
 test('my-github-mcp update_file uses Installation Token and the original Relay, never Contents PUT', async () => {
   const worker = await workerPromise;
