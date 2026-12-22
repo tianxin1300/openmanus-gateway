@@ -203,3 +203,30 @@ test('external MCP bridge defaults to repository-wide access but still blocks pr
   assert.equal(denied.status, 403);
   assert.equal(called, false);
 });
+
+test('MCP Worker accepts a valid HMAC context carrying repository-wide path scope', async () => {
+  const start = mcpWorker.indexOf('async function verifyContext(request, env)');
+  const end = mcpWorker.indexOf('\\nasync function unzipTextEntries(', start);
+  const source = mcpWorker.slice(start, end) + '\\nglobalThis.verifyGatewayContext = verifyContext;';
+  const decode64url = value => {
+    const normalized = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
+    return Uint8Array.from(Buffer.from(normalized + '='.repeat((4 - normalized.length % 4) % 4), 'base64'));
+  };
+  const sandbox = { crypto: webcrypto, enc: new TextEncoder(), TextEncoder, TextDecoder, Uint8Array, JSON, Number, String, decode64url };
+  vm.runInNewContext(source, sandbox);
+  const now = Math.floor(Date.now() / 1000);
+  const payload = Buffer.from(JSON.stringify({
+    aud: 'my-github-mcp', iat: now, exp: now + 60,
+    user: 'agent-user', installation_id: '42', installation_token: 'installation-token',
+    repo: 'tianxin1300/openmanus-gateway', task_id: 'task-bridge-12345678',
+    request_id: 'mcp-' + 'h'.repeat(48), operation: 'get_file',
+    allowed_paths: ['*']
+  })).toString('base64url');
+  const key = await webcrypto.subtle.importKey('raw', new TextEncoder().encode('bridge-secret'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signature = Buffer.from(await webcrypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload))).toString('base64url');
+  const request = new Request('https://mcp.test/mcp', { method: 'POST', headers: {
+    'X-Openmanus-Context': payload, 'X-Openmanus-Signature': signature
+  }});
+  const context = await sandbox.verifyGatewayContext(request, { MCP_DISPATCH_TOKEN: 'bridge-secret' });
+  assert.equal(context.allowed_paths[0], '*');
+});
