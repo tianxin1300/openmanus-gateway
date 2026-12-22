@@ -937,7 +937,7 @@
        ["failed", "failure", "error", "timed_out", "cancelled", "canceled"].includes(String(lastPipelineTask.status || "").toLowerCase()));
     var effectiveStage = String(data.task_stage || data.stage || (lastPipelineTask && lastPipelineTask.stage) || "");
     var effectiveStageLabel = humanizeTaskStage(effectiveStage);
-    var terminalStatus = taskIsFailed ? "failed" : String(data.status || "queued").toLowerCase();
+    var terminalStatus = taskIsFailed ? "failed" : String(data.task_status || data.status || "queued").toLowerCase();
     var statusText = taskIsFailed
       ? ("已失败" + (effectiveStageLabel ? " · " + effectiveStageLabel : ""))
       : (String(data.status || "queued") + (data.conclusion ? " · conclusion=" + data.conclusion : "") +
