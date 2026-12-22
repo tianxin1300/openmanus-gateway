@@ -15157,15 +15157,15 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         claim.dispatching === true;
       if (hasActiveOrRecordedRelay) context.reconcile_only = true;
     }
-    if (name === "dispatch_workflow" && options.reconcile !== true) {
+    if (runnerWorkflow && options.reconcile !== true) {
       const initialRunner = await codeRunnerCall(env, principal, requestId, "update", {
         kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId,
-        tool: name, target_workflow: String(args.target_workflow || ""),
-        target_ref: String(args.target_ref || ""), target_request_id: requestId,
-        operation: workbenchOperation || undefined,
-        branch: workbenchOperation ? branch : undefined,
+        tool: name, target_workflow: runnerWorkflow,
+        target_ref: runnerTargetRef, target_request_id: requestId,
+        operation: workbenchOperation || (name === "update_file" ? "update_file" : undefined),
+        branch: (workbenchOperation || name === "update_file") ? branch : undefined,
         base_sha: (workbenchOperation === "create_branch" ? expectedHeadSha : expectedBaseSha) || undefined,
-        ref: branch, dispatch_ref: String(args.target_ref || ""),
+        ref: branch, dispatch_ref: runnerTargetRef,
         status: "queued", target_run_pending: true, target_run_id: "", relay_run_id: "",
         head_sha: "", jobs: [], artifacts: [], created_at: new Date().toISOString()
       }).catch(() => null);
@@ -15344,13 +15344,13 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
       : workbenchLogTracked ? requestId : "";
     await codeRunnerCall(env, principal, requestId, "update", {
       kind: "mcp", request_id: requestId, owner_user: principal, repo: scope, task_id: taskId, tool: name,
-      target_workflow: name === "dispatch_workflow" ? String(args.target_workflow || "") : "",
-      target_ref: name === "dispatch_workflow" ? String(args.target_ref || "") : "",
+      target_workflow: runnerWorkflow,
+      target_ref: runnerWorkflow ? runnerTargetRef : "",
       target_request_id: targetRequestId || undefined,
       operation: workbenchOperation || runInfo.operation || undefined,
       branch: (workbenchOperation ? branch : "") || runInfo.branch || undefined,
       base_sha: (workbenchOperation === "create_branch" ? expectedHeadSha : expectedBaseSha) || undefined,
-      ref: branch, dispatch_ref: runInfo.dispatch_ref || String(args.target_ref || "main"),
+      ref: branch, dispatch_ref: runInfo.dispatch_ref || runnerTargetRef || "main",
       status: terminalSuccess ? "completed" : terminalFailure ? "failed" : monitorTarget && runInfo.status === "queued" ? "queued" : "running",
       conclusion: terminalSuccess ? "success" : terminalFailure ? "failure" : undefined,
       run_id: targetRunId || undefined, run_url: targetRunId ? (runInfo.target_run_url || undefined) : undefined,
