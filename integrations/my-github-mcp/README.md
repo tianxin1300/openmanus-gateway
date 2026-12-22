@@ -31,10 +31,12 @@ repository root, whose `wrangler.toml` targets `openmanus-gateway`. The
 
 ## Runtime credentials and bindings
 
-Production requires the existing `MCP_DISPATCH_TOKEN` and the server-side `GATEWAY_GITHUB_TOKEN` secret-text bindings. Both values are provisioned in Cloudflare and must never be placed in this repository,
-a Wrangler `[vars]` section, build environment variables, documentation, or logs.
-The Wrangler configuration deliberately contains no secret value. Do not replace,
-recreate, or print either production secret as part of routine builds.
+Production requires two Cloudflare `secret_text` bindings on the **`my-github-mcp` Worker**:
+
+- `MCP_DISPATCH_TOKEN` — authenticates the existing public MCP Connector. Keep its current value unless intentionally rotating the Connector credential.
+- `GATEWAY_GITHUB_TOKEN` — the GitHub API token used by the direct Bearer path in `worker.js`. Set this exact binding name when provisioning or rotating the GitHub token.
+
+Create/update these secrets in Cloudflare Worker settings (or with `wrangler secret put` from this integration directory). Do not put secret values in this repository, a Wrangler `[vars]` section, build environment variables, documentation, or logs. The Wrangler configuration deliberately declares names only, never values.
 
 ## MCP tool inventory
 
@@ -92,8 +94,8 @@ not authorize other workflows, refs, merge operations, or production deployments
 The `GATEWAY` Service Binding is restricted to this internal Gateway endpoint by code;
 Gateway-originated ordinary MCP operations continue to require their existing signed
 Gateway authorization context. Direct Connector calls use the separately described
-Bearer-authenticated path and private token broker; this does not disable or weaken
-HMAC validation for Gateway-originated requests.
+Bearer-authenticated path and the `GATEWAY_GITHUB_TOKEN` secret; this does not
+disable or weaken HMAC validation for Gateway-originated requests.
 In particular, `get_task_status` must only be invoked with its intended
 service-authenticated context. If Gateway authorization-context validation fails,
 fix the legitimate server-side context injection; never bypass authorization or
