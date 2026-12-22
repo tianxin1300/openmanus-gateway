@@ -403,7 +403,7 @@ async function dispatchThroughRelay(context, targetWorkflow, targetRef, targetIn
       throw new Error("workbench_expected_head_sha_mismatch");
     }
     if (["update_file", "patch_file", "delete_file"].includes(String(inputs.operation || ""))) {
-      if (!context.allowed_paths.includes(String(inputs.path || ""))) throw new Error("workbench_path_outside_manifest");
+      if (!context.allowed_paths.includes("*") && !context.allowed_paths.includes(String(inputs.path || ""))) throw new Error("workbench_path_outside_manifest");
       if (String(inputs.expected_blob_sha || "") !== String(context.expected_blob_sha || "")) throw new Error("workbench_blob_sha_mismatch");
     }
     if (inputs.operation === "merge_branch") {
