@@ -451,6 +451,7 @@ test('direct Bearer update_file uses GATEWAY_GITHUB_TOKEN and the original Relay
   const worker = await workerPromise;
   const originalFetch = globalThis.fetch;
   const calls = [];
+  let directRequestId = "";
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
     const method = String(init.method || 'GET').toUpperCase();
@@ -462,8 +463,23 @@ test('direct Bearer update_file uses GATEWAY_GITHUB_TOKEN and the original Relay
     if (workflowResponse) return workflowResponse;
     if (url.pathname.endsWith('/git/ref/heads/main')) return new Response(JSON.stringify({ ref: 'refs/heads/main', object: { sha: 'a'.repeat(40) } }), { status: 200 });
     if (url.pathname.endsWith('/git/ref/tags/main')) return new Response('{}', { status: 404 });
-    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') return new Response(null, { status: 204 });
-    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/runs') || url.pathname.endsWith('/actions/workflows/workbench-github-write.yml/runs') || /\/actions\/runs\//.test(url.pathname)) return new Response(JSON.stringify({ workflow_runs: [], jobs: [] }), { status: 200 });
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') {
+      const body = JSON.parse(String(init.body || '{}'));
+      directRequestId = body.inputs.request_id;
+      const inputs = JSON.parse(body.inputs.target_inputs);
+      assert.equal(body.ref, 'main');
+      assert.equal(inputs.operation, 'update_file');
+      assert.equal(inputs.branch, 'feature/direct');
+      assert.equal(inputs.path, 'worker.js');
+      assert.equal(inputs.allowed_paths_json, '["*"]');
+      assert.equal(inputs.expected_head_sha, 'e'.repeat(40));
+      assert.equal(inputs.expected_blob_sha, 'f'.repeat(40));
+      assert.equal(inputs.request_id, directRequestId);
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/runs')) return new Response(JSON.stringify({ workflow_runs: [{ id: 501, display_title: 'Dispatch relay · ' + directRequestId, status: 'completed', conclusion: 'success' }] }), { status: 200 });
+    if (url.pathname.endsWith('/actions/workflows/workbench-github-write.yml/runs')) return new Response(JSON.stringify({ workflow_runs: [{ id: 502, display_title: 'Workbench Git write · ' + directRequestId, status: 'in_progress', conclusion: null, head_sha: 'a'.repeat(40) }] }), { status: 200 });
+    if (url.pathname.endsWith('/actions/runs/501/jobs') || url.pathname.endsWith('/actions/runs/502/jobs')) return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
     return new Response(JSON.stringify({ message: 'unexpected request: ' + url.pathname }), { status: 404 });
   };
   try {
