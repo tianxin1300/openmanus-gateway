@@ -62,7 +62,12 @@ export async function runGuardedDeploy({ manifest, getBindings, getPreviousVersi
     throw new Error("Pre-deploy binding guard could not identify the active 100% rollback version");
   }
 
-  await deploy();
+  let deployError = null;
+  try {
+    await deploy();
+  } catch (error) {
+    deployError = error;
+  }
 
   let after;
   let verificationError = null;
@@ -76,6 +81,7 @@ export async function runGuardedDeploy({ manifest, getBindings, getPreviousVersi
     : compareBindings(after, before);
 
   if (postDiff.ok) {
+    if (deployError) throw new Error("Worker deploy command failed; binding snapshot remains intact: " + deployError.message);
     return { ok: true, bindingCount: after.length, previousVersionId };
   }
 
@@ -166,7 +172,7 @@ async function main() {
     manifest,
     getBindings,
     getPreviousVersionId: getActiveVersionId,
-    deploy: async () => { run("npx", ["wrangler", "deploy", "--keep-vars", "--strict"]); },
+    deploy: async () => { run("npx", ["wrangler", "deploy", "--keep-vars"]); },
     rollback: async (versionId) => {
       run("npx", ["wrangler", "rollback", versionId, "--name", WORKER_NAME, "--message", "Automatic rollback: Worker binding guard detected a name/type mismatch"]);
     },
