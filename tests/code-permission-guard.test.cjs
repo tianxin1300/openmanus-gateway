@@ -315,7 +315,7 @@ test('P2-PERM-011: temporary branch discard requires explicit confirmation befor
   const env = { KV: { async get() { return record; }, async put() {}, async delete() {} } };
   assert.equal((await discard(env, 'owner', { repo: 'owner/repo', branch: 'code/task', task_id: record.task_id })).confirmation_required, true);
   assert.equal(deleted, 0, 'branch must remain intact without confirmation');
-  const accepted = await discard(env, 'owner', { repo: 'owner/repo', branch: 'code/task', confirm_delete: true });
+  const accepted = await discard(env, 'owner', { repo: 'owner/repo', branch: 'code/task', task_id: record.task_id, confirm_delete: true });
   assert.equal(accepted.ok, true);
   assert.equal(deleted, 1);
 });
