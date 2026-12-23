@@ -6552,7 +6552,7 @@ async function codeAutoDebugRepair(env, user, pending) {
     const updated = await codePendingUpdate(env, user, repo, pending, { status: "verifying", auto_debug: nextAuto }, pending.edits.concat(applied.done));
     if (!updated.ok) return { ok: false, msg: "修复提交已写入，但待处理状态更新失败：" + (updated.msg || "版本冲突") };
     return { ok: true, pending: updated.pending };
-  }, branch);
+  }, branch, undefined, pending.task_id);
 }
 
 async function codeAutoDebugTick(env, user, repo, pending) {
