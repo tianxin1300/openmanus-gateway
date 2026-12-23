@@ -294,7 +294,7 @@ async function seedRunnerAndTask({
     ]
   };
   await kv.put("code:task:" + user + ":" + repo + ":" + taskId, JSON.stringify({ ...defaultTask, ...(taskInitialState || {}) }));
-  await kv.put("code:workbench-branch:" + user + ":" + repo, JSON.stringify({
+  await kv.put("code:workbench-branch:" + user + ":" + repo + ":" + taskId, JSON.stringify({
     task_id: taskId,
     project: "openmanus-gateway",
     repo,
