@@ -84,7 +84,7 @@ function branchRecord(id = taskId, branchName = branch) {
     branch: branchName,
     baseBranch: 'main',
     baseCommit: baseSha,
-    task_id: taskId,
+    task_id: id,
     status: 'active'
   };
 }
