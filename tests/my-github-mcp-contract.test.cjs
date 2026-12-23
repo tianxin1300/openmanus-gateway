@@ -23,17 +23,29 @@ async function workflowContentResponse(url) {
     "scripts/workbench-github-write-validate.py": fs.readFileSync(path.join(__dirname, '../scripts/workbench-github-write-validate.py'), 'utf8'),
     "scripts/runner-log-stream.py": fs.readFileSync(path.join(__dirname, '../scripts/runner-log-stream.py'), 'utf8')
   };
-  const filename = Object.keys(files).find(name => url.pathname.endsWith('/contents/' + name));
-  if (!filename) return null;
-  const bytes = new TextEncoder().encode(files[filename]);
-  const prefix = new TextEncoder().encode('blob ' + bytes.length + String.fromCharCode(0));
-  const payload = new Uint8Array(prefix.length + bytes.length);
-  payload.set(prefix); payload.set(bytes, prefix.length);
-  const digest = new Uint8Array(await webcrypto.subtle.digest('SHA-1', payload));
-  const sha = Array.from(digest, value => value.toString(16).padStart(2, '0')).join('');
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return new Response(JSON.stringify({ encoding: 'base64', content: btoa(binary), sha }), { status: 200 });
+  const entries = [];
+  const blobs = new Map();
+  for (const [filename, value] of Object.entries(files)) {
+    const bytes = new TextEncoder().encode(value);
+    const prefix = new TextEncoder().encode('blob ' + bytes.length + String.fromCharCode(0));
+    const payload = new Uint8Array(prefix.length + bytes.length);
+    payload.set(prefix); payload.set(bytes, prefix.length);
+    const digest = new Uint8Array(await webcrypto.subtle.digest('SHA-1', payload));
+    const sha = Array.from(digest, value => value.toString(16).padStart(2, '0')).join('');
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    blobs.set(sha, { encoding: 'base64', content: btoa(binary), sha, size: bytes.byteLength });
+    entries.push({ path: filename, type: 'blob', mode: '100644', sha, size: bytes.byteLength });
+  }
+  if (url.pathname.endsWith('/git/commits/' + 'a'.repeat(40))) {
+    return new Response(JSON.stringify({ sha: 'a'.repeat(40), tree: { sha: 'b'.repeat(40) } }), { status: 200 });
+  }
+  if (url.pathname.endsWith('/git/trees/' + 'b'.repeat(40))) {
+    return new Response(JSON.stringify({ sha: 'b'.repeat(40), truncated: false, tree: entries }), { status: 200 });
+  }
+  const blobMatch = /\/git\/blobs\/([0-9a-f]{40})$/.exec(url.pathname);
+  if (blobMatch && blobs.has(blobMatch[1])) return new Response(JSON.stringify(blobs.get(blobMatch[1])), { status: 200 });
+  return null;
 }
 const context = {
   aud: 'my-github-mcp',
@@ -348,19 +360,24 @@ test('my-github-mcp never treats Relay success as target workflow success when T
   }
 });
 
-test('my-github-mcp direct Bearer reads use the server-side GATEWAY_GITHUB_TOKEN without Gateway installation binding', async () => {
+test('my-github-mcp direct Bearer reads use the server-side GATEWAY_GITHUB_TOKEN through Git Blob API', async () => {
   const worker = await workerPromise;
   const originalFetch = globalThis.fetch;
   let githubCalls = 0;
+  const commitSha = 'a'.repeat(40), treeSha = 'b'.repeat(40), blobSha = 'c'.repeat(40);
   globalThis.fetch = async (input, init = {}) => {
     githubCalls++;
     const url = new URL(String(input));
-    assert.equal(url.pathname, '/repos/' + context.repo + '/contents/README.md');
-    assert.equal(url.searchParams.get('ref'), 'main');
     assert.equal(new Headers(init.headers || {}).get('Authorization'), 'Bearer gateway-github-token');
-    assert.equal(new Headers(init.headers || {}).get('Accept'), 'application/vnd.github.raw');
-    assert.equal(init.redirect, 'manual');
-    return new Response('# direct bearer read', { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    if (url.pathname.endsWith('/git/ref/heads/main')) return new Response(JSON.stringify({ object: { sha: commitSha } }), { status: 200 });
+    if (url.pathname.endsWith('/git/commits/' + commitSha)) return new Response(JSON.stringify({ tree: { sha: treeSha } }), { status: 200 });
+    if (url.pathname.endsWith('/git/trees/' + treeSha)) return new Response(JSON.stringify({
+      truncated: false, tree: [{ path: 'README.md', type: 'blob', sha: blobSha, size: 20 }]
+    }), { status: 200 });
+    if (url.pathname.endsWith('/git/blobs/' + blobSha)) return new Response(JSON.stringify({
+      encoding: 'base64', content: Buffer.from('# direct bearer read').toString('base64'), sha: blobSha, size: 20
+    }), { status: 200 });
+    return new Response(JSON.stringify({ message: 'unexpected ' + url.pathname }), { status: 404 });
   };
   try {
     const response = await worker.fetch(rpc('tools/call', {
@@ -371,37 +388,7 @@ test('my-github-mcp direct Bearer reads use the server-side GATEWAY_GITHUB_TOKEN
     const payload = await response.json();
     assert.equal(response.status, 200);
     assert.equal(payload.result.content[0].text, '# direct bearer read');
-    assert.equal(githubCalls, 1);
-  } finally { globalThis.fetch = originalFetch; }
-});
-
-test('get_file reads files larger than 1 MB through the GitHub raw media type', async () => {
-  const worker = await workerPromise;
-  const originalFetch = globalThis.fetch;
-  const largeContent = '/* large-file-fixture */\\n' + 'x'.repeat(1024 * 1024 + 257);
-  let calls = 0;
-  globalThis.fetch = async (input, init = {}) => {
-    calls++;
-    const url = new URL(String(input));
-    assert.equal(url.pathname, '/repos/' + context.repo + '/contents/worker.js');
-    assert.equal(url.searchParams.get('ref'), 'main');
-    assert.equal(new Headers(init.headers || {}).get('Accept'), 'application/vnd.github.raw');
-    assert.equal(init.redirect, 'manual');
-    assert.equal(new Headers(init.headers || {}).get('Authorization'), 'Bearer gateway-github-token');
-    return new Response(largeContent, { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
-  };
-  try {
-    const response = await worker.fetch(rpc('tools/call', {
-      name: 'get_file', arguments: { repo: context.repo, path: 'worker.js' }
-    }, { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' }), {
-      MCP_DISPATCH_TOKEN: secret, GATEWAY_GITHUB_TOKEN: 'gateway-github-token'
-    }, {});
-    const payload = await response.json();
-    assert.equal(response.status, 200);
-    assert.equal(payload.error, undefined);
-    assert.equal(payload.result.content[0].text.length, largeContent.length);
-    assert.equal(payload.result.content[0].text, largeContent);
-    assert.equal(calls, 1);
+    assert.equal(githubCalls, 4);
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -1369,7 +1356,9 @@ test('all generic GitHub tool routes map to their intended REST endpoint and HTT
       }
       if (url.pathname === repoPath && method === 'GET') return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200 });
       if (url.pathname === repoPath + '/contents/docs/new.txt' && method === 'GET') return new Response('{}', { status: 404 });
-      if (url.pathname === repoPath + '/contents/docs/old.txt' && method === 'GET') return new Response(JSON.stringify({ sha: 'b'.repeat(40) }), { status: 200 });
+      if (url.pathname.endsWith('/git/commits/' + 'a'.repeat(40))) return new Response(JSON.stringify({ tree: { sha: 'b'.repeat(40) } }), { status: 200 });
+      if (url.pathname.endsWith('/git/trees/' + 'b'.repeat(40))) return new Response(JSON.stringify({ truncated: false, tree: [{ path: 'docs/old.txt', type: 'blob', sha: 'c'.repeat(40), size: 5 }] }), { status: 200 });
+      if (url.pathname.endsWith('/git/blobs/' + 'c'.repeat(40))) return new Response(JSON.stringify({ encoding: 'base64', content: 'aGVsbG8=', sha: 'c'.repeat(40), size: 5 }), { status: 200 });
       if (url.pathname === repoPath + '/actions/jobs/456/logs') return new Response('log output', { status: 200 });
       const data = { sha: 'c'.repeat(40), ref: 'refs/heads/feature-new', object: { sha: 'c'.repeat(40) }, commit: { sha: 'c'.repeat(40) }, content: { html_url: 'https://github.com/tianxin1300/openmanus-gateway/blob/feature/file' } };
       if (url.pathname === repoPath + '/issues' && method === 'GET') return new Response('[]', { status: 200 });
@@ -1644,7 +1633,7 @@ test('patch_file applies multiple unique patches to a 1.98 MB worker.js via Git 
   if(u.pathname.endsWith('/contents/worker.js'))return new Response(JSON.stringify({sha:oldBlob}));
   if(u.pathname.endsWith('/git/blobs/'+oldBlob))return new Response(JSON.stringify({encoding:'base64',content:encoded}));
   if(u.pathname.endsWith('/git/commits/'+head))return new Response(JSON.stringify({tree:{sha:baseTree}}));
-  if(u.pathname.endsWith('/git/trees/'+baseTree))return new Response(JSON.stringify({truncated:false,tree:[{path:'worker.js',mode:'100644',type:'blob'}]}));
+  if(u.pathname.endsWith('/git/trees/'+baseTree))return new Response(JSON.stringify({truncated:false,tree:[{path:'worker.js',mode:'100644',type:'blob',sha:oldBlob,size:Buffer.byteLength(source)}]}));
   if(u.pathname.endsWith('/git/blobs')&&m==='POST')return new Response(JSON.stringify({sha:newBlob}),{status:201});
   if(u.pathname.endsWith('/git/trees')&&m==='POST')return new Response(JSON.stringify({sha:tree}),{status:201});
   if(u.pathname.endsWith('/git/commits')&&m==='POST')return new Response(JSON.stringify({sha:commit}),{status:201});
@@ -1663,14 +1652,16 @@ test('patch_file applies multiple unique patches to a 1.98 MB worker.js via Git 
 });
 
 test('patch_file rejects missing/multiple matches without writes and refuses main', async () => {
- const worker=await workerPromise,original=globalThis.fetch,blob='5'.repeat(40),head='a'.repeat(40);let writes=0,calls=0;
+ const worker=await workerPromise,original=globalThis.fetch,blob='5'.repeat(40),head='a'.repeat(40),tree='b'.repeat(40);let writes=0,calls=0;
  globalThis.fetch=async(input,init={})=>{
   calls++;const u=new URL(String(input)),m=String(init.method||'GET').toUpperCase();if(m==='POST'||m==='PATCH')writes++;
   if(u.pathname.endsWith('/branches/code%2Fpatch-file'))return new Response(JSON.stringify({protected:false,commit:{sha:head}}));
   if(u.pathname==='/repos/tianxin1300/openmanus-gateway')return new Response(JSON.stringify({default_branch:'main'}));
   if(u.pathname.endsWith('/branches/code%2Fpatch-file/protection'))return new Response('{}',{status:404});
   if(u.pathname.endsWith('/contents/test.txt'))return new Response(JSON.stringify({sha:blob}));
-  if(u.pathname.endsWith('/git/blobs/'+blob))return new Response(JSON.stringify({encoding:'base64',content:Buffer.from('alpha\\nbeta alpha\\n').toString('base64')}));
+  if(u.pathname.endsWith('/git/commits/'+head))return new Response(JSON.stringify({tree:{sha:tree}}));
+  if(u.pathname.endsWith('/git/trees/'+tree))return new Response(JSON.stringify({truncated:false,tree:[{path:'test.txt',type:'blob',sha:blob,size:17}]}));
+  if(u.pathname.endsWith('/git/blobs/'+blob))return new Response(JSON.stringify({encoding:'base64',content:Buffer.from('alpha\nbeta alpha\n').toString('base64')}));
   return new Response('{}',{status:404});
  };
  try{
@@ -1693,5 +1684,41 @@ test('Git Data tools reject repositories outside the tianxin1300 owner before AP
     const result = await callDirectGitDataTool(worker, 'get_ref', { repo: 'someone-else/repo', ref: 'heads/main' });
     assert.match(result.payload.error.message, /repository_outside_tianxin1300_account/);
     assert.equal(calls, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('my-github-mcp get_file reads the real >1 MiB worker.js through Git Tree and Blob API', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const source = fs.readFileSync(path.join(__dirname, '../worker.js'), 'utf8');
+  const bytes = Buffer.from(source, 'utf8');
+  assert.ok(bytes.byteLength > 1_000_000, 'worker.js fixture must exceed the former Contents API limit');
+  const commitSha = '1'.repeat(40), treeSha = '2'.repeat(40), blobSha = '3'.repeat(40);
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    calls.push({ path: url.pathname, method: String(init.method || 'GET').toUpperCase() });
+    if (url.pathname.endsWith('/git/ref/heads/code/mcp-test')) return new Response(JSON.stringify({ object: { sha: commitSha } }), { status: 200 });
+    if (url.pathname.endsWith('/git/commits/' + commitSha)) return new Response(JSON.stringify({ tree: { sha: treeSha } }), { status: 200 });
+    if (url.pathname.endsWith('/git/trees/' + treeSha)) return new Response(JSON.stringify({
+      truncated: false, tree: [{ path: 'worker.js', type: 'blob', mode: '100644', sha: blobSha, size: bytes.byteLength }]
+    }), { status: 200 });
+    if (url.pathname.endsWith('/git/blobs/' + blobSha)) return new Response(JSON.stringify({
+      encoding: 'base64', content: bytes.toString('base64'), sha: blobSha, size: bytes.byteLength
+    }), { status: 200 });
+    return new Response(JSON.stringify({ message: 'unexpected request: ' + url.pathname }), { status: 404 });
+  };
+  const readContext = { ...context, operation: 'get_file', branch: 'code/mcp-test', allowed_paths: ['worker.js'] };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'get_file', arguments: { repo: 'tianxin1300/openmanus-gateway', path: 'worker.js', branch: 'code/mcp-test' }
+    }, signedHeaders(readContext)), { MCP_DISPATCH_TOKEN: secret }, {});
+    const payload = await response.json();
+    assert.equal(payload.error, undefined, JSON.stringify(payload.error));
+    const content = payload.result.content[0].text;
+    assert.equal(content, source);
+    assert.ok(content.includes('async function codeProject('));
+    assert.ok(calls.some(call => call.path.endsWith('/git/blobs/' + blobSha)));
+    assert.ok(calls.every(call => !call.path.includes('/contents/')), 'get_file must not use the Contents API');
   } finally { globalThis.fetch = originalFetch; }
 });
