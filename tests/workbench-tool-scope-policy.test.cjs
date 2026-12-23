@@ -1586,7 +1586,7 @@ test('TSP-034: real codeTaskLoad distinguishes KV outage from missing task and f
   const failedReads = [];
   const outage = await sandbox.resolve({ KV: { get: async key => {
     failedReads.push(key);
-    if (key === 'branch-record') return branchRecord;
+    if (key === 'code:workbench-branch:user-1:owner/repo:task-abcdefgh1234') return branchRecord;
     throw new Error('simulated task-record KV outage');
   } } }, 'user-1', {
     repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234'
