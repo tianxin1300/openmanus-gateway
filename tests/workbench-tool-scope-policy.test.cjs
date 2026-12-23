@@ -1876,8 +1876,8 @@ test('TSP-040: manual branch discard distinguishes KV outage, malformed binding,
     workbenchPolicyDecision: () => ({ ok: false, reason: 'legacy deny' }),
     codeDeleteBranch: async () => { throw new Error('must not delete'); }
   };
-  vm.runInNewContext(source + '\nglobalThis.discard = codeWorkbenchBranchDiscardUnlocked;', sandbox);
-  const body = { repo: 'owner/repo', confirm_delete: true };
+  vm.runInNewContext(branchRegistrySource + '\n' + source + '\nglobalThis.discard = codeWorkbenchBranchDiscardUnlocked;', sandbox);
+  const body = { repo: 'owner/repo', task_id: 'task-abcdefgh1234', confirm_delete: true };
   const failed = await sandbox.discard({ KV: { get: async () => { throw new Error('simulated KV outage'); } } }, 'user-1', body);
   assert.equal(failed.ok, false);
   assert.equal(failed.status, 503);
