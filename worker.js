@@ -1945,7 +1945,6 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}, options = 
   }
   try {
     const isTaskCancelledNow = async (fallbackTask) => {
-      if (!taskId) return false;
       const latestTask = typeof codeTaskLoad === "function" ? await codeTaskLoad(env, user, repo, taskId, { strictRead: false }).catch(() => fallbackTask) : fallbackTask;
       const latestAgg = typeof codeTaskAggregateGet === "function" ? await codeTaskAggregateGet(env, user, taskId).catch(() => null) : null;
       if (typeof codeTaskIsCancelled === "function") return codeTaskIsCancelled(latestTask, latestAgg);
