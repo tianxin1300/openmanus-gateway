@@ -884,6 +884,10 @@ async function callTool(name, args, context, env) {
     const content = await response.text();
     return { content: [{ type: "text", text: content }] };
   }
+  if (name === "update_file" && context.direct_bearer === true && context.repo !== REPO) {
+    const result = await genericGitHubTool("update_file", args, context);
+    return { content: [{ type: "text", text: JSON.stringify(result) }] };
+  }
   if (name === "update_file") {
     if (args.repo !== REPO || !validPath(args.path) || typeof args.content !== "string" || args.content.length > 1000000) {
       throw new Error("repository_path_or_content_invalid");
