@@ -154,12 +154,19 @@ test('my-github-mcp preserves original tool names and parameter schemas', async 
   assert.equal(getTaskStatus.inputSchema.additionalProperties, false);
   assert.deepEqual(getFile.inputSchema.required, ['repo', 'path']);
   assert.deepEqual(Object.keys(getFile.inputSchema.properties), ['repo', 'path', 'branch']);
-  assert.deepEqual(updateFile.inputSchema.required, ['repo', 'path', 'content']);
+  assert.match(getFile.inputSchema.properties.repo.pattern, /^\^tianxin1300/);
+  assert.deepEqual(updateFile.inputSchema.required, ['repo', 'path', 'branch', 'content']);
   assert.deepEqual(Object.keys(updateFile.inputSchema.properties), ['repo', 'path', 'branch', 'content', 'message']);
   assert.equal(updateFile.inputSchema.properties.branch.type, 'string');
   assert.equal(updateFile.inputSchema.properties.branch.pattern, undefined);
   assert.deepEqual(branchProtection.inputSchema.required, ['repo', 'branch']);
   assert.deepEqual(Object.keys(branchProtection.inputSchema.properties), ['repo', 'branch']);
+  assert.match(branchProtection.inputSchema.properties.repo.pattern, /^\^tianxin1300/);
+  const deleteBranch = payload.result.tools.find(tool => tool.name === 'delete_branch');
+  const searchCode = payload.result.tools.find(tool => tool.name === 'search_code');
+  const tokenPermissions = payload.result.tools.find(tool => tool.name === 'get_token_permissions');
+  for (const tool of [deleteBranch, searchCode]) assert.match(tool.inputSchema.properties.repo.pattern, /^\^tianxin1300/);
+  assert.match(tokenPermissions.inputSchema.properties.repo.pattern, /^\^tianxin1300/);
 });
 test('my-github-mcp get_task_status works with service auth alone via GATEWAY Service Binding and zero global fetch', async () => {
   const worker = await workerPromise;
