@@ -9020,7 +9020,7 @@ async function loadWorkbenchChanges() {
   if (!activeBranchRecord) { host.textContent = "创建临时分支后，这里会逐文件显示改动。"; workbenchChanges = []; return; }
   host.textContent = "正在读取改动…";
   try {
-    const data = await wbApi("/api/code/branch/diff?repo=" + encodeURIComponent(workbenchRepoFull()), { cache: "no-store" });
+    const data = await wbApi("/api/code/branch/diff?repo=" + encodeURIComponent(workbenchRepoFull()) + "&task_id=" + encodeURIComponent(activeBranchRecord.task_id || ""), { cache: "no-store" });
     workbenchChanges = Array.isArray(data.files) ? data.files : [];
     renderWorkbenchChanges();
   } catch (error) { host.textContent = "改动读取失败：" + (error.message || String(error)); }
