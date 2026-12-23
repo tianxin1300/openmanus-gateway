@@ -3884,7 +3884,7 @@ async function codeWorkflowContext(env, user, body = {}, operation = "workbench.
   const requested = String(body && body.task_id || "");
   if (requested && !codeTaskId(requested)) return { ok: false, msg: "task_id 不合法" };
   let taskId = codeTaskId(requested), branchRecord = null, taskBindingRequired = !!taskId;
-  if (env.KV) {
+  if (env.KV && taskId) {
     const key = codeWorkbenchBranchKey(user, repo, taskId);
     try {
       branchRecord = await codeWorkbenchBranchRecordGet(env, user, repo, taskId);
