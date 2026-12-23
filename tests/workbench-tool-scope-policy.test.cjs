@@ -1635,7 +1635,7 @@ test('TSP-035: branch creation fails closed when the existing branch authorizati
   assert.equal(result.checkpoint_failed, true);
   assert.equal(githubCalls, 0, 'must not create or inspect a GitHub branch after an authorization-store read failure');
   const malformed = await sandbox.createBranch({ KV: { get: async () => ({ task_id: 'bad-id', branch: 'code/valid-branch' }) } }, 'user-1', {
-    repo: 'owner/repo', base: 'main', task_objective: 'update a file', allowed_paths: ['worker.js']
+    repo: 'owner/repo', task_id: 'task-abcdefgh1234', base: 'main', task_objective: 'update a file', allowed_paths: ['worker.js']
   });
   assert.equal(malformed.ok, false);
   assert.equal(malformed.status, 503);
