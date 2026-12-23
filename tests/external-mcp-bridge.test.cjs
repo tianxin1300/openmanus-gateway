@@ -155,3 +155,36 @@ test('external MCP bridge fails closed when the server-side path allowlist is no
   assert.equal(response.status, 503);
   assert.equal(called, false);
 });
+
+
+test('external MCP bridge creates a task-bound dispatch identity for code/* test-project runs', async () => {
+  let observed = null;
+  const handle = loadBridge({
+    codeMcpCall: async (...args) => {
+      observed = args;
+      return { ok: true, request_id: 'mcp-' + 'e'.repeat(48), result: { content: [{ type: 'text', text: 'dispatch accepted' }] } };
+    }
+  });
+  const response = await handle(request({
+    jsonrpc: '2.0', id: 7, method: 'tools/call',
+    params: { name: 'dispatch_workflow', arguments: {
+      target_workflow: 'test-project.yml', target_ref: 'code/connector-test',
+      target_inputs: { ref: 'code/connector-test', authorize_l4: 'no' }
+    } }
+  }), {
+    MCP_DISPATCH_TOKEN: 'bridge-secret',
+    MCP_EXTERNAL_ALLOWED_PATHS: '["worker.js"]',
+    AGENT_USER: 'agent-user',
+    KV: { get: async () => null, put: async () => {} }
+  });
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(payload.error, undefined, JSON.stringify(payload));
+  assert.equal(observed[3], 'task-bridge-12345678');
+  assert.equal(observed[4], 'dispatch_workflow');
+  assert.equal(observed[5].target_workflow, 'test-project.yml');
+  assert.equal(observed[5].target_ref, 'code/connector-test');
+  assert.equal(payload.result.structuredContent.task_id, 'task-bridge-12345678');
+  assert.equal(payload.result.structuredContent.request_id, 'mcp-' + 'e'.repeat(48));
+  assert.match(gateway, /args = \{ \.\.\.args, target_inputs: \{ \.\.\.inputs, task_id: taskId \} \}/);
+});
