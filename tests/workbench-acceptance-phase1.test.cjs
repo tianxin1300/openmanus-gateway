@@ -66,6 +66,8 @@ testCase('012','幂等并发','CODE_REPOS 大小写不同','allow','仓库白名
 // 2. 幂等性与并发重复：验证真实锁包装器的拒绝、释放和异常路径。
 const lockSource = sliceSource('async function codeWorkbenchLockCall', 'async function codeWorkbenchBranchCurrent');
 const lockFns = evaluate(lockSource,'codeWorkbenchLockCall,codeWorkbenchWithLock');
+const rawLockWithTask = lockFns.codeWorkbenchWithLock;
+lockFns.codeWorkbenchWithLock = (env,user,repo,operation,run,scopeRef,taskId) => rawLockWithTask(env,user,repo,operation,run,scopeRef,taskId || 'task-12345678');
 testCase('013','幂等并发','CODE_CLAIMS 缺失','reject','写操作不执行并返回失败','无 Durable Object 时执行回调',async()=>{let ran=false;const r=await lockFns.codeWorkbenchWithLock({},'u','owner/repo','save',async()=>{ran=true;});assert.equal(r.ok,false);assert.equal(ran,false);});
 testCase('014','幂等并发','DO claim busy=true','reject','busy=true 且业务回调不执行','锁竞争时仍执行写操作',async()=>{let ran=false;const env={CODE_CLAIMS:{idFromName:()=>1,get:()=>({fetch:async()=>({json:async()=>({ok:false,busy:true,msg:'busy'})})})}};const r=await lockFns.codeWorkbenchWithLock(env,'u','Owner/Repo','save',async()=>{ran=true;});assert.equal(r.busy,true);assert.equal(ran,false);});
 testCase('015','幂等并发','DO claim succeeds','allow','回调执行一次且随后 unlock','成功操作未释放锁',async()=>{const actions=[];const env={CODE_CLAIMS:{idFromName:id=>id,get:()=>({fetch:async url=>{actions.push(url);return{json:async()=>({ok:true})}}})}};let count=0;const r=await lockFns.codeWorkbenchWithLock(env,'u','Owner/Repo','save',async()=>{count++;return{ok:true,value:1};});assert.equal(count,1);assert.equal(r.value,1);assert.ok(actions.some(x=>x.endsWith('/branch-unlock')));});
