@@ -1343,24 +1343,9 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
         await env.KV.delete(key);
       } else {
         if (old.task_id !== taskId) return { ok: false, conflict: true, status: 409, msg: "当前任务分支登记的 task_id 不匹配，拒绝复用。" };
-        if (!codeTaskId(old.task_id)) {
-          const baseSha = String(old.baseCommit || "");
-          if (!/^[0-9a-f]{40}$/i.test(baseSha)) return { ok: false, checkpoint_failed: true, branch: old.branch, msg: "现有临时分支缺少有效基线 SHA，无法建立安全检查点；请先清理后重新创建。" };
-          const checkpointRecord = await codeTaskRecord(env, user, repo, taskId, {
-            project, status: "running", stage: "branch_linked", branch: old.branch,
-            base_branch: old.baseBranch || "main", base_sha: baseSha,
-            checkpoint: { base_ref: old.baseBranch || "main", base_sha: baseSha, branch: old.branch, files: {} },
-            task_manifest: taskManifest,
-            event: { type: "legacy_branch_linked", branch: old.branch, manifest_version: taskManifest.version }
-          }).catch(() => null);
-          if (!checkpointRecord || !checkpointRecord.checkpoint || !checkpointRecord.task_manifest) return { ok: false, checkpoint_failed: true, branch: old.branch, msg: "现有临时分支的任务检查点或不可变范围清单无法持久化，已拒绝继续使用。" };
-          old.task_id = taskId;
-          await env.KV.put(key, JSON.stringify(old), { expirationTtl: 2592000 });
-        } else {
-          const existingTask = await codeTaskRecord(env, user, repo, old.task_id, {}).catch(() => null);
-          if (!existingTask || !existingTask.checkpoint) return { ok: false, checkpoint_failed: true, branch: old.branch, msg: "现有任务缺少有效检查点，已拒绝继续使用该临时分支。" };
-          if (!existingTask.task_manifest || JSON.stringify(codeTaskManifestNormalize(existingTask.task_manifest)) !== JSON.stringify(taskManifest)) return { ok: false, status: 409, manifest_violation: true, msg: "现有任务的锁定清单与本次请求不一致；不得复用或替换任务范围，请先结束当前任务。" };
-        }
+        const existingTask = await codeTaskRecord(env, user, repo, old.task_id, {}).catch(() => null);
+        if (!existingTask || !existingTask.checkpoint || !existingTask.task_manifest) return { ok: false, checkpoint_failed: true, branch: old.branch, msg: "现有任务缺少有效 Manifest/检查点，已拒绝继续使用该临时分支。" };
+        if (JSON.stringify(codeTaskManifestNormalize(existingTask.task_manifest)) !== JSON.stringify(taskManifest)) return { ok: false, status: 409, manifest_violation: true, msg: "现有任务的锁定清单与本次请求不一致；不得复用或替换任务范围，请先结束当前任务。" };
         return { ok: true, active: true, existing: true, ...old };
       }
     } else {
