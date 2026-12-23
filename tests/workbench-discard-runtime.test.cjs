@@ -70,7 +70,7 @@ function taskRecord(id = taskId, branchName = branch) {
       version: 1,
       base_ref: 'main',
       base_sha: baseSha,
-      branch,
+      branch: branchName,
       files: { 'README.md': { base_blob_sha: null } }
     },
     events: []
