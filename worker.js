@@ -1314,7 +1314,7 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
   let old;
   try { old = await codeWorkbenchBranchRecordGet(env, user, repo, taskId); }
   catch { return { ok: false, status: 503, checkpoint_failed: true, msg: "读取当前任务分支授权记录失败，拒绝创建或覆盖分支。" }; }
-  if (old != null && (typeof old !== "object" || Array.isArray(old) || !String(old.branch || "").trim() || !codeVerifyRef(String(old.branch || "").trim()) || !/^code\/[A-Za-z0-9._\/-]+$/.test(String(old.branch || "").trim()) || (old.task_id !== undefined && old.task_id !== null && old.task_id !== "" && (typeof old.task_id !== "string" || !codeTaskId(old.task_id))))) return { ok: false, status: 503, checkpoint_failed: true, msg: "当前任务分支授权记录格式或绑定无效，拒绝创建或覆盖分支。" };
+  if (old != null && (typeof old !== "object" || Array.isArray(old) || old.task_id !== taskId || !String(old.branch || "").trim() || !codeVerifyRef(String(old.branch || "").trim()) || !/^code\/[A-Za-z0-9._\/-]+$/.test(String(old.branch || "").trim()))) return { ok: false, status: 503, checkpoint_failed: true, msg: "当前任务分支授权记录格式或 task_id 绑定无效，拒绝创建或覆盖分支。" };
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
   const readAccess = await codeRepoReadAccess(env, user, repo);
   if (!readAccess.ok) return { ok: false, status: readAccess.status || 503, msg: readAccess.status === 503 ? "仓库读取 ACL 无法验证，已拒绝创建分支。" : "当前用户没有该仓库的读取权限。" };
