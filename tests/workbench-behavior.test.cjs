@@ -593,12 +593,12 @@ function mergeHarness(options = {}) {
   return { merge, approve, kv, calls, record, state };
 }
 
-test("WB-MERGE-TASK-01: legacy unbound branch cannot merge without a persisted task", async () => {
+test("WB-MERGE-TASK-01: task-bound merge rejects a missing task_id instead of using a repository-wide slot", async () => {
   const h = mergeHarness({ record: { branch, baseBranch: "workbench-candidate", baseCommit: baseSha }, taskRecord: null, omitTaskId: true });
   const result = await h.merge({ KV: h.kv }, user, { repo, branch });
   assert.equal(result.ok, false);
-  assert.equal(result.status, 403);
-  assert.equal(result.manifest_violation, true);
+  assert.equal(result.status, 400);
+  assert.match(result.msg, /必须提供 task_id/);
   assert.equal(h.calls.gh.length, 0);
   assert.equal(h.calls.merges.length, 0);
 });
