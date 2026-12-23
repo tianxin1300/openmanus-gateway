@@ -1691,14 +1691,123 @@ test('patch_file rejects missing/multiple matches without writes and refuses mai
  }finally{globalThis.fetch=original;}
 });
 
-test('Git Data tools reject repositories outside the tianxin1300 owner before API access', async () => {
+test('Git Data tools reject repositories outside the configured allowlist before API access', async () => {
   const worker = await workerPromise;
   const originalFetch = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = async () => { calls++; return new Response('{}', { status: 200 }); };
   try {
     const result = await callDirectGitDataTool(worker, 'get_ref', { repo: 'someone-else/repo', ref: 'heads/main' });
-    assert.match(result.payload.error.message, /repository_outside_tianxin1300_account/);
+    assert.match(result.payload.error.message, /repository_not_allowlisted/);
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('configured V2 repository is accepted by file, protection, search, token and branch-delete tools', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const repoPath = '/repos/tianxin1300/openmanus-v2';
+  const allowed = JSON.stringify(['tianxin1300/openmanus-gateway', 'tianxin1300/openmanus-v2']);
+  let branchReads = 0, deleted = false;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input)), method = String(init.method || 'GET').toUpperCase();
+    if (url.pathname === repoPath) return new Response(JSON.stringify({ default_branch: 'main', full_name: 'tianxin1300/openmanus-v2', permissions: { push: true } }));
+    if (url.pathname === repoPath + '/contents/README.md') return new Response('V2 README', { status: 200 });
+    if (url.pathname === repoPath + '/branches/main') return new Response(JSON.stringify({ name: 'main', protected: false }));
+    if (url.pathname === repoPath + '/branches/code%2Fremove-v2') {
+      branchReads++;
+      if (deleted && branchReads > 1) return new Response('{"message":"Not Found"}', { status: 404 });
+      return new Response(JSON.stringify({ commit: { sha: 'c'.repeat(40) }, protected: false }), { status: 200 });
+    }
+    if (url.pathname === repoPath + '/branches/code%2Fremove-v2/protection' || url.pathname === repoPath + '/branches/main/protection') return new Response('{}', { status: 404 });
+    if (url.pathname === repoPath + '/git/refs/heads/code/remove-v2' && method === 'DELETE') { deleted = true; return new Response(null, { status: 204 }); }
+    if (url.pathname === '/search/code') return new Response(JSON.stringify({ total_count: 0, items: [] }));
+    if (url.pathname === '/user') return new Response(JSON.stringify({ login: 'tianxin1300', id: 42, type: 'User' }));
+    if (url.pathname === '/rate_limit') return new Response(JSON.stringify({ resources: { core: { limit: 5000, remaining: 4900 } } }));
+    return new Response(JSON.stringify({ message: 'unexpected ' + method + ' ' + url.pathname }), { status: 404 });
+  };
+  const direct = { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' };
+  const env = { MCP_DISPATCH_TOKEN: secret, GATEWAY_GITHUB_TOKEN: 'gateway-token', MCP_ALLOWED_REPOSITORIES: allowed };
+  try {
+    const file = await worker.fetch(rpc('tools/call', { name: 'get_file', arguments: { repo: 'tianxin1300/openmanus-v2', path: 'README.md', branch: 'main' } }, direct), env, {});
+    assert.equal((await file.json()).result.content[0].text, 'V2 README');
+
+    const protection = await worker.fetch(rpc('tools/call', { name: 'get_branch_protection', arguments: { repo: 'tianxin1300/openmanus-v2', branch: 'main' } }, direct), env, {});
+    const protectionPayload = await protection.json();
+    assert.equal(protectionPayload.error, undefined, JSON.stringify(protectionPayload));
+    assert.equal(JSON.parse(protectionPayload.result.content[0].text).repository, 'tianxin1300/openmanus-v2');
+
+    const search = await worker.fetch(rpc('tools/call', { name: 'search_code', arguments: { repo: 'tianxin1300/openmanus-v2', query: 'taskId' } }, direct), env, {});
+    assert.equal((await search.json()).error, undefined);
+
+    const permissions = await worker.fetch(rpc('tools/call', { name: 'get_token_permissions', arguments: { repo: 'tianxin1300/openmanus-v2' } }, direct), env, {});
+    const permissionsPayload = await permissions.json();
+    assert.equal(permissionsPayload.error, undefined, JSON.stringify(permissionsPayload));
+    assert.equal(JSON.parse(permissionsPayload.result.content[0].text).repository.full_name, 'tianxin1300/openmanus-v2');
+
+    const deletion = await worker.fetch(rpc('tools/call', { name: 'delete_branch', arguments: { repo: 'tianxin1300/openmanus-v2', branch: 'code/remove-v2' } }, direct), env, {});
+    const deletionPayload = await deletion.json();
+    assert.equal(deletionPayload.error, undefined, JSON.stringify(deletionPayload));
+    const deletionResult = JSON.parse(deletionPayload.result.content[0].text);
+    assert.equal(deletionResult.repository, 'tianxin1300/openmanus-v2');
+    assert.equal(deletionResult.verified_absent, true);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('allowlisted V2 update_file uses guarded Git Data commits and refuses branch races', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const repoPath = '/repos/tianxin1300/openmanus-v2';
+  const head = 'a'.repeat(40), oldBlob = 'b'.repeat(40), baseTree = 'c'.repeat(40);
+  const newBlob = 'd'.repeat(40), tree = 'e'.repeat(40), commit = 'f'.repeat(40);
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input)), method = String(init.method || 'GET').toUpperCase();
+    calls.push({ path: url.pathname, method, body: init.body ? JSON.parse(String(init.body)) : null });
+    if (url.pathname === repoPath) return new Response(JSON.stringify({ default_branch: 'main' }));
+    if (url.pathname === repoPath + '/branches/code%2Ftask-branch') return new Response(JSON.stringify({ commit: { sha: head }, protected: false }));
+    if (url.pathname === repoPath + '/branches/code%2Ftask-branch/protection') return new Response('{}', { status: 404 });
+    if (url.pathname === repoPath + '/contents/docs/task.md') return new Response(JSON.stringify({ sha: oldBlob }));
+    if (url.pathname === repoPath + '/git/commits/' + head) return new Response(JSON.stringify({ tree: { sha: baseTree } }));
+    if (url.pathname === repoPath + '/git/trees/' + baseTree) return new Response(JSON.stringify({ truncated: false, tree: [{ path: 'docs/task.md', mode: '100644', type: 'blob' }] }));
+    if (url.pathname === repoPath + '/git/blobs' && method === 'POST') return new Response(JSON.stringify({ sha: newBlob }), { status: 201 });
+    if (url.pathname === repoPath + '/git/trees' && method === 'POST') return new Response(JSON.stringify({ sha: tree }), { status: 201 });
+    if (url.pathname === repoPath + '/git/commits' && method === 'POST') return new Response(JSON.stringify({ sha: commit }), { status: 201 });
+    if (url.pathname === repoPath + '/git/refs/heads/code/task-branch' && method === 'PATCH') return new Response(JSON.stringify({ ref: 'refs/heads/code/task-branch' }));
+    return new Response(JSON.stringify({ message: 'unexpected ' + method + ' ' + url.pathname }), { status: 404 });
+  };
+  const direct = { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' };
+  const env = { MCP_DISPATCH_TOKEN: secret, GATEWAY_GITHUB_TOKEN: 'gateway-token', MCP_ALLOWED_REPOSITORIES: JSON.stringify(['tianxin1300/openmanus-gateway', 'tianxin1300/openmanus-v2']) };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'update_file',
+      arguments: { repo: 'tianxin1300/openmanus-v2', branch: 'code/task-branch', path: 'docs/task.md', content: '# updated', message: 'test V2 update' }
+    }, direct), env, {});
+    const payload = await response.json();
+    assert.equal(payload.error, undefined, JSON.stringify(payload));
+    const result = JSON.parse(payload.result.content[0].text);
+    assert.equal(result.repository, 'tianxin1300/openmanus-v2');
+    assert.equal(result.commit_sha, commit);
+    assert.ok(calls.some(call => call.method === 'POST' && call.path === repoPath + '/git/blobs' && call.body.content === '# updated'));
+    assert.ok(calls.some(call => call.method === 'PATCH' && call.path === repoPath + '/git/refs/heads/code/task-branch'));
+    assert.equal(calls.some(call => call.method === 'PUT'), false, 'update_file must use the guarded Git Data ref update');
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('repositories outside the configured allowlist are rejected before any GitHub request', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response('{}', { status: 200 }); };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'delete_branch', arguments: { repo: 'tianxin1300/not-allowlisted', branch: 'code/keep' }
+    }, { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' }), {
+      MCP_DISPATCH_TOKEN: secret, GATEWAY_GITHUB_TOKEN: 'gateway-token',
+      MCP_ALLOWED_REPOSITORIES: JSON.stringify(['tianxin1300/openmanus-gateway', 'tianxin1300/openmanus-v2'])
+    }, {});
+    const payload = await response.json();
+    assert.match(payload.error.message, /repository_not_allowlisted/);
     assert.equal(calls, 0);
   } finally { globalThis.fetch = originalFetch; }
 });
