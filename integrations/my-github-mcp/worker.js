@@ -3,12 +3,12 @@ const RELAY = "controlled-workflow-dispatch-relay.yml";
 const API = "https://api.github.com";
 function allowedRepositories(env) {
   const raw = env?.MCP_ALLOWED_REPOSITORIES;
-  if (typeof raw !== "string" || !raw.trim()) return new Set([REPO]);
+  if (typeof raw !== "string" || !raw.trim()) return new Set([REPO, "tianxin1300/openmanus-v2"]);
   let values;
   try { values = JSON.parse(raw); } catch { throw new Error("repository_allowlist_configuration_invalid"); }
   if (!Array.isArray(values) || values.length < 1 ||
       values.some(value => typeof value !== "string" || !/^tianxin1300\/[A-Za-z0-9_.-]+$/.test(value)) ||
-      new Set(values).size !== values.length || !values.includes(REPO)) {
+      new Set(values).size !== values.length || !values.includes(REPO) || !values.includes("tianxin1300/openmanus-v2")) {
     throw new Error("repository_allowlist_configuration_invalid");
   }
   return new Set(values);
