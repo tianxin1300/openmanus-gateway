@@ -81,6 +81,8 @@ test('Workbench GitHub API calls use the user-scoped Installation Token and neve
   const readEnd = worker.indexOf('const CODE_PROJECT_CONTEXT_PATH', readStart);
   const reads = worker.slice(readStart, readEnd);
   assert.doesNotMatch(reads, /GH_PAT/);
+  assert.doesNotMatch(reads, /\/contents\//);
+  assert.match(reads, /\/git\/blobs\//);
   assert.match(worker, /source: "github_app_installation"/);
   assert.match(worker, /codeWorkbenchProjectList\(env, readable\.repos\)/);
 });

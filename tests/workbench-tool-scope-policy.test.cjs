@@ -437,34 +437,41 @@ test('TSP-017: real verification handler denies a task/ref mismatch before lock 
   assert.equal(persistedRuns, 1);
 });
 
-test('TSP-023: Workbench file reads use the allowlisted redirect-safe GitHub API helper', async () => {
-  const source = sourceBetween('async function codeGetFile(', '\nasync function codeFileTree');
-  assert.match(source, /codeGhApi\(env, codeGhUrl/);
+test('TSP-023: Workbench file reads use Git Tree and Blob APIs through the allowlisted redirect-safe helper', async () => {
+  const source = sourceBetween('function codeBlobTextDecode(', '\nasync function codeFileTree');
+  assert.match(source, /codeGitBlobEntry/);
+  assert.match(source, /\/git\/blobs\//);
+  assert.doesNotMatch(source, /\/contents\//);
   assert.doesNotMatch(source, /\bfetch\s*\(/);
   let calls = 0, target = '';
+  const commitSha = 'a'.repeat(40), treeSha = 'b'.repeat(40), blobSha = 'c'.repeat(40);
   const sandbox = {
-    String, Uint8Array, TextDecoder, atob,
+    String, Uint8Array, TextDecoder, TextEncoder, atob,
     codeRepoOk: (_env, repo) => repo === 'owner/repo',
     codeRepoReadAccess: async (_env, user, repo) => user === 'owner' && repo === 'owner/repo' ? { ok: true } : { ok: false, status: 403 },
     codePathOk: path => typeof path === 'string' && !!path,
     codePathProtected: path => path === '.env',
-    codeRepoReadAccess: async (_env, user, repo) => user === 'owner' && repo === 'owner/repo' ? { ok: true } : { ok: false, status: 403 },
     codeVerifyRef: ref => ref === 'main',
-    codeGhUrl: (repo, path) => 'https://api.github.com/repos/' + repo + '/contents/' + path,
+    codeGitRefUrl: (repo, ref) => 'https://api.github.com/repos/' + repo + '/git/ref/' + ref,
     codeGhApi: async (_env, url) => {
       calls++; target = url;
-      return { ok: true, status: 200, data: { type: 'file', content: btoa('hello'), sha: 'a'.repeat(40), size: 5 } };
+      if (url.endsWith('/git/ref/heads/main')) return { ok: true, status: 200, data: { object: { sha: commitSha } } };
+      if (url.endsWith('/git/commits/' + commitSha)) return { ok: true, status: 200, data: { tree: { sha: treeSha } } };
+      if (url.includes('/git/trees/' + treeSha)) return { ok: true, status: 200, data: { truncated: false, tree: [{ path: 'src/app.js', type: 'blob', sha: blobSha, size: 5 }] } };
+      if (url.endsWith('/git/blobs/' + blobSha)) return { ok: true, status: 200, data: { encoding: 'base64', content: btoa('hello'), sha: blobSha, size: 5 } };
+      return { ok: false, status: 404, data: null };
     }
   };
   vm.runInNewContext(source + '\nglobalThis.readFile = codeGetFile;', sandbox);
   const allowed = await sandbox.readFile({ GH_PAT: 'configured', CODE_OWNER: 'owner', CODE_REPOS: 'owner/repo' }, 'owner/repo', 'src/app.js', 'main', 'owner');
   assert.equal(allowed.ok, true);
   assert.equal(allowed.text, 'hello');
-  assert.equal(calls, 1);
-  assert.equal(target, 'https://api.github.com/repos/owner/repo/contents/src/app.js?ref=main');
+  assert.equal(allowed.sha, blobSha);
+  assert.equal(calls, 4);
+  assert.match(target, /\/git\/blobs\//);
   const denied = await sandbox.readFile({ GH_PAT: 'configured', CODE_OWNER: 'owner', CODE_REPOS: 'owner/repo' }, 'attacker/repo', 'src/app.js', 'main', 'owner');
   assert.equal(denied.ok, false);
-  assert.equal(calls, 1);
+  assert.equal(calls, 4);
 });
 
 test('TSP-042: Workbench path guard blocks credential stores and common secret-bearing files', () => {

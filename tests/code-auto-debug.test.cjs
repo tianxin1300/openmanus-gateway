@@ -69,7 +69,8 @@ test('P2-CONTEXT-003: every code project task persists and injects PROJECT_CONTE
   const start = worker.indexOf('async function codeProject(');
   const end = worker.indexOf('async function codeConfirm(', start);
   const project = worker.slice(start, end);
-  assert.match(project, /codeProjectOverview\(env, proj\.repo, branch, tree, codeGetFile, user\)/);
+  assert.match(project, /codeProjectOverview\(env, proj\.repo, branch, tree, overviewReader, user\)/);
+  assert.match(project, /tree\.file_shas && tree\.file_shas\[filePath\]/);
   assert.match(project, /env\.KV\.put\("code:project-context:"/);
   assert.match(project, /【项目全景文件：" \+ overview\.path \+ "】/);
   assert.match(project, /overview\.content/);
@@ -160,7 +161,8 @@ test('P2-AUTO-010: isolated Worker preview can use its own verified base branch 
   const project = worker.slice(start, end);
   assert.match(project, /const branch = String\(env\.CODE_BASE_BRANCH \|\| "main"\)/);
   assert.ok(project.includes('codeFileTree(env, proj.repo, branch, user)'));
-  assert.ok(project.includes('codeProjectOverview(env, proj.repo, branch, tree, codeGetFile, user)'));
+  assert.ok(project.includes('codeProjectOverview(env, proj.repo, branch, tree, overviewReader, user)'));
+  assert.ok(project.includes('tree.file_shas && tree.file_shas[filePath]'));
   assert.ok(project.includes('codeCreateTempBranch(env, proj.repo, proj.repo.split("/").pop(), branch, {'));
 });
 

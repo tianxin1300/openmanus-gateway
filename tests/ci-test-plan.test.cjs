@@ -79,9 +79,11 @@ test("worker entry ACL changes select only the permission and Workbench ACL regr
   const plan = await buildTestPlan({ changed: ["worker.js"], allTests });
   assert.deepEqual(plan.l1Files, [
     "tests/agent-conversation-capability.test.cjs",
+    "tests/agent-tool-policy.test.cjs",
     "tests/code-permission-guard.test.cjs",
     "tests/github-app-installation.test.cjs",
-    "tests/github-app-touch-target.test.cjs"
+    "tests/github-app-touch-target.test.cjs",
+    "tests/workbench-project-read.test.cjs"
   ]);
   assert.deepEqual(plan.l2Files, [
     "tests/my-github-mcp-contract.test.cjs",
@@ -207,4 +209,12 @@ test("my-github-mcp integration worker changes select only MCP, Gateway binding 
   assert.equal(plan.fallbackReason, "");
   assert.equal(plan.l3Required, true);
   assert.equal(plan.l4Required, false);
+});
+
+
+test("my-github-mcp contract test changes select the MCP test group instead of the full Node suite", async () => {
+  const plan = await buildTestPlan({ changed: ["tests/my-github-mcp-contract.test.cjs"], allTests });
+  assert.ok(plan.l1Files.includes("tests/my-github-mcp-contract.test.cjs"));
+  assert.equal(plan.fallbackReason, "");
+  assert.ok(plan.l1Files.length < allTests.length);
 });

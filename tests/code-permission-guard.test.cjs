@@ -219,16 +219,22 @@ test('P2-PERM-007: production deploy retry requires owner and fresh production c
 test('P2-PERM-008: file reads require an allowlisted repository and reject sensitive paths before GitHub access', async () => {
   const protectedPath = load(sourceOf('function codePathProtected(path) {', 'function codePushGuard('), 'codePathProtected');
   const calls = [];
-  const getFile = load(sourceOf('async function codeGetFile(', 'async function codeFileTree('), 'codeGetFile', {
+  const commitSha = 'a'.repeat(40), treeSha = 'b'.repeat(40);
+  const getFile = load(sourceOf('function codeBlobTextDecode(', 'async function codeFileTree('), 'codeGetFile', {
     codeRepoOk: (_env, repo) => repo === 'owner/repo',
     codeRepoReadAccess: async (_env, user, repo) => user === 'owner' && repo === 'owner/repo' ? { ok: true } : { ok: false, status: 403 },
     codePathOk: path => !!path && !path.startsWith('/') && !path.split('/').includes('..'),
     codePathProtected: protectedPath,
     codeVerifyRef: value => value || null,
-    codeGhUrl: (_repo, path) => 'https://api.github.com/repos/owner/repo/contents/' + path,
-    codeGhApi: async (_env, url) => { calls.push(url); return { status: 404, ok: false, data: null }; },
-    TextDecoder,
-    atob
+    codeGitRefUrl: (_repo, ref) => 'https://api.github.com/repos/owner/repo/git/ref/' + ref,
+    codeGhApi: async (_env, url) => {
+      calls.push(url);
+      if (String(url).endsWith('/git/ref/heads/main')) return { status: 200, ok: true, data: { object: { sha: commitSha } } };
+      if (String(url).endsWith('/git/commits/' + commitSha)) return { status: 200, ok: true, data: { tree: { sha: treeSha } } };
+      if (String(url).includes('/git/trees/' + treeSha)) return { status: 200, ok: true, data: { truncated: false, tree: [] } };
+      return { status: 404, ok: false, data: null };
+    },
+    TextEncoder, TextDecoder, Uint8Array, atob
   });
   const env = { GH_PAT: 'test', CODE_OWNER: 'owner' };
   assert.equal((await getFile(env, 'other/repo', 'README.md', 'main', 'owner')).ok, false);
@@ -239,7 +245,8 @@ test('P2-PERM-008: file reads require an allowlisted repository and reject sensi
   const missing = await getFile(env, 'owner/repo', 'README.md', 'main', 'owner');
   assert.equal(missing.ok, true);
   assert.equal(missing.exists, false);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 3, 'missing path resolution uses ref, commit and recursive Git Tree');
+  assert.ok(calls.every(url => !String(url).includes('/contents/')));
 });
 
 test('P2-PERM-009: repository tree omits secret, credential, private-key and backup paths', async () => {
