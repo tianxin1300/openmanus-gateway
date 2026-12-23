@@ -1825,11 +1825,11 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}, options = 
   const repo = String(body.repo || "");
   if (!codeRepoOk(env, repo) || !env.KV) return { ok: false, msg: "项目仓库或 KV 配置不可用" };
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
-  const taskId = codeTaskId(body.task_id);
-  if (!taskId) return { ok: false, status: 400, msg: "合并 Workbench 分支必须提供 task_id。" };
-  const key = codeWorkbenchBranchKey(user, repo, taskId);
+  const requestedTaskId = codeTaskId(body.task_id);
+  if (!requestedTaskId) return { ok: false, status: 400, msg: "合并 Workbench 分支必须提供 task_id。" };
+  const key = codeWorkbenchBranchKey(user, repo, requestedTaskId);
   let record;
-  try { record = await codeWorkbenchBranchRecordGet(env, user, repo, taskId); }
+  try { record = await codeWorkbenchBranchRecordGet(env, user, repo, requestedTaskId); }
   catch { return { ok: false, status: 503, msg: "读取临时分支授权记录失败，拒绝合并。" }; }
   if (!record) return { ok: false, status: 404, msg: "当前项目没有匹配的临时分支" };
   const branchName = typeof record.branch === "string" ? record.branch.trim() : "";
