@@ -314,7 +314,7 @@ test('TSP-073: actual Worker reject-file reports partial completion when task au
   const { default: worker } = await import('../worker.js');
   const taskId = 'task-abcdefgh1234';
   const branch = 'code/task-abcdefgh';
-  const branchKey = 'code:workbench-branch:owner:owner/app';
+  const branchKey = 'code:workbench-branch:owner:owner/app:' + taskId;
   const taskKey = 'code:task:owner:owner/app:' + taskId;
   const manifest = {
     version: 1, objective: 'Restore the reviewed README change',
