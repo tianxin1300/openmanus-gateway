@@ -195,7 +195,7 @@ test('S4-DISCARD-RUNTIME-02: branch-record KV read failure fails closed before G
   const runner = makeNamespace();
   const env = makeEnvironment(KV, { CODE_CLAIMS: claims, CODE_RUNNER: runner });
   try {
-    const response = await worker.fetch(request({ repo, branch, confirm_delete: true }), env, {});
+    const response = await worker.fetch(request({ repo, branch, task_id: taskId, confirm_delete: true }), env, {});
     assert.equal(response.status, 503);
     assert.match((await response.json()).msg, /读取当前任务分支授权记录失败/);
     assert.equal(github.calls.length, 0);
