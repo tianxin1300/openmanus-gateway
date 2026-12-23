@@ -5,6 +5,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { createHmac } = require('node:crypto');
+const mcpWorkerPromise = import('../integrations/my-github-mcp/worker.js').then(m => m.default);
 
 const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
 const sharedStart = worker.indexOf('function workbenchPolicyScopeResolve(');
@@ -40,7 +42,7 @@ function policyFor(tool, args, registry = [tool], resourceRefs, sessionOverride)
     ]
   };
   const sandbox = {
-    FS_TOOLS: registry, Set, Array, Object, String, Number, RegExp,
+    FS_TOOLS: registry, Set, Array, Object, String, Number, RegExp, TextEncoder,
     fsTaskKey: (session, user) => 'fstask:' + session + ':' + user,
     fsPendKey: (session, user) => 'fspend:' + session + ':' + user,
     fsTurnKey: (session, user) => 'fsturn:' + session + ':' + user,
@@ -571,4 +573,119 @@ test('FSP-040: find_person requires user-sourced exact identity selection before
   const parsed = memberSandbox.parseMembers({ openId: 'ou_sender-1', resourceRefs: [{ kind: 'feishu_user', token: 'ou_alice123', type: 'open_id', name: 'Alice', selected: true }] }, ['ou_alice123']);
   assert.equal(parsed.err, undefined);
   assert.match(parsed.disp[0], /Alice.*123/);
+});
+
+
+test('TOOL-POLICY-012: Agent patch_file is a registered typed write tool and accepts only bounded line segments', () => {
+  const tool = { name: 'patch_file', write: true, run: async () => ({ ok: true }) };
+  const valid = {
+    repo: 'tianxin1300/openmanus-gateway', branch: 'code/task-agentpatch1234',
+    path: 'worker.js', search: ['const old = 1;', 'const old2 = 2;'],
+    replace: ['const next = 1;', ''], message: 'patch worker lines'
+  };
+  assert.equal(policyFor(tool, valid).ok, true);
+  assert.equal(policyFor(tool, { ...valid, content: 'entire file' }).reason, 'unknown_args');
+  assert.equal(policyFor(tool, { ...valid, search: ['one', 'two'], replace: ['one'] }).reason, 'patch_segments_invalid');
+  assert.equal(policyFor(tool, { ...valid, search: [''], replace: ['x'] }).reason, 'arg_type_or_value_invalid');
+  assert.ok(worker.includes('name: "patch_file"') && worker.includes("run: fsTPatchFile"));
+  assert.ok(worker.includes("async function fsTPatchFile(cx, args)"));
+  const codeMcpStart = worker.indexOf('async function codeMcpCall(');
+  const codeMcpEnd = worker.indexOf('const now = Math.floor(Date.now() / 1000);', codeMcpStart);
+  const codeMcp = worker.slice(codeMcpStart, codeMcpEnd);
+  assert.ok(codeMcp.includes('name === "patch_file"'));
+  assert.ok(codeMcp.includes("allowedPaths.includes(requestedPath)"));
+  assert.ok(codeMcp.includes("branch !== checkpoint.branch"));
+  assert.ok(codeMcp.includes("patchFileExpectedHeadSha"));
+});
+
+test('TOOL-POLICY-013: Agent patch_file applies a line patch to the real 1.98 MB worker.js through signed Git Data context', async () => {
+  const mcpWorker = await mcpWorkerPromise;
+  const wrapperStart = worker.indexOf('async function fsTPatchFile(cx, args)');
+  const wrapperEnd = worker.indexOf('\nconst FS_TOOLS', wrapperStart);
+  assert.ok(wrapperStart >= 0 && wrapperEnd > wrapperStart);
+  const wrapperSource = worker.slice(wrapperStart, wrapperEnd);
+  const bytes = Buffer.from(worker, 'utf8');
+  assert.ok(bytes.byteLength > 1_900_000 && bytes.byteLength < 2_100_000, 'Agent patches the approximately 1.98 MB worker.js');
+  const marker = "// Workbench GitHub REST uses the current product user's GitHub App Installation Token only.";
+  assert.equal(worker.split(marker).length - 1, 1, 'patch target must be a unique line in the actual worker.js');
+  const secret = 'agent-patch-integration-secret';
+  const repo = 'tianxin1300/openmanus-gateway';
+  const taskId = 'task-agentpatch123456';
+  const requestId = 'mcp-' + 'a'.repeat(48);
+  const head = '1'.repeat(40), oldBlob = '2'.repeat(40), baseTree = '3'.repeat(40);
+  const newBlob = '4'.repeat(40), newTree = '5'.repeat(40), newCommit = '6'.repeat(40);
+  const context = {
+    iss: 'openmanus-gateway', aud: 'my-github-mcp',
+    iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 60,
+    user: 'agent-test-user', installation_id: '123456', installation_token: 'installation-test-token',
+    repo, task_id: taskId, request_id: requestId, operation: 'patch_file',
+    entrypoint: 'workbench', branch: 'code/agent-patch', base_ref: 'main',
+    allowed_paths: ['worker.js'], expected_head_sha: head, expected_base_sha: '',
+    expected_blob_sha: '', confirmed: false, internal_workbench: false
+  };
+  const payload = Buffer.from(JSON.stringify(context)).toString('base64url');
+  const signature = createHmac('sha256', secret).update(payload).digest('base64url');
+  const headers = {
+    Authorization: 'Bearer ' + secret,
+    'X-Openmanus-Context': payload,
+    'X-Openmanus-Signature': signature,
+    'Content-Type': 'application/json'
+  };
+  const originalFetch = globalThis.fetch;
+  const apiCalls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = String(init.method || 'GET').toUpperCase();
+    const body = init.body ? JSON.parse(String(init.body)) : null;
+    apiCalls.push({ path: url.pathname, method, body });
+    if (url.pathname.endsWith('/branches/code%2Fagent-patch')) return new Response(JSON.stringify({ protected: false, commit: { sha: head } }), { status: 200 });
+    if (url.pathname === '/repos/' + repo) return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200 });
+    if (url.pathname.endsWith('/branches/code%2Fagent-patch/protection')) return new Response('{}', { status: 404 });
+    if (url.pathname.endsWith('/contents/worker.js')) return new Response(JSON.stringify({ sha: oldBlob }), { status: 200 });
+    if (url.pathname.endsWith('/git/ref/heads/code/agent-patch')) return new Response(JSON.stringify({ object: { sha: head } }), { status: 200 });
+    if (url.pathname.endsWith('/git/commits/' + head)) return new Response(JSON.stringify({ tree: { sha: baseTree } }), { status: 200 });
+    if (url.pathname.endsWith('/git/trees/' + baseTree)) return new Response(JSON.stringify({ truncated: false, tree: [{ path: 'worker.js', mode: '100644', type: 'blob', sha: oldBlob, size: bytes.byteLength }] }), { status: 200 });
+    if (url.pathname.endsWith('/git/blobs/' + oldBlob)) return new Response(JSON.stringify({ encoding: 'base64', content: bytes.toString('base64'), sha: oldBlob, size: bytes.byteLength }), { status: 200 });
+    if (url.pathname.endsWith('/git/blobs') && method === 'POST') return new Response(JSON.stringify({ sha: newBlob }), { status: 201 });
+    if (url.pathname.endsWith('/git/trees') && method === 'POST') return new Response(JSON.stringify({ sha: newTree }), { status: 201 });
+    if (url.pathname.endsWith('/git/commits') && method === 'POST') return new Response(JSON.stringify({ sha: newCommit }), { status: 201 });
+    if (url.pathname.endsWith('/git/refs/heads/code/agent-patch') && method === 'PATCH') return new Response(JSON.stringify({ ref: 'refs/heads/code/agent-patch' }), { status: 200 });
+    return new Response(JSON.stringify({ message: 'unexpected ' + method + ' ' + url.pathname }), { status: 404 });
+  };
+  const calls = [];
+  const sandbox = {
+    fsTMcpCall: async (_cx, name, args) => {
+      calls.push({ name, args });
+      const request = new Request('https://mcp.internal/mcp', {
+        method: 'POST', headers,
+        body: JSON.stringify({ jsonrpc: '2.0', id: requestId, method: 'tools/call', params: { name, arguments: args } })
+      });
+      const response = await mcpWorker.fetch(request, { MCP_DISPATCH_TOKEN: secret }, {});
+      const result = await response.json();
+      if (result.error) return { ok: false, text: result.error.message, request_id: requestId, task_id: taskId };
+      return { ok: true, text: result.result.content[0].text, request_id: requestId, task_id: taskId };
+    }
+  };
+  try {
+    vm.runInNewContext(wrapperSource + '\nglobalThis.run = fsTPatchFile;', sandbox);
+    const args = {
+      repo, branch: 'code/agent-patch', path: 'worker.js',
+      search: marker, replace: marker + ' [Agent patch verified]',
+      message: 'test Agent patch_file on large worker.js'
+    };
+    const result = await sandbox.run({ task_id: taskId }, args);
+    assert.equal(result.ok, true, result.text);
+    const patch = JSON.parse(result.text);
+    assert.equal(patch.commit_sha, newCommit);
+    assert.equal(patch.parent_sha, head);
+    assert.equal(patch.bytes_before, bytes.byteLength);
+    assert.equal(patch.searches_applied, 1);
+    const blobWrite = apiCalls.find(call => call.path.endsWith('/git/blobs') && call.method === 'POST');
+    assert.ok(blobWrite.body.content.includes(marker + ' [Agent patch verified]'));
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].name, 'patch_file');
+    assert.equal(Object.prototype.hasOwnProperty.call(calls[0].args, 'content'), false, 'Agent sends only search/replace segments, never the full file');
+    assert.ok(apiCalls.some(call => call.path.endsWith('/git/blobs/' + oldBlob)), 'server reads the existing file through Git Blob');
+    assert.ok(apiCalls.some(call => call.path.endsWith('/git/blobs') && call.method === 'POST'), 'server writes the new Git Blob');
+  } finally { globalThis.fetch = originalFetch; }
 });

@@ -226,7 +226,7 @@ async function verifyContext(request, env) {
     const now = Math.floor(Date.now() / 1000);
     if (context.aud !== "my-github-mcp" || !Number.isInteger(context.exp) || context.exp < now || context.exp > now + 120 ||
         !Number.isInteger(context.iat) || context.iat > now + 10 || now - context.iat > 120 ||
-        !/^[-A-Za-z0-9_.]+\/[-A-Za-z0-9_.]+$/.test(String(context.repo || "")) || (["get_file", "update_file"].includes(String(context.operation || "")) && context.repo !== REPO) || typeof context.user !== "string" || !context.user ||
+        !/^[-A-Za-z0-9_.]+\/[-A-Za-z0-9_.]+$/.test(String(context.repo || "")) || (["get_file", "update_file", "patch_file"].includes(String(context.operation || "")) && context.repo !== REPO) || typeof context.user !== "string" || !context.user ||
         typeof context.installation_id !== "string" || !context.installation_id ||
         typeof context.installation_token !== "string" || !context.installation_token ||
         typeof context.task_id !== "string" || !context.task_id ||
@@ -731,6 +731,11 @@ async function genericGitHubTool(name,args,context){
   if(["main","master"].includes(branchName.replace(/^refs\/heads\//,"").toLowerCase()))throw new Error("protected_default_branch_update_forbidden");
   const branch=await writable(branchName),branchHead=String(branch.commit?.sha||"");
   if(!/^[0-9a-f]{40}$/i.test(branchHead))throw new Error("branch_head_sha_unavailable");
+  if(context.direct_bearer!==true){
+    const allowed=Array.isArray(context.allowed_paths)&&context.allowed_paths.includes(args.path);
+    if(context.operation!=="patch_file"||context.repo!==repo||context.branch!==branchName||!context.task_id||!allowed||!/^[0-9a-f]{40}$/i.test(String(context.expected_head_sha||"")))throw new Error("patch_file_task_manifest_scope_required");
+    if(String(context.expected_head_sha)!==branchHead)throw new Error("patch_file_expected_head_sha_mismatch");
+  }
   const file=await api("GET",rp+"/contents/"+args.path.split("/").map(ep).join("/")+"?ref="+ep(branchName));
   const blobSha=gitSha(file.sha,"file_blob_sha"),blob=await api("GET",rp+"/git/blobs/"+blobSha);
   if(blob.encoding!=="base64"||typeof blob.content!=="string")throw new Error("file_blob_base64_unavailable");
@@ -908,6 +913,7 @@ async function callTool(name, args, context, env) {
     }
     return { content: [{ type: "text", text: "Update pending: " + result.request_id + (result.evidence_error ? " (evidence incomplete: " + result.evidence_error + ")" : "") + " (Relay Run " + String(result.run_id || "pending") + "; target Run " + String(result.target_run_id || "pending") + ")" }, { type: "text", text: "Run evidence: " + JSON.stringify({ relay_run_id: result.relay_run_id, target_run_id: result.target_run_id, head_sha: result.head_sha, commit_sha: result.commit_sha, jobs_available: result.jobs_available, jobs: result.jobs || [], jobs_error: result.jobs_error || "", evidence_error: result.evidence_error || "" }) }, ...(result.artifact_log ? [{ type: "text", text: "Run logs (tail):\\n" + result.artifact_log }] : [])] };
   }
+  if(name==="patch_file"&&context?.direct_bearer!==true){if(context.operation!=="patch_file"||context.repo!==REPO||args.repo!==REPO||context.branch!==args.branch||!context.task_id||!Array.isArray(context.allowed_paths)||!context.allowed_paths.includes(args.path)||!/^[0-9a-f]{40}$/i.test(String(context.expected_head_sha||"")))throw new Error("patch_file_signed_gateway_context_required");return{content:[{type:"text",text:JSON.stringify(await genericGitHubTool(name,args,context))}]};}
   if(GENERIC_TOOL_NAMES.has(name)){if(context?.direct_bearer!==true)throw new Error("direct_gateway_github_token_context_required");return{content:[{type:"text",text:JSON.stringify(await genericGitHubTool(name,args,context))}]};}
   throw new Error("tool_not_allowlisted");
 }
