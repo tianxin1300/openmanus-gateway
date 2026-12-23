@@ -1641,10 +1641,10 @@ test('patch_file applies multiple unique patches to a 1.98 MB worker.js via Git 
   if(u.pathname.endsWith('/branches/code%2Fpatch-file')){branchReads++;return new Response(JSON.stringify({protected:false,commit:{sha:head}}));}
   if(u.pathname==='/repos/tianxin1300/openmanus-gateway')return new Response(JSON.stringify({default_branch:'main'}));
   if(u.pathname.endsWith('/branches/code%2Fpatch-file/protection'))return new Response('{}',{status:404});
-  if(u.pathname.endsWith('/contents/integrations/my-github-mcp/worker.js'))return new Response(JSON.stringify({sha:oldBlob}));
+  if(u.pathname.endsWith('/contents/worker.js'))return new Response(JSON.stringify({sha:oldBlob}));
   if(u.pathname.endsWith('/git/blobs/'+oldBlob))return new Response(JSON.stringify({encoding:'base64',content:encoded}));
   if(u.pathname.endsWith('/git/commits/'+head))return new Response(JSON.stringify({tree:{sha:baseTree}}));
-  if(u.pathname.endsWith('/git/trees/'+baseTree))return new Response(JSON.stringify({truncated:false,tree:[{path:'integrations/my-github-mcp/worker.js',mode:'100644',type:'blob'}]}));
+  if(u.pathname.endsWith('/git/trees/'+baseTree))return new Response(JSON.stringify({truncated:false,tree:[{path:'worker.js',mode:'100644',type:'blob'}]}));
   if(u.pathname.endsWith('/git/blobs')&&m==='POST')return new Response(JSON.stringify({sha:newBlob}),{status:201});
   if(u.pathname.endsWith('/git/trees')&&m==='POST')return new Response(JSON.stringify({sha:tree}),{status:201});
   if(u.pathname.endsWith('/git/commits')&&m==='POST')return new Response(JSON.stringify({sha:commit}),{status:201});
@@ -1652,7 +1652,7 @@ test('patch_file applies multiple unique patches to a 1.98 MB worker.js via Git 
   return new Response(JSON.stringify({message:'unexpected '+m+' '+u.pathname}),{status:404});
  };
  try{
-  const result=await callDirectGitDataTool(worker,'patch_file',{repo:'tianxin1300/openmanus-gateway',branch:'code/patch-file',path:'integrations/my-github-mcp/worker.js',search:[marker,'/* large worker fixture */'],replace:['const PATCH_FILE_TEST_MARKER = "after";','/* patched fixture */']});
+  const result=await callDirectGitDataTool(worker,'patch_file',{repo:'tianxin1300/openmanus-gateway',branch:'code/patch-file',path:'worker.js',search:[marker,'/* large worker fixture */'],replace:['const PATCH_FILE_TEST_MARKER = "after";','/* patched fixture */']});
   assert.equal(result.payload.error,undefined,JSON.stringify(result.payload));
   const value=JSON.parse(result.payload.result.content[0].text);
   assert.equal(value.commit_sha,commit);assert.equal(value.bytes_before,Buffer.byteLength(source));assert.equal(value.searches_applied,2);
