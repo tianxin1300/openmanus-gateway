@@ -1095,7 +1095,7 @@
     var taskIsFailed = ["failed", "failure", "error", "timed_out"].includes(rawTaskStatus) ||
       (lastPipelineTask && String(lastPipelineTask.task_id || "") === String(data.task_id || "") &&
        ["failed", "failure", "error", "timed_out"].includes(String(lastPipelineTask.status || "").toLowerCase()));
-    var taskStillRunning = ["running", "verifying", "queued", "pending", "cancelling"].includes(rawTaskStatus) || data.needs_resume === true || taskIsCancelling;
+    var taskStillRunning = ["running", "in_progress", "verifying", "verify_pending", "verify_completed", "queued", "pending", "cancelling", "authorizing", "pr_creation_authorized", "pr_creation_pending", "mcp_request_pending", "runner_executing", "write_completed", "dispatching", "writing"].includes(rawTaskStatus) || data.needs_resume === true || taskIsCancelling;
     var effectiveStage = String(data.task_stage || data.stage || (lastPipelineTask && lastPipelineTask.stage) || "");
     var effectiveStageLabel = humanizeTaskStage(effectiveStage);
     var terminalStatus = taskIsCancelled ? "cancelled" : taskIsCancelling ? "cancelling" : taskIsFailed ? "failed" : (taskStillRunning && runnerStatus === "completed" ? "running" : runnerStatus);
@@ -1139,8 +1139,9 @@
     if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(terminalStatus);
     if (stopButton) {
       var taskStatusForStop = String(data.task_status || data.status || "queued").toLowerCase();
+      var hasAuthoritativeTaskStatus = !!taskStatusForStop;
       var stopIsTerminal = isTerminalTaskStatus(taskStatusForStop) || taskStatusForStop === "awaiting_approval" ||
-        isTerminalTaskStatus(terminalStatus) || terminalStatus === "awaiting_approval";
+        (!hasAuthoritativeTaskStatus && (isTerminalTaskStatus(terminalStatus) || terminalStatus === "awaiting_approval"));
       var hasCancellableRun = /^\d{1,20}$/.test(String(data.target_run_id || "")) || /^\d{1,20}$/.test(String(data.relay_run_id || ""));
       var canCancelNonTerminal = !stopIsTerminal && !taskIsCancelled && !taskIsFailed && !taskIsCancelling && rawTaskStatus !== "awaiting_approval";
       syncStopButtonState(stopButton, {
