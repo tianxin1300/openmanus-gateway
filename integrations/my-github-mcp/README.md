@@ -102,8 +102,9 @@ Installation actor, exact main/ref/authorization inputs, and Gateway-generated I
 
 No caller-provided task identity or extra input is accepted by this adapter. It does
 not authorize other workflows, refs, merge operations, or production deployments.
-The `GATEWAY` Service Binding is restricted to this internal Gateway endpoint by code;
-Gateway-originated ordinary MCP operations continue to require their existing signed
+The `GATEWAY` Service Binding is used only for the fixed L4 dispatch endpoint
+and the existing external MCP bridge; this Worker does not construct arbitrary public
+Gateway URLs. Gateway-to-MCP operations continue to require their existing signed
 Gateway authorization context. Direct Connector `update_file` and non-L4
 `dispatch_workflow` calls are forwarded over the private `GATEWAY` Service Binding
 to the existing external MCP bridge; generic GitHub REST operations continue to use
