@@ -767,7 +767,7 @@ async function genericGitHubTool(name,args,context){
  if(name==="get_rate_limit")return await api("GET","/rate_limit");
  if(name==="list_repos")path=qp("/users/tianxin1300/repos",{type:"owner",sort:args.sort||"updated",direction:args.direction||"desc",per_page:page,page:p});
  else if(name==="search_repos"){if(!args.query?.trim())throw new Error("search_query_required");path=qp("/search/repositories",{q:args.query.trim()+" user:tianxin1300",sort:args.sort,order:args.order,per_page:page,page:p});}
- else if(name==="search_code"){if(!args.query?.trim())throw new Error("search_query_required");const r=args.repo||REPO;if(!validOwnedRepo(r))throw new Error("repository_outside_tianxin1300_account");path=qp("/search/code",{q:args.query.trim()+" repo:"+r,per_page:page,page:p});}
+ else if(name==="search_code"){if(!args.query?.trim())throw new Error("search_query_required");const r=args.repo||REPO;if(!validOwnedRepo(r,allowed))throw new Error("repository_outside_configured_allowlist");path=qp("/search/code",{q:args.query.trim()+" repo:"+r,per_page:page,page:p});}
  else if(name==="get_repo")path=rp;
  else if(name==="list_branches")path=qp(rp+"/branches",{per_page:page,page:p});
  else if(name==="get_branch"){if(!validRef(args.branch))throw new Error("invalid_branch");path=bp(args.branch);}
