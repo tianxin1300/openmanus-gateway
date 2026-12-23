@@ -1691,7 +1691,7 @@ test('Git Data tools reject repositories outside the tianxin1300 owner before AP
   globalThis.fetch = async () => { calls++; return new Response('{}', { status: 200 }); };
   try {
     const result = await callDirectGitDataTool(worker, 'get_ref', { repo: 'someone-else/repo', ref: 'heads/main' });
-    assert.match(result.payload.error.message, /repository_outside_tianxin1300_account/);
+    assert.match(result.payload.error.message, /repository_outside_configured_allowlist/);
     assert.equal(calls, 0);
   } finally { globalThis.fetch = originalFetch; }
 });
