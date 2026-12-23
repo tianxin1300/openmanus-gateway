@@ -715,7 +715,7 @@ async function genericGitHubTool(name,args,context,env){
   const items=Array.isArray(result.data?.codespaces)?result.data.codespaces:[];
   return{status:result.response.status,count:items.length,codespaces:items.map(item=>({name:String(item.name||""),state:String(item.state||""),repository:String(item.repository?.full_name||"")}))};
  }
- const repo=args.repo||context.repo||REPO,account=["list_repos","search_repos","get_rate_limit"].includes(name);
+ const repo=args.repo||context.repo||REPO,account=["list_repos","search_repos","get_rate_limit","codespaces_list"].includes(name);
  if(!account)requireAllowedRepo(env,repo);
  if(context.direct_bearer!==true&&context.repo&&repo!==context.repo)throw new Error("repository_outside_signed_context");
  const rp="/repos/"+repo,bp=b=>rp+"/branches/"+ep(b);
