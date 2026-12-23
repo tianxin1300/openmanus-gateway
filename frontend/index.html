@@ -9176,7 +9176,7 @@ async function waitForWorkbenchPreview() {
   for (let attempt = 0; attempt < 20; attempt++) {
     await new Promise(resolve => setTimeout(resolve, 3000));
     const repo = workbenchRepoFull();
-    const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(repo), { cache: "no-store" });
+    const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(repo) + "&task_id=" + encodeURIComponent(activeBranchRecord.task_id || ""), { cache: "no-store" });
     if (!current.active) throw new Error("临时分支已不存在，停止等待预览");
     activeBranchRecord = current;
     updateWorkbenchBranchUI();
