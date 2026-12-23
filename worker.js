@@ -3874,9 +3874,7 @@ function codeWorkbenchExecutionContext(user, repo, ref, taskId, operation, polic
   return { version: 1, user: String(user || ""), repo: String(repo || ""), ref: String(ref || ""), task_id: codeTaskId(taskId), operation: String(operation || ""), session: "code:" + String(repo || "").toLowerCase() + ":" + String(ref || ""), policy, request_id: String(requestId || ""), trace_id: String(requestId || ""), at: new Date().toISOString() };
 }
 function codeTaskMatches(storedTaskId, suppliedTaskId) {
-  const rawStored = String(storedTaskId || "").trim();
-  if (!rawStored) return true;
-  const stored = codeTaskId(rawStored), supplied = codeTaskId(suppliedTaskId);
+  const stored = codeTaskId(storedTaskId), supplied = codeTaskId(suppliedTaskId);
   return !!stored && !!supplied && supplied === stored;
 }
 async function codeWorkflowContext(env, user, body = {}, operation = "workbench.workflow.verify") {
