@@ -364,7 +364,7 @@ test('TSP-030: a branch-policy KV read failure cannot downgrade a request to the
   };
   vm.runInNewContext(branchRegistrySource + '\n' + source + '\nglobalThis.resolve = codeWorkflowContext;', sandbox);
   const env = { KV: { get: async () => { throw new Error('simulated KV outage'); } } };
-  const result = await sandbox.resolve(env, 'user-1', { repo: 'owner/repo', ref: 'code/legacy-branch' });
+  const result = await sandbox.resolve(env, 'user-1', { repo: 'owner/repo', ref: 'code/legacy-branch', task_id: 'task-abcdefgh1234' });
   assert.equal(result.ok, false);
   assert.equal(result.status, 503);
   assert.match(result.msg, /拒绝继续或降级到 legacy/);
