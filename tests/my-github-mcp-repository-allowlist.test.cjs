@@ -110,3 +110,40 @@ test('update_file writes an allowlisted V2 branch through the guarded generic wr
     assert.equal(bodySeen.branch, 'work/update');
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test('get_file, get_branch_protection, search_code and get_token_permissions target allowlisted V2', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = String(init.method || 'GET').toUpperCase();
+    calls.push({ path: url.pathname, method });
+    if (url.pathname === '/repos/tianxin1300/openmanus-v2/contents/README.md') return new Response('V2 README body', { status: 200 });
+    if (url.pathname === '/repos/tianxin1300/openmanus-v2/branches/main') return new Response(JSON.stringify({ name: 'main', protected: true, commit: { sha: 'a'.repeat(40) } }), { status: 200 });
+    if (url.pathname === '/repos/tianxin1300/openmanus-v2/branches/main/protection') return new Response(JSON.stringify({ required_status_checks: { strict: true, contexts: ['ci'] } }), { status: 200 });
+    if (url.pathname === '/search/code') return new Response(JSON.stringify({ total_count: 1, items: [{ path: 'README.md' }] }), { status: 200 });
+    if (url.pathname === '/user') return new Response(JSON.stringify({ login: 'test-user', id: 1 }), { status: 200, headers: { 'x-oauth-scopes': 'repo' } });
+    if (url.pathname === '/rate_limit') return new Response(JSON.stringify({ resources: { core: { remaining: 99 } } }), { status: 200 });
+    if (url.pathname === '/repos/tianxin1300/openmanus-v2') return new Response(JSON.stringify({ full_name: 'tianxin1300/openmanus-v2', permissions: { push: true }, default_branch: 'main' }), { status: 200 });
+    return new Response(JSON.stringify({ message: 'unexpected ' + method + ' ' + url.pathname }), { status: 404 });
+  };
+  try {
+    const file = await call(worker, 'get_file', { repo: 'tianxin1300/openmanus-v2', path: 'README.md', branch: 'main' });
+    assert.equal(file.payload.error, undefined, JSON.stringify(file.payload));
+    assert.equal(file.payload.result.content[0].text, 'V2 README body');
+
+    const protection = await call(worker, 'get_branch_protection', { repo: 'tianxin1300/openmanus-v2', branch: 'main' });
+    assert.equal(protection.payload.error, undefined, JSON.stringify(protection.payload));
+    assert.equal(JSON.parse(protection.payload.result.content[0].text).repository, 'tianxin1300/openmanus-v2');
+
+    const search = await call(worker, 'search_code', { repo: 'tianxin1300/openmanus-v2', query: 'task_id' });
+    assert.equal(search.payload.error, undefined, JSON.stringify(search.payload));
+    assert.equal(JSON.parse(search.payload.result.content[0].text).total_count, 1);
+
+    const permissions = await call(worker, 'get_token_permissions', { repo: 'tianxin1300/openmanus-v2' });
+    assert.equal(permissions.payload.error, undefined, JSON.stringify(permissions.payload));
+    assert.equal(JSON.parse(permissions.payload.result.content[0].text).repository.full_name, 'tianxin1300/openmanus-v2');
+    assert.ok(calls.some(item => item.path === '/search/code'));
+  } finally { globalThis.fetch = originalFetch; }
+});
