@@ -2095,8 +2095,8 @@ test('TSP-069: unbound records under task-scoped keys cannot be promoted into br
     codeTaskRecord: async () => { taskRecordWrites++; return { checkpoint: {}, task_manifest: null }; },
     codePreviewConfig: () => null
   };
-  vm.runInNewContext(source + '\n' + 'globalThis.currentBranch = codeWorkbenchBranchCurrent;', sandbox);
-  const result = await sandbox.currentBranch({ KV: { get: async () => ({ branch: 'code/legacy-task', baseCommit: 'a'.repeat(40), baseBranch: 'main' }) } }, 'user-1', 'owner/repo');
+  vm.runInNewContext(branchRegistrySource + '\n' + source + '\n' + 'globalThis.currentBranch = codeWorkbenchBranchCurrent;', sandbox);
+  const result = await sandbox.currentBranch({ KV: { get: async () => ({ branch: 'code/legacy-task', baseCommit: 'a'.repeat(40), baseBranch: 'main' }) } }, 'user-1', 'owner/repo', { task_id: 'task-abcdefgh1234' });
   assert.equal(result.ok, false);
   assert.equal(result.status, 409);
   assert.match(result.msg, /禁止.*自动补造任务授权/);
