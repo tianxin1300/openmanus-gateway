@@ -1206,3 +1206,134 @@ test("Runner terminal header fits phone width with compact back button and verti
     expect(item.scrollWidth).toBeLessThanOrEqual(item.clientWidth + 2);
   }
 });
+
+test("Runner terminal Stop button stays visible, enabled, unobstructed, and cancels authorizing tasks on desktop and iPhone", async ({ page }, testInfo) => {
+  const isPhone = testInfo.project.name.includes("iphone");
+  await page.setViewportSize(isPhone ? { width: 390, height: 844 } : { width: 1280, height: 800 });
+
+  const state = fixtures();
+  const auditTaskId = "task-stop-btn-audit-20261222";
+  const cancelPayloads = [];
+  let cancelled = false;
+  await installApiFixtures(page, state);
+  await page.route("**/api/code/tasks?**", async route => {
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ok: true,
+        task: {
+          task_id: auditTaskId,
+          repo: REPO,
+          branch: BRANCH,
+          status: cancelled ? "cancelled" : "authorizing",
+          stage: cancelled ? "task_cancelled" : "pr_creation_authorized",
+          cancel_requested: cancelled,
+          events: []
+        }
+      })
+    });
+  });
+  await page.route("**/api/code/mcp/status**", async route => {
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ok: true,
+        found: true,
+        task_id: auditTaskId,
+        repo: REPO,
+        status: cancelled ? "cancelled" : "running",
+        task_status: cancelled ? "cancelled" : "authorizing",
+        task_stage: cancelled ? "task_cancelled" : "pr_creation_authorized",
+        stage: cancelled ? "task_cancelled" : "pr_creation_authorized",
+        cancel_requested: cancelled,
+        needs_resume: !cancelled,
+        resume_phase: cancelled ? "" : "create_pr",
+        branch: BRANCH
+      })
+    });
+  });
+  await page.route("**/api/code/runner/events**", async route => {
+    return route.fulfill({ status: 200, contentType: "text/event-stream", body: ": connected\n\n" });
+  });
+  await page.route("**/api/code/tasks/resume**", async route => {
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, pending: true }) });
+  });
+  await page.route("**/api/code/mcp/cancel", async route => {
+    cancelPayloads.push(route.request().postDataJSON() || {});
+    cancelled = true;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ok: true,
+        cancel_requested: true,
+        confirmed_cancelled: true,
+        task_id: auditTaskId,
+        status: "cancelled",
+        task_status: "cancelled",
+        stage: "task_cancelled",
+        msg: "已取消后台任务并停止监控。"
+      })
+    });
+  });
+
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => window.__omStudio === true);
+  await page.addStyleTag({ content: "#auth-mask { display: none !important; }" });
+  await page.evaluate(tid => {
+    const mask = document.getElementById("auth-mask");
+    if (mask) mask.classList.add("hidden");
+    document.body.classList.remove("auth-locked");
+    localStorage.setItem("openmanus_token", "playwright-ui-token");
+    if (typeof setAuthToken === "function") setAuthToken("playwright-ui-token");
+    window.omStudio.openTerminal(tid, "tianxin1300/openmanus-gateway");
+  }, auditTaskId);
+
+  const stop = page.locator("#runner-terminal-stop");
+  await expect(page.locator("#wb-terminal-status")).toContainText("已授权创建 PR");
+  await expect(stop).toBeVisible();
+  await expect(stop).toBeEnabled();
+  await expect(stop).toHaveText("停止");
+
+  const geometry = await page.evaluate(() => {
+    const btn = document.querySelector("#runner-terminal-stop");
+    const box = btn.getBoundingClientRect();
+    const cs = getComputedStyle(btn);
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return {
+      display: cs.display,
+      visibility: cs.visibility,
+      opacity: cs.opacity,
+      width: box.width,
+      height: box.height,
+      left: box.left,
+      top: box.top,
+      right: box.right,
+      bottom: box.bottom,
+      vw: window.innerWidth,
+      vh: window.innerHeight,
+      hitSame: !!(hit && (hit === btn || btn.contains(hit)))
+    };
+  });
+  expect(geometry.display).not.toBe("none");
+  expect(geometry.visibility).toBe("visible");
+  expect(Number(geometry.opacity)).toBeGreaterThan(0);
+  expect(geometry.width).toBeGreaterThan(20);
+  expect(geometry.height).toBeGreaterThan(20);
+  expect(geometry.left).toBeGreaterThanOrEqual(0);
+  expect(geometry.top).toBeGreaterThanOrEqual(0);
+  expect(geometry.right).toBeLessThanOrEqual(geometry.vw);
+  expect(geometry.bottom).toBeLessThanOrEqual(geometry.vh);
+  expect(geometry.hitSame).toBe(true);
+
+  await stop.click();
+  await expect.poll(() => cancelPayloads.length).toBe(1);
+  expect(cancelPayloads[0].task_id).toBe(auditTaskId);
+  expect(cancelPayloads[0].repo).toBe(REPO);
+  await expect(stop).toBeDisabled();
+  await expect(stop).toBeHidden();
+  await expect(page.locator("#wb-terminal-status")).toContainText("已取消");
+});
+

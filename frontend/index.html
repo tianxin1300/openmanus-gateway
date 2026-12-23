@@ -1948,7 +1948,7 @@ function syncRunnerTerminalDots(status) {
 function dispatchReceiptStatusRank(value) {
   const status = String(value || "").toLowerCase();
   if (["success", "failure", "failed", "cancelled", "canceled", "timed_out"].includes(status)) return 3;
-  if (["running", "in_progress", "cancelling", "canceling", "awaiting_approval"].includes(status)) return 2;
+  if (["running", "in_progress", "cancelling", "canceling", "awaiting_approval", "authorizing"].includes(status)) return 2;
   if (["queued", "submitting", "pending"].includes(status)) return 1;
   return 0;
 }
@@ -2023,7 +2023,7 @@ function normalizeDispatchReceiptStatus(status, conclusion) {
   if (["failure", "failed", "error", "timed_out"].includes(value) || (value === "completed" && result === "failure")) return "failure";
   if (["cancelled", "canceled"].includes(value) || (value === "completed" && result === "cancelled")) return "cancelled";
   if (["cancel_requested", "canceling"].includes(value)) return "cancelling";
-  if (["running", "in_progress", "cancelling", "cancel_requested", "queued", "pending", "requested", "waiting", "mcp_request_pending", "relay_running", "runner_executing", "awaiting_approval"].includes(value)) return ["in_progress", "mcp_request_pending", "relay_running", "runner_executing"].includes(value) ? "running" : value;
+  if (["running", "in_progress", "cancelling", "cancel_requested", "queued", "pending", "requested", "waiting", "authorizing", "pr_creation_authorized", "pr_creation_pending", "mcp_request_pending", "relay_running", "runner_executing", "awaiting_approval"].includes(value)) return ["in_progress", "authorizing", "pr_creation_authorized", "pr_creation_pending", "mcp_request_pending", "relay_running", "runner_executing"].includes(value) ? "running" : value;
   return "";
 }
 function dispatchReceiptStageIsError(stage) {
@@ -2034,13 +2034,13 @@ function dispatchReceiptOverallStatus(data, fallback) {
   const taskStatus = String(data && data.task_status || "").toLowerCase();
   const op = String(data && (data.operation || data.resume_phase) || "").toLowerCase();
   const overall = taskStatus || (data && data.status);
-  const conclusion = taskStatus === "running" ? null : (data && data.conclusion);
+  const conclusion = taskStatus === "running" || taskStatus === "authorizing" ? null : (data && data.conclusion);
   const stage = String(data && (data.stage || data.task_stage) || "").toLowerCase();
   const normalized = normalizeDispatchReceiptStatus(overall, conclusion) ||
     normalizeDispatchReceiptStatus(fallback) || "queued";
   // Never display terminal success while the task stage is an error/reconcile failure.
   if (normalized === "success" && dispatchReceiptStageIsError(stage)) return "failure";
-  if (normalized === "success" && (op === "create_branch" || op === "patch_file" || (data && data.needs_resume === true))) return "running";
+  if (normalized === "success" && (op === "create_branch" || op === "patch_file" || op === "create_pr" || (data && data.needs_resume === true))) return "running";
   if (normalized === "awaiting_approval" && !(data && data.pr_url && data.pr_number)) return "running";
   return normalized;
 }
@@ -10603,7 +10603,7 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 })();
 })();
 </script>
-<script src="/studio.js?v=135cd6515636c318be52abd10ddd04ffa4838640"></script>
+<script src="/studio.js?v=254a2892a5299cc63e0b07b77dc53ef9e8a1fce2"></script>
 <link rel="stylesheet" href="/aggregator-studio.css?v=4500f6e2470459b181d81bfc0f55c2a1ca7439fd">
 <link rel="stylesheet" href="/visual-system.css?v=cb7150fc13a9b758ee808e7a4643ad946115d94f">
 <link rel="stylesheet" href="/studio-components.css?v=2580f535707e84ba9049fe4effbcd9dcb806f024">
@@ -10708,6 +10708,8 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
 #msgs .assistant .bub .dispatch-receipt-open { display:inline!important; min-height:0!important; width:auto!important; padding:0!important; border:0!important; border-radius:0!important; background:transparent!important; box-shadow:none!important; }
 #runner-terminal-toolbar { border:0!important; border-bottom:0!important; background:transparent!important; box-shadow:none!important; }
 #runner-terminal-toolbar button { border:0!important; border-radius:0!important; background:transparent!important; box-shadow:none!important; padding-left:0!important; padding-right:8px!important; }
+#runner-terminal-toolbar #runner-terminal-stop { border:1px solid var(--om-err-ink)!important; border-radius:8px!important; background:var(--om-err-bg)!important; color:var(--om-err-ink)!important; padding:5px 12px!important; position:relative; z-index:2; display:inline-flex!important; align-items:center; justify-content:center; white-space:nowrap; }
+#runner-terminal-toolbar #runner-terminal-stop:disabled { opacity:.42; border-color:#53627a!important; background:transparent!important; color:#9eabc0!important; }
 #runner-terminal-inspector,
 #runner-terminal-inspector[open],
 #runner-terminal-inspector>summary,

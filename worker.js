@@ -694,7 +694,9 @@ function codeUpsertMcpRequestHistory(existing, entry) {
 function codeEnrichTaskEvidenceView(task) {
   if (!task || typeof task !== "object") return task;
   const repo = String(task.repo || "");
+  const tid = String(task.task_id || "").trim();
   const mcp = task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : {};
+  const mcpReqId = String(mcp.request_id || task.mcp_request_id || task.pr_request_id || "").trim();
   const hist = Array.isArray(task.mcp_requests) ? task.mcp_requests : [];
   const events = Array.isArray(task.events) ? task.events : [];
   const cp = task.checkpoint && typeof task.checkpoint === "object" ? task.checkpoint : {};
@@ -705,22 +707,28 @@ function codeEnrichTaskEvidenceView(task) {
   let relayRunUrl = String(task.relay_run_url || mcp.relay_run_url || "").trim();
   let targetRunId = String(task.target_run_id || mcp.target_run_id || "").trim();
   let targetRunUrl = String(task.target_run_url || mcp.target_run_url || "").trim();
-  if ((!relayRunId || !targetRunId) && mcp.error) {
+  if ((!relayRunId || !targetRunId) && mcp.error && (!mcp.task_id || !tid || mcp.task_id === tid)) {
     const recovered = codeExtractRunIdsFromPayload(mcp.error, repo);
     if (!relayRunId && recovered.relay_run_id) relayRunId = recovered.relay_run_id;
     if (!relayRunUrl && recovered.relay_run_url) relayRunUrl = recovered.relay_run_url;
     if (!targetRunId && recovered.target_run_id) targetRunId = recovered.target_run_id;
     if (!targetRunUrl && recovered.target_run_url) targetRunUrl = recovered.target_run_url;
   }
+  // Bind Run IDs strictly to (task_id, request_id): never mix Run IDs from another task_id or an unrelated request_id.
   for (let i = hist.length - 1; i >= 0 && (!relayRunId || !targetRunId); i--) {
     const h = hist[i] || {};
+    if (tid && h.task_id && String(h.task_id).trim() !== tid) continue;
+    if (mcpReqId && String(h.request_id || "").trim() !== mcpReqId) continue;
     if (!relayRunId && h.relay_run_id) relayRunId = String(h.relay_run_id);
     if (!relayRunUrl && h.relay_run_url) relayRunUrl = String(h.relay_run_url);
     if (!targetRunId && h.target_run_id) targetRunId = String(h.target_run_id);
     if (!targetRunUrl && h.target_run_url) targetRunUrl = String(h.target_run_url);
+    if (!mcpReqId && (relayRunId || targetRunId)) break;
   }
   for (let i = events.length - 1; i >= 0 && (!relayRunId || !targetRunId); i--) {
     const ev = events[i] || {};
+    if (tid && ev.task_id && String(ev.task_id).trim() !== tid) continue;
+    if (mcpReqId && ev.request_id && String(ev.request_id).trim() !== mcpReqId) continue;
     if (!relayRunId && ev.relay_run_id) relayRunId = String(ev.relay_run_id);
     if (!targetRunId && ev.target_run_id) targetRunId = String(ev.target_run_id);
     if ((!relayRunId || !targetRunId) && ev.error) {
@@ -728,6 +736,7 @@ function codeEnrichTaskEvidenceView(task) {
       if (!relayRunId && recovered.relay_run_id) relayRunId = recovered.relay_run_id;
       if (!targetRunId && recovered.target_run_id) targetRunId = recovered.target_run_id;
     }
+    if (!mcpReqId && (relayRunId || targetRunId)) break;
   }
   if (!relayRunUrl && relayRunId) relayRunUrl = ghRunUrl(relayRunId);
   if (!targetRunUrl && targetRunId) targetRunUrl = ghRunUrl(targetRunId);
@@ -742,6 +751,7 @@ function codeEnrichTaskEvidenceView(task) {
   const runUrl = targetRunUrl || relayRunUrl;
   return {
     ...task,
+    ...(mcpReqId && !task.request_id ? { request_id: mcpReqId } : {}),
     ...(branch ? { branch } : {}),
     ...(baseSha ? { base_sha: baseSha } : {}),
     ...(headSha ? { head_sha: headSha, commit_sha: task.commit_sha || headSha } : {}),
@@ -1788,7 +1798,7 @@ async function codeWorkbenchBranchDiscard(env, user, body = {}) {
   const repo = String(body.repo || "");
   return codeWorkbenchWithLock(env, user, repo, "discard", () => codeWorkbenchBranchDiscardUnlocked(env, user, body));
 }
-async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
+async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}, options = {}) {
   if (user && (!env || env.__codeGithubUser !== String(user))) env = { ...(env || {}), __codeGithubUser: String(user) };
   const repo = String(body.repo || "");
   if (!codeRepoOk(env, repo) || !env.KV) return { ok: false, msg: "项目仓库或 KV 配置不可用" };
@@ -1918,185 +1928,466 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   const pathPolicy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.merge", user, repo, ref: record.branch, taskId, taskRecord, manifest, paths: mergePaths });
   if (!pathPolicy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝合并文件：" + pathPolicy.reason };
   const mergeContext = typeof codeWorkbenchExecutionContext === "function" ? codeWorkbenchExecutionContext(user, repo, record.branch, taskId, "workbench.branch.merge", pathPolicy) : null;
-  if (taskId && mergeContext && typeof codeTaskRecord === "function" && typeof codeExecutionContextNormalize === "function") {
-    let mergeAuthorized;
-    try { mergeAuthorized = await codeTaskRecord(env, user, repo, taskId, { status: "authorizing", stage: "pr_creation_authorized", branch: record.branch, execution_context: mergeContext, event: { type: "pr_creation_authorized", branch: record.branch, paths: mergePaths, policy: pathPolicy } }); }
-    catch (_) { mergeAuthorized = null; }
-    if (!mergeAuthorized) return { ok: false, status: 503, audit_failed: true, msg: "合并授权审计未能持久化，已拒绝执行 GitHub 合并。" };
-  }
   if (!files.length) {
     const deleted = await codeDeleteBranch(env, repo, record.branch, user, taskId);
     if (!deleted.ok && deleted.status !== 404) return { ok: false, msg: "没有文件改动，但临时分支删除失败：" + deleted.msg };
     await env.KV.delete(key);
     return { ok: true, merged: false, no_changes: true, branch_deleted: true, reply: "没有待合并文件，已删除空临时分支。" };
   }
-  const head = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + record.baseBranch));
-  const previousSha = String(head.data && head.data.object && head.data.object.sha || "");
-  if (!head.ok || !previousSha) return { ok: false, msg: "读取 " + record.baseBranch + " 当前版本失败：" + (head.msg || "缺少 SHA") };
-  if (record.baseCommit && previousSha !== record.baseCommit) {
-    return { ok: false, conflict: true, base_advanced: true, base_commit: record.baseCommit, current_base_commit: previousSha, msg: record.baseBranch + " 已在创建临时分支后发生变化。为防止旧基线覆盖新修改，已阻止合并；请先同步基线并重新审核改动。" };
+  const safeRandToken = typeof rand === "function" ? rand(6) : Math.random().toString(36).slice(2, 8);
+  const lockAlreadyHeld = !!(options && options.lockAlreadyHeld === true && options.lockToken);
+  const mergeLockToken = lockAlreadyHeld ? String(options.lockToken) : ("merge-" + Date.now().toString(36) + "-" + safeRandToken);
+  let mergeLockClaimed = false;
+  if (taskId && !lockAlreadyHeld && typeof codeTaskLockClaim === "function") {
+    const lockRes = await codeTaskLockClaim(env, user, taskId, mergeLockToken, 45000).catch(() => null);
+    if (lockRes && lockRes.busy === true) {
+      return {
+        ok: false, status: 409, busy: true, conflict: true,
+        error_code: "task_lock_busy", error_stage: "pr_creation_authorized", retryable: true,
+        msg: "任务正在执行并发状态转换（创建 PR / 取消），请稍后重试。"
+      };
+    }
+    if (lockRes && lockRes.ok === true && lockRes.acquired === true) mergeLockClaimed = true;
   }
-  const branchHead = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + record.branch));
-  const expectedHeadSha = String(branchHead.data && branchHead.data.object && branchHead.data.object.sha || "");
-  if (!branchHead.ok || !/^[0-9a-f]{40}$/i.test(expectedHeadSha)) {
-    return { ok: false, msg: "读取临时分支当前版本失败：" + (branchHead.msg || "缺少有效 head SHA") };
-  }
-  const savedWriteSha = String(record.commit_sha || record.head_sha || "").trim();
-  if (/^[0-9a-f]{40}$/i.test(savedWriteSha) && savedWriteSha.toLowerCase() !== expectedHeadSha.toLowerCase()) {
-    return { ok: false, status: 409, conflict: true, code: "branch_head_mismatch", saved_commit_sha: savedWriteSha, live_head_sha: expectedHeadSha,
-      msg: "实时分支 HEAD SHA 与任务已保存的 commit_sha 不一致，拒绝创建 PR。" };
-  }
-  const compareCommits = Array.isArray(compared.data && compared.data.commits) ? compared.data.commits : [];
-  const diffHeadSha = compareCommits.length ? String(compareCommits[compareCommits.length - 1].sha || "") : expectedHeadSha;
-  const diffBaseSha = String(compared.data && compared.data.base_commit && compared.data.base_commit.sha || "");
-  if (!/^[0-9a-f]{40}$/i.test(diffHeadSha) || !/^[0-9a-f]{40}$/i.test(diffBaseSha) ||
-      (files.length > 0 && compareCommits.length === 0) ||
-      diffHeadSha !== expectedHeadSha || diffBaseSha !== previousSha) {
-    return { ok: false, status: 409, conflict: true, msg: "Diff base/head SHA 与当前基线/分支 HEAD 不一致，拒绝创建 PR。" };
-  }
-  const executionEvidence = await codeWorkbenchExecutionEvidence(env, user, repo, taskId, record.branch, body && body.runnerOverride ? body.runnerOverride : null);
-  if (!executionEvidence.ok || executionEvidence.execution_sha !== diffHeadSha) {
-    return { ok: false, status: executionEvidence.status || 409, conflict: true, code: executionEvidence.code || "workbench_execution_sha_mismatch",
-      diff_head_sha: diffHeadSha, execution_sha: executionEvidence.execution_sha || "",
-      msg: "同一 task_id 的 Runner 执行 SHA 必须与当前 Diff HEAD 完全一致；拒绝创建 PR。" };
-  }
-  // Idempotent recovery: if a PR was already recorded (e.g. previous task-record write failed), re-verify it instead of opening a duplicate PR.
-  if (record.pr_number && /^[1-9][0-9]{0,8}$/.test(String(record.pr_number))) {
-    const existingPrRead = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/pulls/" + record.pr_number);
-    const existingPr = existingPrRead && existingPrRead.data || {};
-    if (existingPrRead && existingPrRead.ok && existingPr.state === "open" &&
-        String(existingPr.base && existingPr.base.ref || "") === "main" &&
-        String(existingPr.head && existingPr.head.ref || "") === record.branch &&
-        String(existingPr.head && existingPr.head.sha || "") === expectedHeadSha) {
+  try {
+    const isTaskCancelledNow = async (fallbackTask) => {
+      if (!taskId) return false;
+      const latestTask = typeof codeTaskLoad === "function" ? await codeTaskLoad(env, user, repo, taskId, { strictRead: false }).catch(() => fallbackTask) : fallbackTask;
+      const latestAgg = typeof codeTaskAggregateGet === "function" ? await codeTaskAggregateGet(env, user, taskId).catch(() => null) : null;
+      if (typeof codeTaskIsCancelled === "function") return codeTaskIsCancelled(latestTask, latestAgg);
+      const ts = String((latestTask && latestTask.status) || "").toLowerCase();
+      return !!(latestTask && (latestTask.cancel_requested === true || ["cancelled", "canceled", "cancelling"].includes(ts)));
+    };
+    if (await isTaskCancelledNow(taskRecord)) {
+      return {
+        ok: false, status: 409, cancelled: true,
+        error_code: "task_cancelled", error_stage: "task_cancelled", retryable: false,
+        msg: "任务已取消，已阻止授权或创建 PR。"
+      };
+    }
+    const persistPrFailure = async (errPatch = {}) => {
+      if (!taskId || typeof codeTaskRecord !== "function") return { ok: true };
+      const errCode = String(errPatch.error_code || "pr_create_failed");
+      const errStage = String(errPatch.error_stage || errCode || "pr_create_failed");
+      const retryable = errPatch.retryable !== false;
+      const errMsg = String(errPatch.msg || "").slice(0, 300);
+      const diag = {};
+      const savedErr = await codeTaskRecord(env, user, repo, taskId, {
+        status: errPatch.terminal === true ? "failed" : "authorizing",
+        stage: errStage,
+        error_code: errCode,
+        error_stage: errStage,
+        retryable,
+        error: errMsg,
+        pr_creation_state: String(errPatch.pr_creation_state || "failed"),
+        ...(errPatch.pr_request_id ? { pr_request_id: errPatch.pr_request_id } : {}),
+        ...(errPatch.relay_run_id ? { relay_run_id: String(errPatch.relay_run_id) } : {}),
+        ...(errPatch.relay_run_url ? { relay_run_url: String(errPatch.relay_run_url) } : {}),
+        ...(errPatch.target_run_id ? { target_run_id: String(errPatch.target_run_id) } : {}),
+        ...(errPatch.target_run_url ? { target_run_url: String(errPatch.target_run_url) } : {}),
+        resume_state: {
+          ...(taskRecord && taskRecord.resume_state && typeof taskRecord.resume_state === "object" ? taskRecord.resume_state : {}),
+          phase: "create_pr",
+          branch: record.branch,
+          ...(errPatch.pr_request_id ? { pr_request_id: errPatch.pr_request_id } : {})
+        },
+        event: {
+          type: errStage,
+          error_code: errCode,
+          error_stage: errStage,
+          retryable,
+          error: errMsg.slice(0, 200),
+          ...(errPatch.pr_request_id ? { request_id: errPatch.pr_request_id } : {}),
+          ...(errPatch.relay_run_url ? { relay_run_url: String(errPatch.relay_run_url) } : {}),
+          ...(errPatch.target_run_url ? { target_run_url: String(errPatch.target_run_url) } : {})
+        }
+      }, diag).catch(() => null);
+      if (!savedErr && diag.reason === "aggregate_version_conflict") {
+        return { ok: false, versionConflict: true };
+      }
+      if (savedErr) taskRecord = savedErr;
+      return { ok: !!savedErr };
+    };
+    if (taskId && mergeContext && typeof codeTaskRecord === "function" && typeof codeExecutionContextNormalize === "function") {
+      const authDiag = {};
+      let mergeAuthorized;
+      try {
+        mergeAuthorized = await codeTaskRecord(env, user, repo, taskId, {
+          status: "authorizing",
+          stage: "pr_creation_authorized",
+          branch: record.branch,
+          pr_creation_state: "authorized",
+          execution_context: mergeContext,
+          resume_state: {
+            ...(taskRecord && taskRecord.resume_state && typeof taskRecord.resume_state === "object" ? taskRecord.resume_state : {}),
+            phase: "create_pr",
+            branch: record.branch
+          },
+          event: { type: "pr_creation_authorized", branch: record.branch, paths: mergePaths, policy: pathPolicy }
+        }, authDiag);
+      } catch (_) { mergeAuthorized = null; }
+      if (!mergeAuthorized) {
+        if (authDiag.reason === "aggregate_version_conflict") {
+          return {
+            ok: false, status: 409, conflict: true, audit_failed: true,
+            code: "aggregate_version_conflict", error_code: "aggregate_version_conflict",
+            error_stage: "pr_creation_authorized", retryable: true,
+            msg: "任务聚合版本冲突，已拒绝并发授权；请刷新后重试。"
+          };
+        }
+        return {
+          ok: false, status: 503, audit_failed: true,
+          code: "pr_authorization_persist_failed", error_code: "pr_authorization_persist_failed",
+          error_stage: "pr_creation_authorized", retryable: true,
+          msg: "合并授权审计未能持久化，已拒绝执行 GitHub 合并。"
+        };
+      }
+      taskRecord = mergeAuthorized;
+    }
+    const head = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + record.baseBranch));
+    const previousSha = String(head.data && head.data.object && head.data.object.sha || "");
+    if (!head.ok || !previousSha) {
+      const msg = "读取 " + record.baseBranch + " 当前版本失败：" + (head.msg || "缺少 SHA");
+      await persistPrFailure({ error_code: "base_ref_read_failed", error_stage: "pr_create_failed", retryable: true, msg });
+      return { ok: false, status: 502, error_code: "base_ref_read_failed", error_stage: "pr_create_failed", retryable: true, msg };
+    }
+    if (record.baseCommit && previousSha !== record.baseCommit) {
+      const msg = record.baseBranch + " 已在创建临时分支后发生变化。为防止旧基线覆盖新修改，已阻止合并；请先同步基线并重新审核改动。";
+      await persistPrFailure({ error_code: "base_advanced", error_stage: "pr_create_failed", retryable: false, msg });
+      return { ok: false, conflict: true, base_advanced: true, error_code: "base_advanced", error_stage: "pr_create_failed", retryable: false, base_commit: record.baseCommit, current_base_commit: previousSha, msg };
+    }
+    const branchHead = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + record.branch));
+    const expectedHeadSha = String(branchHead.data && branchHead.data.object && branchHead.data.object.sha || "");
+    if (!branchHead.ok || !/^[0-9a-f]{40}$/i.test(expectedHeadSha)) {
+      const msg = "读取临时分支当前版本失败：" + (branchHead.msg || "缺少有效 head SHA");
+      await persistPrFailure({ error_code: "branch_head_read_failed", error_stage: "pr_create_failed", retryable: true, msg });
+      return { ok: false, status: 502, error_code: "branch_head_read_failed", error_stage: "pr_create_failed", retryable: true, msg };
+    }
+    const savedWriteSha = String(record.commit_sha || record.head_sha || (taskRecord && (taskRecord.commit_sha || taskRecord.head_sha)) || "").trim();
+    if (/^[0-9a-f]{40}$/i.test(savedWriteSha) && savedWriteSha.toLowerCase() !== expectedHeadSha.toLowerCase()) {
+      const msg = "实时分支 HEAD SHA 与任务已保存的 commit_sha 不一致，拒绝创建 PR。";
+      await persistPrFailure({ error_code: "branch_head_mismatch", error_stage: "pr_create_failed", retryable: false, msg });
+      return { ok: false, status: 409, conflict: true, code: "branch_head_mismatch", error_code: "branch_head_mismatch", error_stage: "pr_create_failed", retryable: false, saved_commit_sha: savedWriteSha, live_head_sha: expectedHeadSha, msg };
+    }
+    const compareCommits = Array.isArray(compared.data && compared.data.commits) ? compared.data.commits : [];
+    const diffHeadSha = compareCommits.length ? String(compareCommits[compareCommits.length - 1].sha || "") : expectedHeadSha;
+    const diffBaseSha = String(compared.data && compared.data.base_commit && compared.data.base_commit.sha || "");
+    if (!/^[0-9a-f]{40}$/i.test(diffHeadSha) || !/^[0-9a-f]{40}$/i.test(diffBaseSha) ||
+        (files.length > 0 && compareCommits.length === 0) ||
+        diffHeadSha !== expectedHeadSha || diffBaseSha !== previousSha) {
+      const msg = "Diff base/head SHA 与当前基线/分支 HEAD 不一致，拒绝创建 PR。";
+      await persistPrFailure({ error_code: "diff_sha_mismatch", error_stage: "pr_create_failed", retryable: true, msg });
+      return { ok: false, status: 409, conflict: true, error_code: "diff_sha_mismatch", error_stage: "pr_create_failed", retryable: true, msg };
+    }
+    const executionEvidence = await codeWorkbenchExecutionEvidence(env, user, repo, taskId, record.branch, body && body.runnerOverride ? body.runnerOverride : null);
+    if (!executionEvidence.ok || executionEvidence.execution_sha !== diffHeadSha) {
+      const errCode = executionEvidence.code || "workbench_execution_sha_mismatch";
+      const msg = "同一 task_id 的 Runner 执行 SHA 必须与当前 Diff HEAD 完全一致；拒绝创建 PR。";
+      await persistPrFailure({
+        error_code: errCode,
+        error_stage: "pr_create_failed",
+        retryable: errCode !== "workbench_execution_not_successful" || executionEvidence.execution_status !== "completed",
+        msg
+      });
+      return { ok: false, status: executionEvidence.status || 409, conflict: true, code: errCode, error_code: errCode, error_stage: "pr_create_failed", retryable: true,
+        diff_head_sha: diffHeadSha, execution_sha: executionEvidence.execution_sha || "", msg };
+    }
+    const recoverOpenPr = async (existingPr, prRequestIdHint = "") => {
+      const recoveredNumber = Number(existingPr.number);
       const recoveredUrl = String(existingPr.html_url || record.pr_url || "");
-      await codeTaskRecord(env, user, repo, taskId, {
-        status: "awaiting_approval", stage: "awaiting_approval", approval_status: "awaiting_approval",
-        branch: record.branch, pr_number: Number(record.pr_number), pr_url: recoveredUrl,
-        pr_head_sha: expectedHeadSha, pr_base_sha: previousSha,
-        diff_base_sha: diffBaseSha, diff_head_sha: diffHeadSha,
+      record.status = "awaiting_approval";
+      record.pr_number = recoveredNumber;
+      record.pr_url = recoveredUrl;
+      record.pr_head_sha = expectedHeadSha;
+      record.pr_base_sha = previousSha;
+      record.diff_base_sha = diffBaseSha;
+      record.diff_head_sha = diffHeadSha;
+      record.execution_sha = executionEvidence.execution_sha;
+      record.execution_run_id = executionEvidence.run_id;
+      record.test_conclusion = executionEvidence.test_conclusion;
+      record.delivery_conclusion = executionEvidence.delivery_conclusion;
+      record.log_delivery_complete = executionEvidence.log_delivery_complete;
+      record.log_sequence = executionEvidence.log_sequence;
+      record.approval_status = "awaiting_approval";
+      record.updated_at = new Date().toISOString();
+      if (taskId && typeof codeTaskRecord === "function") {
+        const recDiag = {};
+        const recSaved = await codeTaskRecord(env, user, repo, taskId, {
+          status: "awaiting_approval", stage: "awaiting_approval", approval_status: "awaiting_approval",
+          branch: record.branch, pr_number: recoveredNumber, pr_url: recoveredUrl,
+          pr_head_sha: expectedHeadSha, pr_base_sha: previousSha,
+          pr_creation_state: "awaiting_approval",
+          ...(prRequestIdHint ? { pr_request_id: prRequestIdHint } : {}),
+          diff_base_sha: diffBaseSha, diff_head_sha: diffHeadSha,
+          execution_sha: executionEvidence.execution_sha, execution_run_id: executionEvidence.run_id,
+          test_conclusion: executionEvidence.test_conclusion, delivery_conclusion: executionEvidence.delivery_conclusion,
+          log_delivery_complete: executionEvidence.log_delivery_complete, log_sequence: executionEvidence.log_sequence,
+          error_code: "", error_stage: "", error: "", retryable: false, mcp_request: null,
+          resume_state: { ...(taskRecord && taskRecord.resume_state || {}), phase: "awaiting_approval", branch: record.branch, base_sha: previousSha, head_sha: expectedHeadSha, pr_number: recoveredNumber, pr_url: recoveredUrl },
+          event: { type: "pr_state_recovered", pr_number: recoveredNumber, pr_url: recoveredUrl, pr_head_sha: expectedHeadSha, ...(prRequestIdHint ? { request_id: prRequestIdHint } : {}) }
+        }, recDiag).catch(() => null);
+        if (!recSaved) {
+          const errCode = recDiag.reason === "aggregate_version_conflict" ? "aggregate_version_conflict" : "pr_state_persist_failed";
+          return { ok: false, status: recDiag.reason === "aggregate_version_conflict" ? 409 : 503, pr_created: true, pr_number: recoveredNumber, pr_url: recoveredUrl, error_code: errCode, error_stage: "pr_created_unpersisted", retryable: true, msg: "已有 PR 状态恢复写入失败，请重试。" };
+        }
+      }
+      await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }).catch(() => null);
+      return { ok: true, awaiting_approval: true, recovered: true, pr_number: recoveredNumber, pr_url: recoveredUrl,
+        branch: record.branch, head_sha: expectedHeadSha, base_sha: previousSha, files, task_id: taskId,
+        reply: "已幂等恢复已有待审批 PR 状态，未重复创建 PR。" };
+    };
+    const lookupOpenPrForBranch = async () => {
+      const owner = String(repo.split("/")[0] || "").trim();
+      if (!owner || !record.branch) return null;
+      const listUrl = "https://api.github.com/repos/" + repo + "/pulls?state=open&base=main&head=" + encodeURIComponent(owner + ":" + record.branch) + "&per_page=10";
+      const listedPrs = await codeGhApi(env, listUrl).catch(() => null);
+      const prList = listedPrs && listedPrs.ok && Array.isArray(listedPrs.data) ? listedPrs.data : [];
+      return prList.find(item =>
+        item && item.state === "open" &&
+        String(item.base && item.base.ref || "") === "main" &&
+        String(item.head && item.head.ref || "") === record.branch &&
+        String(item.head && item.head.sha || "") === expectedHeadSha) || null;
+    };
+    // Idempotent recovery: if a PR was already recorded (in branch record or task record) or already exists on GitHub, recover it without creating a duplicate PR.
+    const recordedPrNum = record.pr_number || (taskRecord && taskRecord.pr_number);
+    if (recordedPrNum && /^[1-9][0-9]{0,8}$/.test(String(recordedPrNum))) {
+      const existingPrRead = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/pulls/" + recordedPrNum);
+      const existingPr = existingPrRead && existingPrRead.data || {};
+      if (existingPrRead && existingPrRead.ok && existingPr.state === "open" &&
+          String(existingPr.base && existingPr.base.ref || "") === "main" &&
+          String(existingPr.head && existingPr.head.ref || "") === record.branch &&
+          String(existingPr.head && existingPr.head.sha || "") === expectedHeadSha) {
+        return await recoverOpenPr({ ...existingPr, number: Number(recordedPrNum) }, String((taskRecord && taskRecord.pr_request_id) || record.pr_request_id || ""));
+      }
+    }
+    const preOpenPr = await lookupOpenPrForBranch();
+    if (preOpenPr && /^[1-9][0-9]{0,8}$/.test(String(preOpenPr.number || ""))) {
+      return await recoverOpenPr(preOpenPr, String((taskRecord && taskRecord.pr_request_id) || record.pr_request_id || ""));
+    }
+    const prTitle = String(body.summary || ("Workbench: " + manifest.objective)).trim().slice(0, 200) || ("Workbench: " + record.project);
+    const prBody = [
+      "## Workbench change",
+      "- Task: " + taskId,
+      "- Repository: " + repo,
+      "- Branch: " + record.branch,
+      "- Base: main @ " + previousSha,
+      "- Head: " + expectedHeadSha,
+      "- Objective: " + manifest.objective,
+      "- Allowed paths: " + files.join(", "),
+      "",
+      "This pull request was created by the protected Workbench Relay. It will not be merged until the repository owner explicitly approves it and the exact-head validation evidence is rechecked."
+    ].join("\\n");
+    const dispatchArgs = {
+      target_workflow: "workbench-github-write.yml",
+      target_ref: "main",
+      target_inputs: {
+        operation: "create_pr", repo, branch: record.branch, base_ref: "main",
+        expected_head_sha: expectedHeadSha, expected_base_sha: previousSha,
+        allowed_paths_json: JSON.stringify(manifest.allowed_paths),
+        pr_title: prTitle, pr_body: prBody,
+        message: "Workbench: create PR for " + record.branch
+      }
+    };
+    const requestId = await codeMcpRequestId(user, taskId, "dispatch_workflow", dispatchArgs);
+    if (await isTaskCancelledNow(taskRecord)) {
+      return {
+        ok: false, status: 409, cancelled: true,
+        error_code: "task_cancelled", error_stage: "task_cancelled", retryable: false,
+        request_id: requestId, msg: "任务已取消，已阻止创建 PR。"
+      };
+    }
+    // Persist deterministic pr_request_id and mcp_request BEFORE dispatching create_pr so retries recover idempotently.
+    const pendingPrReq = {
+      request_id: requestId, task_id: taskId, repo, tool: "dispatch_workflow",
+      target_workflow: "workbench-github-write.yml", target_ref: "main",
+      target_inputs: dispatchArgs.target_inputs, status: "running",
+      created_at: new Date().toISOString()
+    };
+    record.pr_request_id = requestId;
+    record.pr_head_sha = expectedHeadSha;
+    record.pr_base_sha = previousSha;
+    record.updated_at = pendingPrReq.created_at;
+    await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }).catch(() => null);
+    if (env && env.KV) {
+      await env.KV.put("code:mcp-operation:" + requestId, JSON.stringify({
+        request_id: requestId, owner_user: String(user || ""), repo, task_id: taskId,
+        target_workflow: "workbench-github-write.yml", target_ref: "main",
+        operation: "create_pr", target_inputs: { ...dispatchArgs.target_inputs, request_id: requestId },
+        branch: record.branch, base_sha: previousSha, head_sha: expectedHeadSha,
+        status: "dispatching", created_at: pendingPrReq.created_at
+      }), { expirationTtl: 2592000 }).catch(() => null);
+    }
+    if (taskId && typeof codeTaskRecord === "function") {
+      const preDispatchDiag = {};
+      const preDispatchSaved = await codeTaskRecord(env, user, repo, taskId, {
+        status: "authorizing",
+        stage: "pr_creation_authorized",
+        pr_request_id: requestId,
+        pr_creation_state: "dispatching",
+        mcp_request_id: requestId,
+        mcp_request: pendingPrReq,
+        resume_state: {
+          ...(taskRecord && taskRecord.resume_state && typeof taskRecord.resume_state === "object" ? taskRecord.resume_state : {}),
+          phase: "create_pr",
+          branch: record.branch,
+          base_sha: previousSha,
+          head_sha: expectedHeadSha,
+          pr_request_id: requestId
+        }
+      }, preDispatchDiag).catch(() => null);
+      if (!preDispatchSaved) {
+        const errCode = preDispatchDiag.reason === "aggregate_version_conflict" ? "aggregate_version_conflict" : "pr_dispatch_record_failed";
+        return { ok: false, status: preDispatchDiag.reason === "aggregate_version_conflict" ? 409 : 503, conflict: errCode === "aggregate_version_conflict", error_code: errCode, error_stage: "pr_creation_authorized", retryable: true, request_id: requestId, msg: "创建 PR 前任务请求状态持久化失败，请重试。" };
+      }
+      taskRecord = preDispatchSaved;
+    }
+    const matchingCreatePrOverride = body && body.runnerOverride && body.runnerOverride.request_id === requestId && body.runnerOverride.runner
+      ? body.runnerOverride.runner : null;
+    let dispatched;
+    if (matchingCreatePrOverride && String(matchingCreatePrOverride.status || "").toLowerCase() === "completed") {
+      dispatched = matchingCreatePrOverride.text
+        ? { ok: true, text: matchingCreatePrOverride.text, replayed: true }
+        : { ok: false, status: 502, msg: String(matchingCreatePrOverride.error || matchingCreatePrOverride.evidence_error || "create_pr Runner 缺少完整结果。") };
+    } else {
+      dispatched = await codeMcpCall(env, user, repo, taskId, "dispatch_workflow", dispatchArgs, {
+        internalWorkbench: true, requestId
+      });
+    }
+    if (!dispatched.ok) {
+      const recoveredPr = await lookupOpenPrForBranch();
+      if (recoveredPr && /^[1-9][0-9]{0,8}$/.test(String(recoveredPr.number || ""))) {
+        return await recoverOpenPr(recoveredPr, requestId);
+      }
+      const dispIds = typeof codeExtractRunIdsFromPayload === "function" ? codeExtractRunIdsFromPayload(dispatched.msg || "", repo) : { relay_run_id: "", relay_run_url: "", target_run_id: "", target_run_url: "" };
+      const errCode = String(dispatched.error_code || dispatched.code || "pr_dispatch_failed");
+      const msg = "创建 PR 的受控 Relay 调度失败；临时分支保留：" + (dispatched.msg || "MCP 调度失败");
+      await persistPrFailure({
+        error_code: errCode, error_stage: "pr_create_failed", retryable: true,
+        pr_creation_state: "dispatched_unverified", pr_request_id: requestId,
+        relay_run_id: dispIds.relay_run_id, relay_run_url: dispIds.relay_run_url,
+        target_run_id: dispIds.target_run_id, target_run_url: dispIds.target_run_url,
+        msg
+      });
+      return { ok: false, status: dispatched.status || 502, conflict: !!dispatched.conflict || dispatched.status === 409 || dispatched.status === 422, error_code: errCode, error_stage: "pr_create_failed", retryable: true, request_id: requestId, relay_run_url: dispIds.relay_run_url || "", target_run_url: dispIds.target_run_url || "", files, msg };
+    }
+    let prInfo = null;
+    try { prInfo = JSON.parse(String(dispatched.text || "{}").split("\n")[0] || "{}"); } catch {}
+    if (prInfo && prInfo.status === "completed" && prInfo.conclusion === "success" &&
+        String(prInfo.commit_sha || "") === expectedHeadSha &&
+        (!/^[1-9][0-9]{0,8}$/.test(String(prInfo.pr_number || "")) ||
+         !/^https:\/\/github\.com\/tianxin1300\/openmanus-gateway\/pull\/[1-9][0-9]{0,8}$/.test(String(prInfo.pr_url || "")))) {
+      const matchedPr = await lookupOpenPrForBranch();
+      if (matchedPr && /^[1-9][0-9]{0,8}$/.test(String(matchedPr.number || ""))) {
+        prInfo = { ...prInfo, pr_number: Number(matchedPr.number), pr_url: String(matchedPr.html_url || "") };
+      }
+    }
+    if (!prInfo || prInfo.status !== "completed" || prInfo.conclusion !== "success" ||
+        String(prInfo.commit_sha || "") !== expectedHeadSha || !/^[1-9][0-9]{0,8}$/.test(String(prInfo.pr_number || "")) ||
+        !/^https:\/\/github\.com\/tianxin1300\/openmanus-gateway\/pull\/[1-9][0-9]{0,8}$/.test(String(prInfo.pr_url || ""))) {
+      if (!prInfo || prInfo.status !== "completed") {
+        record.status = "pr_creation_pending";
+        record.pr_request_id = requestId; record.pr_head_sha = expectedHeadSha; record.pr_base_sha = previousSha;
+        record.updated_at = new Date().toISOString();
+        await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }).catch(() => null);
+        if (taskId && typeof codeTaskRecord === "function") {
+          await codeTaskRecord(env, user, repo, taskId, {
+            status: "running", stage: "pr_creation_pending",
+            pr_request_id: requestId, pr_creation_state: "pr_creation_pending",
+            mcp_request: { request_id: requestId, task_id: taskId, repo, tool: "dispatch_workflow", target_workflow: "workbench-github-write.yml", target_ref: "main", target_inputs: dispatchArgs.target_inputs, status: "running" },
+            resume_state: { ...(taskRecord && taskRecord.resume_state || {}), phase: "create_pr", branch: record.branch, base_sha: previousSha, head_sha: expectedHeadSha, pr_request_id: requestId },
+            event: { type: "pr_creation_pending", request_id: requestId, branch: record.branch, head_sha: expectedHeadSha }
+          }).catch(() => null);
+        }
+        return { ok: true, pending: true, awaiting_approval: false, request_id: requestId, branch: record.branch, files, msg: "PR 创建已进入受控 Relay；目标 Job 尚未完成，分支与检查点已保留。" };
+      }
+      const recoveredPr = await lookupOpenPrForBranch();
+      if (recoveredPr && /^[1-9][0-9]{0,8}$/.test(String(recoveredPr.number || ""))) {
+        return await recoverOpenPr(recoveredPr, requestId);
+      }
+      const infoIds = typeof codeExtractRunIdsFromPayload === "function" ? codeExtractRunIdsFromPayload(prInfo || {}, repo) : { relay_run_id: "", relay_run_url: "", target_run_id: "", target_run_url: "" };
+      const msg = "PR 创建目标 Job 未返回可核验的 PR 编号、URL 或精确 head SHA；临时分支保留。";
+      await persistPrFailure({
+        error_code: "pr_create_result_unverified", error_stage: "pr_create_failed", retryable: true,
+        pr_creation_state: "dispatched_unverified", pr_request_id: requestId,
+        relay_run_id: infoIds.relay_run_id, relay_run_url: infoIds.relay_run_url,
+        target_run_id: infoIds.target_run_id, target_run_url: infoIds.target_run_url,
+        msg
+      });
+      return { ok: false, status: 502, error_code: "pr_create_result_unverified", error_stage: "pr_create_failed", retryable: true, request_id: requestId, relay_run_url: infoIds.relay_run_url || "", target_run_url: infoIds.target_run_url || "", files, msg };
+    }
+    const prRead = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/pulls/" + prInfo.pr_number);
+    const prData = prRead.data || {};
+    if (!prRead.ok || prData.state !== "open" || String(prData.base && prData.base.ref || "") !== "main" ||
+        String(prData.head && prData.head.ref || "") !== record.branch || String(prData.head && prData.head.sha || "") !== expectedHeadSha) {
+      const msg = "PR 已创建，但独立回读未能确认 open/main/branch/head SHA 完全匹配；没有执行合并。";
+      await persistPrFailure({ error_code: "pr_readback_mismatch", error_stage: "pr_create_failed", retryable: true, pr_creation_state: "pr_created_unpersisted", pr_request_id: requestId, msg });
+      return { ok: false, status: 503, pr_created: true, pr_number: prInfo.pr_number, pr_url: prInfo.pr_url, error_code: "pr_readback_mismatch", error_stage: "pr_create_failed", retryable: true, request_id: requestId, files, msg };
+    }
+    if (await isTaskCancelledNow(taskRecord)) {
+      if (taskId && typeof codeTaskRecord === "function") {
+        await codeTaskRecord(env, user, repo, taskId, {
+          status: "cancelled", stage: "task_cancelled", cancel_requested: true,
+          branch: record.branch, pr_number: Number(prInfo.pr_number), pr_url: String(prData.html_url || prInfo.pr_url),
+          pr_head_sha: expectedHeadSha, pr_creation_state: "cancelled_with_open_pr",
+          error_code: "cancelled_with_open_pr", error_stage: "task_cancelled", retryable: false,
+          error: "任务已取消，但 PR #" + prInfo.pr_number + " 已在 GitHub 创建，请先关闭该 PR。",
+          event: { type: "cancelled_with_open_pr", request_id: requestId, pr_number: Number(prInfo.pr_number), pr_url: String(prData.html_url || prInfo.pr_url) }
+        }).catch(() => null);
+      }
+      return {
+        ok: false, status: 409, cancelled: true, pr_created: true,
+        pr_number: Number(prInfo.pr_number), pr_url: String(prData.html_url || prInfo.pr_url),
+        error_code: "cancelled_with_open_pr", error_stage: "task_cancelled", retryable: false,
+        msg: "任务已取消，但 PR #" + prInfo.pr_number + " 已意外创建；已阻止进入 awaiting_approval，请关闭该 PR。"
+      };
+    }
+    record.status = "awaiting_approval";
+    record.pr_number = Number(prInfo.pr_number);
+    record.pr_url = String(prData.html_url || prInfo.pr_url);
+    record.diff_base_sha = diffBaseSha;
+    record.diff_head_sha = diffHeadSha;
+    record.execution_sha = executionEvidence.execution_sha;
+    record.execution_run_id = executionEvidence.run_id;
+    record.test_conclusion = executionEvidence.test_conclusion;
+    record.delivery_conclusion = executionEvidence.delivery_conclusion;
+    record.log_delivery_complete = executionEvidence.log_delivery_complete;
+    record.log_sequence = executionEvidence.log_sequence;
+    record.pr_head_sha = expectedHeadSha;
+    record.pr_base_sha = previousSha;
+    record.pr_files = files.slice();
+    record.approval_status = "awaiting_approval";
+    record.pr_created_at = new Date().toISOString();
+    record.updated_at = record.pr_created_at;
+    const approvalDiag = {};
+    let savedApprovalTask = null;
+    try {
+      savedApprovalTask = await codeTaskRecord(env, user, repo, taskId, {
+        status: "awaiting_approval", stage: "awaiting_approval", approval_status: "awaiting_approval", branch: record.branch,
+        pr_number: record.pr_number, pr_url: record.pr_url, diff_base_sha: diffBaseSha, diff_head_sha: diffHeadSha,
         execution_sha: executionEvidence.execution_sha, execution_run_id: executionEvidence.run_id,
         test_conclusion: executionEvidence.test_conclusion, delivery_conclusion: executionEvidence.delivery_conclusion,
         log_delivery_complete: executionEvidence.log_delivery_complete, log_sequence: executionEvidence.log_sequence,
-        event: { type: "pr_state_recovered", pr_number: Number(record.pr_number), pr_url: recoveredUrl, pr_head_sha: expectedHeadSha }
-      });
-      return { ok: true, awaiting_approval: true, recovered: true, pr_number: Number(record.pr_number), pr_url: recoveredUrl,
-        branch: record.branch, head_sha: expectedHeadSha, base_sha: previousSha, files, task_id: taskId,
-        reply: "已幂等恢复已有待审批 PR 状态，未重复创建 PR。" };
+        pr_head_sha: expectedHeadSha, pr_base_sha: previousSha, pr_request_id: requestId,
+        pr_creation_state: "awaiting_approval", error_code: "", error_stage: "", error: "", retryable: false, mcp_request: null,
+        resume_state: { ...(taskRecord && taskRecord.resume_state || {}), phase: "awaiting_approval", branch: record.branch, base_sha: previousSha, head_sha: expectedHeadSha, pr_number: record.pr_number, pr_url: record.pr_url },
+        event: { type: "pull_request_created", request_id: requestId, pr_number: record.pr_number, pr_url: record.pr_url,
+          diff_head_sha: diffHeadSha, execution_sha: executionEvidence.execution_sha, pr_head_sha: expectedHeadSha, base_sha: previousSha, files }
+      }, approvalDiag);
+    } catch { savedApprovalTask = null; }
+    if (!savedApprovalTask) {
+      const errCode = approvalDiag.reason === "aggregate_version_conflict" ? "aggregate_version_conflict" : "pr_approval_persist_failed";
+      return { ok: false, status: approvalDiag.reason === "aggregate_version_conflict" ? 409 : 503, pr_created: true, pr_number: record.pr_number, pr_url: record.pr_url, error_code: errCode, error_stage: "pr_created_unpersisted", retryable: true, msg: "PR 已创建，但任务审批状态未能持久化；禁止合并，请重试状态收敛。" };
+    }
+    try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); }
+    catch { return { ok: false, status: 503, pr_created: true, pr_number: record.pr_number, pr_url: record.pr_url, error_code: "branch_record_persist_failed", error_stage: "pr_created_unpersisted", retryable: true, msg: "PR 已创建且任务审批状态已持久化，但分支审批记录写入失败；禁止合并。" }; }
+    return { ok: true, awaiting_approval: true, pr_number: record.pr_number, pr_url: record.pr_url, branch: record.branch,
+      head_sha: expectedHeadSha, base_sha: previousSha, files, task_id: taskId, request_id: requestId,
+      reply: "已创建 PR，当前状态为 awaiting_approval。只有仓库所有者显式批准并通过精确 SHA/验证证据复核后，才会合并 main。" };
+  } finally {
+    if (mergeLockClaimed && typeof codeTaskLockRelease === "function") {
+      await codeTaskLockRelease(env, user, taskId, mergeLockToken).catch(() => null);
     }
   }
-  const prTitle = String(body.summary || ("Workbench: " + manifest.objective)).trim().slice(0, 200) || ("Workbench: " + record.project);
-  const prBody = [
-    "## Workbench change",
-    "- Task: " + taskId,
-    "- Repository: " + repo,
-    "- Branch: " + record.branch,
-    "- Base: main @ " + previousSha,
-    "- Head: " + expectedHeadSha,
-    "- Objective: " + manifest.objective,
-    "- Allowed paths: " + files.join(", "),
-    "",
-    "This pull request was created by the protected Workbench Relay. It will not be merged until the repository owner explicitly approves it and the exact-head validation evidence is rechecked."
-  ].join("\\n");
-  const dispatchArgs = {
-    target_workflow: "workbench-github-write.yml",
-    target_ref: "main",
-    target_inputs: {
-      operation: "create_pr", repo, branch: record.branch, base_ref: "main",
-      expected_head_sha: expectedHeadSha, expected_base_sha: previousSha,
-      allowed_paths_json: JSON.stringify(manifest.allowed_paths),
-      pr_title: prTitle, pr_body: prBody,
-      message: "Workbench: create PR for " + record.branch
-    }
-  };
-  const requestId = await codeMcpRequestId(user, taskId, "dispatch_workflow", dispatchArgs);
-  const matchingCreatePrOverride = body && body.runnerOverride && body.runnerOverride.request_id === requestId && body.runnerOverride.runner
-    ? body.runnerOverride.runner : null;
-  let dispatched;
-  if (matchingCreatePrOverride && String(matchingCreatePrOverride.status || "").toLowerCase() === "completed") {
-    dispatched = matchingCreatePrOverride.text
-      ? { ok: true, text: matchingCreatePrOverride.text, replayed: true }
-      : { ok: false, status: 502, msg: String(matchingCreatePrOverride.error || matchingCreatePrOverride.evidence_error || "create_pr Runner 缺少完整结果。") };
-  } else {
-    dispatched = await codeMcpCall(env, user, repo, taskId, "dispatch_workflow", dispatchArgs, {
-      internalWorkbench: true, requestId
-    });
-  }
-  if (!dispatched.ok) return { ok: false, status: dispatched.status || 502, conflict: !!dispatched.conflict || dispatched.status === 409 || dispatched.status === 422, files, msg: "创建 PR 的受控 Relay 调度失败；临时分支保留：" + (dispatched.msg || "MCP 调度失败") };
-  let prInfo = null;
-  try { prInfo = JSON.parse(String(dispatched.text || "{}").split("\n")[0] || "{}"); } catch {}
-  if (prInfo && prInfo.status === "completed" && prInfo.conclusion === "success" &&
-      String(prInfo.commit_sha || "") === expectedHeadSha &&
-      (!/^[1-9][0-9]{0,8}$/.test(String(prInfo.pr_number || "")) ||
-       !/^https:\/\/github\.com\/tianxin1300\/openmanus-gateway\/pull\/[1-9][0-9]{0,8}$/.test(String(prInfo.pr_url || "")))) {
-    const owner = String(repo.split("/")[0] || "").trim();
-    const listUrl = "https://api.github.com/repos/" + repo + "/pulls?state=open&base=main&head=" + encodeURIComponent(owner + ":" + record.branch) + "&per_page=10";
-    const listedPrs = await codeGhApi(env, listUrl).catch(() => null);
-    const prList = listedPrs && listedPrs.ok && Array.isArray(listedPrs.data) ? listedPrs.data : [];
-    const matchedPr = prList.find(item =>
-      item && item.state === "open" &&
-      String(item.base && item.base.ref || "") === "main" &&
-      String(item.head && item.head.ref || "") === record.branch &&
-      String(item.head && item.head.sha || "") === expectedHeadSha);
-    if (matchedPr && /^[1-9][0-9]{0,8}$/.test(String(matchedPr.number || ""))) {
-      prInfo = { ...prInfo, pr_number: Number(matchedPr.number), pr_url: String(matchedPr.html_url || "") };
-    }
-  }
-  if (!prInfo || prInfo.status !== "completed" || prInfo.conclusion !== "success" ||
-      String(prInfo.commit_sha || "") !== expectedHeadSha || !/^[1-9][0-9]{0,8}$/.test(String(prInfo.pr_number || "")) ||
-      !/^https:\/\/github\.com\/tianxin1300\/openmanus-gateway\/pull\/[1-9][0-9]{0,8}$/.test(String(prInfo.pr_url || ""))) {
-    if (!prInfo || prInfo.status !== "completed") {
-      record.status = "pr_creation_pending";
-      record.pr_request_id = requestId; record.pr_head_sha = expectedHeadSha; record.pr_base_sha = previousSha;
-      record.updated_at = new Date().toISOString();
-      await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }).catch(() => null);
-      await codeTaskRecord(env, user, repo, taskId, {
-        status: "running", stage: "pr_creation_pending",
-        mcp_request: { request_id: requestId, task_id: taskId, repo, tool: "dispatch_workflow", target_workflow: "workbench-github-write.yml", target_ref: "main", target_inputs: dispatchArgs.target_inputs, status: "running" },
-        event: { type: "pr_creation_pending", request_id: requestId, branch: record.branch, head_sha: expectedHeadSha }
-      }).catch(() => null);
-      return { ok: true, pending: true, awaiting_approval: false, request_id: requestId, branch: record.branch, files, msg: "PR 创建已进入受控 Relay；目标 Job 尚未完成，分支与检查点已保留。" };
-    }
-    return { ok: false, status: 502, files, msg: "PR 创建目标 Job 未返回可核验的 PR 编号、URL 或精确 head SHA；临时分支保留。" };
-  }
-  const prRead = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/pulls/" + prInfo.pr_number);
-  const prData = prRead.data || {};
-  if (!prRead.ok || prData.state !== "open" || String(prData.base && prData.base.ref || "") !== "main" ||
-      String(prData.head && prData.head.ref || "") !== record.branch || String(prData.head && prData.head.sha || "") !== expectedHeadSha) {
-    return { ok: false, status: 503, pr_created: true, pr_number: prInfo.pr_number, pr_url: prInfo.pr_url, files,
-      msg: "PR 已创建，但独立回读未能确认 open/main/branch/head SHA 完全匹配；没有执行合并。" };
-  }
-  record.status = "awaiting_approval";
-  record.pr_number = Number(prInfo.pr_number);
-  record.pr_url = String(prData.html_url || prInfo.pr_url);
-  record.diff_base_sha = diffBaseSha;
-  record.diff_head_sha = diffHeadSha;
-  record.execution_sha = executionEvidence.execution_sha;
-  record.execution_run_id = executionEvidence.run_id;
-  record.test_conclusion = executionEvidence.test_conclusion;
-  record.delivery_conclusion = executionEvidence.delivery_conclusion;
-  record.log_delivery_complete = executionEvidence.log_delivery_complete;
-  record.log_sequence = executionEvidence.log_sequence;
-  record.pr_head_sha = expectedHeadSha;
-  record.pr_base_sha = previousSha;
-  record.pr_files = files.slice();
-  record.approval_status = "awaiting_approval";
-  record.pr_created_at = new Date().toISOString();
-  record.updated_at = record.pr_created_at;
-  try { await codeTaskRecord(env, user, repo, taskId, {
-    status: "awaiting_approval", stage: "awaiting_approval", approval_status: "awaiting_approval", branch: record.branch,
-    pr_number: record.pr_number, pr_url: record.pr_url, diff_base_sha: diffBaseSha, diff_head_sha: diffHeadSha,
-    execution_sha: executionEvidence.execution_sha, execution_run_id: executionEvidence.run_id,
-    test_conclusion: executionEvidence.test_conclusion, delivery_conclusion: executionEvidence.delivery_conclusion,
-    log_delivery_complete: executionEvidence.log_delivery_complete, log_sequence: executionEvidence.log_sequence,
-    pr_head_sha: expectedHeadSha, pr_base_sha: previousSha, mcp_request: null,
-    event: { type: "pull_request_created", request_id: requestId, pr_number: record.pr_number, pr_url: record.pr_url,
-      diff_head_sha: diffHeadSha, execution_sha: executionEvidence.execution_sha, pr_head_sha: expectedHeadSha, base_sha: previousSha, files }
-  }); } catch { return { ok: false, status: 503, pr_created: true, pr_number: record.pr_number, pr_url: record.pr_url, msg: "PR 已创建，但任务审批状态未能持久化；禁止合并，请重试状态收敛。" }; }
-  try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); }
-  catch { return { ok: false, status: 503, pr_created: true, pr_number: record.pr_number, pr_url: record.pr_url, msg: "PR 已创建且任务审批状态已持久化，但分支审批记录写入失败；禁止合并。" }; }
-  return { ok: true, awaiting_approval: true, pr_number: record.pr_number, pr_url: record.pr_url, branch: record.branch,
-    head_sha: expectedHeadSha, base_sha: previousSha, files, task_id: taskId,
-    reply: "已创建 PR，当前状态为 awaiting_approval。只有仓库所有者显式批准并通过精确 SHA/验证证据复核后，才会合并 main。" };
 }
 async function codeWorkbenchBranchMerge(env, user, body = {}) {
   const repo = String(body.repo || "");
@@ -3681,6 +3972,7 @@ const CODE_TASK_STAGE_ORDER = {
   verify_pending: 7,
   verify_completed: 8,
   diff_verified: 9,
+  pr_creation_authorized: 9,
   pr_creation_pending: 10,
   awaiting_approval: 11
 };
@@ -3729,7 +4021,11 @@ function codeComputeUnifiedResumeSignal(task, runnerStatus, runnerOp, hasRealPrD
     return { needs_resume: false, resume_phase: "" };
   }
   const rStatus = String(runnerStatus || "").toLowerCase();
-  const resumableStage = ["branch_created", "branch_ready_for_write", "save_file_pending", "patch_file_completed", "write_completed", "verify_pending", "verify_completed", "diff_verified", "pr_creation_pending"].includes(stage);
+  const resumableStage = ["branch_created", "branch_ready_for_write", "save_file_pending", "patch_file_completed", "write_completed", "verify_pending", "verify_completed", "diff_verified", "pr_creation_authorized", "pr_creation_pending"].includes(stage);
+  const retryablePrCreate = stage === "pr_create_failed" && status === "authorizing" && task && task.retryable === true && rsPhase === "create_pr";
+  if ((stage === "pr_creation_authorized" || stage === "pr_creation_pending" || stage === "verify_completed" || stage === "diff_verified" || retryablePrCreate) && !hasRealPrDone) {
+    return { needs_resume: true, resume_phase: "create_pr" };
+  }
   if (rStatus === "completed" && (stage === "verify_pending" || rsPhase === "verify" || rsVerifyReqId)) {
     const conclusion = String(opts.conclusion ?? "").toLowerCase();
     const hasLogMeta = opts.log_delivery_complete !== undefined || opts.gateway_received_count !== undefined;
@@ -4152,6 +4448,12 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}, diagnost
       aggRes = { ok: false, error: String(aggErr && aggErr.message || "aggregate_transition_failed") };
     }
     if (aggRes && aggRes.status === 409 && aggRes.error_code === "version_conflict") {
+      if (diagnostics && typeof diagnostics === "object") {
+        diagnostics.error_code = "aggregate_version_conflict";
+        diagnostics.retryable = true;
+        diagnostics.actual_version = aggRes.actual_version;
+        diagnostics.expected_version = aggRes.expected_version;
+      }
       return reject("aggregate_version_conflict");
     }
     if (aggRes && aggRes.ok === true && aggRes.state) {
@@ -4474,8 +4776,8 @@ async function codeTaskResumeDrive(env, user, repoValue, taskIdValue, body = {},
     const mcpOp = String(mcpInputs.operation || (mcp && mcp.operation) || "").trim();
     const mcpTool = String((mcp && mcp.tool) || "").trim();
     let phase = String((rs && rs.phase) || "").trim();
-    if (curStage === "verify_completed") phase = "create_pr";
-    else if (curStage === "pr_creation_pending") phase = "create_pr";
+    if (curStage === "verify_completed" || curStage === "diff_verified") phase = "create_pr";
+    else if (curStage === "pr_creation_authorized" || curStage === "pr_creation_pending") phase = "create_pr";
     else if (curStage === "verify_pending" && !phase) phase = "verify";
     else if (curStage === "write_completed" && (!phase || phase === "save_file" || phase === "update_file")) phase = "verify";
     else if (curStage === "patch_file_completed" && (!phase || phase === "save_file")) phase = "patch_file";
@@ -4953,6 +5255,9 @@ async function codeTaskResumeDrive(env, user, repoValue, taskIdValue, body = {},
           repo, branch: targetBranch, task_id: taskId, confirm_merge: true,
           summary: String((rs && rs.summary) || ""),
           runnerOverride
+        }, {
+          lockAlreadyHeld: doLockAcquired,
+          lockToken
         });
         if (prRes && prRes.ok && prRes.awaiting_approval && prRes.pr_number && prRes.pr_url) {
           const updated = await codeTaskRecord(env, user, repo, taskId, {
@@ -4983,7 +5288,28 @@ async function codeTaskResumeDrive(env, user, repoValue, taskIdValue, body = {},
           });
           return ret({ ok: true, resumed: true, pending: true, needs_write: false, needs_pr: true, awaiting_approval: false, status: "running", stage: "pr_creation_pending", task_id: taskId, request_id: prRes.request_id || "", branch: targetBranch, base_sha: baseSha, head_sha: commitSha, task: codeEnrichTaskEvidenceView(updated || task) });
         }
-        return ret({ ok: false, pending: false, error_code: (prRes && prRes.code) || "pr_creation_failed", status: "running", stage: "pr_creation_failed", task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha, msg: (prRes && prRes.msg) || "受控 create_pr 失败，临时分支已保留。", task: enriched }, (prRes && prRes.status) || 409);
+        const failCode = String((prRes && (prRes.error_code || prRes.code)) || "pr_creation_failed");
+        const failStage = String((prRes && prRes.error_stage) || "pr_creation_failed");
+        const failRetryable = prRes ? prRes.retryable !== false : true;
+        const failStatus = (prRes && prRes.cancelled) ? "cancelled" : (failRetryable ? "running" : "failed");
+        const failTask = await codeTaskRecord(env, user, repo, taskId, {
+          status: failStatus,
+          stage: failStage,
+          error_code: failCode,
+          error_stage: failStage,
+          retryable: failRetryable,
+          error: String((prRes && prRes.msg) || "").slice(0, 300),
+          ...(prRes && prRes.relay_run_url ? { relay_run_url: String(prRes.relay_run_url) } : {}),
+          ...(prRes && prRes.target_run_url ? { target_run_url: String(prRes.target_run_url) } : {}),
+          event: { type: failStage, error_code: failCode, retryable: failRetryable, error: String((prRes && prRes.msg) || "").slice(0, 200) }
+        }).catch(() => null);
+        return ret({
+          ok: false, pending: false, error_code: failCode, error_stage: failStage, retryable: failRetryable,
+          status: failStatus, stage: failStage, task_id: taskId, branch: targetBranch, base_sha: baseSha, head_sha: commitSha,
+          relay_run_url: (prRes && prRes.relay_run_url) || "", target_run_url: (prRes && prRes.target_run_url) || "",
+          msg: (prRes && prRes.msg) || "受控 create_pr 失败，临时分支已保留。",
+          task: codeEnrichTaskEvidenceView(failTask || task)
+        }, (prRes && prRes.status) || 409);
       }
       break;
     }
@@ -5045,7 +5371,7 @@ async function codeTaskAutoResumeFromRunner(env, record, reason = "runner_comple
       "branch_creation_pending", "branch_created", "branch_ready_for_write",
       "save_file_pending", "patch_file_pending", "patch_file_completed",
       "update_file_pending", "write_completed", "verify_pending",
-      "verify_completed", "pr_creation_pending"
+      "verify_completed", "diff_verified", "pr_creation_authorized", "pr_creation_pending"
     ];
     if (!rsPhase && !resumableStages.includes(stage)) {
       return { ok: false, skipped: true, reason: "not_resumable_stage", stage };
@@ -16997,10 +17323,18 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         if (taskIndex && String(taskIndex.target_request_id || "") !== targetRequestId) await env.KV.put(taskIndexKey, JSON.stringify({ ...taskIndex, target_request_id: targetRequestId }), { expirationTtl: 2592000 });
         if (repoTaskIndex && String(repoTaskIndex.target_request_id || "") !== targetRequestId) await env.KV.put(repoTaskKey, JSON.stringify({ ...repoTaskIndex, target_request_id: targetRequestId }), { expirationTtl: 2592000 });
       }
-      const taskStatusPatch = runnerWorkflow === "test-project.yml" ? {
-        status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running",
-        stage: terminalSuccess ? "mcp_request_completed" : terminalFailure ? "mcp_request_failed" : "mcp_request_pending"
-      } : {};
+      const isWorkbenchLifecycleTask = !!(currentTask && (
+        currentTask.resume_state || currentTask.checkpoint || currentTask.task_manifest ||
+        ["verify_pending", "verify_completed", "diff_verified", "pr_creation_authorized", "pr_creation_pending", "awaiting_approval", "write_completed", "patch_file_completed", "branch_created", "branch_ready_for_write"].includes(String(currentTask.stage || ""))
+      ));
+      const taskStatusPatch = runnerWorkflow === "test-project.yml"
+        ? (isWorkbenchLifecycleTask
+            ? (terminalFailure ? { status: "failed", stage: "verify_failed", error_code: String(runInfo.conclusion || runInfo.evidence_error || "verify_failed"), error_stage: "verify_failed", retryable: true } : {})
+            : {
+                status: terminalSuccess ? "completed" : terminalFailure ? "failed" : "running",
+                stage: terminalSuccess ? "mcp_request_completed" : terminalFailure ? "mcp_request_failed" : "mcp_request_pending"
+              })
+        : {};
       const priorTargetRunId = codeRunnerTargetRunIdentity({
         target_run_id: prior.target_run_id, relay_run_id: prior.relay_run_id
       });
@@ -18515,32 +18849,45 @@ async function handle(request, env, ctx) {
             const snapshot = index.request_id ? await codeRunnerCall(env, user, index.request_id, "state", {}).catch(() => null) : null;
             const runner = snapshot && snapshot.runner &&
               String(snapshot.runner.owner_user || "") === String(user) &&
-              String(snapshot.runner.task_id || "") === tid
+              String(snapshot.runner.task_id || "") === tid &&
+              (!snapshot.runner.request_id || String(snapshot.runner.request_id) === String(index.request_id || ""))
               ? snapshot.runner : null;
             const prNumber = String((enriched && enriched.pr_number) || "");
             const prUrl = String((enriched && enriched.pr_url) || "");
             const hasPr = !!(prNumber && prUrl && /^[1-9][0-9]*$/.test(prNumber));
-            const status = String((runner && runner.status) || (enriched && enriched.status) || "queued").toLowerCase();
+            const taskSt = String((enriched && enriched.status) || "").toLowerCase();
+            const taskStageStr = String((enriched && enriched.stage) || "");
+            const runnerSt = String((runner && runner.status) || "").toLowerCase();
+            const prPhaseStage = ["verify_completed", "diff_verified", "pr_creation_authorized", "pr_creation_pending"].includes(taskStageStr);
+            const multiStageVerifyWait = runnerSt === "completed" && !hasPr && (taskStageStr === "verify_pending" || prPhaseStage || (!!taskStageStr && taskStageStr !== "mcp_request_completed"));
+            const status = (["cancelled", "canceled", "cancelling", "failed", "awaiting_approval", "authorizing"].includes(taskSt) || prPhaseStage || multiStageVerifyWait)
+              ? (taskSt || "running")
+              : (runnerSt || taskSt || "queued");
             entry = {
               task_id: tid,
               ok: true,
               found: true,
               repo: String(index.repo || ""),
+              request_id: String(index.request_id || ""),
               task_mode: (enriched && enriched.task_mode) || "code",
               dispatch_receipt: true,
               status,
-              stage: String((runner && runner.stage) || (enriched && enriched.stage) || ""),
+              stage: String((["cancelled", "canceled", "cancelling", "failed", "awaiting_approval", "authorizing"].includes(taskSt) || prPhaseStage || multiStageVerifyWait ? taskStageStr : "") || (runner && runner.stage) || taskStageStr || ""),
               conclusion: (runner && runner.conclusion) || (enriched && enriched.conclusion) || null,
               branch: String((enriched && enriched.branch) || index.target_ref || ""),
               base_sha: String((enriched && enriched.base_sha) || ""),
               pr_number: prNumber,
               pr_url: prUrl,
+              pr_creation_state: String((enriched && enriched.pr_creation_state) || ""),
+              error_code: String((enriched && enriched.error_code) || ""),
+              error_stage: String((enriched && enriched.error_stage) || ""),
+              retryable: enriched && typeof enriched.retryable === "boolean" ? enriched.retryable : null,
               relay_run_id: String((runner && runner.relay_run_id) || (enriched && enriched.relay_run_id) || ""),
               relay_run_url: String((runner && runner.relay_run_url) || (enriched && enriched.relay_run_url) || ""),
               target_run_id: String((runner && runner.target_run_id) || (enriched && enriched.target_run_id) || ""),
               target_run_url: String((runner && runner.target_run_url) || (enriched && enriched.target_run_url) || ""),
               head_sha: String((runner && runner.head_sha) || (enriched && enriched.head_sha) || ""),
-              updated_at: String((runner && runner.updated_at) || (enriched && enriched.updated_at) || ""),
+              updated_at: String((enriched && enriched.updated_at) || (runner && runner.updated_at) || ""),
               events: Array.isArray(enriched && enriched.events) ? enriched.events.slice(-40) : [],
               poll_required: !isTerminalRestoreStatus(status, hasPr)
             };
@@ -18576,6 +18923,7 @@ async function handle(request, env, ctx) {
                 ok: true,
                 found: true,
                 repo: String(enriched.repo || repoCandidate),
+                request_id: String(enriched.request_id || enriched.pr_request_id || (enriched.mcp_request && enriched.mcp_request.request_id) || ""),
                 task_mode: String(enriched.task_mode || "code"),
                 status,
                 stage: String(enriched.stage || ""),
@@ -18584,6 +18932,10 @@ async function handle(request, env, ctx) {
                 base_sha: String(enriched.base_sha || ""),
                 pr_number: prNumber,
                 pr_url: prUrl,
+                pr_creation_state: String(enriched.pr_creation_state || ""),
+                error_code: String(enriched.error_code || ""),
+                error_stage: String(enriched.error_stage || ""),
+                retryable: typeof enriched.retryable === "boolean" ? enriched.retryable : null,
                 relay_run_id: String(enriched.relay_run_id || ""),
                 relay_run_url: String(enriched.relay_run_url || ""),
                 target_run_id: String(enriched.target_run_id || ""),
@@ -19653,6 +20005,19 @@ async function handle(request, env, ctx) {
         }
         task = await codeTaskLoad(env, user, repo, taskId, { strictRead: false }).catch(() => task);
       }
+      if (repoIndex.target_workflow === "test-project.yml" && task &&
+          ["verify_completed", "diff_verified", "pr_creation_authorized", "pr_creation_pending"].includes(String(task.stage || "")) &&
+          !["failed", "cancelled", "canceled", "cancelling"].includes(String(task.status || "").toLowerCase()) &&
+          !task.pr_number && !task.pr_url && typeof codeTaskAutoResumeFromRunner === "function") {
+        await codeTaskAutoResumeFromRunner(env, runner, "get_task_status_self_heal", {
+          deliveryEvidence: {
+            ...logSnapshot,
+            gateway_received_count: Number(logSnapshot.sequence || runner.log_sequence || 0)
+          },
+          runnerOverride: { request_id: requestId, runner }
+        }).catch(() => null);
+        task = await codeTaskLoad(env, user, repo, taskId, { strictRead: false }).catch(() => task);
+      }
       const received = logSnapshot.last_received_record && typeof logSnapshot.last_received_record === "object"
         ? logSnapshot.last_received_record : null;
       const lastReceivedRecord = received ? {
@@ -19667,6 +20032,17 @@ async function handle(request, env, ctx) {
         (lastReceivedRecord && lastReceivedRecord.uploader_confirmed_count) || 0);
       const lastPushedSequence = Number(logSnapshot.last_pushed_sequence || 0);
       const logDeliveryComplete = logSnapshot.log_delivery_complete === true;
+      const taskHasPr = !!(task && task.pr_number && task.pr_url && /^[1-9][0-9]*$/.test(String(task.pr_number)));
+      const taskIsCancelled = typeof codeTaskIsCancelled === "function" && codeTaskIsCancelled(task, null);
+      const statusSignal = typeof codeComputeUnifiedResumeSignal === "function"
+        ? codeComputeUnifiedResumeSignal(task || {}, runner.status || "queued", "", taskHasPr, taskIsCancelled, {
+            conclusion: runner.conclusion || undefined,
+            log_delivery_complete: logDeliveryComplete,
+            gateway_received_count: gatewayReceivedCount,
+            uploader_confirmed_count: uploaderConfirmedCount,
+            last_pushed_sequence: lastPushedSequence
+          })
+        : { needs_resume: false, resume_phase: "" };
       const ownerSource = canonicalOwner && user === canonicalOwner ? "code_owner" : "legacy_agent_user";
       console.info("task_status_response", { task_id: taskId, repo, request_id: requestId, found: true, status: runner.status || "queued", owner_source: ownerSource, http_status: 200 });
       return json({
@@ -19689,6 +20065,12 @@ async function handle(request, env, ctx) {
         log_delivery_complete: logDeliveryComplete,
         ...(task && task.status ? { task_status: String(task.status) } : {}),
         ...(task && task.stage ? { task_stage: String(task.stage) } : {}),
+        ...(task && task.pr_creation_state ? { pr_creation_state: String(task.pr_creation_state) } : {}),
+        ...(task && task.error_code ? { error_code: String(task.error_code) } : {}),
+        ...(task && task.error_stage ? { error_stage: String(task.error_stage) } : {}),
+        ...(task && typeof task.retryable === "boolean" ? { retryable: task.retryable } : {}),
+        needs_resume: statusSignal.needs_resume === true,
+        resume_phase: String(statusSignal.resume_phase || ""),
         ...(task && task.pr_number && task.pr_url ? {
           pr_number: String(task.pr_number),
           pr_url: String(task.pr_url),
@@ -19835,6 +20217,11 @@ async function handle(request, env, ctx) {
           String(task.stage || "") === "verify_pending" &&
           String(resumeState.phase || "") === "verify" &&
           logsPersistedComplete;
+        const prCreateResumeReady = !isCancelled && !hasRealPrDone &&
+          String(task.status || "").toLowerCase() !== "failed" &&
+          (["verify_completed", "diff_verified", "pr_creation_authorized", "pr_creation_pending"].includes(String(task.stage || "")) ||
+           (String(task.stage || "") === "pr_create_failed" && String(task.status || "").toLowerCase() === "authorizing" && task.retryable === true));
+        const prReqIdBound = String(task.pr_request_id || resumeState.pr_request_id || "");
         return json({
           ok: true, found: true, task_id: taskId, repo: index.repo, request_id: index.request_id,
           workflow: index.target_workflow, ref: targetRef, target_request_id: targetRequestId,
@@ -19847,6 +20234,17 @@ async function handle(request, env, ctx) {
           cancel_requested: isCancelled,
           needs_resume: verifyResumeReady,
           resume_phase: verifyResumeReady ? "verify" : "",
+          ...(prCreateResumeReady ? {
+            needs_resume: true,
+            resume_phase: "create_pr",
+            task_status: "running"
+          } : {}),
+          ...(task.pr_creation_state ? { pr_creation_state: String(task.pr_creation_state) } : {}),
+          ...(prReqIdBound ? { pr_request_id: prReqIdBound } : {}),
+          ...(task.error_code ? { error_code: String(task.error_code) } : {}),
+          ...(task.error_stage ? { error_stage: String(task.error_stage) } : {}),
+          ...(typeof task.retryable === "boolean" ? { retryable: task.retryable } : {}),
+          ...(task.error ? { error: String(task.error) } : {}),
           branch: String(task.branch || (task.checkpoint && task.checkpoint.branch) || targetRef || ""),
           base_sha: String(task.base_sha || (task.checkpoint && task.checkpoint.base_sha) || ""),
           commit_sha: String(task.commit_sha || runner.commit_sha || ""),
@@ -19899,9 +20297,50 @@ async function handle(request, env, ctx) {
       try { task = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
       catch { return json({ ok: false, msg: "读取 MCP 任务状态失败，拒绝按不存在处理。" }, 503); }
       const saved = task && task.mcp_request && typeof task.mcp_request === "object" ? task.mcp_request : null;
+      if (!task) {
+        return json({ ok: true, found: false });
+      }
       if (!saved || saved.task_id !== taskId || String(saved.repo || "").toLowerCase() !== repo ||
           !/^mcp-[0-9a-f]{48}$/.test(String(saved.request_id || ""))) {
-        return json({ ok: true, found: false });
+        const hasLifecycleState = !!(
+          task.stage || task.status || task.pr_number || task.pr_request_id ||
+          task.error_code || task.checkpoint || task.resume_state
+        );
+        if (!hasLifecycleState) {
+          return json({ ok: true, found: false });
+        }
+        const noReqAgg = typeof codeTaskAggregateGet === "function" ? await codeTaskAggregateGet(env, user, taskId).catch(() => null) : null;
+        const noReqCancelled = typeof codeTaskIsCancelled === "function" ? codeTaskIsCancelled(task, noReqAgg) : false;
+        const noReqPrDone = !!(task.pr_number && task.pr_url && /^[1-9][0-9]*$/.test(String(task.pr_number)));
+        const noReqSignal = typeof codeComputeUnifiedResumeSignal === "function"
+          ? codeComputeUnifiedResumeSignal(task, "", "", noReqPrDone, noReqCancelled, {})
+          : { needs_resume: false, resume_phase: "" };
+        const noReqStatus = noReqCancelled ? "cancelled" : String(task.status || (noReqPrDone ? "awaiting_approval" : "running"));
+        const noReqStage = noReqCancelled ? "task_cancelled" : String(task.stage || "");
+        const noReqId = String(task.pr_request_id || (task.resume_state && task.resume_state.pr_request_id) || "");
+        return json({
+          ok: true, found: true, task_id: taskId, repo, request_id: noReqId,
+          status: noReqStatus, task_status: noReqStatus, task_stage: noReqStage, stage: noReqStage,
+          cancel_requested: noReqCancelled,
+          needs_resume: !noReqCancelled && !noReqPrDone && noReqSignal.needs_resume === true,
+          resume_phase: !noReqCancelled && !noReqPrDone ? String(noReqSignal.resume_phase || "") : "",
+          branch: String(task.branch || (task.checkpoint && task.checkpoint.branch) || ""),
+          base_sha: String(task.base_sha || (task.checkpoint && task.checkpoint.base_sha) || ""),
+          head_sha: String(task.head_sha || task.commit_sha || ""),
+          commit_sha: String(task.commit_sha || ""),
+          ...(noReqPrDone ? {
+            pr_number: String(task.pr_number), pr_url: String(task.pr_url),
+            pr_head_sha: String(task.pr_head_sha || task.diff_head_sha || task.head_sha || "")
+          } : {}),
+          ...(task.pr_creation_state ? { pr_creation_state: String(task.pr_creation_state) } : {}),
+          ...(noReqId ? { pr_request_id: noReqId } : {}),
+          ...(task.error_code ? { error_code: String(task.error_code) } : {}),
+          ...(task.error_stage ? { error_stage: String(task.error_stage) } : {}),
+          ...(typeof task.retryable === "boolean" ? { retryable: task.retryable } : {}),
+          ...(task.error ? { error: String(task.error) } : {}),
+          ...(noReqAgg && Number.isSafeInteger(noReqAgg.version) ? { task_aggregate_version: noReqAgg.version } : {}),
+          message: noReqCancelled ? "任务已请求取消。" : (task.error || "已加载任务当前持久化状态。")
+        });
       }
       const manifest = task.task_manifest ? codeTaskManifestNormalize(task.task_manifest) : null;
       const checkpoint = task.checkpoint && task.checkpoint.version === 1 ? task.checkpoint : null;
@@ -19911,7 +20350,7 @@ async function handle(request, env, ctx) {
         tool = "dispatch_workflow";
         args = { target_workflow: saved.target_workflow, target_ref: saved.target_ref || "main", target_inputs: saved.target_inputs };
         const inputs = saved.target_inputs && typeof saved.target_inputs === "object" ? saved.target_inputs : null;
-        if (!inputs || !["patch_file", "create_branch", "delete_branch", "delete_file"].includes(inputs.operation) || inputs.repo !== repo) return json({ ok: false, msg: "持久化 Workbench 写入请求契约不匹配。" }, 403);
+        if (!inputs || !["patch_file", "create_branch", "delete_branch", "delete_file", "create_pr"].includes(inputs.operation) || inputs.repo !== repo) return json({ ok: false, msg: "持久化 Workbench 写入请求契约不匹配。" }, 403);
         pathValue = String(inputs.path || "");
         branchValue = String(inputs.branch || "");
         if (String(inputs.base_ref || "main") !== String(checkpoint.base_ref || "main")) return json({ ok: false, msg: "Workbench 写入 base_ref 与任务检查点不一致。" }, 403);
@@ -19929,9 +20368,43 @@ async function handle(request, env, ctx) {
            (!checkpoint.files || !Object.prototype.hasOwnProperty.call(checkpoint.files, pathValue)))) {
         return json({ ok: false, msg: "持久化 MCP 请求与任务分支、Manifest.allowed_paths 或 checkpoint 不一致，已拒绝回查。" }, 403);
       }
+      const savedOpEarly = String(saved.target_inputs && saved.target_inputs.operation || "").trim();
+      const earlyCancelled = typeof codeTaskIsCancelled === "function" && codeTaskIsCancelled(task, null);
+      const earlyPrDone = !!(task.pr_number && task.pr_url && /^[1-9][0-9]*$/.test(String(task.pr_number)));
+      if (savedOpEarly === "create_pr" && !earlyCancelled && !earlyPrDone &&
+          String(task.status || "").toLowerCase() !== "failed" &&
+          (String(task.stage || "") === "pr_creation_authorized" || String(saved.status || "") === "authorizing")) {
+        return json({
+          ok: true, found: true, request_id: saved.request_id, tool, operation: "create_pr",
+          status: "running", task_status: "running", task_stage: String(task.stage || "pr_creation_authorized"),
+          stage: String(task.stage || "pr_creation_authorized"),
+          cancel_requested: false, needs_resume: true, resume_phase: "create_pr", retryable: true,
+          pr_request_id: String(task.pr_request_id || saved.request_id),
+          pr_creation_state: String(task.pr_creation_state || "dispatching"),
+          branch: String(task.branch || checkpoint.branch || ""),
+          base_sha: String(task.base_sha || checkpoint.base_sha || ""),
+          head_sha: String(task.head_sha || task.commit_sha || ""),
+          message: "PR 创建已授权或进行中，正在自动续跑并幂等收敛。"
+        });
+      }
       const dispatched = await codeMcpCall(env, user, repo, taskId, tool, args, {
         internalWorkbench: tool === "dispatch_workflow", requestId: saved.request_id, reconcile: true
       });
+      if (!dispatched.ok && savedOpEarly === "create_pr" && !earlyCancelled && !earlyPrDone &&
+          ["pr_creation_authorized", "pr_creation_pending"].includes(String(task.stage || ""))) {
+        return json({
+          ok: true, found: true, request_id: saved.request_id, tool, operation: "create_pr",
+          status: "running", task_status: "running", task_stage: String(task.stage || "pr_creation_pending"),
+          stage: String(task.stage || "pr_creation_pending"),
+          cancel_requested: false, needs_resume: true, resume_phase: "create_pr", retryable: true,
+          pr_request_id: String(task.pr_request_id || saved.request_id),
+          pr_creation_state: String(task.pr_creation_state || "dispatched_unverified"),
+          branch: String(task.branch || checkpoint.branch || ""),
+          base_sha: String(task.base_sha || checkpoint.base_sha || ""),
+          head_sha: String(task.head_sha || task.commit_sha || ""),
+          message: "PR 创建等待收敛，正在自动续跑恢复。"
+        });
+      }
       if (!dispatched.ok) {
         const errText = String(dispatched.msg || "MCP 回查失败");
         const recovered = codeExtractRunIdsFromPayload(errText, repo);
@@ -19952,6 +20425,8 @@ async function handle(request, env, ctx) {
         await codeTaskRecord(env, user, repo, taskId, {
           status: "failed", stage: "mcp_request_reconcile_error",
           error_code: "mcp_request_reconcile_error",
+          error_stage: "mcp_request_reconcile_error",
+          retryable: false,
           error: cleanErrText.slice(0, 300),
           ...(relayRunId ? { relay_run_id: relayRunId, relay_run_url: relayRunUrl } : {}),
           ...(targetRunId ? { target_run_id: targetRunId, target_run_url: targetRunUrl } : {}),
@@ -19962,6 +20437,7 @@ async function handle(request, env, ctx) {
         }).catch(() => null);
         return json({ ok: true, found: true, request_id: saved.request_id, status: "failed",
           stage: "mcp_request_reconcile_error", error_code: "mcp_request_reconcile_error",
+          error_stage: "mcp_request_reconcile_error", retryable: false,
           error: cleanErrText.slice(0, 300),
           relay_run_id: relayRunId || null, relay_run_url: relayRunUrl || null,
           target_run_id: targetRunId || null, target_run_url: targetRunUrl || null,
@@ -20027,28 +20503,33 @@ async function handle(request, env, ctx) {
       const nextTargetRunUrl = nextIds.target_run_url || String(saved.target_run_url || "");
       const resumeStatePhase = String(task.resume_state && task.resume_state.phase || "").trim();
       const hasRealPrDone = !!(task.pr_number && task.pr_url && /^[1-9][0-9]*$/.test(String(task.pr_number)));
-      const resumableTaskStage = ["branch_created", "branch_ready_for_write", "save_file_pending", "patch_file_completed", "write_completed", "verify_pending", "pr_creation_pending"].includes(String(task.stage || ""));
+      const resumableTaskStage = ["branch_created", "branch_ready_for_write", "save_file_pending", "patch_file_completed", "write_completed", "verify_pending", "verify_completed", "diff_verified", "pr_creation_authorized", "pr_creation_pending"].includes(String(task.stage || ""));
       const updateNeedsResume = status === "completed" && tool === "update_file" && ["update_file", "save_file", "patch_file"].includes(resumeStatePhase) && !hasRealPrDone;
       const advancedResumableStage = ["branch_ready_for_write", "save_file_pending", "write_completed", "verify_pending", "pr_creation_pending"].includes(String(task.stage || ""));
+      const prAuthResumableStage = ["verify_completed", "diff_verified", "pr_creation_authorized"].includes(String(task.stage || "")) && String(task.status || "").toLowerCase() !== "failed";
       const nextStage = status === "running"
-        ? (nextTargetRunId ? "runner_executing" : nextRelayRunId ? "relay_running" : "mcp_request_pending")
+        ? (mcpOp === "create_pr" && String(task.stage || "") === "pr_creation_authorized"
+          ? "pr_creation_authorized"
+          : (nextTargetRunId ? "runner_executing" : nextRelayRunId ? "relay_running" : "mcp_request_pending"))
         : (status === "completed" && hasRealPrDone)
           ? String(task.stage || "awaiting_approval")
-          : (status === "completed" && advancedResumableStage)
+          : (status === "completed" && (advancedResumableStage || prAuthResumableStage))
             ? String(task.stage || "")
             : (status === "completed" && mcpOp === "create_branch")
               ? "branch_created"
               : (status === "completed" && mcpOp === "patch_file")
                 ? "patch_file_completed"
-                : updateNeedsResume
-                  ? "write_completed"
-                  : "mcp_request_" + status;
+                : (status === "completed" && mcpOp === "create_pr")
+                  ? "pr_creation_pending"
+                  : updateNeedsResume
+                    ? "write_completed"
+                    : "mcp_request_" + status;
       const nextTaskStatus = status === "failed"
         ? "failed"
         : (hasRealPrDone && String(task.status || "") === "awaiting_approval")
           ? "awaiting_approval"
           : status === "completed"
-            ? (mcpOp === "create_branch" || mcpOp === "patch_file" || updateNeedsResume || (resumableTaskStage && !hasRealPrDone) ? "running" : "completed")
+            ? (mcpOp === "create_branch" || mcpOp === "patch_file" || mcpOp === "create_pr" || updateNeedsResume || ((resumableTaskStage || prAuthResumableStage) && !hasRealPrDone) ? "running" : "completed")
             : "running";
       const persistedReqCommitSha = status === "completed" ? rawCommitSha : "";
       const reconciliationChanged = String(task.stage || "") !== nextStage ||
@@ -20108,8 +20589,9 @@ async function handle(request, env, ctx) {
       }
       const aggState2 = await codeTaskAggregateGet(env, user, taskId).catch(() => null);
       const isCancelled2 = codeTaskIsCancelled(task, aggState2);
-      const needsResume = (status === "completed" && tool === "dispatch_workflow" && (mcpOp === "patch_file" || mcpOp === "create_branch") && !hasRealPrDone) || updateNeedsResume || (resumableTaskStage && !hasRealPrDone && status === "completed");
-      const resumePhase = hasRealPrDone ? "" : ((tool === "dispatch_workflow" && mcpOp === "create_branch" && status === "completed") ? "save_file" : (tool === "dispatch_workflow" && mcpOp === "patch_file") ? "patch_file" : (updateNeedsResume ? "update_file" : (resumableTaskStage ? resumeStatePhase : "")));
+      const needsResume = (status === "completed" && tool === "dispatch_workflow" && (mcpOp === "patch_file" || mcpOp === "create_branch") && !hasRealPrDone) || (status === "completed" && tool === "dispatch_workflow" && mcpOp === "create_pr" && !hasRealPrDone) || updateNeedsResume || ((resumableTaskStage || prAuthResumableStage) && !hasRealPrDone && status === "completed") || (!hasRealPrDone && prAuthResumableStage);
+      const effectiveNeedsResume = !isCancelled2 && needsResume;
+      const resumePhase = hasRealPrDone || isCancelled2 ? "" : ((mcpOp === "create_pr" || prAuthResumableStage || String(task.stage || "") === "pr_creation_pending") ? "create_pr" : (tool === "dispatch_workflow" && mcpOp === "create_branch" && status === "completed") ? "save_file" : (tool === "dispatch_workflow" && mcpOp === "patch_file") ? "patch_file" : (updateNeedsResume ? "update_file" : (resumableTaskStage ? resumeStatePhase : "")));
       const finalTaskStatus2 = isCancelled2 ? "cancelled" : nextTaskStatus;
       const finalTaskStage2 = isCancelled2 ? "task_cancelled" : nextStage;
       return json({
@@ -20127,11 +20609,15 @@ async function handle(request, env, ctx) {
         base_sha: taskBaseSha,
         head_sha: nextCommitSha || (task.head_sha && task.head_sha !== taskBaseSha ? task.head_sha : "") || "",
         ...(hasRealPrDone ? { pr_number: String(task.pr_number), pr_url: String(task.pr_url) } : {}),
+        ...(task.pr_creation_state ? { pr_creation_state: String(task.pr_creation_state) } : {}),
+        ...(task.error_code ? { error_code: String(task.error_code) } : {}),
+        ...(task.error_stage ? { error_stage: String(task.error_stage) } : {}),
+        ...(typeof task.retryable === "boolean" ? { retryable: task.retryable } : {}),
         ...(dispatched.log_delivery_state ? { log_delivery_state: dispatched.log_delivery_state } : {}),
         ...(dispatched.log_delivery_error ? { log_delivery_error: dispatched.log_delivery_error } : {}),
         ...(dispatched.write_commit_verified === true ? { write_commit_verified: true } : {}),
         stage: finalTaskStage2,
-        needs_resume: needsResume,
+        needs_resume: effectiveNeedsResume,
         resume_phase: resumePhase,
         ...(isCancelled2 ? { task_status: finalTaskStatus2, task_stage: finalTaskStage2, needs_resume: false, resume_phase: "" } : {}),
         message: isCancelled2
@@ -20143,7 +20629,9 @@ async function handle(request, env, ctx) {
               ? "delete_file 已通过 Relay 完成并取得 commit SHA。"
               : (isCreateBranchOp
                 ? (needsResume ? "临时分支已创建并核验；正在自动续跑写入阶段。" : "临时分支已创建并核验。")
-                : (needsResume ? "patch_file 已完成并取得 commit SHA；正在自动续跑后续阶段。" : "patch_file 已完成并取得 commit SHA。"))))
+                : (mcpOp === "create_pr"
+                  ? "PR 创建工作流已结束；正在自动续跑并收敛审批状态。"
+                  : (needsResume ? "patch_file 已完成并取得 commit SHA；正在自动续跑后续阶段。" : "patch_file 已完成并取得 commit SHA。")))))
           : status === "failed" ? "MCP 写入已终止且没有可核验的成功证据。" : "MCP 写入仍在运行；可以安全重复回查同一 request_id。"
       });
     }
@@ -20164,7 +20652,8 @@ async function handle(request, env, ctx) {
         if (!index || index.owner_user !== String(user) || index.task_id !== taskId ||
             index.target_workflow !== "test-project.yml" || !index.repo ||
             !/^mcp-[0-9a-f]{48}$/.test(String(index.request_id || ""))) {
-          // Fallback: allow cancelling an active workbench-github-write.yml Run bound to (user, repo, taskId).
+          // Fallback: allow cancelling ANY non-terminal Workbench task bound to (user, repo, taskId),
+          // including authorizing / pr_creation_authorized / pr_creation_pending / verify_pending / write_pending.
           const fallbackRepo = String(body.repo || "").trim().toLowerCase();
           if (!fallbackRepo || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(fallbackRepo)) {
             return json({ ok: false, msg: "当前用户没有可停止的 test-project 任务" }, 404);
@@ -20172,49 +20661,90 @@ async function handle(request, env, ctx) {
           const fbAccess = await codeRepoReadAccess(env, user, fallbackRepo);
           if (!fbAccess.ok) return json({ ok: false, msg: fbAccess.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, fbAccess.status);
           const fbTask = await codeTaskLoad(env, user, fallbackRepo, taskId, { strictRead: true });
-          const fbReq = fbTask && fbTask.mcp_request && typeof fbTask.mcp_request === "object" ? fbTask.mcp_request : null;
-          if (!fbTask || fbTask.owner_user !== String(user) || !fbReq || fbReq.task_id !== taskId ||
-              fbReq.target_workflow !== "workbench-github-write.yml" || !/^mcp-[0-9a-f]{48}$/.test(String(fbReq.request_id || ""))) {
-            return json({ ok: false, msg: "当前用户没有可停止的 test-project 或 Workbench 写入任务" }, 404);
+          if (!fbTask || fbTask.owner_user !== String(user) || fbTask.task_id !== taskId) {
+            return json({ ok: false, msg: "当前用户没有可停止的 test-project 或 Workbench 任务" }, 404);
           }
-          const fbSnap = await codeRunnerCall(env, user, fbReq.request_id, "state", {}).catch(() => null);
+          const fbAgg = typeof codeTaskAggregateGet === "function" ? await codeTaskAggregateGet(env, user, taskId).catch(() => null) : null;
+          const fbHasRealPr = !!(fbTask.pr_number && fbTask.pr_url && /^[1-9][0-9]*$/.test(String(fbTask.pr_number)) &&
+            String(fbTask.status || "").toLowerCase() === "awaiting_approval");
+          const fbTaskStatus = String((fbAgg && fbAgg.status) || fbTask.status || "").toLowerCase();
+          const fbTaskStage = String((fbAgg && fbAgg.stage) || fbTask.stage || "");
+          const fbReq = fbTask.mcp_request && typeof fbTask.mcp_request === "object" ? fbTask.mcp_request : null;
+          const fbReqValid = !!(fbReq && fbReq.task_id === taskId && /^mcp-[0-9a-f]{48}$/.test(String(fbReq.request_id || "")) &&
+            ["workbench-github-write.yml", "test-project.yml"].includes(String(fbReq.target_workflow || "")));
+          const fbSnap = fbReqValid ? await codeRunnerCall(env, user, fbReq.request_id, "state", {}).catch(() => null) : null;
           const fbRunner = fbSnap && fbSnap.runner ? fbSnap.runner : null;
-          const fbStatus = String((fbRunner && fbRunner.status) || fbReq.status || fbTask.status || "").toLowerCase();
-          if (["completed", "failed", "cancelled"].includes(fbStatus)) {
+          const fbRunnerStatus = String((fbRunner && fbRunner.status) || (fbReq && fbReq.status) || "").toLowerCase();
+          const fbTaskNonTerminal = ["created", "queued", "pending", "running", "verifying", "cancelling", "authorizing"].includes(fbTaskStatus) ||
+            ["branch_creation_pending", "branch_created", "branch_ready_for_write", "write_pending", "save_file_pending", "patch_file_pending", "update_file_pending", "write_completed", "verify_pending", "verify_completed", "diff_verified", "pr_creation_authorized", "pr_creation_pending"].includes(fbTaskStage);
+          if (fbHasRealPr || (!fbTaskNonTerminal && ["completed", "failed", "cancelled", "canceled", "awaiting_approval"].includes(fbTaskStatus))) {
             return json({ ok: false, status: 409, msg: "任务已结束，无需停止。" }, 409);
           }
-          const cancelRunId = String((fbRunner && fbRunner.target_run_id) || fbReq.target_run_id || (fbRunner && fbRunner.relay_run_id) || fbReq.relay_run_id || "");
-          if (!/^\d{1,20}$/.test(cancelRunId)) {
-            const fbPreAt = new Date().toISOString();
+          const fbLockToken = "cancel-fb-" + ((typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()));
+          const fbLock = typeof codeTaskLockClaim === "function"
+            ? await codeTaskLockClaim(env, user, taskId, fbLockToken, 30000).catch(() => null)
+            : null;
+          const fbLockAcquired = !!(fbLock && fbLock.ok === true && fbLock.acquired === true);
+          try {
+            const fbRunnerActive = fbReqValid && !["completed", "failed", "cancelled", "canceled"].includes(fbRunnerStatus);
+            const cancelRunId = fbRunnerActive
+              ? String((fbRunner && fbRunner.target_run_id) || (fbReq && fbReq.target_run_id) || (fbRunner && fbRunner.relay_run_id) || (fbReq && fbReq.relay_run_id) || "")
+              : "";
+            if (!/^\d{1,20}$/.test(cancelRunId)) {
+              const fbPreAt = new Date().toISOString();
+              const aggFbCancel = typeof codeTaskAggregateTransition === "function"
+                ? await codeTaskAggregateTransition(env, user, fallbackRepo, taskId, {
+                    status: "cancelled", stage: "task_cancelled", cancel_requested: true, cancel_requested_at: fbPreAt
+                  })
+                : { ok: true, unavailable: true };
+              if (aggFbCancel && aggFbCancel.ok !== true && aggFbCancel.unavailable !== true) {
+                return json({ ok: false, status: 503, error_code: "cancel_aggregate_failed", msg: "权威任务状态取消写入失败，请刷新重试。" }, 503);
+              }
+              if (fbRunner && fbReqValid) {
+                await codeRunnerCall(env, user, fbReq.request_id, "update", {
+                  ...fbRunner, status: "cancelled", state: "cancelled", cancel_requested: true, cancel_requested_at: fbPreAt, cancel_source: "cancelled_by_user"
+                }).catch(() => null);
+              }
+              const savedFbPre = await codeTaskRecord(env, user, fallbackRepo, taskId, {
+                status: "cancelled", stage: "task_cancelled", cancel_requested: true, cancel_requested_at: fbPreAt, cancel_source: "cancelled_by_user",
+                ...(fbReqValid ? { mcp_request: { ...fbReq, status: "cancelled", cancel_requested: true, cancel_requested_at: fbPreAt } } : {}),
+                event: { type: fbRunnerActive ? "task_cancelled_before_target_run" : "task_cancelled_after_runner", ...(fbReqValid ? { request_id: fbReq.request_id } : {}), cancel_source: "cancelled_by_user" }
+              }).catch(() => null);
+              if (!savedFbPre) {
+                return json({ ok: false, status: 503, error_code: "cancel_persist_failed", msg: "取消意图已记录，但任务状态持久化失败；请刷新重试。" }, 503);
+              }
+              return json({ ok: true, cancel_requested: true, confirmed_cancelled: true, task_id: taskId, workflow: String((fbReq && fbReq.target_workflow) || "workbench-github-write.yml"), status: "cancelled", task_status: "cancelled", stage: "task_cancelled", msg: "已取消后台任务并停止监控。" });
+            }
+            const fbAt = new Date().toISOString();
+            const aggFbIntent = typeof codeTaskAggregateTransition === "function"
+              ? await codeTaskAggregateTransition(env, user, fallbackRepo, taskId, {
+                  status: "cancelling", stage: "mcp_request_cancelling", cancel_requested: true, cancel_requested_at: fbAt
+                })
+              : { ok: true, unavailable: true };
+            if (aggFbIntent && aggFbIntent.ok !== true && aggFbIntent.unavailable !== true) {
+              return json({ ok: false, status: 503, error_code: "cancel_aggregate_failed", msg: "取消意图无法写入权威任务状态，请刷新重试。" }, 503);
+            }
+            const fbCancelEnv = { ...env, __codeGithubUser: String(user) };
+            const fbCancelled = await codeGhApi(fbCancelEnv,
+              "https://api.github.com/repos/" + fallbackRepo + "/actions/runs/" + encodeURIComponent(cancelRunId) + "/cancel",
+              { method: "POST" });
+            if (!fbCancelled.ok) return json({ ok: false, status: fbCancelled.status || 502, msg: fbCancelled.msg || "GitHub 未接受停止请求。" }, fbCancelled.status || 502);
             if (fbRunner) {
               await codeRunnerCall(env, user, fbReq.request_id, "update", {
-                ...fbRunner, status: "cancelled", state: "cancelled", cancel_requested: true, cancel_requested_at: fbPreAt, cancel_source: "cancelled_by_user"
+                ...fbRunner, status: "cancelling", state: "cancelling", cancel_requested: true, cancel_requested_at: fbAt, cancel_source: "cancelled_by_user"
               }).catch(() => null);
             }
             await codeTaskRecord(env, user, fallbackRepo, taskId, {
-              status: "cancelled", stage: "task_cancelled", cancel_requested: true, cancel_requested_at: fbPreAt, cancel_source: "cancelled_by_user",
-              mcp_request: { ...fbReq, status: "cancelled", cancel_requested: true, cancel_requested_at: fbPreAt },
-              event: { type: "task_cancelled_before_target_run", request_id: fbReq.request_id, cancel_source: "cancelled_by_user" }
+              status: "cancelling", stage: "mcp_request_cancelling", cancel_requested: true, cancel_requested_at: fbAt, cancel_source: "cancelled_by_user",
+              mcp_request: { ...fbReq, status: "cancelling", cancel_requested: true, cancel_requested_at: fbAt },
+              event: { type: "mcp_dispatch_cancel_requested", request_id: fbReq.request_id, target_run_id: cancelRunId, cancel_source: "cancelled_by_user" }
             }).catch(() => null);
-            return json({ ok: true, cancel_requested: true, confirmed_cancelled: true, task_id: taskId, workflow: "workbench-github-write.yml", status: "cancelled", task_status: "cancelled", stage: "task_cancelled", msg: "已取消后台任务并停止监控。" });
+            return json({ ok: true, cancel_requested: true, confirmed_cancelled: false, task_id: taskId, workflow: String(fbReq.target_workflow || "workbench-github-write.yml"), target_run_id: cancelRunId, status: "cancelling", task_status: "cancelling" });
+          } finally {
+            if (fbLockAcquired && typeof codeTaskLockRelease === "function") {
+              await codeTaskLockRelease(env, user, taskId, fbLockToken).catch(() => null);
+            }
           }
-          const fbCancelEnv = { ...env, __codeGithubUser: String(user) };
-          const fbCancelled = await codeGhApi(fbCancelEnv,
-            "https://api.github.com/repos/" + fallbackRepo + "/actions/runs/" + encodeURIComponent(cancelRunId) + "/cancel",
-            { method: "POST" });
-          if (!fbCancelled.ok) return json({ ok: false, status: fbCancelled.status || 502, msg: fbCancelled.msg || "GitHub 未接受停止请求。" }, fbCancelled.status || 502);
-          const fbAt = new Date().toISOString();
-          if (fbRunner) {
-            await codeRunnerCall(env, user, fbReq.request_id, "update", {
-              ...fbRunner, status: "cancelling", state: "cancelling", cancel_requested_at: fbAt
-            }).catch(() => null);
-          }
-          await codeTaskRecord(env, user, fallbackRepo, taskId, {
-            status: "cancelling", stage: "mcp_request_cancelling",
-            mcp_request: { ...fbReq, status: "cancelling", cancel_requested_at: fbAt },
-            event: { type: "mcp_dispatch_cancel_requested", request_id: fbReq.request_id, target_run_id: cancelRunId }
-          }).catch(() => null);
-          return json({ ok: true, cancel_requested: true, confirmed_cancelled: false, task_id: taskId, workflow: "workbench-github-write.yml", target_run_id: cancelRunId, status: "cancelling" });
         }
         const access = await codeRepoReadAccess(env, user, index.repo);
         if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
@@ -20242,8 +20772,8 @@ async function handle(request, env, ctx) {
       const cancelLockAcquired = !!(cancelLock && cancelLock.ok === true && cancelLock.acquired === true);
       try {
         if (["completed", "failed", "cancelled"].includes(String(runner.status || "").toLowerCase())) {
-          // Runner already finished, but the Workbench task may still be pending (e.g. verify_pending / pr_creation_pending).
-          const taskPending = task && ["running", "verifying", "queued", "pending", "cancelling"].includes(String(task.status || "").toLowerCase()) &&
+          // Runner already finished, but the Workbench task may still be pending (e.g. verify_pending / authorizing / pr_creation_authorized / pr_creation_pending).
+          const taskPending = task && ["running", "verifying", "queued", "pending", "cancelling", "authorizing"].includes(String(task.status || "").toLowerCase()) &&
             !(task.pr_number && task.pr_url && String(task.status || "").toLowerCase() === "awaiting_approval");
           if (!taskPending) {
             return json({ ok: false, status: 409, msg: "任务已结束，无需停止。" }, 409);
