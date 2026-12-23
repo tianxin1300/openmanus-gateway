@@ -1,5 +1,5 @@
 name: Cleanup merged branches (automatic lifecycle)
-run-name: Cleanup merged branches · ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'automatic' }}
+run-name: Cleanup merged branches · ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'automatic' }} · ${{ inputs.request_id || 'lifecycle' }}
 
 on:
   pull_request:
@@ -26,6 +26,10 @@ on:
         required: true
         type: number
         default: 30
+      request_id:
+        description: Server-generated Relay request ID; manual cleanup is accepted only through the controlled dispatch relay
+        required: true
+        type: string
       confirm:
         description: Type DELETE when mode is delete
         required: false
@@ -78,6 +82,7 @@ jobs:
             const eventPayload = context.payload;
             const minAgeDays = Number(process.env.MIN_AGE_DAYS);
             const confirmation = process.env.CONFIRM_DELETE || "";
+            const requestId = String(context.payload.inputs?.request_id || "");
 
             // Automatic lifecycle triggers are narrowly allow-listed and always run the
             // cleanup policy from the canonical main branch.
@@ -103,6 +108,10 @@ jobs:
             const manual = eventName === "workflow_dispatch";
             if (!(automaticPR || automaticDeploy || automaticSchedule || manual)) {
               core.notice("Cleanup skipped: event is not an authorized merge, successful production deployment, scheduled sweep, or manual request.");
+              return;
+            }
+            if (manual && !/^mcp-[0-9a-f]{48}$/.test(requestId)) {
+              core.setFailed("Manual branch cleanup requires the Gateway-generated Relay request_id.");
               return;
             }
             if (mode === "automatic" && !(automaticPR || automaticDeploy || automaticSchedule)) {
