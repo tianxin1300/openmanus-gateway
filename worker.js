@@ -1721,33 +1721,17 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
   if (body.branch && body.branch !== record.branch) return { ok: false, msg: "临时分支已变化，拒绝删除其他分支" };
   if (record.task_id !== requestedTaskId) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝丢弃。" };
   const taskId = codeTaskId(record.task_id);
-  let discardPolicy = null;
-  if (!taskId) {
-    // 兼容旧版未绑定 task_id 的用户私有分支记录；只允许基于当前服务端记录的精确 repo/branch 做显式丢弃。
-    const branchClaim = { kind: "workbench_branch_record", token: String(record.branch), type: String(repo).toLowerCase() + "@" + String(record.baseBranch || "main"), selected: true };
-    const branchSession = "code:" + String(repo).toLowerCase() + ":" + String(record.branch);
-    const legacyPolicy = workbenchPolicyDecision({
-      operation: "workbench.branch.discard", mode: "user_task", channel: "workbench_code", principal: user,
-      session: branchSession, taskKey: "branch:" + String(record.branch), expectedPrincipal: user,
-      expectedSession: branchSession, expectedTaskKey: "branch:" + String(record.branch),
-      repo, expectedRepo: repo, ref: record.branch, expectedRef: record.branch, access: "write",
-      resourceClaims: [branchClaim], requiredResources: [branchClaim]
-    });
-    if (!legacyPolicy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝丢弃旧版分支：" + legacyPolicy.reason };
-    discardPolicy = legacyPolicy;
-  } else {
-    let taskRecord;
-    try { taskRecord = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
-    catch { return { ok: false, status: 503, manifest_violation: true, msg: "任务范围记录读取失败，已拒绝丢弃。" }; }
-    const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
-    const checkpoint = taskRecord && taskRecord.checkpoint;
-    if (!taskRecord || String(taskRecord.owner_user || "") !== String(user || "") || String(taskRecord.repo || "").toLowerCase() !== String(repo).toLowerCase() || String(taskRecord.task_id || "") !== taskId || !manifest || !checkpoint || Number(checkpoint.version) !== 1 || String(checkpoint.branch || "") !== record.branch || String(checkpoint.base_ref || "") !== manifest.base_ref || String(checkpoint.base_sha || "") !== String(record.baseCommit || "") || !/^[0-9a-f]{40}$/i.test(String(checkpoint.base_sha || ""))) {
-      return { ok: false, status: 403, manifest_violation: true, msg: "临时分支缺少有效任务 Manifest/检查点，已拒绝丢弃。" };
-    }
-    const policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.discard", user, repo, ref: record.branch, taskId, taskRecord, manifest, paths: Object.keys(checkpoint.files || {}) });
-    if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝丢弃分支：" + policy.reason };
-    discardPolicy = policy;
+  if (!taskId) return { ok: false, status: 503, manifest_violation: true, msg: "任务分支记录缺少有效 task_id，拒绝丢弃。" };
+  let taskRecord;
+  try { taskRecord = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
+  catch { return { ok: false, status: 503, manifest_violation: true, msg: "任务范围记录读取失败，已拒绝丢弃。" }; }
+  const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+  const checkpoint = taskRecord && taskRecord.checkpoint;
+  if (!taskRecord || String(taskRecord.owner_user || "") !== String(user || "") || String(taskRecord.repo || "").toLowerCase() !== String(repo).toLowerCase() || String(taskRecord.task_id || "") !== taskId || !manifest || !checkpoint || Number(checkpoint.version) !== 1 || String(checkpoint.branch || "") !== record.branch || String(checkpoint.base_ref || "") !== manifest.base_ref || String(checkpoint.base_sha || "") !== String(record.baseCommit || "") || !/^[0-9a-f]{40}$/i.test(String(checkpoint.base_sha || ""))) {
+    return { ok: false, status: 403, manifest_violation: true, msg: "临时分支缺少有效任务 Manifest/检查点，已拒绝丢弃。" };
   }
+  const discardPolicy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.discard", user, repo, ref: record.branch, taskId, taskRecord, manifest, paths: Object.keys(checkpoint.files || {}) });
+  if (!discardPolicy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝丢弃分支：" + discardPolicy.reason;
   if (taskId && discardPolicy && typeof codeTaskRecord === "function" && typeof codeWorkbenchExecutionContext === "function" && typeof codeExecutionContextNormalize === "function") {
     let discardAuthorized;
     try { discardAuthorized = await codeTaskRecord(env, user, repo, taskId, { status: "authorizing", stage: "discard_authorized", branch: record.branch, execution_context: codeWorkbenchExecutionContext(user, repo, record.branch, taskId, "workbench.branch.discard", discardPolicy), event: { type: "discard_authorized", branch: record.branch, policy: discardPolicy } }); }
