@@ -92,7 +92,7 @@ test("TSP-050: actual Worker uses the current user's GitHub App Installation and
 
 test('TSP-068: actual Worker branch-current route distinguishes task KV outage from missing task before mutations', async () => {
   const { default: worker } = await import('../worker.js');
-  const branchKey = 'code:workbench-branch:owner:owner/app';
+  const branchKey = 'code:workbench-branch:owner:owner/app:task-abcdefgh1234';
   const taskKey = 'code:task:owner:owner/app:task-abcdefgh1234';
   const branchRecord = { branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', baseCommit: 'a'.repeat(40), baseBranch: 'main' };
   const data = new Map([['token:owner-token', 'owner'], [branchKey, JSON.stringify(branchRecord)]]);
