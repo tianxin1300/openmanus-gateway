@@ -1534,6 +1534,51 @@ test('my-github-mcp exposes seven scoped Git Data and patch tools with strict sc
   assert.equal(payload.result.tools.length, 55);
 });
 
+
+test('codespaces_list uses only GET /user/codespaces and returns a minimal redacted projection', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    calls.push({ method: String(init.method || 'GET').toUpperCase(), path: url.pathname, authorization: new Headers(init.headers).get('Authorization') });
+    return new Response(JSON.stringify({ codespaces: [
+      { name: 'quiet-otter', state: 'Available', repository: { full_name: 'tianxin1300/openmanus-v2' }, secrets: { value: 'must-not-leak' } },
+      { name: 'brisk-panda', state: 'Shutdown', repository: { full_name: 'tianxin1300/openmanus-gateway' } }
+    ] }), { status: 200 });
+  };
+  try {
+    const result = await callDirectGitDataTool(worker, 'codespaces_list', {});
+    assert.equal(result.payload.error, undefined, JSON.stringify(result.payload));
+    const value = JSON.parse(result.payload.result.content[0].text);
+    assert.equal(value.status, 200);
+    assert.equal(value.count, 2);
+    assert.deepEqual(value.codespaces, [
+      { name: 'quiet-otter', state: 'Available', repository: 'tianxin1300/openmanus-v2' },
+      { name: 'brisk-panda', state: 'Shutdown', repository: 'tianxin1300/openmanus-gateway' }
+    ]);
+    assert.equal(JSON.stringify(value).includes('must-not-leak'), false);
+    assert.deepEqual(calls, [{ method: 'GET', path: '/user/codespaces', authorization: 'Bearer gateway-github-token' }]);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('codespaces_list preserves GitHub HTTP status and sanitized original error without leaking credentials', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    assert.equal(new URL(String(input)).pathname, '/user/codespaces');
+    assert.equal(String(init.method || 'GET').toUpperCase(), 'GET');
+    return new Response(JSON.stringify({ message: 'Resource not accessible by integration: gateway-github-token' }), { status: 403 });
+  };
+  try {
+    const result = await callDirectGitDataTool(worker, 'codespaces_list', {});
+    const value = JSON.parse(result.payload.result.content[0].text);
+    assert.equal(value.status, 403);
+    assert.match(value.error.message, /Resource not accessible by integration/);
+    assert.equal(value.error.message.includes('gateway-github-token'), false);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test('Git Data read and write tools call the matching GitHub endpoints with validated payloads', async () => {
   const worker = await workerPromise;
   const originalFetch = globalThis.fetch;
