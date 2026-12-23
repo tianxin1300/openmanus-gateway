@@ -827,7 +827,7 @@ test("WB-DISCARD-01: a mismatched branch name cannot delete the currently record
     codeWorkbenchBranchKey: () => branchKey,
     codeDeleteBranch: async () => { deletes++; return { ok: true }; }
   });
-  const result = await discard({ KV: kv }, user, { repo, branch: "code/other", confirm_delete: true });
+  const result = await discard({ KV: kv }, user, { repo, branch: "code/other", task_id: "task-12345678", confirm_delete: true });
   assert.equal(result.ok, false);
   assert.equal(deletes, 0);
   assert.ok(kv.values.has(branchKey));
