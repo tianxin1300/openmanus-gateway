@@ -50,6 +50,9 @@ test('Gateway external MCP keeps an explicit path allowlist and never enables re
     'tests/runner-log-delivery-closure.test.cjs',
     'tests/branch-cleanup-policy.test.cjs',
     '.github/workflows/controlled-workflow-dispatch-relay.yml',
-    '.github/workflows/cleanup-merged-branches.yml'
+    '.github/workflows/cleanup-merged-branches.yml',
+    'PROJECT-MEMORY.md',
+    'P0-EXECUTION-CONTEXT-MATRIX-2026-12-11.md',
+    'ACCEPTANCE.md'
   ]) assert.ok(paths.includes(required), 'external MCP explicitly permits ' + required);
 });
