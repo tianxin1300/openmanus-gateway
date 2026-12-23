@@ -219,9 +219,8 @@ async function prepareDirectBearerContext(env, name, args) {
     context.expected_head_sha = String(branchResult.data.commit.sha);
     context.expected_blob_sha = fileResult.response.ok ? String(fileResult.data.sha) : "";
   } else if (GENERIC_TOOL_NAMES.has(name)) {
-    const accountTools=["list_repos","search_repos","search_code","get_rate_limit","get_token_permissions"],repo=args.repo||REPO;
-    if(!accountTools.includes(name)&&!validOwnedRepo(repo))throw new Error("repository_outside_tianxin1300_account");
-    if(name==="delete_branch"&&repo!==REPO)throw new Error("delete_branch_repository_must_be_tianxin1300_openmanus_gateway");
+    const accountTools=["list_repos","search_repos","search_code","get_rate_limit","get_token_permissions"],repo=args.repo||REPO,allowed=new Set(context.allowed_repositories||DEFAULT_ALLOWED_REPOSITORIES);
+    if(!accountTools.includes(name)&&!validOwnedRepo(repo,allowed))throw new Error("repository_outside_configured_allowlist");
     context.repo=repo;context.operation=name;
   } else { throw new Error("direct_bearer_tool_not_supported"); }
   return context;
