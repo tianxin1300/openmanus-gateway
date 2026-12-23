@@ -1669,7 +1669,7 @@ test('TSP-036: branch-current resolver distinguishes KV outage and malformed rec
     assert.equal(denied.ok, false);
     assert.equal(denied.status, 503);
   }
-  const absent = await sandbox.currentBranch({ KV: { get: async () => null } }, 'user-1', 'owner/repo');
+  const absent = await sandbox.currentBranch({ KV: { get: async () => null } }, 'user-1', 'owner/repo', { task_id: 'task-abcdefgh1234' });
   assert.equal(absent.ok, true);
   assert.equal(absent.active, false);
 });
