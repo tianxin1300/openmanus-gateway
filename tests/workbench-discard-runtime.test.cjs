@@ -130,6 +130,12 @@ function request(body) {
   });
 }
 
+function currentRequest(id) {
+  return new Request('https://worker.test/api/code/branch/current?repo=' + encodeURIComponent(repo) + '&task_id=' + encodeURIComponent(id), {
+    method: 'GET', headers: { Authorization: 'Bearer owner-token' }
+  });
+}
+
 function installGitHub(branchState) {
   const originalFetch = globalThis.fetch;
   const calls = [];
