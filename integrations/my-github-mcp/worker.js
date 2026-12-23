@@ -639,8 +639,8 @@ async function fetchBranchProtection(token, repo, branch) {
   if (branchResult.response.status === 403) throw new Error("repository_contents_read_permission_required");
   if (!branchResult.response.ok) throw new Error("github_branch_lookup_failed_http_" + branchResult.response.status);
 
-  const result = await gh("/repos/" + REPO + "/branches/" + encodedBranch + "/protection", token);
-  if (result.response.status === 404) return { repository: REPO, branch, protected: false, reason: "branch_not_protected" };
+  const result = await gh("/repos/" + repo + "/branches/" + encodedBranch + "/protection", token);
+  if (result.response.status === 404) return { repository: repo, branch, protected: false, reason: "branch_not_protected" };
   if (result.response.status === 401) throw new Error("installation_token_invalid_or_expired");
   if (result.response.status === 403) throw new Error("administration_read_permission_required");
   if (result.response.status === 422) throw new Error("github_branch_protection_validation_failed");
@@ -654,7 +654,7 @@ async function fetchBranchProtection(token, repo, branch) {
   const reviews = protection.required_pull_request_reviews;
   const restrictions = protection.restrictions;
   return {
-    repository: REPO,
+    repository: repo,
     branch,
     protected: true,
     required_status_checks: checks ? {
