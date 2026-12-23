@@ -394,7 +394,7 @@ for(const [id,label,mode] of wb2CleanupCases){
       const status=mode==='stale'?404:mode==='forbidden'?403:mode==='rate-limit-read'?429:500;
       let removed=0;
       const fn=evaluate(currentSource,'codeWorkbenchBranchCurrent',{codeRepoOk:()=>true,codeWorkbenchBranchKey:()=> 'k',codeGitRefUrl:()=>'/ref',codeGhApi:async()=>({ok:false,status})});
-      const result=await fn.codeWorkbenchBranchCurrent({KV:{get:async()=>({branch:'code/stale'}),delete:async()=>removed++}},'owner','owner/repo');
+      const result=await fn.codeWorkbenchBranchCurrent({KV:{get:async()=>({task_id:'task-12345678',branch:'code/stale'}),delete:async()=>removed++}},'owner','owner/repo');
       if(status===404) assert.equal(result.stale_branch_record,true,label);
       else {assert.equal(result.ok,false,label);assert.equal(removed,0,label);}
     }else if(mode==='repeat'||mode==='already-absent'){
