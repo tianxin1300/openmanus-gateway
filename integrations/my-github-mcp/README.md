@@ -48,16 +48,24 @@ Every public MCP request must pass the existing `Authorization: Bearer <MCP_DISP
 
 Gateway-originated internal calls continue to use the existing signed `X-Openmanus-Context` / `X-Openmanus-Signature` path, including the Gateway-provided Installation Token, task Manifest, request correlation, SHA checks and HMAC verification. The direct Bearer path and the internal HMAC path coexist; the public Connector is not redirected to Gateway and no OAuth flow is introduced.
 
-Direct Bearer operations are restricted server-side: writes to `main`, merge/rollback operations, path traversal and sensitive Secrets/credential paths are rejected. Other repository reads, non-main file updates through the existing Relay, and allowed workflow dispatches remain available. The fixed main L4 validation adapter and Gateway-originated internal calls continue to use the private `GATEWAY` Service Binding with their existing signed service context.
+Direct Bearer operations are restricted server-side: the existing `update_file` operation remains on the controlled Relay; generic file creation/deletion and other GitHub writes are sent to GitHub using the Worker-held `GATEWAY_GITHUB_TOKEN`, so GitHub enforces the token permissions and returns the actual API errors. Branch/file writes reject `main`, `master`, the repository default branch, and branches reported protected (including a protection-read failure); path traversal and sensitive Secrets/credential paths are rejected. `delete_branch` is restricted to this repository, reports the pre-delete Head SHA, and verifies the branch is absent after deletion. The fixed main L4 validation adapter and Gateway-originated internal calls continue to use the private `GATEWAY` Service Binding with their existing signed service context.
 
-The Worker currently declares these tools in its MCP `tools/list` response:
+The Worker currently declares **47 MCP tools** in its `tools/list` response (the five existing tools plus 42 additions):
 
-| Tool | Purpose |
+| Area | Tools |
 | --- | --- |
-| `dispatch_workflow` | Dispatch through the controlled Relay using either a direct Bearer-authenticated Installation Token or signed Gateway context; the fixed main L4 adapter remains available. |
-| `get_task_status` | Read persisted Runner status and log-delivery evidence for the Gateway-configured `AGENT_USER`; read-only and service-authenticated. |
-| `get_file` | Read a file from the allowlisted repository. |
-| `update_file` | Update a file in the allowlisted repository. |
+| Existing Gateway tools | `dispatch_workflow`, `get_task_status`, `get_file`, `update_file`, `get_branch_protection` |
+| Repository | `get_repo`, `list_repos`, `search_code`, `search_repos` |
+| Branch | `list_branches`, `get_branch`, `create_branch`, `delete_branch` |
+| Commit | `list_commits`, `get_commit`, `compare_commits` |
+| File | `create_file`, `delete_file`, `list_directory` (alongside existing `get_file` and `update_file`) |
+| Pull request | `list_prs`, `get_pr`, `create_pr`, `update_pr`, `close_pr`, `merge_pr`, `list_pr_files`, `list_pr_reviews`, `create_pr_review`, `add_pr_comment` |
+| Issue | `list_issues`, `get_issue`, `create_issue`, `update_issue`, `close_issue`, `add_issue_comment` |
+| Actions | `list_workflows`, `dispatch_workflow`, `list_runs`, `get_run`, `list_run_jobs`, `get_job_logs`, `cancel_run`, `rerun_run` |
+| Release and tags | `list_releases`, `get_release`, `list_tags` |
+| Other | `get_branch_protection`, `get_task_status`, `get_rate_limit`, `get_token_permissions` |
+
+All generic repository operations are restricted to repositories owned by `tianxin1300`; `delete_branch` is further restricted to `tianxin1300/openmanus-gateway`. The two account-level probes, `get_rate_limit` and `get_token_permissions`, operate on the Worker-held `GATEWAY_GITHUB_TOKEN`; the latter reports `/user`, `/rate_limit`, and the target repository's `permissions` without returning the token. Registering a write tool does not grant permission: GitHub enforces the connected token's actual permissions and its HTTP status/message is surfaced on failure.
 
 The source declaration is the inventory contract, not proof that a particular
 production deployment is serving it. Verify the deployed Worker version and call
