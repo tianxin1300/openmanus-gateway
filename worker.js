@@ -19274,6 +19274,20 @@ async function handle(request, env, ctx) {
         if (!repo || !taskId) return json({ ok: false, msg: "runner_event_scope_invalid" }, 400);
         const access = await codeRepoReadAccess(env, user, repo);
         if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
+        const chatId = String(url.searchParams.get("chat_id") || "").trim().slice(0, 160);
+        if (chatId) {
+          let taskRecord = null, taskIndex = null;
+          try { taskRecord = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
+          catch { return json({ ok: false, error_code: "chat_task_scope_unavailable" }, 503); }
+          if (env.KV) {
+            try { taskIndex = await env.KV.get("code:mcp-task:" + encodeURIComponent(String(user)) + ":" + taskId, "json"); }
+            catch { return json({ ok: false, error_code: "chat_task_scope_unavailable" }, 503); }
+          }
+          const boundChatId = String((taskIndex && taskIndex.chat_id) || (taskRecord && taskRecord.chat_id) || "").trim();
+          if (!boundChatId || boundChatId !== chatId) {
+            return json({ ok: false, error_code: "chat_task_mismatch" }, 404);
+          }
+        }
         const headerCursor = Number(request.headers.get("Last-Event-ID") || 0);
         const queryAfter = Number(url.searchParams.get("after") || 0);
         const queryLastSeq = Number(url.searchParams.get("last_seq") || 0);
