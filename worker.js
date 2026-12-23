@@ -19225,7 +19225,7 @@ async function handle(request, env, ctx) {
       const repo = String(url.searchParams.get("repo") || "");
       const access = await codeRepoReadAccess(env, user, repo);
       if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
-      const r = await codeWorkbenchBranchCurrent(env, user, repo, { readOnly: true });
+      const r = await codeWorkbenchBranchCurrent(env, user, repo, { readOnly: true, task_id: url.searchParams.get("task_id") });
       return json(r, r.ok ? 200 : (r.status || 400));
     }
     if (path === "/api/code/branch/create" && request.method === "POST") {
