@@ -214,11 +214,11 @@ async function prepareDirectBearerContext(env, name, args) {
     if (!targetBranch || !validRef(targetBranch)) throw new Error("non_main_branch_required");
     if (targetBranch === "main") throw new Error("direct_main_write_forbidden");
     if (!validPath(args.path)) throw new Error("invalid_or_protected_file_path");
-    const branchResult = await gh("/repos/" + REPO + "/branches/" + encodeURIComponent(targetBranch), context.installation_token);
+    const branchResult = await gh("/repos/" + context.repo + "/branches/" + encodeURIComponent(targetBranch), context.installation_token);
     if (!branchResult.response.ok || !/^[0-9a-f]{40}$/.test(String(branchResult.data?.commit?.sha || ""))) {
       throw new Error("branch_lookup_failed_http_" + branchResult.response.status);
     }
-    const filePath = "/repos/" + REPO + "/contents/" + args.path.split("/").map(encodeURIComponent).join("/") +
+    const filePath = "/repos/" + context.repo + "/contents/" + args.path.split("/").map(encodeURIComponent).join("/") +
       "?ref=" + encodeURIComponent(targetBranch);
     const fileResult = await gh(filePath, context.installation_token);
     if (fileResult.response.ok && !/^[0-9a-f]{40}$/.test(String(fileResult.data?.sha || ""))) throw new Error("file_blob_sha_invalid");
@@ -649,7 +649,7 @@ async function fetchBranchProtection(token, repo, branch) {
   if (!branchResult.response.ok) throw new Error("github_branch_lookup_failed_http_" + branchResult.response.status);
 
   const result = await gh("/repos/" + repo + "/branches/" + encodedBranch + "/protection", token);
-  if (result.response.status === 404) return { repository: REPO, branch, protected: false, reason: "branch_not_protected" };
+  if (result.response.status === 404) return { repository: repo, branch, protected: false, reason: "branch_not_protected" };
   if (result.response.status === 401) throw new Error("installation_token_invalid_or_expired");
   if (result.response.status === 403) throw new Error("administration_read_permission_required");
   if (result.response.status === 422) throw new Error("github_branch_protection_validation_failed");
@@ -694,7 +694,7 @@ async function fetchBranchProtection(token, repo, branch) {
 }
 
 
-const GENERIC_TOOL_NAMES=new Set("get_repo list_repos search_code search_repos list_branches get_branch get_branch_protection create_branch delete_branch list_commits get_commit get_ref get_tree create_blob create_tree create_commit update_ref compare_commits patch_file create_file delete_file list_directory list_prs get_pr create_pr update_pr close_pr merge_pr list_pr_files list_pr_reviews create_pr_review add_pr_comment list_issues get_issue create_issue update_issue close_issue add_issue_comment list_workflows list_runs get_run list_run_jobs get_job_logs cancel_run rerun_run list_releases get_release list_tags get_rate_limit get_token_permissions".split(" "));
+const GENERIC_TOOL_NAMES=new Set("get_repo list_repos search_code search_repos list_branches get_branch get_branch_protection create_branch delete_branch list_commits get_commit get_ref get_tree create_blob create_tree create_commit update_ref update_file compare_commits patch_file create_file delete_file list_directory list_prs get_pr create_pr update_pr close_pr merge_pr list_pr_files list_pr_reviews create_pr_review add_pr_comment list_issues get_issue create_issue update_issue close_issue add_issue_comment list_workflows list_runs get_run list_run_jobs get_job_logs cancel_run rerun_run list_releases get_release list_tags get_rate_limit get_token_permissions".split(" "));
 const validOwnedRepo=v=>typeof v==="string"&&/^tianxin1300\/[A-Za-z0-9_.-]+$/.test(v),ep=v=>encodeURIComponent(String(v));
 const qp=(path,values)=>{const q=new URLSearchParams();for(const[k,v]of Object.entries(values||{}))if(v!==undefined&&v!==null&&v!=="")q.set(k,String(v));return q.size?path+"?"+q.toString():path;};
 const positiveId=(v,k)=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<1)throw new Error("invalid_"+k);return n;};
