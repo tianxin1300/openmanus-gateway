@@ -2187,6 +2187,151 @@ function isCodeExecutionEvidenceTask(m, state) {
   return resolveMessageTaskMode(m, state) === "code";
 }
 const __omLiveSessionMessages = typeof WeakSet === "function" ? new WeakSet() : null;
+const __omTaskEventStreams = new Map();
+function stopChatTaskEventStream(key) {
+  const entry = __omTaskEventStreams.get(key);
+  if (!entry) return;
+  entry.stopped = true;
+  if (entry.controller) { try { entry.controller.abort(); } catch {} }
+  __omTaskEventStreams.delete(key);
+}
+function ensureChatTaskEventStream(chat, binding) {
+  if (!chat || !chat.id || !binding || !binding.task_id || !binding.repo ||
+      typeof authFetch !== "function" || typeof authToken === "undefined" || !authToken) return;
+  const tid = String(binding.task_id), repo = String(binding.repo);
+  if (!isValidRestoreTaskId(tid) || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return;
+  const key = String(chat.id) + "|" + tid;
+  if (__omTaskEventStreams.has(key)) return;
+  const entry = { stopped: false, controller: null, cursor: 0, failures: 0 };
+  __omTaskEventStreams.set(key, entry);
+  const findMessage = () => (chat.msgs || []).find(m => m && m.role === "assistant" && (
+    m.task_id === tid || (m.taskStatus && m.taskStatus.task_id === tid) ||
+    (m.dispatchReceipt && m.dispatchReceipt.task_id === tid) ||
+    (m.commandExecution && m.commandExecution.task_id === tid)
+  ));
+  const apply = (eventName, data, eventId) => {
+    const am = findMessage();
+    if (!am) return;
+    const ts = am.taskStatus && typeof am.taskStatus === "object" ? am.taskStatus : (am.taskStatus = { task_id: tid, events: [] });
+    const seq = Number(data && (data.seq || data.sequence) || eventId || 0);
+    if (Number.isSafeInteger(seq) && seq > entry.cursor) entry.cursor = seq;
+    if (eventName === "gap") {
+      ts.eventGap = true;
+      ts.eventGapOldestSequence = Number(data && data.oldest_sequence || 0);
+    } else if (eventName === "status") {
+      const status = String(data.status || "running").toLowerCase();
+      const mapped = ["completed", "success", "done"].includes(status) ? "done"
+        : ["failed", "failure", "error", "timed_out"].includes(status) ? "failed"
+        : ["cancelled", "canceled", "discarded"].includes(status) ? "cancelled"
+        : status === "awaiting_approval" ? "awaiting_approval" : "running";
+      ts.status = status; ts.state = mapped; ts.stage = String(data.stage || ts.stage || "");
+      ts.conclusion = data.conclusion || ts.conclusion || null;
+      ts.serverUpdatedAt = Date.now();
+      ts.repo = repo;
+      const evidence = normalizeTaskEvidence({
+        task_id: tid, repo, branch: data.branch || "", head_sha: data.head_sha || data.commit_sha || "",
+        relay_run_id: data.relay_run_id || "", relay_run_url: data.relay_run_url || "",
+        target_run_id: data.target_run_id || "", target_run_url: data.target_run_url || "",
+        pr_number: data.pr_number || "", pr_url: data.pr_url || "", stage: data.stage || ""
+      });
+      ts.evidence = mergeTaskEvidence(ts.evidence, evidence);
+      if (am.dispatchReceipt) {
+        Object.assign(am.dispatchReceipt, evidence, {
+          status, stage: ts.stage, conclusion: ts.conclusion, serverUpdatedAt: Date.now(),
+          serverStatusConfirmed: true, updated_at: data.ts || new Date().toISOString(),
+          statusLabel: dispatchReceiptStatusLabel(status, false)
+        });
+      }
+    } else if (eventName !== "stream_complete" && eventName !== "done" && eventName !== "error") {
+      const seen = ts._eventSeqs instanceof Set ? ts._eventSeqs : (ts._eventSeqs = new Set());
+      const dedupeKey = seq > 0 ? String(seq) : String(eventName) + "|" + String(data && (data.at || data.time || data.text || data.label) || "");
+      if (!seen.has(dedupeKey)) {
+        seen.add(dedupeKey);
+        const rawLabel = data && (data.label || data.text || data.message || data.reason || data.stage || data.tool || data.type);
+        ts.events = Array.isArray(ts.events) ? ts.events : [];
+        ts.events.push({
+          seq: seq || undefined,
+          time: data && (data.at || data.time || data.server_time) ? formatBeijingTime(new Date(data.at || data.time || data.server_time), true) : "",
+          serverTime: data && (data.server_time || data.at) || null,
+          label: String(rawLabel || eventName || "任务事件").slice(0, 1200),
+          status: String(eventName || "info"),
+          source: String(data && data.source || ""),
+          chars: Number(data && data.chars || 0)
+        });
+        if (ts.events.length > 1000) ts.events.splice(0, ts.events.length - 1000);
+      }
+    }
+    if (eventName === "stream_complete" || eventName === "done") {
+      const status = String(data && data.status || ts.status || "").toLowerCase();
+      const hasPr = !!(data && data.pr_number && data.pr_url);
+      if (isTerminalRestoreClientStatus(status, hasPr)) {
+        ts.status = status;
+        ts.state = status === "awaiting_approval" ? "awaiting_approval" :
+          (["failed", "failure", "error", "timed_out"].includes(status) ? "failed" :
+          (["cancelled", "canceled", "discarded"].includes(status) ? "cancelled" : "done"));
+        stopChatTaskEventStream(key);
+      }
+    }
+    save(false);
+    if (!busy && cur === chat.id) render();
+  };
+  (async function consume() {
+    while (!entry.stopped) {
+      const controller = new AbortController();
+      entry.controller = controller;
+      let delay = 700;
+      try {
+        const cursor = String(entry.cursor);
+        const qs = "?mode=task&repo=" + encodeURIComponent(repo) + "&task_id=" + encodeURIComponent(tid) +
+          "&chat_id=" + encodeURIComponent(chat.id) + "&after=" + encodeURIComponent(cursor) +
+          "&last_seq=" + encodeURIComponent(cursor);
+        const response = await authFetch(GATEWAY + "/api/code/runner/events" + qs, {
+          cache: "no-store", rawUnauthorized: true, signal: controller.signal,
+          headers: { "Accept": "text/event-stream", "Last-Event-ID": cursor }
+        });
+        if (response.status === 401 || response.status === 403 || response.status === 404) {
+          stopChatTaskEventStream(key); return;
+        }
+        if (!response.ok || !response.body || typeof response.body.getReader !== "function") {
+          entry.failures += 1;
+          delay = computeBackoffDelayMs(entry.failures, 1200, response.status === 429 || response.status === 503 ? parseRetryAfterMs(response) : 0);
+          if (entry.failures >= 8) { stopChatTaskEventStream(key); return; }
+        } else {
+          entry.failures = 0;
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          while (!entry.stopped && !controller.signal.aborted) {
+            const part = await reader.read();
+            if (part.done) break;
+            buffer += decoder.decode(part.value, { stream: true });
+            let split;
+            while ((split = buffer.indexOf("\n\n")) >= 0) {
+              const block = buffer.slice(0, split); buffer = buffer.slice(split + 2);
+              let eventName = "message", eventId = "", rows = [];
+              for (const line of block.split(/\r?\n/)) {
+                if (line.startsWith("event:")) eventName = line.slice(6).trim();
+                else if (line.startsWith("id:")) eventId = line.slice(3).trim();
+                else if (line.startsWith("data:")) rows.push(line.slice(5).replace(/^ /, ""));
+              }
+              if (rows.length) {
+                try { apply(eventName, JSON.parse(rows.join("\n")), eventId); } catch {}
+              }
+            }
+          }
+        }
+      } catch (error) {
+        if (entry.stopped || controller.signal.aborted) break;
+        entry.failures += 1;
+        delay = computeBackoffDelayMs(entry.failures, 1200, 0);
+        if (entry.failures >= 8) { stopChatTaskEventStream(key); return; }
+      } finally {
+        if (entry.controller === controller) entry.controller = null;
+      }
+      if (!entry.stopped) await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  })();
+}
 const __omActiveTaskPollers = new Map();
 const __omRestoreInFlight = new Map();
 const __omRestoreDoneSig = new Map();
@@ -2735,6 +2880,7 @@ function applyRestoredTaskSnapshot(chat, binding, snap) {
     summary: String(snap.stage || existingTaskStatus.summary || formatCodeTaskResultLabel({ status: mappedState })),
     autoPoll: false
   });
+  ensureChatTaskEventStream(chat, { task_id: tid, repo: snap.repo || binding.repo || "" });
   return true;
 }
 function stopTaskPoller(taskId) {
