@@ -1764,9 +1764,9 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
     try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); recoveryRecordSaved = true; } catch (_) {}
     return { ok: false, discarded: true, branch_deleted: true, audit_saved: false, recovery_record_saved: recoveryRecordSaved, msg: "临时分支已删除，但操作者审计记录写入失败；" + (recoveryRecordSaved ? "恢复状态已保留，刷新后仍可重试：" : "恢复状态也未能保存，请勿关闭页面并立即重试：") + (auditError && auditError.message || "审计写入失败") };
   }
-  if (codeTaskId(record.task_id)) {
+  {
     let discardedTask;
-    try { discardedTask = await codeTaskRecord(env, user, repo, record.task_id, { status: "discarded", stage: "discarded", branch: record.branch, ...(typeof codeWorkbenchExecutionContext === "function" && discardPolicy ? { execution_context: codeWorkbenchExecutionContext(user, repo, record.branch, record.task_id, "workbench.branch.discard", discardPolicy) } : {}), event: { type: "discarded", branch: record.branch } }); }
+    try { discardedTask = await codeTaskRecord(env, user, repo, taskId, { status: "discarded", stage: "discarded", branch: record.branch, ...(typeof codeWorkbenchExecutionContext === "function" && discardPolicy ? { execution_context: codeWorkbenchExecutionContext(user, repo, record.branch, taskId, "workbench.branch.discard", discardPolicy) } : {}), event: { type: "discarded", branch: record.branch } }); }
     catch (_) { discardedTask = null; }
     if (!discardedTask) {
       record.status = "discard_task_record_failed";
