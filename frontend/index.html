@@ -4435,6 +4435,9 @@ async function requestReply(c, am) {
         reply = dispatchReceiptHumanReply(reply, dispatchStep);
         am.dispatchReceipt.status = dispatchStep.ok ? "queued" : "failed";
         am.dispatchReceipt.statusLabel = dispatchStep.ok ? "queued · 等待 Runner" : "调度未受理";
+        if (dispatchStep.ok && typeof ensureChatTaskEventStream === "function") {
+          ensureChatTaskEventStream(chat, { task_id: chatTaskId, repo });
+        }
         if (live.taskStatusUI && typeof live.taskStatusUI.stop === "function" && !dispatchStep.ok) live.taskStatusUI.stop();
         if (live.taskStatusUI && live.taskStatusUI.root) live.taskStatusUI.root.remove();
         live.taskStatusUI = createTaskStatusUI(am);
