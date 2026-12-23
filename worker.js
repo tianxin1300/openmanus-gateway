@@ -1959,7 +1959,7 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}, options = 
       };
     }
     const persistPrFailure = async (errPatch = {}) => {
-      if (!taskId || typeof codeTaskRecord !== "function") return { ok: true };
+      if (typeof codeTaskRecord !== "function") return { ok: false };
       const errCode = String(errPatch.error_code || "pr_create_failed");
       const errStage = String(errPatch.error_stage || errCode || "pr_create_failed");
       const retryable = errPatch.retryable !== false;
