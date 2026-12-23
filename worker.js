@@ -1732,7 +1732,7 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
   }
   const discardPolicy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.discard", user, repo, ref: record.branch, taskId, taskRecord, manifest, paths: Object.keys(checkpoint.files || {}) });
   if (!discardPolicy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝丢弃分支：" + discardPolicy.reason;
-  if (taskId && discardPolicy && typeof codeTaskRecord === "function" && typeof codeWorkbenchExecutionContext === "function" && typeof codeExecutionContextNormalize === "function") {
+  if (discardPolicy && typeof codeTaskRecord === "function" && typeof codeWorkbenchExecutionContext === "function" && typeof codeExecutionContextNormalize === "function") {
     let discardAuthorized;
     try { discardAuthorized = await codeTaskRecord(env, user, repo, taskId, { status: "authorizing", stage: "discard_authorized", branch: record.branch, execution_context: codeWorkbenchExecutionContext(user, repo, record.branch, taskId, "workbench.branch.discard", discardPolicy), event: { type: "discard_authorized", branch: record.branch, policy: discardPolicy } }); }
     catch (_) { discardAuthorized = null; }
