@@ -1594,7 +1594,7 @@ test('TSP-034: real codeTaskLoad distinguishes KV outage from missing task and f
   assert.equal(outage.ok, false);
   assert.equal(outage.status, 503);
   assert.match(outage.msg, /读取持久化任务记录失败/);
-  assert.deepEqual(failedReads, ['branch-record', 'code:task:user-1:owner/repo:task-abcdefgh1234']);
+  assert.deepEqual(failedReads, ['code:workbench-branch:user-1:owner/repo:task-abcdefgh1234', 'code:task:user-1:owner/repo:task-abcdefgh1234']);
 
   const missing = await sandbox.resolve({ KV: { get: async key => key === 'branch-record' ? branchRecord : null } }, 'user-1', {
     repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234'
