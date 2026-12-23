@@ -147,7 +147,7 @@ function installGitHub(branchState) {
     if (target.hostname === 'api.github.com' && target.pathname === '/repos/owner/app' && method === 'GET') return new Response(JSON.stringify({ id: 101, full_name: 'owner/app', name: 'app', owner: { id: 77, login: 'owner' }, private: true, default_branch: 'main' }), { status: 200 });
     if (target.hostname === 'api.github.com' && target.pathname === '/installation/repositories') return new Response(JSON.stringify({ total_count: 1, repositories: [{ id: 101, full_name: 'owner/app', name: 'app', owner: { login: 'owner' }, private: true, default_branch: 'main' }] }), { status: 200 });
     calls.push({ url, method: init.method || 'GET' });
-    if (url.endsWith('/git/ref/heads/' + branch)) {
+    if (url.includes('/git/ref/heads/')) {
       if (branchState.deleted) return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
       return new Response(JSON.stringify({ object: { sha: baseSha } }), { status: 200 });
     }
