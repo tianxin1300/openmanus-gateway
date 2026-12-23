@@ -226,10 +226,13 @@ test('external MCP bridge persists terminal task failure when Gateway dispatch r
     },
     codeMcpCall: async () => ({ ok: false, status: 404, msg: 'target_ref_not_found:code/mcp-bridge-smoke' })
   });
-  const response = await handle(request('dispatch_workflow', {
-    target_workflow: 'test-project.yml',
-    target_ref: 'code/mcp-bridge-smoke',
-    target_inputs: { ref: 'code/mcp-bridge-smoke', authorize_l4: 'no' }
+  const response = await handle(request({
+    jsonrpc: '2.0', id: 10, method: 'tools/call',
+    params: { name: 'dispatch_workflow', arguments: {
+      target_workflow: 'test-project.yml',
+      target_ref: 'code/mcp-bridge-smoke',
+      target_inputs: { ref: 'code/mcp-bridge-smoke', authorize_l4: 'no' }
+    } }
   }), {
     MCP_DISPATCH_TOKEN: secret,
     MCP_EXTERNAL_ALLOWED_PATHS: '["worker.js"]',
