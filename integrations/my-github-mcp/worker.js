@@ -32,6 +32,14 @@ const eq = (a, b) => {
   for (let i = 0; i < n; i++) diff |= (a.charCodeAt(i % a.length) || 0) ^ (b.charCodeAt(i % b.length) || 0);
   return diff === 0;
 };
+const isAcceptedDispatchToken = (supplied, env) => {
+  if (typeof supplied !== "string" || !supplied) return false;
+  const primary = typeof env?.MCP_DISPATCH_TOKEN === "string" ? env.MCP_DISPATCH_TOKEN : "";
+  const secondary = typeof env?.MCP_DISPATCH_TOKEN_SECONDARY === "string" ? env.MCP_DISPATCH_TOKEN_SECONDARY : "";
+  const matchPrimary = primary ? eq(supplied, primary) : false;
+  const matchSecondary = secondary ? eq(supplied, secondary) : false;
+  return matchPrimary || matchSecondary;
+};
 const decode64url = value => {
   const s = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
   const padded = s + "=".repeat((4 - s.length % 4) % 4);
@@ -1024,12 +1032,14 @@ export default {
     const url = new URL(request.url);
     if (url.pathname !== "/mcp") return new Response("Not found", { status: 404 });
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
-    if (!env.MCP_DISPATCH_TOKEN) return new Response("Service unavailable", { status: 503 });
+    const hasPrimary = typeof env.MCP_DISPATCH_TOKEN === "string" && env.MCP_DISPATCH_TOKEN.length > 0;
+    const hasSecondary = typeof env.MCP_DISPATCH_TOKEN_SECONDARY === "string" && env.MCP_DISPATCH_TOKEN_SECONDARY.length > 0;
+    if (!hasPrimary && !hasSecondary) return new Response("Service unavailable", { status: 503 });
     const authorization = request.headers.get("Authorization");
     const headerToken = authorization === null ? null : (authorization.startsWith("Bearer ") ? authorization.slice(7) : "");
     const queryToken = url.searchParams.get("access_token") || url.searchParams.get("token") || "";
     const supplied = headerToken !== null ? headerToken : queryToken;
-    if (!eq(supplied, env.MCP_DISPATCH_TOKEN)) return new Response("Unauthorized", { status: 401, headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+    if (!isAcceptedDispatchToken(supplied, env)) return new Response("Unauthorized", { status: 401, headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
     let body;
     try { body = await request.json(); } catch { return new Response("Invalid JSON", { status: 400 }); }
     if (!body || body.jsonrpc !== "2.0" || typeof body.method !== "string") return err(body?.id ?? null, -32600, "Invalid Request");
