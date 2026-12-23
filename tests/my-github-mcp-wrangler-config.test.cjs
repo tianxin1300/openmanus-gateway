@@ -25,7 +25,8 @@ test('my-github-mcp Wrangler config preserves production secret binding out-of-b
   assert.match(mcpWrangler, /Required production secret_text bindings: MCP_DISPATCH_TOKEN and/);
   assert.match(mcpWrangler, /GATEWAY_GITHUB_TOKEN/);
   assert.match(mcpWrangler, /GATEWAY/);
-  assert.match(mcpWrangler, /secret values in this file/);
+  assert.match(mcpWrangler, /intentionally stores neither secret value/);
+  assert.match(mcpWrangler, /Never copy secret values/);
   assert.doesNotMatch(mcpWrangler, /^\[vars\]$/m);
   assert.doesNotMatch(mcpWrangler, /^MCP_DISPATCH_TOKEN\s*=/m);
   assert.equal((mcpWrangler.match(/^\[\[services\]\]$/gm) || []).length, 1, 'only one dedicated service binding is allowed');
