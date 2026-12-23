@@ -238,7 +238,7 @@ async function verifyContext(request, env) {
     const now = Math.floor(Date.now() / 1000);
     if (context.aud !== "my-github-mcp" || !Number.isInteger(context.exp) || context.exp < now || context.exp > now + 120 ||
         !Number.isInteger(context.iat) || context.iat > now + 10 || now - context.iat > 120 ||
-        !/^[-A-Za-z0-9_.]+\/[-A-Za-z0-9_.]+$/.test(String(context.repo || "")) || (["get_file", "update_file"].includes(String(context.operation || "")) && context.repo !== REPO) || typeof context.user !== "string" || !context.user ||
+        !/^[-A-Za-z0-9_.]+\/[-A-Za-z0-9_.]+$/.test(String(context.repo || "")) || !configuredAllowedRepositories(env).has(context.repo) || (context.operation === "update_file" && context.repo !== REPO) || typeof context.user !== "string" || !context.user ||
         typeof context.installation_id !== "string" || !context.installation_id ||
         typeof context.installation_token !== "string" || !context.installation_token ||
         typeof context.task_id !== "string" || !context.task_id ||
@@ -809,12 +809,12 @@ async function genericGitHubTool(name,args,context){
 async function callTool(name, args, context, env) {
   const token = context && context.installation_token;
   if (name === "get_branch_protection") {
-    if (context.operation !== "get_branch_protection" || context.repo !== REPO || args.repo !== REPO ||
+    if (context.operation !== "get_branch_protection" || !validOwnedRepo(context.repo, new Set(context.allowed_repositories)) || args.repo !== context.repo ||
         (context.direct_bearer !== true && context.internal_tool !== "get_branch_protection")) {
       throw new Error("internal_branch_protection_read_only_context_required");
     }
     if (!validRef(args.branch) || args.branch !== context.branch) throw new Error("branch_outside_signed_context");
-    const result = await fetchBranchProtection(token, args.branch);
+    const result = await fetchBranchProtection(token, context.repo, args.branch);
     return { content: [{ type: "text", text: JSON.stringify(result) }] };
   }
   if (name === "dispatch_workflow") {
@@ -863,12 +863,12 @@ async function callTool(name, args, context, env) {
     return { content: [{ type: "text", text: JSON.stringify(data) }] };
   }
   if (name === "get_file") {
-    if (args.repo !== REPO || !validPath(args.path)) throw new Error("repository_or_path_not_allowed");
+    if (args.repo !== context.repo || !validOwnedRepo(context.repo, new Set(context.allowed_repositories)) || !validPath(args.path)) throw new Error("repository_or_path_not_allowed");
     const branch = args.branch || context.branch || "main";
     if (!validRef(branch)) throw new Error("invalid_branch");
     if (context.branch && branch !== context.branch && branch !== (context.base_ref || "main")) throw new Error("branch_outside_task_scope");
     if (!context.allowed_paths.length || (!context.allowed_paths.includes("*") && !context.allowed_paths.includes(args.path))) throw new Error("path_outside_task_manifest");
-    const path = "/repos/" + REPO + "/contents/" + args.path.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
+    const path = "/repos/" + context.repo + "/contents/" + args.path.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
     const response = await fetch(API + path, {
       headers: {
         Authorization: "Bearer " + token,
