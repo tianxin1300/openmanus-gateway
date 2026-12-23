@@ -166,8 +166,8 @@ test('my-github-mcp preserves original tool names and parameter schemas', async 
     assert.ok(tool, name + ' must be registered');
     assert.equal(tool.inputSchema.properties.repo.type, 'string', name + ' must accept a repo parameter');
     assert.equal(tool.inputSchema.properties.repo.pattern, '^tianxin1300/[A-Za-z0-9_.-]+$', name + ' repo must be owner-scoped');
-    if (name !== 'get_token_permissions') assert.ok(tool.inputSchema.required.includes('repo'), name + ' must require repo');
-    else assert.ok(!tool.inputSchema.required.includes('repo'), 'get_token_permissions repo remains optional');
+    if (['get_file', 'update_file', 'get_branch_protection', 'delete_branch'].includes(name)) assert.ok(tool.inputSchema.required.includes('repo'), name + ' must require repo');
+    else assert.ok(!tool.inputSchema.required.includes('repo'), name + ' repo remains optional');
   }
 });
 test('my-github-mcp get_task_status works with service auth alone via GATEWAY Service Binding and zero global fetch', async () => {
