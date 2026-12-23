@@ -1727,8 +1727,7 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
   }
   if (!record) return { ok: true, discarded: true, already_absent: true };
   if (body.branch && body.branch !== record.branch) return { ok: false, msg: "临时分支已变化，拒绝删除其他分支" };
-  if (!record.task_id && body.task_id) return { ok: false, conflict: true, status: 409, msg: "旧版分支没有 task_id 绑定，拒绝借用外部 task_id 丢弃。" };
-  if (!codeTaskMatches(record.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝丢弃。" };
+  if (record.task_id !== requestedTaskId) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝丢弃。" };
   const taskId = codeTaskId(record.task_id);
   let discardPolicy = null;
   if (!taskId) {
