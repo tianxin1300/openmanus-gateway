@@ -1665,7 +1665,7 @@ test('TSP-036: branch-current resolver distinguishes KV outage and malformed rec
   assert.equal(malformed.ok, false);
   assert.equal(malformed.status, 503);
   for (const invalid of [{}, { branch: 'not a code ref' }, { branch: 'code/valid-branch', task_id: 'bad-id' }, { branch: 'code/valid-branch', task_id: 0 }, { branch: 'code/valid-branch', task_id: false }, { branch: 'code/valid-branch', task_id: ' ' }]) {
-    const denied = await sandbox.currentBranch({ KV: { get: async () => invalid } }, 'user-1', 'owner/repo');
+    const denied = await sandbox.currentBranch({ KV: { get: async () => invalid } }, 'user-1', 'owner/repo', { task_id: 'task-abcdefgh1234' });
     assert.equal(denied.ok, false);
     assert.equal(denied.status, 503);
   }
