@@ -170,7 +170,7 @@ test('TSP-071: actual Worker save/reject/merge routes fail closed on task-store 
   const { default: worker } = await import('../worker.js');
   const taskId = 'task-abcdefgh1234';
   const branch = 'code/task-abcdefgh';
-  const branchKey = 'code:workbench-branch:owner:owner/app';
+  const branchKey = 'code:workbench-branch:owner:owner/app:' + taskId;
   const taskKey = 'code:task:owner:owner/app:' + taskId;
   const data = new Map([
     ['token:owner-token', 'owner'],
