@@ -1,6 +1,25 @@
 const REPO = "tianxin1300/openmanus-gateway";
 const RELAY = "controlled-workflow-dispatch-relay.yml";
 const API = "https://api.github.com";
+function allowedRepositories(env) {
+  const raw = env?.MCP_ALLOWED_REPOSITORIES;
+  if (typeof raw !== "string" || !raw.trim()) return new Set([REPO]);
+  let values;
+  try { values = JSON.parse(raw); } catch { throw new Error("repository_allowlist_configuration_invalid"); }
+  if (!Array.isArray(values) || values.length < 1 ||
+      values.some(value => typeof value !== "string" || !/^tianxin1300\/[A-Za-z0-9_.-]+$/.test(value)) ||
+      new Set(values).size !== values.length || !values.includes(REPO)) {
+    throw new Error("repository_allowlist_configuration_invalid");
+  }
+  return new Set(values);
+}
+function repoAllowed(env, repo) {
+  try { return allowedRepositories(env).has(repo); } catch { return false; }
+}
+function requireAllowedRepo(env, repo) {
+  if (!repoAllowed(env, repo)) throw new Error("repository_not_allowlisted");
+  return repo;
+}
 const GATEWAY_TASK_STATUS_INTERNAL_URL = "https://gateway.internal/api/internal/mcp/task-status";
 const GATEWAY_L4_DISPATCH_URL = "https://gateway.internal/api/internal/mcp/l4-dispatch";
 const enc = new TextEncoder();
@@ -162,7 +181,7 @@ async function directBearerContext(env, operation, args = {}) {
   const random = crypto.getRandomValues(new Uint8Array(24));
   const requestId = "mcp-" + Array.from(random, value => value.toString(16).padStart(2, "0")).join("");
   return {
-    installation_token: env.GATEWAY_GITHUB_TOKEN, repo: REPO, task_id: taskId,
+    installation_token: env.GATEWAY_GITHUB_TOKEN, repo: args.repo || REPO, task_id: taskId,
     request_id: requestId, operation, branch: "", base_ref: "main",
     expected_head_sha: "", expected_blob_sha: "", allowed_paths: ["*"],
     direct_bearer: true
@@ -171,6 +190,7 @@ async function directBearerContext(env, operation, args = {}) {
 async function prepareDirectBearerContext(env, name, args) {
   const context = await directBearerContext(env, name, args);
   if (name === "get_branch_protection") {
+    context.repo = requireAllowedRepo(env, args.repo || REPO);
     if (!validRef(args.branch)) throw new Error("invalid_branch");
     context.operation = "get_branch_protection";
     context.internal_tool = "get_branch_protection";
@@ -186,8 +206,10 @@ async function prepareDirectBearerContext(env, name, args) {
     context.operation = "dispatch_workflow";
     context.branch = String(args.target_ref || "main");
   } else if (name === "get_file") {
+    context.repo = requireAllowedRepo(env, args.repo || REPO);
     context.branch = String(args.branch || "main");
   } else if (name === "update_file") {
+    context.repo = requireAllowedRepo(env, args.repo || REPO);
     const targetBranch = String(args.branch || "");
     if (!targetBranch || !validRef(targetBranch)) throw new Error("non_main_branch_required");
     if (targetBranch === "main") throw new Error("direct_main_write_forbidden");
@@ -206,9 +228,8 @@ async function prepareDirectBearerContext(env, name, args) {
     context.expected_head_sha = String(branchResult.data.commit.sha);
     context.expected_blob_sha = fileResult.response.ok ? String(fileResult.data.sha) : "";
   } else if (GENERIC_TOOL_NAMES.has(name)) {
-    const accountTools=["list_repos","search_repos","search_code","get_rate_limit","get_token_permissions"],repo=args.repo||REPO;
-    if(!accountTools.includes(name)&&!validOwnedRepo(repo))throw new Error("repository_outside_tianxin1300_account");
-    if(name==="delete_branch"&&repo!==REPO)throw new Error("delete_branch_repository_must_be_tianxin1300_openmanus_gateway");
+    const accountTools=["list_repos","search_repos","get_rate_limit"],repo=args.repo||REPO;
+    if(!accountTools.includes(name))requireAllowedRepo(env,repo);
     context.repo=repo;context.operation=name;
   } else { throw new Error("direct_bearer_tool_not_supported"); }
   return context;
@@ -226,7 +247,7 @@ async function verifyContext(request, env) {
     const now = Math.floor(Date.now() / 1000);
     if (context.aud !== "my-github-mcp" || !Number.isInteger(context.exp) || context.exp < now || context.exp > now + 120 ||
         !Number.isInteger(context.iat) || context.iat > now + 10 || now - context.iat > 120 ||
-        !/^[-A-Za-z0-9_.]+\/[-A-Za-z0-9_.]+$/.test(String(context.repo || "")) || (["get_file", "update_file"].includes(String(context.operation || "")) && context.repo !== REPO) || typeof context.user !== "string" || !context.user ||
+        !/^[-A-Za-z0-9_.]+\/[-A-Za-z0-9_.]+$/.test(String(context.repo || "")) || !repoAllowed(env, context.repo) || typeof context.user !== "string" || !context.user ||
         typeof context.installation_id !== "string" || !context.installation_id ||
         typeof context.installation_token !== "string" || !context.installation_token ||
         typeof context.task_id !== "string" || !context.task_id ||
@@ -619,15 +640,15 @@ async function dispatchL4Validation(env) {
   return { content: [{ type: "text", text: JSON.stringify(data) }] };
 }
 
-async function fetchBranchProtection(token, branch) {
+async function fetchBranchProtection(token, repo, branch) {
   const encodedBranch = encodeURIComponent(branch);
-  const branchResult = await gh("/repos/" + REPO + "/branches/" + encodedBranch, token);
+  const branchResult = await gh("/repos/" + repo + "/branches/" + encodedBranch, token);
   if (branchResult.response.status === 404) throw new Error("branch_not_found");
   if (branchResult.response.status === 401) throw new Error("installation_token_invalid_or_expired");
   if (branchResult.response.status === 403) throw new Error("repository_contents_read_permission_required");
   if (!branchResult.response.ok) throw new Error("github_branch_lookup_failed_http_" + branchResult.response.status);
 
-  const result = await gh("/repos/" + REPO + "/branches/" + encodedBranch + "/protection", token);
+  const result = await gh("/repos/" + repo + "/branches/" + encodedBranch + "/protection", token);
   if (result.response.status === 404) return { repository: REPO, branch, protected: false, reason: "branch_not_protected" };
   if (result.response.status === 401) throw new Error("installation_token_invalid_or_expired");
   if (result.response.status === 403) throw new Error("administration_read_permission_required");
@@ -642,7 +663,7 @@ async function fetchBranchProtection(token, branch) {
   const reviews = protection.required_pull_request_reviews;
   const restrictions = protection.restrictions;
   return {
-    repository: REPO,
+    repository: repo,
     branch,
     protected: true,
     required_status_checks: checks ? {
@@ -673,15 +694,14 @@ async function fetchBranchProtection(token, branch) {
 }
 
 
-const GENERIC_TOOL_NAMES=new Set("get_repo list_repos search_code search_repos list_branches get_branch create_branch delete_branch list_commits get_commit get_ref get_tree create_blob create_tree create_commit update_ref compare_commits patch_file create_file delete_file list_directory list_prs get_pr create_pr update_pr close_pr merge_pr list_pr_files list_pr_reviews create_pr_review add_pr_comment list_issues get_issue create_issue update_issue close_issue add_issue_comment list_workflows list_runs get_run list_run_jobs get_job_logs cancel_run rerun_run list_releases get_release list_tags get_rate_limit get_token_permissions".split(" "));
+const GENERIC_TOOL_NAMES=new Set("get_repo list_repos search_code search_repos list_branches get_branch get_branch_protection create_branch delete_branch list_commits get_commit get_ref get_tree create_blob create_tree create_commit update_ref compare_commits patch_file create_file delete_file list_directory list_prs get_pr create_pr update_pr close_pr merge_pr list_pr_files list_pr_reviews create_pr_review add_pr_comment list_issues get_issue create_issue update_issue close_issue add_issue_comment list_workflows list_runs get_run list_run_jobs get_job_logs cancel_run rerun_run list_releases get_release list_tags get_rate_limit get_token_permissions".split(" "));
 const validOwnedRepo=v=>typeof v==="string"&&/^tianxin1300\/[A-Za-z0-9_.-]+$/.test(v),ep=v=>encodeURIComponent(String(v));
 const qp=(path,values)=>{const q=new URLSearchParams();for(const[k,v]of Object.entries(values||{}))if(v!==undefined&&v!==null&&v!=="")q.set(k,String(v));return q.size?path+"?"+q.toString():path;};
 const positiveId=(v,k)=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<1)throw new Error("invalid_"+k);return n;};
-async function genericGitHubTool(name,args,context){
+async function genericGitHubTool(name,args,context,env){
  const token=context?.installation_token;if(typeof token!=="string"||!token)throw new Error("github_token_unavailable");
- const repo=args.repo||REPO,account=["list_repos","search_repos","search_code","get_rate_limit","get_token_permissions"].includes(name);
- if(!account&&!validOwnedRepo(repo))throw new Error("repository_outside_tianxin1300_account");
- if(name==="delete_branch"&&repo!==REPO)throw new Error("delete_branch_repository_must_be_tianxin1300_openmanus_gateway");
+ const repo=args.repo||context.repo||REPO,account=["list_repos","search_repos","get_rate_limit"].includes(name);
+ if(!account)requireAllowedRepo(env,repo);
  if(context.direct_bearer!==true&&context.repo&&repo!==context.repo)throw new Error("repository_outside_signed_context");
  const rp="/repos/"+repo,bp=b=>rp+"/branches/"+ep(b);
  const api=async(method,path,body)=>{const r=await gh(path,token,body===undefined?{method}:{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});if(!r.response.ok)throw new Error("github_api_http_"+r.response.status+":"+String(r.data?.message||r.raw||"GitHub API request failed").replace(/\s+/g," ").slice(0,180));return r.data;};
@@ -752,7 +772,7 @@ async function genericGitHubTool(name,args,context){
  }
 
  let path="",method="GET",body;
- if(name==="get_token_permissions"){const[u,r,rr]=await Promise.all([gh("/user",token),gh("/rate_limit",token),gh("/repos/"+REPO,token)]);for(const[k,x]of [["user",u],["rate_limit",r],["repository",rr]])if(!x.response.ok)throw new Error(k+"_probe_http_"+x.response.status+":"+String(x.data?.message||x.raw||"").slice(0,160));const a=u.data||{},b=rr.data||{},tokenScopes=u.response.headers.get("x-oauth-scopes"),acceptedScopes=u.response.headers.get("x-accepted-oauth-scopes");return{identity:{login:a.login||null,id:a.id||null,type:a.type||null,html_url:a.html_url||null},token_scopes:tokenScopes,accepted_scopes:acceptedScopes,token_scope_visibility:tokenScopes===null?"header_absent":tokenScopes.trim()?"header_present":"header_empty",repository:{full_name:b.full_name||REPO,permissions:b.permissions||null,permissions_semantics:"repository_role_not_token_scopes",private:b.private===true,default_branch:b.default_branch||null},write_permission_verification:"not_individually_verified_by_read_only_probe",token_scope_note:"GitHub may not expose fine-grained token permissions through OAuth scope headers; absent or empty headers do not mean no access.",rate_limit:r.data?.resources||r.data,token_value_returned:false};}
+ if(name==="get_token_permissions"){const[u,r,rr]=await Promise.all([gh("/user",token),gh("/rate_limit",token),gh("/repos/"+repo,token)]);for(const[k,x]of [["user",u],["rate_limit",r],["repository",rr]])if(!x.response.ok)throw new Error(k+"_probe_http_"+x.response.status+":"+String(x.data?.message||x.raw||"").slice(0,160));const a=u.data||{},b=rr.data||{},tokenScopes=u.response.headers.get("x-oauth-scopes"),acceptedScopes=u.response.headers.get("x-accepted-oauth-scopes");return{identity:{login:a.login||null,id:a.id||null,type:a.type||null,html_url:a.html_url||null},token_scopes:tokenScopes,accepted_scopes:acceptedScopes,token_scope_visibility:tokenScopes===null?"header_absent":tokenScopes.trim()?"header_present":"header_empty",repository:{full_name:b.full_name||REPO,permissions:b.permissions||null,permissions_semantics:"repository_role_not_token_scopes",private:b.private===true,default_branch:b.default_branch||null},write_permission_verification:"not_individually_verified_by_read_only_probe",token_scope_note:"GitHub may not expose fine-grained token permissions through OAuth scope headers; absent or empty headers do not mean no access.",rate_limit:r.data?.resources||r.data,token_value_returned:false};}
  if(name==="get_rate_limit")return await api("GET","/rate_limit");
  if(name==="list_repos")path=qp("/users/tianxin1300/repos",{type:"owner",sort:args.sort||"updated",direction:args.direction||"desc",per_page:page,page:p});
  else if(name==="search_repos"){if(!args.query?.trim())throw new Error("search_query_required");path=qp("/search/repositories",{q:args.query.trim()+" user:tianxin1300",sort:args.sort,order:args.order,per_page:page,page:p});}
@@ -798,12 +818,12 @@ async function genericGitHubTool(name,args,context){
 async function callTool(name, args, context, env) {
   const token = context && context.installation_token;
   if (name === "get_branch_protection") {
-    if (context.operation !== "get_branch_protection" || context.repo !== REPO || args.repo !== REPO ||
+    if (context.operation !== "get_branch_protection" || !repoAllowed(env, context.repo) || args.repo !== context.repo ||
         (context.direct_bearer !== true && context.internal_tool !== "get_branch_protection")) {
       throw new Error("internal_branch_protection_read_only_context_required");
     }
     if (!validRef(args.branch) || args.branch !== context.branch) throw new Error("branch_outside_signed_context");
-    const result = await fetchBranchProtection(token, args.branch);
+    const result = await fetchBranchProtection(token, context.repo, args.branch);
     return { content: [{ type: "text", text: JSON.stringify(result) }] };
   }
   if (name === "dispatch_workflow") {
@@ -852,12 +872,12 @@ async function callTool(name, args, context, env) {
     return { content: [{ type: "text", text: JSON.stringify(data) }] };
   }
   if (name === "get_file") {
-    if (args.repo !== REPO || !validPath(args.path)) throw new Error("repository_or_path_not_allowed");
+    if (args.repo !== context.repo || !repoAllowed(env, context.repo) || !validPath(args.path)) throw new Error("repository_or_path_not_allowed");
     const branch = args.branch || context.branch || "main";
     if (!validRef(branch)) throw new Error("invalid_branch");
     if (context.branch && branch !== context.branch && branch !== (context.base_ref || "main")) throw new Error("branch_outside_task_scope");
     if (!context.allowed_paths.length || (!context.allowed_paths.includes("*") && !context.allowed_paths.includes(args.path))) throw new Error("path_outside_task_manifest");
-    const path = "/repos/" + REPO + "/contents/" + args.path.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
+    const path = "/repos/" + context.repo + "/contents/" + args.path.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
     const response = await fetch(API + path, {
       headers: {
         Authorization: "Bearer " + token,
@@ -873,7 +893,10 @@ async function callTool(name, args, context, env) {
     return { content: [{ type: "text", text: content }] };
   }
   if (name === "update_file") {
-    if (args.repo !== REPO || !validPath(args.path) || typeof args.content !== "string" || args.content.length > 1000000) {
+    if (context.direct_bearer === true && context.repo !== REPO) {
+      return { content: [{ type: "text", text: JSON.stringify(await genericGitHubTool("update_file", args, context, env)) }] };
+    }
+    if (args.repo !== context.repo || !repoAllowed(env, context.repo) || !validPath(args.path) || typeof args.content !== "string" || args.content.length > 1000000) {
       throw new Error("repository_path_or_content_invalid");
     }
     if (!context.task_id || !context.branch || (context.direct_bearer === true && context.branch === "main") || !context.expected_head_sha || !/^[0-9a-f]{40}$/.test(context.expected_head_sha) ||
@@ -885,7 +908,7 @@ async function callTool(name, args, context, env) {
     const targetInputs = {
       operation: "update_file",
       task_id: context.task_id,
-      repo: REPO,
+      repo: context.repo,
       branch: context.branch,
       base_ref: context.base_ref || "main",
       path: args.path,
@@ -908,7 +931,7 @@ async function callTool(name, args, context, env) {
     }
     return { content: [{ type: "text", text: "Update pending: " + result.request_id + (result.evidence_error ? " (evidence incomplete: " + result.evidence_error + ")" : "") + " (Relay Run " + String(result.run_id || "pending") + "; target Run " + String(result.target_run_id || "pending") + ")" }, { type: "text", text: "Run evidence: " + JSON.stringify({ relay_run_id: result.relay_run_id, target_run_id: result.target_run_id, head_sha: result.head_sha, commit_sha: result.commit_sha, jobs_available: result.jobs_available, jobs: result.jobs || [], jobs_error: result.jobs_error || "", evidence_error: result.evidence_error || "" }) }, ...(result.artifact_log ? [{ type: "text", text: "Run logs (tail):\\n" + result.artifact_log }] : [])] };
   }
-  if(GENERIC_TOOL_NAMES.has(name)){if(context?.direct_bearer!==true)throw new Error("direct_gateway_github_token_context_required");return{content:[{type:"text",text:JSON.stringify(await genericGitHubTool(name,args,context))}]};}
+  if(GENERIC_TOOL_NAMES.has(name)){if(context?.direct_bearer!==true)throw new Error("direct_gateway_github_token_context_required");return{content:[{type:"text",text:JSON.stringify(await genericGitHubTool(name,args,context,env))}]};}
   throw new Error("tool_not_allowlisted");
 }
 const TOOLS = [
