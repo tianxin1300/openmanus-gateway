@@ -1835,7 +1835,7 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}, options = 
     return { ok: false, status: 503, msg: "临时分支授权记录格式或 task_id 绑定无效，拒绝合并。" };
   }
   if (body.branch && body.branch !== record.branch) return { ok: false, msg: "当前项目没有匹配的临时分支" };
-  if (!codeTaskMatches(record.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝合并。" };
+  if (record.task_id !== requestedTaskId) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝合并。" };
   const taskId = codeTaskId(record.task_id);
   let taskRecord = null;
   try { taskRecord = taskId ? await codeTaskLoad(env, user, repo, taskId, { strictRead: true }) : null; }
