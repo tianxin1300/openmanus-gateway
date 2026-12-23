@@ -9112,7 +9112,7 @@ async function mergeWorkbenchBranch() {
     const result = await wbApi("/api/code/branch/merge", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, task_id: activeBranchRecord.task_id || "", accepted_paths: accepted, confirm_delete: rejectedFiles.length > 0, summary: "Workbench: " + accepted.length + " files" }) });
     say(result.reply || result.msg || (result.merged ? "已合并到 main" : "没有待合并改动"));
     if (result.branch_deleted === false) {
-      const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(workbenchRepoFull()), { cache: "no-store" });
+      const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(workbenchRepoFull()) + "&task_id=" + encodeURIComponent(activeBranchRecord.task_id || ""), { cache: "no-store" });
       activeBranchRecord = current.active ? current : null;
       REPO.branch = activeBranchRecord ? activeBranchRecord.branch : "main";
     } else { activeBranchRecord = null; REPO.branch = "main"; }
