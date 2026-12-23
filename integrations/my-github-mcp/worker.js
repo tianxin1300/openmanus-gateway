@@ -236,7 +236,7 @@ async function prepareDirectBearerContext(env, name, args) {
     context.expected_head_sha = String(branchResult.data.commit.sha);
     context.expected_blob_sha = fileResult.response.ok ? String(fileResult.data.sha) : "";
   } else if (GENERIC_TOOL_NAMES.has(name)) {
-    const accountTools=["list_repos","search_repos","get_rate_limit"],repo=args.repo||REPO;
+    const accountTools=["list_repos","search_repos","get_rate_limit","codespaces_list"],repo=args.repo||REPO;
     if(!accountTools.includes(name))requireAllowedRepo(env,repo);
     context.repo=repo;context.operation=name;
   } else { throw new Error("direct_bearer_tool_not_supported"); }
