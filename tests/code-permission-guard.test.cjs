@@ -33,6 +33,7 @@ function load(source, name, globals = {}) {
       checkpoint: { version: 1, branch: "code/task", base_ref: "main", base_sha: "a".repeat(40), files: { "new.js": { base_blob_sha: "b".repeat(40) }, "src/app.js": { base_blob_sha: "c".repeat(40) } } }
     }),
     codeTaskRecord: async () => ({ ok: true }),
+    codeWorkbenchBranchRecordGet: async (env, _user, _repo, id) => { if (!taskId(id)) throw Error("task_id_required"); const key = globals.codeWorkbenchBranchKey ? globals.codeWorkbenchBranchKey() : "branch"; return env && env.KV ? env.KV.get(key, "json") : null; },
     codeWorkbenchPolicyEvaluate: () => ({ ok: true }), workbenchPolicyDecision: () => ({ ok: true }),
     ...globals, Date, String, Number, Object, Array, Set, Map, Promise, JSON, Math
   };
