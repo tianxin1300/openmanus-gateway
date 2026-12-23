@@ -1135,18 +1135,17 @@ async function codeHistorySave(env, user, repoOrRows, maybeRows) {
   const retained = codeHistoryRetain(rows, repo);
   await env.KV.put(codeHistoryKey(user, repo), JSON.stringify(retained), { expirationTtl: 31536000 });
 }
-const codeWorkbenchBranchLegacyKey = (user, repo) => "code:workbench-branch:" + String(user || "").slice(0, 120) + ":" + String(repo || "").slice(0, 120);
-const codeWorkbenchBranchKey = (user, repo, taskId) => codeWorkbenchBranchLegacyKey(user, repo) + ":" + String(codeTaskId(taskId) || "").slice(0, 160);
+const codeWorkbenchBranchKey = (user, repo, taskId) => "code:workbench-branch:" + String(user || "").slice(0, 120) + ":" + String(repo || "").slice(0, 120) + ":" + String(codeTaskId(taskId) || "").slice(0, 160);
 async function codeWorkbenchBranchRecordGet(env, user, repo, taskId) {
   const scopedTaskId = codeTaskId(taskId);
   if (!scopedTaskId) throw new Error("task_id_required_for_branch_registry");
   const scopedKey = codeWorkbenchBranchKey(user, repo, scopedTaskId);
   const scoped = await env.KV.get(scopedKey, "json");
   if (scoped != null) return scoped;
-  const legacyKey = codeWorkbenchBranchLegacyKey(user, repo);
+  // One-time migration only: never read the old slot as an operational fallback.
+  const legacyKey = "code:workbench-branch:" + String(user || "").slice(0, 120) + ":" + String(repo || "").slice(0, 120);
   const legacy = await env.KV.get(legacyKey, "json");
-  // A single-slot record is migratable only to the exact task it already names.
-  if (!legacy || typeof legacy !== "object" || Array.isArray(legacy) || String(legacy.task_id || "") !== scopedTaskId) return null;
+  if (!legacy || typeof legacy !== "object" || Array.isArray(legacy) || legacy.task_id !== scopedTaskId) return null;
   await env.KV.put(scopedKey, JSON.stringify(legacy), { expirationTtl: 2592000 });
   await env.KV.delete(legacyKey);
   return legacy;
