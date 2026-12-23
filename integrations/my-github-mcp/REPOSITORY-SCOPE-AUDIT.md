@@ -25,6 +25,42 @@ Baseline source audited: `integrations/my-github-mcp/worker.js` on `main` at com
 - The remaining generic repository tools accepted `repo`, but runtime validation used an owner-wide regex (`^tianxin1300/...`) rather than an explicit repository allowlist.
 - Three account/service tools intentionally do not require a repository: `list_repos`, `search_repos`, and `get_rate_limit`. `get_token_permissions` now accepts an explicit optional `repo`.
 
+## Complete 54-tool inventory (baseline on main)
+
+The custom Worker exposes 54 tools. The classification below is based on the Worker tool registry and the Code Mode connector signatures, before this PR's schema/runtime changes.
+
+### Repository-scoped tools that already accepted a generic `repo` argument (43)
+
+- **Repository / branch / Git (17):** `get_repo`, `list_branches`, `get_branch`, `create_branch`, `list_commits`, `get_commit`, `get_ref`, `get_tree`, `create_blob`, `create_tree`, `create_commit`, `update_ref`, `patch_file`, `compare_commits`, `create_file`, `delete_file`, `list_directory`.
+- **Pull requests (10):** `list_prs`, `get_pr`, `create_pr`, `update_pr`, `close_pr`, `merge_pr`, `list_pr_files`, `list_pr_reviews`, `create_pr_review`, `add_pr_comment`.
+- **Issues (6):** `list_issues`, `get_issue`, `create_issue`, `update_issue`, `close_issue`, `add_issue_comment`.
+- **Actions (7):** `list_workflows`, `list_runs`, `get_run`, `list_run_jobs`, `get_job_logs`, `cancel_run`, `rerun_run`.
+- **Releases / tags (3):** `list_releases`, `get_release`, `list_tags`.
+
+These 43 tools already accepted `repo`, but baseline runtime validation only checked the `tianxin1300` owner prefix. This PR replaces that owner-wide check with membership in `MCP_ALLOWED_REPOSITORIES`.
+
+### Repository-scoped tools fixed to Gateway before this PR (5)
+
+- `get_file` — `repo` schema enum fixed to Gateway; file API path used `REPO`.
+- `update_file` — `repo` schema enum fixed to Gateway; write path and Relay preparation used `REPO`.
+- `get_branch_protection` — `repo` schema enum fixed to Gateway; branch-protection helper used `REPO`.
+- `search_code` — optional `repo` enum fixed to Gateway.
+- `delete_branch` — `repo` enum fixed to Gateway and an explicit runtime rejection prevented all other repositories.
+
+### Repository/account/service tools without a generic repo argument before this PR (6)
+
+- `get_token_permissions` — no `repo` parameter; implementation always probed Gateway. It now accepts an optional allowlisted `repo`.
+- **Account-level (3):** `list_repos`, `search_repos`, `get_rate_limit`; these intentionally remain account-scoped.
+- **Gateway service-level (2):** `dispatch_workflow`, `get_task_status`; these intentionally remain bound to Gateway's Relay/task service.
+
+### Resulting classification after this PR
+
+- 49 repository-scoped tools accept a `repo` parameter and are checked against the configured allowlist before GitHub API side effects.
+- 3 account-level tools remain account-scoped without a repository argument.
+- 2 Gateway service-level tools remain Gateway-bound without a repository argument.
+- The allowlist in the dedicated MCP Worker's Wrangler config contains `tianxin1300/openmanus-gateway` and `tianxin1300/openmanus-v2`.
+- The separate ChatGPT GitHub Connector has 89 tools; its schemas contain no literal Gateway/V2 repository binding and it is not the source of the fixed custom `delete_branch` tool.
+
 ## Source-level fixed repository references
 
 | Baseline source location | Existing behavior | Required treatment |
