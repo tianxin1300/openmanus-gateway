@@ -1932,7 +1932,7 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}, options = 
   const lockAlreadyHeld = !!(options && options.lockAlreadyHeld === true && options.lockToken);
   const mergeLockToken = lockAlreadyHeld ? String(options.lockToken) : ("merge-" + Date.now().toString(36) + "-" + safeRandToken);
   let mergeLockClaimed = false;
-  if (taskId && !lockAlreadyHeld && typeof codeTaskLockClaim === "function") {
+  if (!lockAlreadyHeld && typeof codeTaskLockClaim === "function") {
     const lockRes = await codeTaskLockClaim(env, user, taskId, mergeLockToken, 45000).catch(() => null);
     if (lockRes && lockRes.busy === true) {
       return {
