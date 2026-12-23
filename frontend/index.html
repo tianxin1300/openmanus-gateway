@@ -2192,6 +2192,7 @@ function stopChatTaskEventStream(key) {
   const entry = __omTaskEventStreams.get(key);
   if (!entry) return;
   entry.stopped = true;
+  if (entry.flushTimer) clearTimeout(entry.flushTimer);
   if (entry.controller) { try { entry.controller.abort(); } catch {} }
   __omTaskEventStreams.delete(key);
 }
@@ -2202,8 +2203,16 @@ function ensureChatTaskEventStream(chat, binding) {
   if (!isValidRestoreTaskId(tid) || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return;
   const key = String(chat.id) + "|" + tid;
   if (__omTaskEventStreams.has(key)) return;
-  const entry = { stopped: false, controller: null, cursor: 0, failures: 0 };
+  const entry = { stopped: false, controller: null, cursor: 0, failures: 0, flushTimer: 0 };
   __omTaskEventStreams.set(key, entry);
+  const scheduleFlush = () => {
+    if (entry.flushTimer) return;
+    entry.flushTimer = setTimeout(() => {
+      entry.flushTimer = 0;
+      save(false);
+      if (!busy && cur === chat.id) render();
+    }, 120);
+  };
   const findMessage = () => (chat.msgs || []).find(m => m && m.role === "assistant" && (
     m.task_id === tid || (m.taskStatus && m.taskStatus.task_id === tid) ||
     (m.dispatchReceipt && m.dispatchReceipt.task_id === tid) ||
@@ -2272,8 +2281,7 @@ function ensureChatTaskEventStream(chat, binding) {
         stopChatTaskEventStream(key);
       }
     }
-    save(false);
-    if (!busy && cur === chat.id) render();
+    scheduleFlush();
   };
   (async function consume() {
     while (!entry.stopped) {
