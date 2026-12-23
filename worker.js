@@ -3899,18 +3899,10 @@ async function codeWorkflowContext(env, user, body = {}, operation = "workbench.
     }
     const storedTaskId = String(branchRecord && branchRecord.task_id || "").trim();
     const storedBranch = String(branchRecord && branchRecord.branch || "").trim();
-    if ((storedTaskId && !codeTaskId(storedTaskId)) || (storedBranch && !codeVerifyRef(storedBranch))) {
-      return { ok: false, status: 503, msg: "任务分支授权记录中的 task_id/ref 无效，拒绝降级为 legacy 工作流路径" };
+    if ((branchRecord && storedTaskId !== taskId) || (storedBranch && !codeVerifyRef(storedBranch))) {
+      return { ok: false, status: 409, msg: "任务分支授权记录与请求 task_id/ref 不一致，已拒绝启动工作流" };
     }
-    if (branchRecord && codeTaskId(branchRecord.task_id)) taskBindingRequired = true;
-    if (branchRecord && String(branchRecord.branch || "") === ref) {
-      const storedBranchTaskId = codeTaskId(branchRecord.task_id);
-      if (!storedBranchTaskId) {
-        return { ok: false, status: 403, msg: "旧版临时分支缺少持久化任务 Manifest/检查点，不能自动补造 task_id 授权；请重新创建有明确范围的新任务分支" };
-      }
-      if (storedBranchTaskId !== taskId) return { ok: false, status: 409, msg: "task_id 与当前项目临时分支不匹配，已拒绝启动工作流" };
-      taskId = storedBranchTaskId;
-    }
+    if (branchRecord && String(branchRecord.branch || "") === ref) taskId = storedTaskId;
   }
   // Only the repository base branch may use the owner-confirmed legacy workflow path.
   // Every non-main ref is a Workbench task surface and must resolve a persisted task/branch binding.
