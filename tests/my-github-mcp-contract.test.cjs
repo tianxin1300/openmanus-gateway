@@ -143,7 +143,9 @@ test('my-github-mcp preserves original tool names and parameter schemas', async 
   const worker = await workerPromise;
   const response = await worker.fetch(rpc('tools/list', {}), { MCP_DISPATCH_TOKEN: secret }, {});
   const payload = await response.json();
-  assert.deepEqual(payload.result.tools.map(tool => tool.name), ['dispatch_workflow', 'get_task_status', 'get_file', 'update_file', 'get_branch_protection']);
+  assert.deepEqual(payload.result.tools.map(tool => tool.name), ["dispatch_workflow","get_task_status","get_file","update_file","get_branch_protection","get_repo","list_repos","search_code","search_repos","list_branches","get_branch","create_branch","delete_branch","list_commits","get_commit","compare_commits","create_file","delete_file","list_directory","list_prs","get_pr","create_pr","update_pr","close_pr","merge_pr","list_pr_files","list_pr_reviews","create_pr_review","add_pr_comment","list_issues","get_issue","create_issue","update_issue","close_issue","add_issue_comment","list_workflows","list_runs","get_run","list_run_jobs","get_job_logs","cancel_run","rerun_run","list_releases","get_release","list_tags","get_rate_limit","get_token_permissions"]);
+  assert.equal(payload.result.tools.length, 47);
+  assert.ok(payload.result.tools.every(tool => tool.inputSchema?.type === 'object' && tool.inputSchema.additionalProperties === false));
   const [dispatch, getTaskStatus, getFile, updateFile, branchProtection] = payload.result.tools;
   assert.deepEqual(dispatch.inputSchema.required, ['target_workflow', 'target_ref', 'target_inputs']);
   assert.deepEqual(Object.keys(dispatch.inputSchema.properties), ['target_workflow', 'target_ref', 'target_inputs']);
@@ -1163,4 +1165,98 @@ test('get_branch_protection classifies invalid Installation Token without attemp
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+
+test('delete_branch uses GATEWAY_GITHUB_TOKEN, returns pre-delete SHA, and verifies absence', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  const sha = 'c'.repeat(40);
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = String(init.method || 'GET').toUpperCase();
+    calls.push({ path: url.pathname, method, authorization: new Headers(init.headers || {}).get('Authorization') });
+    if (url.pathname.endsWith('/branches/code%2Fremove-me') && method === 'GET' && calls.filter(x => x.path.endsWith('/branches/code%2Fremove-me')).length === 1) {
+      return new Response(JSON.stringify({ commit: { sha }, protected: false }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/repos/tianxin1300/openmanus-gateway') && method === 'GET') {
+      return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/branches/code%2Fremove-me/protection')) return new Response(JSON.stringify({ message: 'Branch not protected' }), { status: 404 });
+    if (url.pathname.endsWith('/git/refs/heads/code/remove-me') && method === 'DELETE') return new Response(null, { status: 204 });
+    if (url.pathname.endsWith('/branches/code%2Fremove-me') && method === 'GET') return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+    return new Response(JSON.stringify({ message: 'unexpected ' + method + ' ' + url.pathname }), { status: 500 });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'delete_branch', arguments: { repo: 'tianxin1300/openmanus-gateway', branch: 'code/remove-me' }
+    }, { Authorization: 'Bearer ' + secret }), {
+      MCP_DISPATCH_TOKEN: secret, GATEWAY_GITHUB_TOKEN: 'gateway-token-secret'
+    }, {});
+    const payload = await response.json();
+    assert.equal(payload.error, undefined, JSON.stringify(payload));
+    const result = JSON.parse(payload.result.content[0].text);
+    assert.equal(result.head_sha_before, sha);
+    assert.equal(result.deleted, true);
+    assert.equal(result.verified_absent, true);
+    assert.ok(calls.some(x => x.method === 'DELETE'));
+    assert.ok(calls.every(x => x.authorization === 'Bearer gateway-token-secret'));
+    assert.ok(!JSON.stringify(payload).includes('gateway-token-secret'));
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('delete_branch refuses the repository default branch even when its name is not main/master', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  let deletes = 0;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = String(init.method || 'GET').toUpperCase();
+    if (url.pathname.endsWith('/branches/stable')) return new Response(JSON.stringify({ commit: { sha: 'd'.repeat(40) }, protected: false }), { status: 200 });
+    if (url.pathname.endsWith('/repos/tianxin1300/openmanus-gateway')) return new Response(JSON.stringify({ default_branch: 'stable' }), { status: 200 });
+    if (method === 'DELETE') { deletes++; return new Response(null, { status: 204 }); }
+    return new Response('{}', { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'delete_branch', arguments: { repo: 'tianxin1300/openmanus-gateway', branch: 'stable' }
+    }, { Authorization: 'Bearer ' + secret }), {
+      MCP_DISPATCH_TOKEN: secret, GATEWAY_GITHUB_TOKEN: 'gateway-token'
+    }, {});
+    const payload = await response.json();
+    assert.match(payload.error.message, /protected_default_branch_delete_forbidden/);
+    assert.equal(deletes, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('get_token_permissions probes the Worker GATEWAY_GITHUB_TOKEN without disclosing it', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    calls.push({ path: url.pathname, authorization: new Headers(init.headers || {}).get('Authorization') });
+    if (url.pathname === '/user') return new Response(JSON.stringify({ login: 'tianxin1300', id: 42, type: 'User', html_url: 'https://github.com/tianxin1300' }), { status: 200, headers: { 'x-oauth-scopes': 'repo,workflow' } });
+    if (url.pathname === '/rate_limit') return new Response(JSON.stringify({ resources: { core: { limit: 5000, remaining: 4990 } } }), { status: 200 });
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway') return new Response(JSON.stringify({ full_name: 'tianxin1300/openmanus-gateway', permissions: { admin: true, push: true, pull: true }, default_branch: 'main', private: true }), { status: 200 });
+    return new Response('{}', { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'get_token_permissions', arguments: {}
+    }, { Authorization: 'Bearer ' + secret }), {
+      MCP_DISPATCH_TOKEN: secret, GATEWAY_GITHUB_TOKEN: 'gateway-token-secret'
+    }, {});
+    const payload = await response.json();
+    assert.equal(payload.error, undefined, JSON.stringify(payload));
+    const result = JSON.parse(payload.result.content[0].text);
+    assert.equal(result.identity.login, 'tianxin1300');
+    assert.equal(result.repository.permissions.admin, true);
+    assert.equal(result.repository.default_branch, 'main');
+    assert.equal(result.token_value_returned, false);
+    assert.deepEqual(calls.map(x => x.path).sort(), ['/rate_limit', '/repos/tianxin1300/openmanus-gateway', '/user'].sort());
+    assert.ok(calls.every(x => x.authorization === 'Bearer gateway-token-secret'));
+    assert.ok(!JSON.stringify(payload).includes('gateway-token-secret'));
+  } finally { globalThis.fetch = originalFetch; }
 });
