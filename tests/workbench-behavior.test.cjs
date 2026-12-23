@@ -50,6 +50,10 @@ function loadFunction(name, deps = {}) {
       };
     },
     codeTaskRecord: async (_env, _owner, _repository, id, patch) => ({ task_id: id, ...patch }),
+    codeWorkbenchBranchRecordGet: async (env, _owner, _repository, taskId) => {
+      if (!/^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(taskId || ""))) throw new Error("task_id_required_for_branch_registry");
+      return env && env.KV ? env.KV.get(branchKey, "json") : null;
+    },
     codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target),
     codeTaskCheckpointSnapshot: async () => null,
     codeDeliveryEvidenceNormalize: value => value,
