@@ -557,6 +557,30 @@ function isExactL4ValidationRequest(args) {
     inputs.ref === "main" && inputs.authorize_l4 === "yes";
 }
 
+const GATEWAY_EXTERNAL_MCP_URL = "https://gateway.internal/api/external/mcp";
+async function callGatewayExternalMcp(env, id, name, args) {
+  if (!env || !env.MCP_DISPATCH_TOKEN) throw new Error("external_mcp_service_auth_unavailable");
+  if (!env.GATEWAY || typeof env.GATEWAY.fetch !== "function") throw new Error("external_mcp_gateway_binding_unavailable");
+  const rpc = { jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } };
+  const response = await env.GATEWAY.fetch(new Request(GATEWAY_EXTERNAL_MCP_URL, {
+    method: "POST", redirect: "error", cache: "no-store",
+    headers: {
+      Authorization: "Bearer " + env.MCP_DISPATCH_TOKEN,
+      "Content-Type": "application/json",
+      Accept: "application/json"
+    },
+    body: JSON.stringify(rpc)
+  }));
+  const raw = await response.text();
+  let data = null;
+  try { data = raw ? JSON.parse(raw) : null; } catch {}
+  if (!response.ok) throw new Error("external_mcp_gateway_http_" + response.status);
+  if (!data || data.jsonrpc !== "2.0" || data.id !== id) throw new Error("external_mcp_gateway_response_invalid");
+  if (data.error) throw new Error(String(data.error.message || "external_mcp_gateway_rejected").slice(0, 240));
+  if (!data.result || typeof data.result !== "object") throw new Error("external_mcp_gateway_result_missing");
+  return data.result;
+}
+
 async function dispatchL4Validation(env) {
   if (!env || !env.MCP_DISPATCH_TOKEN) throw new Error("l4_dispatch_service_auth_unavailable");
   if (!env.GATEWAY || typeof env.GATEWAY.fetch !== "function") throw new Error("l4_dispatch_gateway_binding_unavailable");
@@ -894,6 +918,15 @@ export default {
     const params = body.params || {}, name = params.name, args = params.arguments || {};
     if (!args || typeof args !== "object" || Array.isArray(args)) return err(id, -32602, "Invalid arguments");
     const l4ValidationRequest = name === "dispatch_workflow" && isExactL4ValidationRequest(args);
+    const hasSignedGatewayContext = !!(request.headers.get("X-Openmanus-Context") || request.headers.get("X-Openmanus-Signature"));
+    if (!hasSignedGatewayContext && (name === "update_file" || (name === "dispatch_workflow" && !l4ValidationRequest))) {
+      try {
+        const bridged = await callGatewayExternalMcp(env, id, name, args);
+        return out(id, bridged);
+      } catch (error) {
+        return err(id, -32001, String(error?.message || "Gateway external MCP authorization failed").slice(0, 240));
+      }
+    }
     let context;
     if (name === "get_task_status" || l4ValidationRequest) {
       context = {};
