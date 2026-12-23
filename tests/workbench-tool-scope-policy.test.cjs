@@ -1889,7 +1889,7 @@ test('TSP-040: manual branch discard distinguishes KV outage, malformed binding,
   assert.equal(absent.already_absent, true);
   const legacyDenied = await sandbox.discard({ KV: { get: async () => ({ branch: 'code/valid-branch', task_id: '' }) } }, 'user-1', body);
   assert.equal(legacyDenied.ok, false);
-  assert.equal(legacyDenied.status, 403);
+  assert.equal(legacyDenied.status, 503, 'unbound record under a scoped key is malformed, not a legacy compatibility path');
 });
 
 test('TSP-041: manual branch merge fails closed on KV outage and malformed branch/task bindings', async () => {
