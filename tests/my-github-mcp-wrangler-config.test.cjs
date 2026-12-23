@@ -27,7 +27,10 @@ test('my-github-mcp Wrangler config preserves production secret binding out-of-b
   assert.match(mcpWrangler, /GATEWAY/);
   assert.match(mcpWrangler, /intentionally stores neither secret value/);
   assert.match(mcpWrangler, /Never copy secret values/);
-  assert.doesNotMatch(mcpWrangler, /^\[vars\]$/m);
+  assert.match(mcpWrangler, /^\[vars\]$/m);
+  const allowedMatch = mcpWrangler.match(/^MCP_ALLOWED_REPOSITORIES = '([^']+)'$/m);
+  assert.ok(allowedMatch, 'the MCP repository allowlist must be configured');
+  assert.deepEqual(JSON.parse(allowedMatch[1]), ['tianxin1300/openmanus-gateway', 'tianxin1300/openmanus-v2']);
   assert.doesNotMatch(mcpWrangler, /^MCP_DISPATCH_TOKEN\s*=/m);
   assert.equal((mcpWrangler.match(/^\[\[services\]\]$/gm) || []).length, 1, 'only one dedicated service binding is allowed');
   assert.match(mcpWrangler, /^binding = "GATEWAY"$/m);
