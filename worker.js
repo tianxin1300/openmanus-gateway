@@ -2424,11 +2424,11 @@ async function codeWorkbenchBranchApproveUnlocked(env, user, body = {}) {
   if (ownerError) return { ok: false, status: 403, msg: ownerError };
   if (!repo || !codeRepoOk(env, repo) || !env.KV) return { ok: false, status: 400, msg: "项目仓库或 KV 配置不可用。" };
   if (body.confirm_pr_merge !== true) return { ok: false, status: 409, confirmation_required: true, msg: "必须由仓库所有者明确确认批准并合并该 PR。" };
-  const taskId = codeTaskId(body.task_id);
-  if (!taskId) return { ok: false, status: 400, msg: "PR 审批必须提供 task_id。" };
-  const key = codeWorkbenchBranchKey(user, repo, taskId);
+  const requestedTaskId = codeTaskId(body.task_id);
+  if (!requestedTaskId) return { ok: false, status: 400, msg: "PR 审批必须提供 task_id。" };
+  const key = codeWorkbenchBranchKey(user, repo, requestedTaskId);
   let record;
-  try { record = await codeWorkbenchBranchRecordGet(env, user, repo, taskId); }
+  try { record = await codeWorkbenchBranchRecordGet(env, user, repo, requestedTaskId); }
   catch { return { ok: false, status: 503, msg: "读取 PR 审批状态失败，拒绝合并。" }; }
   if (!record || !record.pr_number || !record.pr_head_sha || !record.pr_base_sha) return { ok: false, status: 404, msg: "当前项目没有待批准的 Workbench PR。" };
   const prNumber = Number(record.pr_number);
