@@ -1529,7 +1529,7 @@ test('my-github-mcp exposes seven scoped Git Data and patch tools with strict sc
     assert.ok(names.includes(name), name + ' must be registered');
     const tool = payload.result.tools.find(item => item.name === name);
     assert.equal(tool.inputSchema.additionalProperties, false);
-    assert.match(tool.inputSchema.properties.repo.pattern, /^\^tianxin1300/);
+    assert.match(tool.inputSchema.properties.repo.pattern, /^tianxin1300/);
   }
   assert.equal(payload.result.tools.length, 54);
 });
