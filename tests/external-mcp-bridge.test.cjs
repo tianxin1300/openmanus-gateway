@@ -218,7 +218,8 @@ test('external file-read task Manifest is narrowed to the requested path, not th
 
 test('external MCP bridge persists terminal task failure when Gateway dispatch rejects', async () => {
   const patches = [];
-  const { handle, secret } = loadBridge({
+  const secret = 'bridge-secret';
+  const handle = loadBridge({
     codeTaskRecord: async (_env, user, repo, taskId, patch) => {
       patches.push(JSON.parse(JSON.stringify(patch)));
       return { owner_user: user, repo, task_id: taskId, ...patch };
