@@ -1270,8 +1270,6 @@ async function codeWorkbenchBranchCurrent(env, user, repo, options = {}) {
   if (record.status === "checkpoint_cleanup_required") {
     return { ok: false, active: false, repo, branch: record.branch, checkpoint_failed: true, msg: "该临时分支的任务检查点未能持久化，已禁止继续写入；请先清理该分支。" };
   }
-  if (!codeTaskId(record.task_id)) return { ok: false, status: 409, active: false, repo, branch: record.branch, checkpoint_failed: true,
-    msg: "该旧版分支记录尚未绑定任务 Manifest/检查点；禁止由保存或预览路径自动补造任务授权，请先通过显式任务创建重新绑定或丢弃该旧分支。" };
   let taskRecord;
   try { taskRecord = await codeTaskLoad(env, user, repo, record.task_id, { strictRead: true }); }
   catch { return { ok: false, status: 503, active: false, repo, branch: record.branch, checkpoint_failed: true, msg: "读取持久化任务记录失败，拒绝继续 Workbench 操作。" }; }
