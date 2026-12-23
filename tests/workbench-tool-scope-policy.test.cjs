@@ -1905,8 +1905,8 @@ test('TSP-041: manual branch merge fails closed on KV outage and malformed branc
     codeTaskManifestNormalize: () => null,
     codeWorkbenchPolicyEvaluate: () => ({ ok: false })
   };
-  vm.runInNewContext(source + '\nglobalThis.merge = codeWorkbenchBranchMergeUnlocked;', sandbox);
-  const body = { repo: 'owner/repo' };
+  vm.runInNewContext(branchRegistrySource + '\n' + source + '\nglobalThis.merge = codeWorkbenchBranchMergeUnlocked;', sandbox);
+  const body = { repo: 'owner/repo', task_id: 'task-abcdefgh1234' };
   const failed = await sandbox.merge({ KV: { get: async () => { throw new Error('simulated KV outage'); } } }, 'user-1', body);
   assert.equal(failed.ok, false);
   assert.equal(failed.status, 503);
