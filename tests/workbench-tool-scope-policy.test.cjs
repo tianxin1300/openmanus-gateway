@@ -2045,10 +2045,10 @@ test('TSP-066: branch-current task lookup propagates KV outage as 503 instead of
     codeTaskManifestNormalize: value => value || null,
     codePreviewConfig: () => null
   };
-  vm.runInNewContext(source + '\n' + 'globalThis.currentBranch = codeWorkbenchBranchCurrent;', sandbox);
+  vm.runInNewContext(branchRegistrySource + '\n' + source + '\n' + 'globalThis.currentBranch = codeWorkbenchBranchCurrent;', sandbox);
   const result = await sandbox.currentBranch({
     KV: { get: async () => ({ branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', baseCommit: 'a'.repeat(40), baseBranch: 'main' }) }
-  }, 'user-1', 'owner/repo');
+  }, 'user-1', 'owner/repo', { task_id: 'task-abcdefgh1234' });
   assert.equal(lookupOptions.strictRead, true, 'branch resolver must request strict persisted-task reads');
   assert.equal(result.ok, false);
   assert.equal(result.status, 503);
