@@ -6569,7 +6569,7 @@ async function codeAutoDebugTick(env, user, repo, pending) {
     const rolling = await codePendingUpdate(env, user, repo, pending, {
       status: "rolling_back",
       auto_debug: { ...auto, status: "rolling_back", conclusion, run_id: String(run.id), run_url: run.html_url || "", error_lines: errorLines || [], failed_step: failedStep || reason }
-    });
+    }, undefined, pending.task_id);
     if (!rolling.ok) {
       const taskId = codeTaskId(pending.task_id);
       if (taskId) await codeTaskRecord(env, user, repo, taskId, {
