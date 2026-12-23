@@ -841,7 +841,7 @@ test("WB-DISCARD-02: GitHub branch deletion failure retains the local branch rec
     codeWorkbenchBranchKey: () => branchKey,
     codeDeleteBranch: async () => ({ ok: false, status: 502, msg: "network failure" })
   });
-  const result = await discard({ KV: kv }, user, { repo, branch, confirm_delete: true });
+  const result = await discard({ KV: kv }, user, { repo, branch, task_id: "task-12345678", confirm_delete: true });
   assert.equal(result.ok, false);
   assert.match(result.msg, /记录保留/);
   assert.ok(kv.values.has(branchKey));
