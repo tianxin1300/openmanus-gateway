@@ -5623,19 +5623,62 @@ async function codeRetryRun(env, user, body = {}) {
     await codeRunnerLockCall(env, user, "release", { request_id: retryLockId, repo, ref: old.ref || "main" });
   }
 }
-async function codeGetFile(env, repo, path, ref, user) {   // = MCP get_file
+function codeBlobTextDecode(encoded) {
+  const source = String(encoded || "").replace(/\s/g, "");
+  if (!source) return "";
+  if (source.length % 4 !== 0) throw new Error("Git Blob base64 length is invalid");
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let text = "";
+  for (let offset = 0; offset < source.length; offset += 64 * 1024) {
+    const part = source.slice(offset, offset + 64 * 1024), binary = atob(part), bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    text += decoder.decode(bytes, { stream: offset + part.length < source.length });
+  }
+  return text + decoder.decode();
+}
+async function codeGitBlobEntry(env, repo, path, ref, access) {
+  const safeRef = String(ref || "main").trim();
+  if (!codeVerifyRef(safeRef)) return { ok: false, msg: "Git Blob ref 不合法" };
+  let commitSha = /^[0-9a-f]{40}$/i.test(safeRef) ? safeRef : "";
+  if (!commitSha) {
+    const refResult = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + safeRef), {}, access);
+    commitSha = String(refResult.data && refResult.data.object && refResult.data.object.sha || "");
+    if (!refResult.ok || !/^[0-9a-f]{40}$/i.test(commitSha)) return { ok: false, status: refResult.status || 503, msg: "读取 Git Blob 分支 ref 失败：" + String(refResult.msg || "commit SHA 不可用").slice(0, 160) };
+  }
+  const commitResult = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/git/commits/" + encodeURIComponent(commitSha), {}, access);
+  const treeSha = String(commitResult.data && commitResult.data.tree && commitResult.data.tree.sha || "");
+  if (!commitResult.ok || !/^[0-9a-f]{40}$/i.test(treeSha)) return { ok: false, status: commitResult.status || 503, msg: "读取 Git Commit Tree 失败：" + String(commitResult.msg || "tree SHA 不可用").slice(0, 160) };
+  const treeResult = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/git/trees/" + encodeURIComponent(treeSha) + "?recursive=1", {}, access);
+  if (!treeResult.ok || !treeResult.data || !Array.isArray(treeResult.data.tree)) return { ok: false, status: treeResult.status || 503, msg: "读取 Git Blob 文件树失败：" + String(treeResult.msg || "文件树不可用").slice(0, 160) };
+  if (treeResult.data.truncated === true) return { ok: false, status: 503, msg: "Git Blob 文件树被截断，拒绝使用不完整路径证据" };
+  const entry = treeResult.data.tree.find(item => item && item.path === path);
+  if (!entry) return { ok: true, exists: false };
+  if (entry.type !== "blob" || !/^[0-9a-f]{40}$/i.test(String(entry.sha || ""))) return { ok: false, status: 409, msg: "Git Blob 路径不是有效文件对象" };
+  return { ok: true, exists: true, sha: String(entry.sha), size: Number(entry.size) || 0, mode: String(entry.mode || ""), commit_sha: commitSha, tree_sha: treeSha };
+}
+async function codeGetFile(env, repo, path, ref, user, knownBlobSha) {   // = MCP get_file; Git Blob API supports >1 MiB
   const access = await codeRepoReadAccess(env, user, repo);
   if (!access.ok) return { ok: false, status: access.status, msg: access.status === 503 ? "仓库读取 ACL 无法验证，已拒绝读取。" : "当前用户没有该仓库的读取权限。" };
   if (!codePathOk(path)) return { ok: false, msg: "文件路径不合法" };
   if (codePathProtected(path)) return { ok: false, msg: "敏感文件禁止读取" };
   if (ref && !codeVerifyRef(ref)) return { ok: false, msg: "GitHub 文件读取 ref 不合法" };
-  const r = await codeGhApi(env, codeGhUrl(repo, path) + (ref ? "?ref=" + encodeURIComponent(ref) : ""));
-  if (r.status === 404) return { ok: true, exists: false };
-  if (!r.ok) return { ok: false, msg: "GitHub 返回 " + r.status + "：" + String(r.msg || "").slice(0, 120) };
-  const j = r.data;
-  if (!j || Array.isArray(j) || j.type !== "file" || typeof j.content !== "string" || !j.content) return { ok: false, msg: "这个路径不是单个文件，或文件超过 1MB" };
-  const bin = atob(j.content.replace(/\n/g, ""));
-  return { ok: true, exists: true, sha: j.sha, size: j.size, text: new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))) };
+  const entry = knownBlobSha && /^[0-9a-f]{40}$/i.test(String(knownBlobSha))
+    ? { ok: true, exists: true, sha: String(knownBlobSha) }
+    : await codeGitBlobEntry(env, repo, path, ref || "main", access);
+  if (!entry.ok) return { ok: false, status: entry.status, msg: entry.msg || "Git Blob 路径解析失败" };
+  if (!entry.exists) return { ok: true, exists: false };
+  const blobResult = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/git/blobs/" + encodeURIComponent(entry.sha), {}, access);
+  if (!blobResult.ok) return { ok: false, status: blobResult.status, msg: "读取 Git Blob 失败：" + String(blobResult.msg || "").slice(0, 160) };
+  const blob = blobResult.data;
+  if (!blob || blob.encoding !== "base64" || typeof blob.content !== "string" || (blob.sha && String(blob.sha).toLowerCase() !== String(entry.sha).toLowerCase())) return { ok: false, status: 502, msg: "Git Blob 响应契约不匹配" };
+  const declaredSize = Number(blob.size || entry.size || 0);
+  if (declaredSize > 20 * 1024 * 1024) return { ok: false, status: 413, msg: "文件超过 20 MiB 安全读取上限；未拒绝 1 MiB 以上的正常文件" };
+  let text;
+  try { text = codeBlobTextDecode(blob.content); }
+  catch (error) { return { ok: false, status: 422, msg: "Git Blob 不是有效 UTF-8 文本：" + String(error && error.message || error).slice(0, 120) }; }
+  const actualSize = new TextEncoder().encode(text).byteLength;
+  if (declaredSize && actualSize !== declaredSize) return { ok: false, status: 502, msg: "Git Blob 解码长度与服务端文件大小不一致" };
+  return { ok: true, exists: true, sha: String(entry.sha), size: actualSize, text };
 }
 async function codeFileTree(env, repo, ref, user, accessOverride = null) {
   const access = accessOverride || await codeRepoReadAccess(env, user, repo);
@@ -7035,7 +7078,8 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   }
   const tree = await codeFileTree(env, proj.repo, branch, user);
   if (!tree.ok) return { ok: false, reply: "❌ 读取仓库文件列表失败：" + tree.msg };
-  const overview = await codeProjectOverview(env, proj.repo, branch, tree, codeGetFile, user);
+  const overviewReader = (readEnv, readRepo, filePath, readRef, readUser) => codeGetFile(readEnv, readRepo, filePath, readRef, readUser, tree.file_shas && tree.file_shas[filePath]);
+  const overview = await codeProjectOverview(env, proj.repo, branch, tree, overviewReader, user);
   if (!overview.ok) return { ok: false, reply: "❌ 生成项目全景失败：" + overview.msg };
   try {
     await env.KV.put("code:project-context:" + proj.repo.toLowerCase(), JSON.stringify({
@@ -7065,7 +7109,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     const bad = codePushGuard(env, user, proj.repo, p);
     if (bad) return { ok: false, reply: "⚠️ 不能改 " + p + "：" + bad };
     if (newPaths.includes(p)) { files[p] = CODE_NEW_FILE_SENTINEL; baseSha[p] = ""; continue; }
-    const g = await codeGetFile(env, proj.repo, p, branch, user);
+    const g = await codeGetFile(env, proj.repo, p, branch, user, tree.file_shas && tree.file_shas[p]);
     if (!g.ok) return { ok: false, reply: "❌ 读 " + proj.repo + " 的 " + p + " 失败：" + g.msg };
     if (g.exists) { files[p] = g.text; baseSha[p] = g.sha || ""; }
     else return { ok: false, task_id: taskId, reply: "❌ 目标文件「" + p + "」不存在；本轮不会回退读取 worker.js 或其他默认文件。" };
@@ -14119,8 +14163,30 @@ async function fsTDispatchWorkflow(cx, args) {
   return { ok: result.ok, text: result.text, request_id: result.request_id };
 }
 async function fsTGetFile(cx, args) {
-  const result = await fsTMcpCall(cx, "get_file", args);
-  return { ok: result.ok, text: result.text, request_id: result.request_id };
+  const { query, ...mcpArgs } = args || {};
+  const result = await fsTMcpCall(cx, "get_file", mcpArgs);
+  if (!result.ok) return { ok: false, text: result.text, request_id: result.request_id };
+  const source = String(result.text || "");
+  const byteLength = new TextEncoder().encode(source).byteLength;
+  if (byteLength <= 1024 * 1024) return { ok: true, text: source, request_id: result.request_id, file_bytes: byteLength };
+  const queryText = String(query || "").trim();
+  const symbol = (queryText.match(/[A-Za-z_$][A-Za-z0-9_$]{2,}/g) || []).slice(-1)[0] || "";
+  const escapedSymbol = symbol.replace(/\$/g, "\\$");
+  const declaration = escapedSymbol ? new RegExp("(?:async\\s+)?function\\s+" + escapedSymbol + "\\s*\\(").exec(source) : null;
+  const directHit = declaration ? declaration.index : (queryText.length >= 3 ? source.toLowerCase().indexOf(queryText.toLowerCase()) : -1);
+  let evidence = "";
+  if (directHit >= 0) {
+    const start = Math.max(0, directHit - 1200);
+    const lineStart = source.lastIndexOf("\n", start) + 1;
+    const end = Math.min(source.length, directHit + 12000);
+    evidence = "【" + String(mcpArgs.path || "file") + "】第 " + codeLineAt(source, lineStart) + " 行附近（匹配 " + (symbol || queryText).slice(0, 80) + "）\n" + source.slice(lineStart, end);
+  } else {
+    const picked = codePick(source, codeKeywords(queryText), 16000);
+    evidence = picked.picked.length
+      ? codeShow(String(mcpArgs.path || "file"), source, picked)
+      : "【" + String(mcpArgs.path || "file") + "】文件约 " + byteLength + " bytes；" + (queryText ? "未命中检索词「" + queryText.slice(0, 120) + "」。" : "未提供检索词，先返回文件开头证据段。") + "\n" + (queryText ? "" : source.slice(0, 12000));
+  }
+  return { ok: true, text: evidence, request_id: result.request_id, file_bytes: byteLength, evidence_only: true };
 }
 async function fsTUpdateFile(cx, args) {
   const result = await fsTMcpCall(cx, "update_file", args);
@@ -14156,7 +14222,7 @@ const FS_TOOLS = [
   { name: "my_drive", slow: true, ack: "…正在查你的云盘", desc: "搜 / 读用户个人云盘里的文件和文档（要授权；没授权时工具会直接回授权链接）。和 search_drive 不同：search_drive 只看机器人能访问的；用户说“我云盘里的 / 我自己的文件”用这个。先带 query 搜，列给用户选定后，再带 file_token + type 读内容。", params: "query: 关键词（搜用）; file_token: 文件 token（读用，来自搜索结果）; type: 搜索结果里的类型（file / docx / wiki）; name: 文件名（可选）", run: fsTMyDrive },
   { name: "read_chat_file", slow: true, ack: "…正在读文件", desc: "读用户在聊天里直接上传的本地文件（.docx / .xlsx / .pdf / 文本）。系统自己定位那份文件（被回复的那条，或这个聊天最近上传的），不用传任何参数，不要向用户要文件名 / ID。用户说“读一下刚才那个文件 / 这个文件”、且这个聊天里有上传的文件时用它；下载走聊天消息的资源接口，不是云盘接口。读完直接回内容（第一段 / 要点），不要先问确认。", params: "（无）", run: fsTReadChatFile },
   { name: "dispatch_workflow", write: true, danger: (a) => /cleanup|deploy|production|release/i.test(String(a && a.target_workflow || "")) || ["merge_branch", "rollback"].includes(String(a && a.target_inputs && a.target_inputs.operation || "")), desc: "调用原始 my-github-mcp dispatch_workflow 工具；服务端只使用当前登录用户的 GitHub App Installation Token，通过原 controlled-workflow-dispatch-relay.yml workflow_dispatch 执行。相同参数在同一任务中重复调用会复用 request_id，不得改参数重试以制造第二次执行。", params: "target_workflow: 原目标 workflow 文件名; target_ref: 目标 ref; target_inputs: workflow 输入对象（只允许标量值）", run: fsTDispatchWorkflow },
-  { name: "get_file", desc: "调用原始 my-github-mcp get_file 工具，读取当前用户 Installation 已授权仓库中的文件；路径受任务 Manifest 限制。", params: "repo: 固定仓库 tianxin1300/openmanus-gateway; path: 文件路径; branch: 分支（可选，默认当前任务分支）", run: fsTGetFile },
+  { name: "get_file", desc: "调用原始 my-github-mcp get_file 工具，读取当前用户 Installation 已授权仓库中的文件；路径受任务 Manifest 限制。大文件按 Blob 分片解码并只返回匹配 query 的相关行段。", params: "repo: 固定仓库 tianxin1300/openmanus-gateway; path: 文件路径; branch: 分支（可选，默认当前任务分支）; query: 目标函数名、符号或关键词", run: fsTGetFile },
   { name: "update_file", write: true, desc: "调用原始 my-github-mcp update_file 工具。文件写入不会直写 Contents，而是通过原 Relay 派发 workbench-github-write.yml；同一任务、同一参数重试会复用幂等 request_id。若返回 Update pending，保持参数不变再次调用以查询同一 Run，不能宣称已提交。", params: "repo: 固定仓库 tianxin1300/openmanus-gateway; path: 必须在当前任务 Manifest.allowed_paths; content: 文件完整 UTF-8 内容; branch: 当前任务分支（可选）; message: commit message（可选）", run: fsTUpdateFile },
   { name: "ask", direct: true, slow: true, ack: "想一想…", desc: "回答上面工具都不适合的问题：天气、地图 / 附近、汇率 / 股价 / 金价、普通知识、闲聊。结果会原样回给用户。", params: "question: 把用户原话放这里", run: fsTAsk }
 ];
@@ -14851,7 +14917,7 @@ const FS_TOOL_ARGUMENT_SCHEMAS = Object.freeze({
   read_chat_file:{required:[],fields:{}},
   ask:{required:["question"],fields:{question:"string"}},
   dispatch_workflow:{required:["target_workflow","target_ref","target_inputs"],fields:{target_workflow:"string",target_ref:"string",target_inputs:"jsonObject"}},
-  get_file:{required:["repo","path"],fields:{repo:"string",path:"string",branch:"string"}},
+  get_file:{required:["repo","path"],fields:{repo:"string",path:"string",branch:"string",query:"string"}},
   update_file:{required:["repo","path","content"],fields:{repo:"string",path:"string",branch:"string",content:"longString",message:"string"}}
 });
 function fsToolArgsValidate(tool,args){

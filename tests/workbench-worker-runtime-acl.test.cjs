@@ -63,27 +63,27 @@ test("TSP-050: actual Worker uses the current user's GitHub App Installation and
   };
   const env = appEnv({ KV: kv, CODE_REPOS: 'legacy/not-authoritative' }, kv);
   const originalFetch = globalThis.fetch;
-  let contentReads = 0;
+  let blobReads = 0;
   globalThis.fetch = withAppFetch(async input => {
-    const url = String(input);
-    if (url.includes('/contents/')) {
-      contentReads++;
-      return new Response(JSON.stringify({ type: 'file', content: Buffer.from('hello').toString('base64'), sha: 'abc123', size: 5 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    }
-    return new Response(JSON.stringify({ message: 'unexpected GitHub request' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/git/ref/heads/main')) return new Response(JSON.stringify({ object: { sha: 'a'.repeat(40) } }), { status: 200 });
+    if (url.pathname.endsWith('/git/commits/' + 'a'.repeat(40))) return new Response(JSON.stringify({ tree: { sha: 'b'.repeat(40) } }), { status: 200 });
+    if (url.pathname.endsWith('/git/trees/' + 'b'.repeat(40))) return new Response(JSON.stringify({ truncated: false, tree: [{ path: 'README.md', type: 'blob', sha: 'c'.repeat(40), size: 5 }] }), { status: 200 });
+    if (url.pathname.endsWith('/git/blobs/' + 'c'.repeat(40))) { blobReads++; return new Response(JSON.stringify({ encoding: 'base64', content: Buffer.from('hello').toString('base64'), sha: 'c'.repeat(40), size: 5 }), { status: 200 }); }
+    return new Response(JSON.stringify({ message: 'unexpected GitHub request: ' + url.pathname }), { status: 404, headers: { 'Content-Type': 'application/json' } });
   });
   const call = (path, token) => worker.fetch(new Request('https://worker.test' + path, { headers: { Authorization: 'Bearer ' + token } }), env, {});
   try {
     const ownerRead = await call('/api/code/file?repo=owner%2Fapp&path=README.md&ref=main', 'owner-token');
     assert.equal(ownerRead.status, 200);
     assert.equal((await ownerRead.json()).content, 'hello');
-    assert.equal(contentReads, 1, 'Installation-selected repository is readable without GH_PAT or CODE_REPOS');
+    assert.equal(blobReads, 1, 'Installation-selected repository is readable through Git Blob without GH_PAT or CODE_REPOS');
 
     const guestDenied = await call('/api/code/file?repo=owner%2Fapp&path=README.md&ref=main', 'guest-token');
     assert.equal(guestDenied.status, 403, "a different product user cannot borrow the connected user's Installation");
     const outsideDenied = await call('/api/code/file?repo=owner%2Fother&path=README.md&ref=main', 'owner-token');
     assert.equal(outsideDenied.status, 403, 'a repository outside the App Installation selection is denied');
-    assert.equal(contentReads, 1, 'denied requests never reach the repository contents endpoint');
+    assert.equal(blobReads, 1, 'denied requests never reach the repository Git Blob endpoint');
 
     const legacyAcl = await worker.fetch(new Request('https://worker.test/api/code/repo-acl?repo=owner%2Fapp&user=guest', { method: 'DELETE', headers: { Authorization: 'Bearer owner-token' } }), env, {});
     assert.equal(legacyAcl.status, 410, 'the second repository ACL system is retired');
@@ -375,17 +375,32 @@ test('TSP-073: actual Worker reject-file reports partial completion when task au
   const originalFetch = globalThis.fetch;
   globalThis.fetch = withAppFetch(async (input, init = {}) => {
     const url = String(input), method = String(init.method || 'GET').toUpperCase();
-    if (method === 'GET' && url.includes('/git/ref/heads/')) {
-      return new Response(JSON.stringify({ object: { sha: 'a'.repeat(40) } }), {
-        status: 200, headers: { 'Content-Type': 'application/json' }
-      });
+    const baseCommit = 'a'.repeat(40), branchCommit = 'b'.repeat(40);
+    const baseTree = 'c'.repeat(40), branchTree = 'd'.repeat(40);
+    const baseBlob = 'e'.repeat(40), branchBlob = 'f'.repeat(40);
+    if (method === 'GET' && url.includes('/git/ref/heads/main')) {
+      return new Response(JSON.stringify({ object: { sha: baseCommit } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
-    if (method === 'GET' && url.includes('/contents/README.md')) {
-      const isBase = url.includes('ref=main');
-      return new Response(JSON.stringify({
-        type: 'file', content: Buffer.from(isBase ? 'base content' : 'staged content').toString('base64'),
-        sha: isBase ? 'a'.repeat(40) : 'b'.repeat(40), size: 12
-      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (method === 'GET' && url.includes('/git/ref/heads/' + branch)) {
+      return new Response(JSON.stringify({ object: { sha: branchCommit } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (method === 'GET' && url.includes('/git/commits/' + baseCommit)) {
+      return new Response(JSON.stringify({ tree: { sha: baseTree } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (method === 'GET' && url.includes('/git/commits/' + branchCommit)) {
+      return new Response(JSON.stringify({ tree: { sha: branchTree } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (method === 'GET' && url.includes('/git/trees/' + baseTree)) {
+      return new Response(JSON.stringify({ truncated: false, tree: [{ path: 'README.md', type: 'blob', sha: baseBlob, size: 12 }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (method === 'GET' && url.includes('/git/trees/' + branchTree)) {
+      return new Response(JSON.stringify({ truncated: false, tree: [{ path: 'README.md', type: 'blob', sha: branchBlob, size: 14 }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (method === 'GET' && url.includes('/git/blobs/' + baseBlob)) {
+      return new Response(JSON.stringify({ encoding: 'base64', content: Buffer.from('base content').toString('base64'), sha: baseBlob, size: 12 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (method === 'GET' && url.includes('/git/blobs/' + branchBlob)) {
+      return new Response(JSON.stringify({ encoding: 'base64', content: Buffer.from('staged content').toString('base64'), sha: branchBlob, size: 14 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
     if (method === 'PUT' && url.includes('/contents/README.md')) {
       githubRestoreWrites++;

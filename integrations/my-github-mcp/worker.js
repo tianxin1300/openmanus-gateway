@@ -48,21 +48,68 @@ function decodeWorkflowContent(encoded) {
   const binary = atob(String(encoded || "").replace(/\s/g, ""));
   return Uint8Array.from(binary, char => char.charCodeAt(0));
 }
-async function repositoryFileSource(token, repo, path) {
-  const result = await gh("/repos/" + repo + "/contents/" + path.split("/").map(encodeURIComponent).join("/") + "?ref=main", token);
-  if (!result.response.ok || !result.data || result.data.encoding !== "base64" || typeof result.data.content !== "string") {
-    throw new Error("repository_source_unavailable:" + path);
+function decodeGitBlobUtf8Chunks(encoded) {
+  const source = String(encoded || "").replace(/\s/g, "");
+  if (!source) return "";
+  if (source.length % 4 !== 0) throw new Error("file_blob_base64_invalid");
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const chunkSize = 64 * 1024;
+  let text = "";
+  for (let offset = 0; offset < source.length; offset += chunkSize) {
+    const part = source.slice(offset, Math.min(source.length, offset + chunkSize));
+    const binary = atob(part);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    text += decoder.decode(bytes, { stream: offset + part.length < source.length });
   }
-  const bytes = decodeWorkflowContent(result.data.content);
+  return text + decoder.decode();
+}
+async function repositoryBlobFile(token, repo, path, ref, knownCommitSha) {
+  if (!validPath(path)) throw new Error("invalid_or_protected_file_path");
+  const refName = String(ref || "main").replace(/^refs\/heads\//, "");
+  if (!validRef(refName)) throw new Error("invalid_branch");
+  let commitSha = /^[0-9a-f]{40}$/i.test(refName) ? refName : String(knownCommitSha || "");
+  if (!commitSha) {
+    const refPath = "/repos/" + repo + "/git/ref/heads/" + refName.split("/").map(encodeURIComponent).join("/");
+    const refResult = await gh(refPath, token);
+    if (!refResult.response.ok || !/^[0-9a-f]{40}$/i.test(String(refResult.data?.object?.sha || ""))) {
+      throw new Error("git_ref_lookup_failed_http_" + refResult.response.status);
+    }
+    commitSha = String(refResult.data.object.sha);
+  }
+  if (!/^[0-9a-f]{40}$/i.test(commitSha)) throw new Error("git_commit_sha_unavailable");
+  const commitResult = await gh("/repos/" + repo + "/git/commits/" + commitSha, token);
+  const treeSha = String(commitResult.data?.tree?.sha || "");
+  if (!commitResult.response.ok || !/^[0-9a-f]{40}$/i.test(treeSha)) {
+    throw new Error("git_commit_tree_lookup_failed_http_" + commitResult.response.status);
+  }
+  const treeResult = await gh("/repos/" + repo + "/git/trees/" + treeSha + "?recursive=1", token);
+  if (!treeResult.response.ok || !Array.isArray(treeResult.data?.tree)) throw new Error("git_tree_lookup_failed_http_" + treeResult.response.status);
+  if (treeResult.data.truncated === true) throw new Error("git_tree_truncated");
+  const entry = treeResult.data.tree.find(item => item && item.path === path);
+  if (!entry) return { exists: false, sha: "", size: 0, text: "", commit_sha: commitSha, tree_sha: treeSha };
+  if (entry.type !== "blob" || !/^[0-9a-f]{40}$/i.test(String(entry.sha || ""))) throw new Error("file_blob_sha_invalid");
+  const blobResult = await gh("/repos/" + repo + "/git/blobs/" + entry.sha, token);
+  if (!blobResult.response.ok || blobResult.data?.encoding !== "base64" || typeof blobResult.data?.content !== "string") {
+    throw new Error("git_blob_read_failed_http_" + blobResult.response.status);
+  }
+  const size = Number(blobResult.data.size || entry.size || 0);
+  if (size > 20 * 1024 * 1024) throw new Error("file_blob_exceeds_20_mib");
+  const text = decodeGitBlobUtf8Chunks(blobResult.data.content);
+  if (size && enc.encode(text).byteLength !== size) throw new Error("file_blob_size_mismatch");
+  return { exists: true, sha: String(entry.sha), size: enc.encode(text).byteLength, text, mode: String(entry.mode || ""), commit_sha: commitSha, tree_sha: treeSha };
+}
+async function repositoryFileSource(token, repo, path) {
+  const result = await repositoryBlobFile(token, repo, path, "main");
+  if (!result.exists || !/^[0-9a-f]{40}$/.test(String(result.sha || ""))) throw new Error("repository_source_unavailable:" + path);
+  const bytes = enc.encode(result.text);
   const prefix = enc.encode("blob " + bytes.length + "\0");
   const payload = new Uint8Array(prefix.length + bytes.length);
   payload.set(prefix); payload.set(bytes, prefix.length);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-1", payload));
   const blobSha = Array.from(digest, value => value.toString(16).padStart(2, "0")).join("");
-  if (!/^[0-9a-f]{40}$/.test(String(result.data.sha || "")) || blobSha !== result.data.sha) {
-    throw new Error("repository_blob_sha_mismatch:" + path);
-  }
-  return new TextDecoder().decode(bytes).replace(/\r\n/g, "\n").replace(/\\n/g, "\n");
+  if (blobSha !== result.sha) throw new Error("repository_blob_sha_mismatch:" + path);
+  return result.text.replace(/\r\n/g, "\n").replace(/\\n/g, "\n");
 }
 async function workflowSource(token, repo, filename) {
   return await repositoryFileSource(token, repo, ".github/workflows/" + filename);
@@ -196,15 +243,11 @@ async function prepareDirectBearerContext(env, name, args) {
     if (!branchResult.response.ok || !/^[0-9a-f]{40}$/.test(String(branchResult.data?.commit?.sha || ""))) {
       throw new Error("branch_lookup_failed_http_" + branchResult.response.status);
     }
-    const filePath = "/repos/" + REPO + "/contents/" + args.path.split("/").map(encodeURIComponent).join("/") +
-      "?ref=" + encodeURIComponent(targetBranch);
-    const fileResult = await gh(filePath, context.installation_token);
-    if (fileResult.response.ok && !/^[0-9a-f]{40}$/.test(String(fileResult.data?.sha || ""))) throw new Error("file_blob_sha_invalid");
-    if (!fileResult.response.ok && fileResult.response.status !== 404) throw new Error("file_lookup_failed_http_" + fileResult.response.status);
+    const fileResult = await repositoryBlobFile(context.installation_token, REPO, args.path, targetBranch, String(branchResult.data.commit.sha));
     context.operation = "update_file";
     context.branch = targetBranch;
     context.expected_head_sha = String(branchResult.data.commit.sha);
-    context.expected_blob_sha = fileResult.response.ok ? String(fileResult.data.sha) : "";
+    context.expected_blob_sha = fileResult.exists ? String(fileResult.sha) : "";
   } else if (GENERIC_TOOL_NAMES.has(name)) {
     const accountTools=["list_repos","search_repos","search_code","get_rate_limit","get_token_permissions"],repo=args.repo||REPO;
     if(!accountTools.includes(name)&&!validOwnedRepo(repo))throw new Error("repository_outside_tianxin1300_account");
@@ -731,11 +774,10 @@ async function genericGitHubTool(name,args,context){
   if(["main","master"].includes(branchName.replace(/^refs\/heads\//,"").toLowerCase()))throw new Error("protected_default_branch_update_forbidden");
   const branch=await writable(branchName),branchHead=String(branch.commit?.sha||"");
   if(!/^[0-9a-f]{40}$/i.test(branchHead))throw new Error("branch_head_sha_unavailable");
-  const file=await api("GET",rp+"/contents/"+args.path.split("/").map(ep).join("/")+"?ref="+ep(branchName));
-  const blobSha=gitSha(file.sha,"file_blob_sha"),blob=await api("GET",rp+"/git/blobs/"+blobSha);
-  if(blob.encoding!=="base64"||typeof blob.content!=="string")throw new Error("file_blob_base64_unavailable");
-  let updated;
-  try{updated=new TextDecoder("utf-8",{fatal:true}).decode(decodeWorkflowContent(blob.content));}catch{throw new Error("file_blob_not_valid_utf8");}
+  const file=await repositoryBlobFile(token,repo,args.path,branchName,branchHead);
+  if(!file.exists)throw new Error("file_blob_not_found");
+  const blobSha=gitSha(file.sha,"file_blob_sha");
+  let updated=file.text;
   const bytesBefore=enc.encode(updated).byteLength;if(bytesBefore>20*1024*1024)throw new Error("patch_file_too_large");
   for(let i=0;i<searches.length;i++){const needle=searches[i];let count=0,pos=0;while((pos=updated.indexOf(needle,pos))!==-1){count++;pos+=needle.length;if(count>1)break;}if(count===0)throw new Error("patch_search_not_found:"+i);if(count!==1)throw new Error("patch_search_not_unique:"+i);const at=updated.indexOf(needle);updated=updated.slice(0,at)+replacements[i]+updated.slice(at+needle.length);}
   const bytesAfter=enc.encode(updated).byteLength;if(bytesAfter>20*1024*1024)throw new Error("patched_file_too_large");
@@ -765,8 +807,8 @@ async function genericGitHubTool(name,args,context){
  else if(name==="list_commits")path=qp(rp+"/commits",{sha:args.branch,path:args.path,author:args.author,since:args.since,until:args.until,per_page:page,page:p});
  else if(name==="get_commit"){if(!validRef(args.ref))throw new Error("invalid_commit_ref");path=rp+"/commits/"+ep(args.ref);}
  else if(name==="compare_commits"){if(!validRef(args.base)||!validRef(args.head))throw new Error("invalid_compare_refs");path=rp+"/compare/"+ep(args.base)+"..."+ep(args.head);}
- else if(name==="create_file"){if(!validPath(args.path)||typeof args.content!=="string"||args.content.length>1000000)throw new Error("invalid_file_path_or_content");const b=String(args.branch||"");await writable(b);const file=rp+"/contents/"+args.path.split("/").map(ep).join("/"),old=await gh(file+"?ref="+ep(b),token);if(old.response.ok)throw new Error("file_already_exists");if(old.response.status!==404)throw new Error("file_lookup_failed_http_"+old.response.status);const x=await api("PUT",file,{message:String(args.message||"Create file via my-github-mcp").slice(0,500),content:encodeB64(enc.encode(args.content)),branch:b});return{content:x.content,commit:x.commit,id:x.commit?.sha,url:x.content?.html_url};}
- else if(name==="delete_file"){if(!validPath(args.path))throw new Error("invalid_file_path");const b=String(args.branch||"");await writable(b);const file=rp+"/contents/"+args.path.split("/").map(ep).join("/"),old=await api("GET",file+"?ref="+ep(b));if(!/^[0-9a-f]{40}$/.test(String(old.sha||"")))throw new Error("file_blob_sha_unavailable");const x=await api("DELETE",file,{message:String(args.message||"Delete file via my-github-mcp").slice(0,500),sha:old.sha,branch:b});return{commit:x.commit,id:x.commit?.sha,url:"https://github.com/"+repo+"/blob/"+b+"/"+args.path};}
+ else if(name==="create_file"){if(!validPath(args.path)||typeof args.content!=="string"||args.content.length>1000000)throw new Error("invalid_file_path_or_content");const b=String(args.branch||"");const branch=await writable(b);const old=await repositoryBlobFile(token,repo,args.path,b,String(branch.commit?.sha||""));if(old.exists)throw new Error("file_already_exists");const file=rp+"/contents/"+args.path.split("/").map(ep).join("/");const x=await api("PUT",file,{message:String(args.message||"Create file via my-github-mcp").slice(0,500),content:encodeB64(enc.encode(args.content)),branch:b});return{content:x.content,commit:x.commit,id:x.commit?.sha,url:x.content?.html_url};}
+ else if(name==="delete_file"){if(!validPath(args.path))throw new Error("invalid_file_path");const b=String(args.branch||"");const branch=await writable(b);const old=await repositoryBlobFile(token,repo,args.path,b,String(branch.commit?.sha||""));if(!old.exists||!/^[0-9a-f]{40}$/.test(String(old.sha||"")))throw new Error("file_blob_sha_unavailable");const file=rp+"/contents/"+args.path.split("/").map(ep).join("/");const x=await api("DELETE",file,{message:String(args.message||"Delete file via my-github-mcp").slice(0,500),sha:old.sha,branch:b});return{commit:x.commit,id:x.commit?.sha,url:"https://github.com/"+repo+"/blob/"+b+"/"+args.path};}
  else if(name==="list_directory"){const d=String(args.path||"");if(d&&!validPath(d))throw new Error("invalid_directory_path");path=qp(rp+"/contents"+(d?"/"+d.split("/").map(ep).join("/"):""),{ref:args.branch||"main"});}
  else if(name==="list_prs")path=qp(rp+"/pulls",{state:args.state||"open",head:args.head,base:args.base,sort:args.sort,direction:args.direction,per_page:page,page:p});
  else if(name==="get_pr")path=rp+"/pulls/"+id("pr_number");
@@ -857,20 +899,9 @@ async function callTool(name, args, context, env) {
     if (!validRef(branch)) throw new Error("invalid_branch");
     if (context.branch && branch !== context.branch && branch !== (context.base_ref || "main")) throw new Error("branch_outside_task_scope");
     if (!context.allowed_paths.length || (!context.allowed_paths.includes("*") && !context.allowed_paths.includes(args.path))) throw new Error("path_outside_task_manifest");
-    const path = "/repos/" + REPO + "/contents/" + args.path.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
-    const response = await fetch(API + path, {
-      headers: {
-        Authorization: "Bearer " + token,
-        Accept: "application/vnd.github.raw",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "my-github-mcp"
-      },
-      redirect: "manual"
-    });
-    if (response.status >= 300 && response.status < 400) throw new Error("github_read_redirect_rejected_http_" + response.status);
-    if (!response.ok) throw new Error("github_read_failed_http_" + response.status);
-    const content = await response.text();
-    return { content: [{ type: "text", text: content }] };
+    const file = await repositoryBlobFile(token, REPO, args.path, branch);
+    if (!file.exists) throw new Error("github_read_failed_http_404");
+    return { content: [{ type: "text", text: file.text }] };
   }
   if (name === "update_file") {
     if (args.repo !== REPO || !validPath(args.path) || typeof args.content !== "string" || args.content.length > 1000000) {
