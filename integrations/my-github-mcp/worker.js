@@ -734,6 +734,33 @@ async function genericGitHubTool(name,args,context,env){
  }
 
  const writable=async b=>{if(!validRef(b)||["main","master"].includes(String(b).toLowerCase()))throw new Error("non_main_branch_required");const [x,repository]=await Promise.all([api("GET",bp(b)),api("GET",rp)]);if(b===repository.default_branch)throw new Error("default_branch_write_forbidden");if(x.protected===true)throw new Error("protected_branch_write_forbidden");const z=await gh(rp+"/branches/"+ep(b)+"/protection",token);if(z.response.status===200)throw new Error("protected_branch_write_forbidden");if(z.response.status!==404)throw new Error("branch_protection_check_failed_http_"+z.response.status);return x;};
+ if(name==="update_file"){
+  const branchName=String(args.branch||"");
+  if(!validPath(args.path)||typeof args.content!=="string"||args.content.length>1000000)throw new Error("invalid_file_path_or_content");
+  const branch=await writable(branchName),branchHead=gitSha(branch.commit?.sha,"branch_head_sha");
+  if(context.expected_head_sha&&branchHead!==gitSha(context.expected_head_sha,"expected_head_sha"))throw new Error("branch_head_sha_mismatch");
+  const filePath=rp+"/contents/"+args.path.split("/").map(ep).join("/");
+  const existing=await gh(filePath+"?ref="+ep(branchName),token);
+  if(!existing.response.ok&&existing.response.status!==404)throw new Error("file_lookup_failed_http_"+existing.response.status);
+  const existingSha=existing.response.ok?gitSha(existing.data?.sha,"file_blob_sha"):"";
+  if(existingSha!==String(context.expected_blob_sha||""))throw new Error("file_blob_sha_mismatch");
+  const parent=await api("GET",rp+"/git/commits/"+branchHead),baseTree=gitSha(parent.tree?.sha,"parent_tree_sha");
+  const snapshot=await api("GET",rp+"/git/trees/"+baseTree+"?recursive=1");
+  if(snapshot.truncated===true)throw new Error("branch_tree_truncated");
+  const entry=(snapshot.tree||[]).find(value=>value.path===args.path);
+  if(entry&&entry.type!=="blob")throw new Error("file_path_not_blob");
+  const createdBlob=await api("POST",rp+"/git/blobs",{content:args.content,encoding:"utf-8"});
+  const blobSha=gitSha(createdBlob.sha,"created_blob_sha");
+  const createdTree=await api("POST",rp+"/git/trees",{base_tree:baseTree,tree:[{path:args.path,mode:entry?.mode==="100755"?"100755":"100644",type:"blob",sha:blobSha}]});
+  const treeSha=gitSha(createdTree.sha,"created_tree_sha");
+  const message=String(args.message||("update_file: "+args.path)).slice(0,500);
+  const createdCommit=await api("POST",rp+"/git/commits",{message,tree:treeSha,parents:[branchHead]});
+  const commitSha=gitSha(createdCommit.sha,"created_commit_sha");
+  const latest=await api("GET",bp(branchName));
+  if(String(latest.commit?.sha||"")!==branchHead)throw new Error("branch_head_changed_before_update_ref");
+  await api("PATCH",rp+"/git/refs/heads/"+branchName.split("/").map(ep).join("/"),{sha:commitSha,force:false});
+  return{repository:repo,branch:branchName,path:args.path,commit_sha:commitSha,blob_sha:blobSha,previous_blob_sha:existingSha||null,parent_sha:branchHead,url:"https://github.com/"+repo+"/commit/"+commitSha};
+ }
  if(name==="update_ref"){
   const branchName=gitBranch(args.ref),sha=gitSha(args.sha,"commit_sha");
   if(args.expected_sha!==undefined&&args.expected_sha!==null)gitSha(args.expected_sha,"expected_sha");
