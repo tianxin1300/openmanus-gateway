@@ -3910,8 +3910,7 @@ async function codeWorkflowContext(env, user, body = {}, operation = "workbench.
     return { ok: false, status: 403, msg: "非 main 工作流必须绑定持久化 Workbench 任务与分支记录；缺少 KV 或任务记录时默认拒绝" };
   }
   // An explicit task_id is an authorization claim, not a correlation label.
-  // Legacy branches without a task binding retain the owner-confirmed legacy path;
-  // task-bound requests must resolve to the persisted owner/repo/branch/manifest/checkpoint.
+  // Every non-main branch must resolve to its task-scoped persisted manifest/checkpoint.
   const boundTaskId = taskBindingRequired ? (taskId || codeTaskId(branchRecord && branchRecord.task_id)) : "";
   let taskPolicyDecision = null;
   if (taskBindingRequired) {
