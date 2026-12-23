@@ -1339,3 +1339,42 @@ test('all generic GitHub tool routes map to their intended REST endpoint and HTT
   }
   globalThis.fetch = originalFetch;
 });
+
+
+test('delete_branch fails closed for protected and missing branches and rejects another repository', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  let deleteCalls = 0;
+  let calls = 0;
+  globalThis.fetch = async (input, init = {}) => {
+    calls++;
+    const url = new URL(String(input));
+    const method = String(init.method || 'GET').toUpperCase();
+    if (method === 'DELETE') { deleteCalls++; return new Response(null, { status: 204 }); }
+    if (url.pathname.endsWith('/branches/protected')) return new Response(JSON.stringify({ commit: { sha: 'e'.repeat(40) }, protected: true }), { status: 200 });
+    if (url.pathname.endsWith('/branches/missing')) return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway') return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200 });
+    return new Response('{}', { status: 404 });
+  };
+  try {
+    for (const branchName of ['protected', 'missing']) {
+      const response = await worker.fetch(rpc('tools/call', {
+        name: 'delete_branch', arguments: { repo: 'tianxin1300/openmanus-gateway', branch: branchName }
+      }, { Authorization: 'Bearer ' + secret }), {
+        MCP_DISPATCH_TOKEN: secret, GATEWAY_GITHUB_TOKEN: 'gateway-token'
+      }, {});
+      const payload = await response.json();
+      assert.ok(payload.error, branchName + ' must not be reported as deleted');
+    }
+    const beforeScopeCheck = calls;
+    const outside = await worker.fetch(rpc('tools/call', {
+      name: 'delete_branch', arguments: { repo: 'tianxin1300/another-repo', branch: 'feature' }
+    }, { Authorization: 'Bearer ' + secret }), {
+      MCP_DISPATCH_TOKEN: secret, GATEWAY_GITHUB_TOKEN: 'gateway-token'
+    }, {});
+    const outsidePayload = await outside.json();
+    assert.match(outsidePayload.error.message, /delete_branch_repository_must_be_tianxin1300_openmanus_gateway/);
+    assert.equal(calls, beforeScopeCheck, 'out-of-scope repository must be rejected before GitHub API access');
+    assert.equal(deleteCalls, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
