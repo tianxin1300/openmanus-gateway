@@ -1238,7 +1238,7 @@ async function codeWorkbenchBranchCurrent(env, user, repo, options = {}) {
   let record;
   try { record = await codeWorkbenchBranchRecordGet(env, user, repo, taskId); }
   catch { return { ok: false, status: 503, active: false, repo, msg: "读取当前任务分支授权记录失败，拒绝继续 Workbench 操作。" }; }
-  if (record != null && (typeof record !== "object" || Array.isArray(record) || !String(record.branch || "").trim() || !/^code\/[A-Za-z0-9._\/-]+$/.test(String(record.branch || "").trim()) || String(record.branch || "").trim().split("/").some(segment => segment === "." || segment === "..") || (typeof codeVerifyRef === "function" && !codeVerifyRef(String(record.branch || "").trim())) || (record.task_id !== undefined && record.task_id !== null && record.task_id !== "" && (typeof record.task_id !== "string" || !codeTaskId(record.task_id))))) return { ok: false, status: 503, active: false, repo, msg: "当前任务分支授权记录格式或绑定无效，拒绝继续 Workbench 操作。" };
+  if (record != null && (typeof record !== "object" || Array.isArray(record) || record.task_id !== taskId || !String(record.branch || "").trim() || !/^code\/[A-Za-z0-9._\/-]+$/.test(String(record.branch || "").trim()) || String(record.branch || "").trim().split("/").some(segment => segment === "." || segment === "..") || (typeof codeVerifyRef === "function" && !codeVerifyRef(String(record.branch || "").trim())))) return { ok: false, status: 503, active: false, repo, msg: "当前任务分支授权记录格式或 task_id 绑定无效，拒绝继续 Workbench 操作。" };
   if (!record) return { ok: true, active: false, repo };
   if (options.readOnly && !codeTaskId(record.task_id)) return { ok: false, status: 409, active: false, repo, branch: record.branch, checkpoint_failed: true,
     msg: "该旧版分支记录尚未绑定任务 Manifest/检查点；只读请求不得自动补造任务授权。" };
