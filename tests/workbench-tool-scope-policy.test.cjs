@@ -2098,8 +2098,8 @@ test('TSP-069: unbound records under task-scoped keys cannot be promoted into br
   vm.runInNewContext(branchRegistrySource + '\n' + source + '\n' + 'globalThis.currentBranch = codeWorkbenchBranchCurrent;', sandbox);
   const result = await sandbox.currentBranch({ KV: { get: async () => ({ branch: 'code/legacy-task', baseCommit: 'a'.repeat(40), baseBranch: 'main' }) } }, 'user-1', 'owner/repo', { task_id: 'task-abcdefgh1234' });
   assert.equal(result.ok, false);
-  assert.equal(result.status, 409);
-  assert.match(result.msg, /禁止.*自动补造任务授权/);
-  assert.equal(githubCalls, 1, 'only a read-only branch-ref lookup may occur; no branch write or delete is permitted');
+  assert.equal(result.status, 503);
+  assert.match(result.msg, /task_id 绑定无效/);
+  assert.equal(githubCalls, 0, 'invalid scoped record must be rejected before GitHub reads or writes');
   assert.equal(taskRecordWrites, 0, 'legacy promotion must not create orphan task/checkpoint state');
 });
