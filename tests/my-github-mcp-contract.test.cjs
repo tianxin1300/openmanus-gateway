@@ -1518,6 +1518,7 @@ test('Git Data read and write tools call the matching GitHub endpoints with vali
     if (url.pathname.endsWith('/git/blobs') && method === 'POST') return new Response(JSON.stringify({ sha: blobSha }), { status: 201 });
     if (url.pathname.endsWith('/git/trees') && method === 'POST') return new Response(JSON.stringify({ sha: treeSha }), { status: 201 });
     if (url.pathname.endsWith('/git/commits') && method === 'POST') return new Response(JSON.stringify({ sha: commitSha }), { status: 201 });
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway/branches/trunk') return new Response(JSON.stringify({ protected: false, commit: { sha: 'a'.repeat(40) } }), { status: 200 });
     if (url.pathname === '/repos/tianxin1300/openmanus-gateway/branches/code%2Fgit-data') return new Response(JSON.stringify({ protected: false, commit: { sha: 'a'.repeat(40) } }), { status: 200 });
     if (url.pathname === '/repos/tianxin1300/openmanus-gateway') return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200 });
     if (url.pathname === '/repos/tianxin1300/openmanus-gateway/branches/code%2Fgit-data/protection') return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
