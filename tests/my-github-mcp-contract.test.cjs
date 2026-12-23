@@ -1266,6 +1266,10 @@ test('get_token_permissions probes the Worker GATEWAY_GITHUB_TOKEN without discl
     assert.equal(result.identity.login, 'tianxin1300');
     assert.equal(result.repository.permissions.admin, true);
     assert.equal(result.repository.default_branch, 'main');
+    assert.equal(result.repository.permissions_semantics, 'repository_role_not_token_scopes');
+    assert.equal(result.token_scope_visibility, 'header_present');
+    assert.equal(result.write_permission_verification, 'not_individually_verified_by_read_only_probe');
+    assert.match(result.token_scope_note, /absent or empty headers do not mean no access/);
     assert.equal(result.token_value_returned, false);
     assert.deepEqual(calls.map(x => x.path).sort(), ['/rate_limit', '/repos/tianxin1300/openmanus-gateway', '/user'].sort());
     assert.ok(calls.every(x => x.authorization === 'Bearer gateway-token-secret'));
@@ -1273,6 +1277,37 @@ test('get_token_permissions probes the Worker GATEWAY_GITHUB_TOKEN without discl
   } finally { globalThis.fetch = originalFetch; }
 });
 
+
+
+test('get_token_permissions marks missing OAuth scope headers as unknown, not denied', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === '/user') return new Response(JSON.stringify({ login: 'tianxin1300', id: 42, type: 'User' }), { status: 200 });
+    if (url.pathname === '/rate_limit') return new Response(JSON.stringify({ resources: { core: { limit: 5000, remaining: 4990 } } }), { status: 200 });
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway') return new Response(JSON.stringify({
+      full_name: 'tianxin1300/openmanus-gateway', permissions: { admin: true, push: true, pull: true }, default_branch: 'main'
+    }), { status: 200 });
+    return new Response('{}', { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'get_token_permissions', arguments: {}
+    }, { Authorization: 'Bearer ' + secret }), {
+      MCP_DISPATCH_TOKEN: secret, GATEWAY_GITHUB_TOKEN: 'gateway-token-secret'
+    }, {});
+    const payload = await response.json();
+    assert.equal(payload.error, undefined, JSON.stringify(payload));
+    const result = JSON.parse(payload.result.content[0].text);
+    assert.equal(result.token_scopes, null);
+    assert.equal(result.token_scope_visibility, 'header_absent');
+    assert.equal(result.repository.permissions.admin, true);
+    assert.equal(result.repository.permissions_semantics, 'repository_role_not_token_scopes');
+    assert.equal(result.write_permission_verification, 'not_individually_verified_by_read_only_probe');
+    assert.equal(result.token_value_returned, false);
+  } finally { globalThis.fetch = originalFetch; }
+});
 
 test('all generic GitHub tool routes map to their intended REST endpoint and HTTP method', async () => {
   const worker = await workerPromise;
