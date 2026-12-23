@@ -1335,7 +1335,7 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
         if (!removed.ok && removed.status !== 404) return { ok: false, checkpoint_failed: true, branch: old.branch, msg: "上一次检查点失败后的临时分支仍未清理：" + (removed.msg || "未知错误") };
         await env.KV.delete(key);
       } else {
-        if (!codeTaskMatches(old.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "当前项目已有其他 task_id 的活动分支，请先完成或丢弃该任务。" };
+        if (old.task_id !== taskId) return { ok: false, conflict: true, status: 409, msg: "当前任务分支登记的 task_id 不匹配，拒绝复用。" };
         if (!codeTaskId(old.task_id)) {
           const baseSha = String(old.baseCommit || "");
           if (!/^[0-9a-f]{40}$/i.test(baseSha)) return { ok: false, checkpoint_failed: true, branch: old.branch, msg: "现有临时分支缺少有效基线 SHA，无法建立安全检查点；请先清理后重新创建。" };
