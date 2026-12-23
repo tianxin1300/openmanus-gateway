@@ -56,11 +56,12 @@ test('external MCP bridge accepts a valid token, creates a server task and prese
   const response = await handle(request({
     jsonrpc: '2.0', id: 1, method: 'tools/call',
     params: { name: 'get_file', arguments: { repo: 'tianxin1300/openmanus-gateway', path: 'worker.js', branch: 'main' } }
-  }), { MCP_DISPATCH_TOKEN: 'bridge-secret', MCP_EXTERNAL_ALLOWED_PATHS: '["worker.js"]', AGENT_USER: 'agent-user', KV: { get: async () => null, put: async () => {} } });
+  }), { MCP_DISPATCH_TOKEN: 'bridge-secret', MCP_EXTERNAL_ALLOWED_PATHS: '["worker.js"]', CODE_OWNER: 'canonical-owner', AGENT_USER: 'legacy-agent', KV: { get: async () => null, put: async () => {} } });
   const payload = await response.json();
   assert.equal(response.status, 200);
   assert.equal(payload.result.structuredContent.task_id, 'task-bridge-12345678');
   assert.equal(payload.result.structuredContent.request_id, 'mcp-' + 'c'.repeat(48));
+  assert.equal(observed[1], 'canonical-owner', 'canonical CODE_OWNER takes precedence over historical AGENT_USER');
   assert.equal(observed[3], 'task-bridge-12345678');
   assert.equal(observed[4], 'get_file');
   assert.deepEqual(JSON.parse(JSON.stringify(observed[6])), { entrypoint: 'mcp_proxy' });
