@@ -17526,7 +17526,7 @@ async function codeExternalMcpHandle(request, env) {
   if (!args || !["dispatch_workflow", "get_file", "update_file"].includes(name)) return rpcError(id, -32602, "Invalid MCP tool or arguments");
   if (!env.KV || typeof env.KV.get !== "function" || typeof env.KV.put !== "function") return rpcError(id, -32002, "Task storage unavailable", 503);
   const user = String(env.AGENT_USER || "").trim();
-  if (!user) return rpcError(id, -32002, "AGENT_USER is not configured", 503);
+  if (!user) return rpcError(id, -32002, "CODE_OWNER or AGENT_USER is not configured", 503);
   const repo = "tianxin1300/openmanus-gateway";
   const allowedPaths = codeExternalMcpAllowedPaths(env);
   if (!allowedPaths) return rpcError(id, -32002, "MCP_EXTERNAL_ALLOWED_PATHS must be a non-empty JSON path allowlist", 503);
