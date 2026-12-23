@@ -870,7 +870,7 @@ test("WB-DISCARD-04: audit failure after branch deletion preserves a recovery re
     codeHistoryLoad: async () => [],
     codeHistorySave: async () => { throw new Error("audit unavailable"); }
   });
-  const result = await discard({ KV: kv }, user, { repo, branch, confirm_delete: true });
+  const result = await discard({ KV: kv }, user, { repo, branch, task_id: "task-12345678", confirm_delete: true });
   assert.equal(result.ok, false);
   assert.equal(result.branch_deleted, true);
   assert.equal(result.audit_saved, false);
