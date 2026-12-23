@@ -77,11 +77,11 @@ function taskRecord(id = taskId, branchName = branch) {
   };
 }
 
-function branchRecord() {
+function branchRecord(id = taskId, branchName = branch) {
   return {
     repo,
     project: 'discard-runtime',
-    branch,
+    branch: branchName,
     baseBranch: 'main',
     baseCommit: baseSha,
     task_id: taskId,
