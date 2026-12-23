@@ -1043,7 +1043,7 @@ export default {
     const l4ValidationRequest = name === "dispatch_workflow" && isExactL4ValidationRequest(args);
     const hasSignedGatewayContext = !!(request.headers.get("X-Openmanus-Context") || request.headers.get("X-Openmanus-Signature"));
     const mainDispatchRequest = name === "dispatch_workflow" && String(args.target_ref || "").trim().toLowerCase() === "main";
-    const bridgeDirectUpdate = name === "update_file" && /^code\/[A-Za-z0-9._/-]+$/.test(String(args.branch || ""));
+    const bridgeDirectUpdate = name === "update_file" && (args.repo || REPO) === REPO && /^code\/[A-Za-z0-9._/-]+$/.test(String(args.branch || ""));
     const bridgeDirectDispatch = name === "dispatch_workflow" && !l4ValidationRequest && !mainDispatchRequest;
     if (!hasSignedGatewayContext && (bridgeDirectUpdate || bridgeDirectDispatch)) {
       try {
