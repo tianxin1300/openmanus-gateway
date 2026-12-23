@@ -2081,7 +2081,7 @@ test('TSP-067: recovery, confirmation and task-detail authorization readers use 
 });
 
 
-test('TSP-069: non-read-only branch actions cannot auto-promote a legacy branch into an unmanifested task', async () => {
+test('TSP-069: unbound records under task-scoped keys cannot be promoted into branch authority', async () => {
   const source = sourceBetween('async function codeWorkbenchBranchCurrent(', '\nasync function codeWorkbenchBranchCreateUnlocked(');
   let githubCalls = 0, taskRecordWrites = 0;
   const sandbox = {
