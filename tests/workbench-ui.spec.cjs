@@ -1226,8 +1226,9 @@ test("Runner terminal Stop button stays visible, enabled, unobstructed, and canc
           task_id: auditTaskId,
           repo: REPO,
           branch: BRANCH,
-          status: cancelled ? "cancelled" : "authorizing",
+          status: cancelled ? "cancelled" : "completed",
           stage: cancelled ? "task_cancelled" : "pr_creation_authorized",
+          needs_resume: !cancelled,
           cancel_requested: cancelled,
           events: []
         }
