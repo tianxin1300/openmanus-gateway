@@ -71,7 +71,7 @@ test('RESUME-KV-01: dispatch omitting operation/branch still yields needs_resume
     request_id: reqId
   };
   const taskKey = `code:task:${user}:${repo}:${taskId}`;
-  const branchKey = `code:workbench-branch:${user}:${repo}`;
+  const branchKey = `code:workbench-branch:${user}:${repo}:${taskId}`;
   const userHash = require('node:crypto').createHash('sha256').update(user).digest('hex');
   const kv = makeKV({
     ['token:' + token]: user,
