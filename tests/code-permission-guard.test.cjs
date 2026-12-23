@@ -23,7 +23,7 @@ function load(source, name, globals = {}) {
     codeRunnerLockCall: async () => ({ ok: true }),
     codeWorkbenchWithLock: async (_env, _user, _repo, _operation, run) => run(),
     codeTaskId: taskId,
-    codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)),
+    codeTaskMatches: (stored, supplied) => !!taskId(stored) && !!taskId(supplied) && taskId(stored) === taskId(supplied),
     codeWorkflowContext: async (_env, _user, body = {}) => ({ ok: true, repo: body.repo || "owner/repo", ref: body.ref, task_id: taskId(body.task_id) || "task-test-task-12345678" }),
     codeTaskManifestNormalize: value => value && value.version === 1 && Array.isArray(value.allowed_paths) ? value : null,
     codeTaskManifestAllowsPath: (manifest, file) => !!manifest && manifest.allowed_paths.includes(file),
