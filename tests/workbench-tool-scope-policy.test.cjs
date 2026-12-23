@@ -550,7 +550,7 @@ test('TSP-025: workflow dispatch rejects checkpoint paths outside the immutable 
   };
   const kv = { get: async () => branchRecord, put: async () => { kvWrites++; } };
   const env = { KV: kv };
-  vm.runInNewContext(contextSource + '\n' + verifySource + '\nglobalThis.verify = codeVerifyStart;', sandbox);
+  vm.runInNewContext(branchRegistrySource + '\n' + contextSource + '\n' + verifySource + '\nglobalThis.verify = codeVerifyStart;', sandbox);
   const denied = await sandbox.verify(env, 'user-1', { repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', confirm_command: true });
   assert.equal(denied.ok, false);
   assert.equal(denied.status, 403);
