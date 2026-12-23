@@ -169,7 +169,7 @@ async function directBearerContext(env, operation, args = {}) {
   const random = crypto.getRandomValues(new Uint8Array(24));
   const requestId = "mcp-" + Array.from(random, value => value.toString(16).padStart(2, "0")).join("");
   return {
-    installation_token: env.GATEWAY_GITHUB_TOKEN, repo: REPO, task_id: taskId,
+    installation_token: env.GATEWAY_GITHUB_TOKEN, repo: args.repo || REPO, allowed_repositories: [...configuredAllowedRepositories(env)], task_id: taskId,
     request_id: requestId, operation, branch: "", base_ref: "main",
     expected_head_sha: "", expected_blob_sha: "", allowed_paths: ["*"],
     direct_bearer: true
@@ -178,7 +178,8 @@ async function directBearerContext(env, operation, args = {}) {
 async function prepareDirectBearerContext(env, name, args) {
   const context = await directBearerContext(env, name, args);
   if (name === "get_branch_protection") {
-    if (!validRef(args.branch)) throw new Error("invalid_branch");
+    context.repo = String(args.repo || REPO);
+    if (!validOwnedRepo(context.repo, new Set(context.allowed_repositories)) || !validRef(args.branch)) throw new Error("invalid_repository_or_branch");
     context.operation = "get_branch_protection";
     context.internal_tool = "get_branch_protection";
     context.branch = args.branch;
@@ -193,17 +194,22 @@ async function prepareDirectBearerContext(env, name, args) {
     context.operation = "dispatch_workflow";
     context.branch = String(args.target_ref || "main");
   } else if (name === "get_file") {
+    context.repo = String(args.repo || REPO);
+    if (!validOwnedRepo(context.repo, new Set(context.allowed_repositories))) throw new Error("repository_outside_configured_allowlist");
     context.branch = String(args.branch || "main");
   } else if (name === "update_file") {
     const targetBranch = String(args.branch || "");
     if (!targetBranch || !validRef(targetBranch)) throw new Error("non_main_branch_required");
     if (targetBranch === "main") throw new Error("direct_main_write_forbidden");
     if (!validPath(args.path)) throw new Error("invalid_or_protected_file_path");
-    const branchResult = await gh("/repos/" + REPO + "/branches/" + encodeURIComponent(targetBranch), context.installation_token);
+    const targetRepo = String(args.repo || REPO);
+    if (!validOwnedRepo(targetRepo, new Set(context.allowed_repositories))) throw new Error("repository_outside_configured_allowlist");
+    context.repo = targetRepo;
+    const branchResult = await gh("/repos/" + targetRepo + "/branches/" + encodeURIComponent(targetBranch), context.installation_token);
     if (!branchResult.response.ok || !/^[0-9a-f]{40}$/.test(String(branchResult.data?.commit?.sha || ""))) {
       throw new Error("branch_lookup_failed_http_" + branchResult.response.status);
     }
-    const filePath = "/repos/" + REPO + "/contents/" + args.path.split("/").map(encodeURIComponent).join("/") +
+    const filePath = "/repos/" + targetRepo + "/contents/" + args.path.split("/").map(encodeURIComponent).join("/") +
       "?ref=" + encodeURIComponent(targetBranch);
     const fileResult = await gh(filePath, context.installation_token);
     if (fileResult.response.ok && !/^[0-9a-f]{40}$/.test(String(fileResult.data?.sha || ""))) throw new Error("file_blob_sha_invalid");
