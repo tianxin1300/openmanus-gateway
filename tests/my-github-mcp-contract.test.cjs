@@ -165,7 +165,7 @@ test('my-github-mcp preserves original tool names and parameter schemas', async 
     const tool = payload.result.tools.find(item => item.name === name);
     assert.ok(tool, name + ' must be registered');
     assert.equal(tool.inputSchema.properties.repo.type, 'string', name + ' must accept a repo parameter');
-    assert.match(tool.inputSchema.properties.repo.pattern, /^\\^tianxin1300\\//, name + ' repo must be owner-scoped');
+    assert.equal(tool.inputSchema.properties.repo.pattern, '^tianxin1300/[A-Za-z0-9_.-]+$', name + ' repo must be owner-scoped');
     if (name !== 'get_token_permissions') assert.ok(tool.inputSchema.required.includes('repo'), name + ' must require repo');
     else assert.ok(!tool.inputSchema.required.includes('repo'), 'get_token_permissions repo remains optional');
   }
