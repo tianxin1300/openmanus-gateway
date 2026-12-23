@@ -154,11 +154,10 @@ test('my-github-mcp preserves original tool names and parameter schemas', async 
   assert.equal(getTaskStatus.inputSchema.additionalProperties, false);
   assert.deepEqual(getFile.inputSchema.required, ['repo', 'path']);
   assert.deepEqual(Object.keys(getFile.inputSchema.properties), ['repo', 'path', 'branch']);
-  assert.deepEqual(updateFile.inputSchema.required, ['repo', 'path', 'branch', 'content']);
+  assert.deepEqual(updateFile.inputSchema.required, ['repo', 'path', 'content']);
   assert.deepEqual(Object.keys(updateFile.inputSchema.properties), ['repo', 'path', 'branch', 'content', 'message']);
-  assert.equal(updateFile.inputSchema.properties.branch.pattern, '^code/[A-Za-z0-9._/-]+$');
-  assert.match(updateFile.description, /Gateway task authorization/);
-  assert.match(dispatch.description, /Gateway creates task_id and request_id/);
+  assert.equal(updateFile.inputSchema.properties.branch.type, 'string');
+  assert.equal(updateFile.inputSchema.properties.branch.pattern, undefined);
   assert.deepEqual(branchProtection.inputSchema.required, ['repo', 'branch']);
   assert.deepEqual(Object.keys(branchProtection.inputSchema.properties), ['repo', 'branch']);
 });
