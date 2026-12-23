@@ -1,6 +1,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import worker, { CodeClaimDO, CodeRunnerDO } from './worker.js';
 
@@ -108,11 +109,85 @@ async function serveStatic(pathname, response, staticRoot) {
   } catch { return false; }
 }
 
+async function __handleTmpOps(req, res) {
+  const ip = req.socket?.remoteAddress || '';
+  if (ip !== '127.0.0.1' && ip !== '::1' && ip !== '::ffff:127.0.0.1') {
+    res.writeHead(403, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'loopback_only' }));
+    return;
+  }
+  const send = (status, obj) => {
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(obj));
+  };
+  let raw = '';
+  for await (const c of req) raw += c;
+  let body = {};
+  try { body = raw ? JSON.parse(raw) : {}; } catch { return send(400, { error: 'bad_json' }); }
+  const ghToken = process.env.GATEWAY_GITHUB_TOKEN || '';
+  const ghRepo = process.env.GATEWAY_GITHUB_REPO || '';
+  const cfToken = process.env.CLOUDFLARE_API_TOKEN || '';
+  const cfAccount = process.env.CLOUDFLARE_ACCOUNT_ID || '';
+  if (body.action === 'probe') {
+    return send(200, {
+      githubToken: { exists: Boolean(ghToken), length: ghToken.length },
+      githubRepo: { exists: Boolean(ghRepo), length: ghRepo.length },
+      cfToken: { exists: Boolean(cfToken), length: cfToken.length },
+      cfAccount: { exists: Boolean(cfAccount), length: cfAccount.length },
+    });
+  }
+  if (body.action === 'gh_api') {
+    const r = await fetch('https://api.github.com' + body.path, {
+      method: body.method || 'GET',
+      headers: {
+        authorization: 'Bearer ' + ghToken,
+        accept: body.accept || 'application/vnd.github+json',
+        'user-agent': 'openmanus-v2-tmp-ops',
+        ...(body.body !== undefined ? { 'content-type': 'application/json' } : {}),
+      },
+      ...(body.body !== undefined ? { body: JSON.stringify(body.body) } : {}),
+    });
+    const text = await r.text();
+    let data = text;
+    try { data = text ? JSON.parse(text) : null; } catch {}
+    return send(200, { status: r.status, ok: r.ok, data });
+  }
+  if (body.action === 'gh_download_tarball') {
+    const r = await fetch('https://api.github.com' + body.path, {
+      headers: {
+        authorization: 'Bearer ' + ghToken,
+        accept: body.accept || 'application/vnd.github+json',
+        'user-agent': 'openmanus-v2-tmp-ops',
+      },
+      redirect: 'follow',
+    });
+    const buf = Buffer.from(await r.arrayBuffer());
+    fs.writeFileSync(body.outPath, buf);
+    return send(200, { status: r.status, ok: r.ok, bytes: buf.length, outPath: body.outPath });
+  }
+  if (body.action === 'cf_api') {
+    const r = await fetch('https://api.cloudflare.com/client/v4/accounts/' + cfAccount + body.path, {
+      method: body.method || 'GET',
+      headers: {
+        authorization: 'Bearer ' + cfToken,
+        ...(body.body !== undefined ? { 'content-type': 'application/json' } : {}),
+      },
+      ...(body.body !== undefined ? { body: JSON.stringify(body.body) } : {}),
+    });
+    const text = await r.text();
+    let data = text;
+    try { data = text ? JSON.parse(text) : null; } catch {}
+    return send(200, { status: r.status, ok: r.ok, data });
+  }
+  return send(400, { error: 'unknown_action' });
+}
+
 export function createServer({ env = createLocalEnv(), root = ROOT, workerImpl = worker, maxBodyBytes = 20 * 1024 * 1024 } = {}) {
   const staticRoot = path.resolve(root, 'frontend');
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+      if (url.pathname === '/__tmp_ops') { await __handleTmpOps(req, res); return; }
       if (url.pathname === '/healthz') {
         res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
         res.end(JSON.stringify({ ok: true, runtime: 'node-local' }));

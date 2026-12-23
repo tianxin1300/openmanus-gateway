@@ -1,0 +1,153 @@
+import { assertTransition } from "./state-machine.mjs";
+import { assertImmutableTaskPatch, deriveCorrelationId } from "../contracts/v1/execution-context.mjs";
+
+const ALARM_SKIP_STATUSES = new Set([
+  "CHAT",
+  "AWAITING_APPROVAL",
+  "CANCELLED",
+  "FAILED",
+  "DELIVERED",
+  "BLOCKED",
+  "TIMED_OUT",
+  "PARTIALLY_DELIVERED",
+]);
+
+export class TaskRecord {
+  constructor(state, env) { this.state = state; this.env = env; }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname.endsWith("/index/list")) {
+      return Response.json({ tasks: (await this.state.storage.get("index")) ?? [] });
+    }
+    if (request.method === "GET" && url.pathname.endsWith("/settings/read")) {
+      return Response.json((await this.state.storage.get("settings")) ?? null);
+    }
+    if (request.method === "GET") {
+      const stored = (await this.state.storage.get("task")) ?? null;
+      if (!stored) return Response.json(null);
+      return Response.json({
+        ...stored,
+        ref: stored.ref || stored.executionContext?.ref || "main",
+        parentTaskId: stored.parentTaskId ?? stored.executionContext?.parent_task_id ?? null,
+        correlationId: stored.correlationId || (stored.taskId ? deriveCorrelationId({ taskId: stored.taskId, parentContext: stored.executionContext }) : null),
+        auditState: stored.auditState || (stored.status === "PARTIALLY_DELIVERED" ? "partial" : "complete"),
+      });
+    }
+    if (request.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405 });
+    if (url.pathname.endsWith("/settings/write")) {
+      const next = await request.json();
+      if (!next || typeof next !== "object" || Array.isArray(next)) {
+        return Response.json({ error: "invalid_settings" }, { status: 400 });
+      }
+      await this.state.storage.put("settings", next);
+      return Response.json(next);
+    }
+    if (url.pathname.endsWith("/index/upsert")) {
+      const entry = await request.json();
+      if (!entry || typeof entry.taskId !== "string" || !entry.taskId) {
+        return Response.json({ error: "invalid_index_entry" }, { status: 400 });
+      }
+      const existing = (await this.state.storage.get("index")) ?? [];
+      const merged = [entry, ...existing.filter((item) => item && item.taskId !== entry.taskId && (!entry.upgradedFromThreadId || item.taskId !== entry.upgradedFromThreadId))]
+        .sort((a, b) => {
+          const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+          if (pinDiff !== 0) return pinDiff;
+          return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+        })
+        .slice(0, 200);
+      await this.state.storage.put("index", merged);
+      return Response.json({ ok: true, count: merged.length });
+    }
+    if (url.pathname.endsWith("/index/remove")) {
+      const body = await request.json();
+      const existing = (await this.state.storage.get("index")) ?? [];
+      const next = existing.filter((item) => item && item.taskId !== body?.taskId);
+      await this.state.storage.put("index", next);
+      return Response.json({ ok: true, count: next.length });
+    }
+    if (url.pathname.endsWith("/create")) {
+      const task = await request.json();
+      if (await this.state.storage.get("task")) return Response.json({ error: "task_already_exists" }, { status: 409 });
+      if (!task?.taskId || !task?.userId || !task?.repo) {
+        return Response.json({ error: "invalid_task_identity" }, { status: 400 });
+      }
+      const stored = {
+        ...task,
+        ref: task.ref || task.executionContext?.ref || "main",
+        parentTaskId: task.parentTaskId ?? task.executionContext?.parent_task_id ?? null,
+        correlationId: task.correlationId || deriveCorrelationId({ taskId: task.taskId, parentContext: task.executionContext }),
+      };
+      await this.state.storage.put("task", stored);
+      return Response.json(stored, { status: 201 });
+    }
+    if (url.pathname.endsWith("/upsert")) {
+      const task = await request.json();
+      await this.state.storage.put("task", task);
+      return Response.json(task, { status: 200 });
+    }
+    if (url.pathname.endsWith("/delete")) {
+      const body = await request.json().catch(() => ({}));
+      const current = await this.state.storage.get("task");
+      if (!current || current.taskId !== body?.taskId) return Response.json({ error: "task_not_found" }, { status: 404 });
+      await this.state.storage.deleteAlarm?.();
+      await this.state.storage.delete("task");
+      return Response.json({ deleted: true, taskId: body.taskId });
+    }
+    if (url.pathname.endsWith("/start")) {
+      await this.state.storage.setAlarm(Date.now() + 1);
+      return Response.json({ scheduled: true }, { status: 202 });
+    }
+    if (url.pathname.endsWith("/ci/schedule")) {
+      const body = await request.json().catch(() => ({}));
+      const delayMs = Math.min(60000, Math.max(500, Number(body?.delayMs) || 12000));
+      await this.state.storage.setAlarm(Date.now() + delayMs);
+      return Response.json({ scheduled: true, delayMs }, { status: 202 });
+    }
+    if (url.pathname.endsWith("/update")) {
+      const update = await request.json(), current = await this.state.storage.get("task");
+      if (!current || current.taskId !== update.taskId) return Response.json({ error: "task_not_found" }, { status: 404 });
+      if (current.version !== update.expectedVersion) return Response.json({ error: "version_conflict" }, { status: 409 });
+      if (current.status === "CANCELLED" && update.status !== "CANCELLED") return Response.json({ error: "task_cancelled" }, { status: 409 });
+      const immutableCheck = assertImmutableTaskPatch(current, update.patch || {});
+      if (!immutableCheck.ok) {
+        return Response.json({ error: "immutable_context_field", field: immutableCheck.field, reason: immutableCheck.reason }, { status: 409 });
+      }
+      if (update.status && update.status !== current.status) assertTransition(current.status, update.status);
+      const next = {
+        ...current,
+        ...update.patch,
+        status: update.status ?? current.status,
+        version: current.version + 1,
+        updatedAt: new Date().toISOString(),
+      };
+      await this.state.storage.put("task", next);
+      return Response.json(next);
+    }
+    return Response.json({ error: "not_found" }, { status: 404 });
+  }
+
+  async alarm() {
+    const task = await this.state.storage.get("task");
+    if (!task) return;
+    if (task.status === "AWAITING_APPROVAL" && task.ci?.status === "pending") {
+      const { syncPendingDocsCi, scheduleCiFollowUpAlarm } = await import("../orchestrator/async-ci.mjs");
+      const updated = await syncPendingDocsCi(this.env, task, { task });
+      await scheduleCiFollowUpAlarm(this.state, updated || task);
+      return;
+    }
+    if (ALARM_SKIP_STATUSES.has(task.status)) return;
+    const { executeCodeTask } = await import("../orchestrator/runner.mjs");
+    const { getProvider } = await import("../providers/index.mjs");
+    await executeCodeTask(
+      this.env,
+      task,
+      getProvider(this.env, {
+        preferredProvider: task.preferredProvider || undefined,
+        preferredModel: task.preferredModel || undefined,
+        providerOrder: Array.isArray(task.providerOrder) ? task.providerOrder : undefined,
+        rotateKeysOn429: typeof task.rotateKeysOn429 === "boolean" ? task.rotateKeysOn429 : true,
+      })
+    );
+  }
+}

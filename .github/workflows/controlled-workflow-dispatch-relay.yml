@@ -116,10 +116,6 @@ jobs:
               request_id = os.environ.get("MANUAL_REQUEST_ID", "").strip() or ("relay-" + os.environ.get("GITHUB_RUN_ID", ""))
           if not re.fullmatch(r"[A-Za-z0-9._:-]{8,160}", request_id):
               raise SystemExit("Invalid request_id")
-          if lower == "cleanup-merged-branches.yml":
-              if inputs.get("request_id") and inputs["request_id"] != request_id:
-                  raise SystemExit("Branch cleanup request_id must match the server-generated Relay request")
-              inputs["request_id"] = request_id
           if lower == "test-project.yml":
               if inputs.get("request_id") and inputs["request_id"] != request_id:
                   raise SystemExit("test-project request_id must match the server-generated relay request")
@@ -226,12 +222,10 @@ jobs:
               if "preview_branch" in inputs and not re.fullmatch(r"preview-[a-z0-9-]{1,32}", str(inputs["preview_branch"])):
                   raise SystemExit("Branch Preview alias must be a non-production preview-* name")
           if lower == "cleanup-merged-branches.yml":
-              required = {"mode", "min_age_days", "request_id"}
+              required = {"mode", "min_age_days"}
               allowed = required | {"confirm"}
               if ref != "main" or not required.issubset(inputs) or set(inputs) - allowed:
-                  raise SystemExit("Branch cleanup requires main ref and only mode/min_age_days/request_id/confirm inputs")
-              if inputs.get("request_id") != request_id:
-                  raise SystemExit("Branch cleanup request_id must match the server-generated Relay request")
+                  raise SystemExit("Branch cleanup requires main ref and only mode/min_age_days/confirm inputs")
               mode = str(inputs["mode"])
               age_text = str(inputs["min_age_days"])
               confirmation = str(inputs.get("confirm", ""))

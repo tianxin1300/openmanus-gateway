@@ -1,0 +1,298 @@
+import { showDiff } from "./diff.mjs";
+import { t } from "./i18n.mjs";
+
+function prStatusMapForTask(task) {
+  const num = task?.pr?.number;
+  if (!num) return {};
+  const merged = Boolean(task.mergeSha || task.pr?.merged);
+  return { [num]: merged ? "merged" : task.status === "CANCELLED" ? "closed" : "awaiting" };
+}
+
+function buildStatusSummaryText(task) {
+  const pr = task.pr?.url || task.prUrl || "";
+  const prNum = task.pr?.number ? "PR #" + task.pr.number : "PR";
+  if (task.status === "AWAITING_APPROVAL") {
+    return pr ? "已完成修改与验证，PR 待审批：\n" + pr : "已完成修改与验证，等待审批。";
+  }
+  if (task.status === "DELIVERED" && task.mergeSha) {
+    return prNum + " 已合并（`" + task.mergeSha.slice(0, 8) + "`）。" + (pr ? "\n" + pr : "");
+  }
+  if (task.status === "DELIVERED") {
+    return pr ? "任务已完成，关联 " + prNum + "：\n" + pr : (task.summary || "任务已完成。");
+  }
+  if (task.status === "PARTIALLY_DELIVERED") {
+    return t("partialDelivered") + "：" + (task.summary || task.error || t("auditPartial")) + (pr ? "\n" + pr : "");
+  }
+  if (task.status === "FAILED") return "任务失败：" + (task.error || "未知错误");
+  if (task.status === "BLOCKED") return "任务已阻塞：" + (task.error || "等待解除阻塞");
+  if (task.status === "TIMED_OUT") return "任务已超时：" + (task.error || "超出执行时限");
+  if (task.status === "CANCELLED") return "任务已取消。";
+  return "";
+}
+
+function appendAssistantWithDiff({ task, text, addMessage, api, onDiffReady, expandDiffCard = false }) {
+  const diff = Array.isArray(task.diff) ? task.diff : [];
+  const baseMeta = {
+    modelUsed: task.modelUsed,
+    retryText: task.instruction,
+    at: task.updatedAt || task.createdAt,
+    prStatuses: prStatusMapForTask(task),
+  };
+  if (diff.length) {
+    onDiffReady?.({ branch: task.branch || "main", headSha: task.headSha || "", diff });
+    addMessage("assistant", text, { ...baseMeta, diff, expandDiffCard });
+    return;
+  }
+  const needsDiffFetch = ["AWAITING_APPROVAL", "DELIVERED", "PARTIALLY_DELIVERED", "FAILED"].includes(task.status);
+  if (needsDiffFetch && api?.diff && task.taskId && task.repo) {
+    api.diff(task.taskId, task.repo).then((res) => {
+      const fetched = Array.isArray(res?.diff) ? res.diff : [];
+      if (fetched.length) onDiffReady?.(res);
+      addMessage("assistant", text, { ...baseMeta, ...(fetched.length ? { diff: fetched, expandDiffCard } : {}) });
+    }).catch(() => {
+      addMessage("assistant", text, baseMeta);
+    });
+    return;
+  }
+  addMessage("assistant", text, baseMeta);
+}
+
+export function clearTaskNotifiedStates(notifiedStates, taskId) {
+  if (!notifiedStates || !taskId) return;
+  const prefix = taskId + ":";
+  for (const key of [...notifiedStates]) {
+    if (key.startsWith(prefix)) notifiedStates.delete(key);
+  }
+}
+
+export function formatThreadTranscript(task) {
+  if (!task || typeof task !== "object") return "";
+  const lines = [];
+  const title = task.customTitle || task.instruction || task.taskId || "";
+  if (title) lines.push("# " + title);
+  if (task.repo) lines.push("Repo: " + task.repo + (task.branch ? " (" + task.branch + ")" : ""));
+  if (task.pr?.url || task.prUrl) lines.push("PR: " + (task.pr?.url || task.prUrl));
+  const msgs = Array.isArray(task.messages)
+    ? task.messages.filter((m) => m && typeof m.content === "string" && m.content.trim())
+    : [];
+  if (msgs.length) {
+    if (lines.length) lines.push("");
+    for (const m of msgs) {
+      const label = m.role === "assistant" ? "Assistant" : "User";
+      lines.push(label + ":\n" + m.content.trim());
+    }
+    const hasAssistant = msgs.some((m) => m.role === "assistant");
+    if (!hasAssistant) {
+      const summary = buildStatusSummaryText(task);
+      if (summary) lines.push("Assistant:\n" + summary);
+    }
+  } else {
+    if (lines.length) lines.push("");
+    if (task.instruction) lines.push("User:\n" + task.instruction.trim());
+    const summary = buildStatusSummaryText(task);
+    if (summary) lines.push("Assistant:\n" + summary);
+  }
+  return lines.join("\n\n").trim();
+}
+let toastTimer = null;
+export function showToast(msg) {
+  const el = document.querySelector("#app-toast");
+  if (!el || !msg) return;
+  el.textContent = String(msg);
+  el.hidden = false;
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 2400);
+}
+export function isChatThread(task) {
+  return Boolean(task && (task.threadType === "chat" || task.status === "CHAT"));
+}
+
+export function syncThreadUrl(targetRepo, id) {
+  const params = new URLSearchParams(location.search);
+  if (targetRepo) params.set("repo", targetRepo);
+  if (id) params.set("taskId", id);
+  else params.delete("taskId");
+  history.replaceState(null, "", params.toString() ? "?" + params : location.pathname);
+}
+
+export function restoreTaskThread({ task, notifiedStates, addMessage, api, onDiffReady }) {
+  if (!task?.taskId) return;
+  clearTaskNotifiedStates(notifiedStates, task.taskId);
+  const messages = Array.isArray(task.messages)
+    ? task.messages.filter((m) => m && typeof m.content === "string" && m.content.trim())
+    : [];
+  if (isChatThread(task)) {
+    messages.forEach((msg, idx) => {
+      const meta = msg.role === "assistant"
+        ? { modelUsed: msg.modelUsed || task.modelUsed, at: msg.at || task.updatedAt || task.createdAt }
+        : (idx === 0 ? { at: msg.at || task.createdAt } : {});
+      addMessage(msg.role === "assistant" ? "assistant" : "user", msg.content, meta);
+    });
+    return;
+  }
+  const diff = Array.isArray(task.diff) ? task.diff : [];
+  const hasAssistantMsg = messages.some((m) => m.role === "assistant");
+  const lastAssistantIdx = hasAssistantMsg
+    ? messages.reduce((last, m, idx) => (m.role === "assistant" ? idx : last), -1)
+    : -1;
+  const prStatuses = prStatusMapForTask(task);
+  if (messages.length) {
+    messages.forEach((msg, idx) => {
+      const isLastAssistant = idx === lastAssistantIdx;
+      const meta = {
+        ...(idx === 0 ? { at: task.createdAt } : {}),
+        ...(isLastAssistant ? { modelUsed: task.modelUsed, retryText: task.instruction, prStatuses } : {}),
+        ...(isLastAssistant && diff.length ? { diff, expandDiffCard: task.status === "AWAITING_APPROVAL" } : {}),
+      };
+      addMessage(msg.role === "assistant" ? "assistant" : "user", msg.content, meta);
+    });
+  } else if (task.instruction) {
+    addMessage("user", task.instruction, { at: task.createdAt });
+  }
+  if (diff.length) {
+    onDiffReady?.({ branch: task.branch || "main", headSha: task.headSha || "", diff });
+  }
+  if (!hasAssistantMsg) {
+    const summaryText = buildStatusSummaryText(task);
+    if (summaryText) {
+      notifiedStates?.add(task.taskId + ":" + task.status);
+      appendAssistantWithDiff({
+        task,
+        text: summaryText,
+        addMessage,
+        api,
+        onDiffReady,
+        expandDiffCard: task.status === "AWAITING_APPROVAL",
+      });
+    } else if (diff.length) {
+      const pr = task.pr?.url || task.prUrl || "";
+      addMessage("assistant", pr ? "当前变更与 PR：\n" + pr : "已恢复任务变更文件。", {
+        modelUsed: task.modelUsed,
+        retryText: task.instruction,
+        at: task.updatedAt || task.createdAt,
+        prStatuses,
+        diff,
+        expandDiffCard: false,
+      });
+    }
+  }
+}
+
+export function notifyTaskTransition({ task, notifiedStates, addMessage, api, onDiffReady }) {
+  if (!task?.taskId) return;
+  const key = task.taskId + ":" + task.status;
+  if (notifiedStates.has(key)) return;
+  const text = buildStatusSummaryText(task);
+  if (!text) return;
+  notifiedStates.add(key);
+  appendAssistantWithDiff({
+    task,
+    text,
+    addMessage,
+    api,
+    onDiffReady,
+    expandDiffCard: task.status === "AWAITING_APPROVAL",
+  });
+}
+
+export async function runTaskCancel({ api, task, pollController, addMessage, paint }) {
+  if (!task) return;
+  const btn = document.querySelector("#cancel-task");
+  btn.disabled = true;
+  try {
+    const result = await api.cancel(task.taskId, task.repo);
+    pollController?.abort();
+    addMessage("assistant", "已发送取消请求：" + result.status);
+    paint(await api.task(task.taskId, task.repo), { notify: true });
+  } catch (error) {
+    addMessage("assistant", "取消失败：" + error.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+export async function runShowDiff({ api, task, addMessage, fileViewer }) {
+  if (!task) return addMessage("assistant", "当前没有可查看 Diff 的任务。");
+  try {
+    const data = await api.diff(task.taskId, task.repo);
+    if (fileViewer) fileViewer.openReview(data);
+    else showDiff(document.querySelector("#diff-dialog"), data);
+  } catch (error) {
+    addMessage("assistant", "Diff 读取失败：" + error.message);
+  }
+}
+
+export async function runTaskApprove({ api, task, approveBtn, approveCancelBtn, resetApproveArm, notifiedStates, addMessage, paint }) {
+  if (!task) return;
+  approveBtn.disabled = true;
+  approveCancelBtn.hidden = true;
+  try {
+    const result = await api.approve(task.taskId, task.repo);
+    resetApproveArm();
+    const prText = result.prNumber || task.pr?.number ? "PR #" + (result.prNumber || task.pr?.number) : "PR";
+    const lines = [
+      prText + " 已合并，合并 SHA：`" + (result.mergeSha || "") + "`",
+      result.needsDeploy
+        ? "此次合并涉及 V2 代码，如需上线请点击「申请部署」。"
+        : "此次仅为文档变更，无需部署。",
+    ];
+    notifiedStates.add(task.taskId + ":" + result.status);
+    addMessage("assistant", lines.join("\n"), { modelUsed: task.modelUsed });
+    paint(await api.task(task.taskId, task.repo));
+  } catch (error) {
+    resetApproveArm();
+    const isPartial = error?.status === 503 && (error?.code === "audit_partial" || error?.data?.status === "PARTIALLY_DELIVERED");
+    const latest = await api.task(task.taskId, task.repo).catch(() => task);
+    if (isPartial) {
+      const merged = error.data?.mergeSha || latest.mergeSha;
+      paint({ ...latest, status: "PARTIALLY_DELIVERED", auditState: "partial", auditRecovery: error.data?.auditRecovery || latest.auditRecovery, ...(merged ? { mergeSha: merged } : {}), error: "" });
+      addMessage("assistant", t("partialMergeNotice", { message: error.data?.message || error.message }), { modelUsed: task.modelUsed });
+    } else {
+      paint({ ...latest, error: "PR 合并失败：" + error.message });
+      addMessage("assistant", "PR 合并失败，任务仍停留在等待审批：" + error.message);
+    }
+  } finally {
+    approveBtn.disabled = false;
+  }
+}
+
+export async function runTaskDeploy({ api, task, deployBtn, addMessage, paint }) {
+  if (!task || !deployBtn) return;
+  deployBtn.disabled = true;
+  const prev = deployBtn.textContent;
+  deployBtn.textContent = "部署中…";
+  try {
+    const result = await api.deploy(task.taskId, task.repo);
+    addMessage("assistant", result.message || (result.versionId ? "已部署：" + result.versionId : "已触发部署。"));
+    paint(await api.task(task.taskId, task.repo));
+  } catch (error) {
+    const isPartial = error?.status === 503 && (error?.code === "audit_partial" || error?.data?.status === "PARTIALLY_DELIVERED");
+    if (isPartial) {
+      const latest = await api.task(task.taskId, task.repo).catch(() => task);
+      paint({ ...latest, status: "PARTIALLY_DELIVERED", auditState: "partial", auditRecovery: error.data?.auditRecovery || latest.auditRecovery, error: "" });
+      addMessage("assistant", t("partialDeployNotice", { message: error.data?.message || error.message }));
+    } else {
+      addMessage("assistant", "部署失败：" + error.message);
+    }
+  } finally {
+    deployBtn.disabled = false;
+    deployBtn.textContent = prev;
+  }
+}
+
+export async function runAuditRecover({ api, task, addMessage, paint, btn }) {
+  if (!task?.taskId || !task?.repo) return;
+  if (btn) { btn.disabled = true; btn.textContent = t("auditRecovering"); }
+  try {
+    const res = await api.recoverAudit(task.taskId, task.repo);
+    addMessage?.("assistant", t("auditRecovered"));
+    const latest = await api.task(task.taskId, task.repo).catch(() => ({ ...task, status: res.status || "DELIVERED", auditState: res.auditState || "complete" }));
+    paint?.(latest);
+  } catch (error) {
+    addMessage?.("assistant", t("auditRecoverFailed", { error: error.message }));
+    const latest = await api.task(task.taskId, task.repo).catch(() => task);
+    paint?.(latest);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t("auditRecoverBtn"); }
+  }
+}

@@ -12329,7 +12329,7 @@ async function agFeishu(env, text) {
   } catch (e) { return "飞书推送失败：" + String(e && e.message || e).slice(0, 80); }
 }
 async function agCronReminders(env, opts = {}) {
-  const user = String(env.CODE_OWNER || env.AGENT_USER || "").trim();
+  const user = String(env.AGENT_USER || "").trim();
   if (!feishuHasEnv(env)) return { ok: false, msg: "没配置 FEISHU_APP_ID / FEISHU_APP_SECRET" };
   if (opts.test) { const err = await agFeishu(env, "✅ 提醒你：OpenManus 到点提醒推送测试，能收到这条说明飞书应用 openmanus 配置正确。"); return err ? { ok: false, msg: err } : { ok: true, sent: 1, msg: "测试消息已发出" }; }
   if (!user || !env.KV) return { ok: false, msg: "没配置 AGENT_USER 或 KV" };
@@ -17525,8 +17525,8 @@ async function codeExternalMcpHandle(request, env) {
   const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? params.arguments : null;
   if (!args || !["dispatch_workflow", "get_file", "update_file"].includes(name)) return rpcError(id, -32602, "Invalid MCP tool or arguments");
   if (!env.KV || typeof env.KV.get !== "function" || typeof env.KV.put !== "function") return rpcError(id, -32002, "Task storage unavailable", 503);
-  const user = String(env.CODE_OWNER || env.AGENT_USER || "").trim();
-  if (!user) return rpcError(id, -32002, "CODE_OWNER or AGENT_USER is not configured", 503);
+  const user = String(env.AGENT_USER || "").trim();
+  if (!user) return rpcError(id, -32002, "AGENT_USER is not configured", 503);
   const repo = "tianxin1300/openmanus-gateway";
   const allowedPaths = codeExternalMcpAllowedPaths(env);
   if (!allowedPaths) return rpcError(id, -32002, "MCP_EXTERNAL_ALLOWED_PATHS must be a non-empty JSON path allowlist", 503);
@@ -17565,8 +17565,7 @@ async function codeExternalMcpHandle(request, env) {
     }
   }
   const taskId = codeNewTaskId();
-  const taskAllowedPaths = name === "get_file" || name === "update_file" ? [String(args.path)] : allowedPaths;
-  const manifest = codeTaskManifestBuild("External MCP service request " + taskId, "main", taskAllowedPaths);
+  const manifest = codeTaskManifestBuild("External MCP service request " + taskId, "main", allowedPaths);
   if (!manifest) return rpcError(id, -32002, "Unable to build a valid server-side task Manifest", 503);
   const patch = {
     status: "running", stage: "external_mcp_authorized", branch,
@@ -17597,29 +17596,11 @@ async function codeExternalMcpHandle(request, env) {
       !saved.task_manifest || (name === "update_file" && !saved.checkpoint)) {
     return rpcError(id, -32002, "Server-side task Manifest/checkpoint persistence failed", 503);
   }
-  console.info("external_mcp_bridge_request", { tool: name, repo, task_id: taskId, branch, allowed_path_count: taskAllowedPaths.length });
+  console.info("external_mcp_bridge_request", { tool: name, repo, task_id: taskId, branch, allowed_path_count: allowedPaths.length });
   let result;
-  try {
-    result = await codeMcpCall(env, user, repo, taskId, name, args, { entrypoint: "mcp_proxy" });
-  } catch (error) {
-    const reason = String(error && error.message || "unknown").slice(0, 220);
-    await codeTaskRecord(env, user, repo, taskId, {
-      status: "failure", stage: "external_mcp_failed",
-      error_code: "MCP_TOOL_EXECUTION_FAILED", error_stage: "external_mcp", retryable: false,
-      event: { type: "external_mcp_failed", tool: name, reason }
-    }).catch(() => null);
-    return rpcError(id, -32000, "MCP tool execution failed: " + reason);
-  }
-  if (!result || result.ok !== true) {
-    const reason = String(result && result.msg || "unknown").slice(0, 220);
-    await codeTaskRecord(env, user, repo, taskId, {
-      status: "failure", stage: "external_mcp_failed",
-      error_code: "MCP_TOOL_EXECUTION_FAILED", error_stage: "external_mcp", retryable: false,
-      event: { type: "external_mcp_failed", tool: name, reason,
-        ...(result && result.request_id ? { request_id: String(result.request_id) } : {}) }
-    }).catch(() => null);
-    return rpcError(id, -32000, "MCP tool execution failed: " + reason);
-  }
+  try { result = await codeMcpCall(env, user, repo, taskId, name, args, { entrypoint: "mcp_proxy" }); }
+  catch (error) { return rpcError(id, -32000, "MCP tool execution failed: " + String(error && error.message || "unknown").slice(0, 220)); }
+  if (!result || result.ok !== true) return rpcError(id, -32000, "MCP tool execution failed: " + String(result && result.msg || "unknown").slice(0, 220));
   const mcpResult = result.result && typeof result.result === "object" ? result.result : { content: [{ type: "text", text: String(result.text || "") }] };
   return rpcResult(id, {
     ...mcpResult,

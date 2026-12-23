@@ -1,0 +1,67 @@
+- generic [active] [ref=f2e1]:
+  - generic [ref=f2e2]:
+    - generic [ref=f2e3]:
+      - button "全部仓库" [ref=f2e5] [cursor=pointer]
+      - generic [ref=f2e11]:
+        - button "搜索" [ref=f2e12] [cursor=pointer]
+        - button "设置" [ref=f2e16] [cursor=pointer]
+        - button "刷新" [ref=f2e20] [cursor=pointer]
+        - link "TI" [ref=f2e24] [cursor=pointer]:
+          - /url: /api/login
+    - generic [ref=f2e25]:
+      - region "入口" [ref=f2e26]:
+        - button [ref=f2e27] [cursor=pointer]:
+          - strong [ref=f2e32]: 插件
+        - button [ref=f2e34] [cursor=pointer]:
+          - strong [ref=f2e41]: 遥控
+      - region "仓库与对话" [ref=f2e43]:
+        - generic [ref=f2e44]:
+          - button "项目" [expanded] [ref=f2e46] [cursor=pointer]
+          - generic [ref=f2e50]:
+            - button "openmanus-v2" [ref=f2e51] [cursor=pointer]
+            - button "openmanus-gateway" [ref=f2e56] [cursor=pointer]
+        - generic [ref=f2e61]:
+          - generic [ref=f2e62]:
+            - button "对话" [expanded] [ref=f2e63] [cursor=pointer]
+            - button "在对话新建" [ref=f2e67] [cursor=pointer]
+          - generic [ref=f2e69]:
+            - generic [ref=f2e70]:
+              - 'button "修复首页手机端顶栏与下拉菜单布局 openmanus-v2 · 2分钟前 · PR #27" [ref=f2e71] [cursor=pointer]':
+                - generic [ref=f2e73]:
+                  - generic [ref=f2e74]: 修复首页手机端顶栏与下拉菜单布局
+                  - generic [ref=f2e76]:
+                    - text: openmanus-v2 · 2分钟前 ·
+                    - generic [ref=f2e77]: "PR #27"
+              - button "对话操作菜单" [ref=f2e80] [cursor=pointer]
+            - generic [ref=f2e85]:
+              - 'button "文件详情面板与标注色标统一 openmanus-v2 · 1小时前 · PR #26" [ref=f2e86] [cursor=pointer]':
+                - generic [ref=f2e88]:
+                  - generic [ref=f2e89]: 文件详情面板与标注色标统一
+                  - generic [ref=f2e91]:
+                    - text: openmanus-v2 · 1小时前 ·
+                    - generic [ref=f2e92]: "PR #26"
+              - button "对话操作菜单" [ref=f2e95] [cursor=pointer]
+    - generic [ref=f2e100]:
+      - button "选择仓库" [ref=f2e102] [cursor=pointer]
+      - generic [ref=f2e106]:
+        - textbox "消息" [ref=f2e107]:
+          - /placeholder: 任何事都可以提问
+        - generic [ref=f2e108]:
+          - generic [ref=f2e109]:
+            - button "添加" [ref=f2e110] [cursor=pointer]
+            - button "gpt-oss-120b" [ref=f2e113] [cursor=pointer]
+          - generic [ref=f2e117]:
+            - button "审批模式" [ref=f2e119] [cursor=pointer]
+            - button "发送" [ref=f2e123] [cursor=pointer]
+  - region "对话操作" [ref=f2e127]:
+    - button "收起" [ref=f2e128]
+    - generic [ref=f2e131]:
+      - generic [ref=f2e132]:
+        - button "Rename" [ref=f2e133] [cursor=pointer]
+        - button "Pin" [ref=f2e138] [cursor=pointer]
+        - button "Mark Unread" [ref=f2e143] [cursor=pointer]
+        - button "Archive" [ref=f2e149] [cursor=pointer]
+        - button "Move to Group" [ref=f2e155] [cursor=pointer]
+      - button "Copy" [ref=f2e164] [cursor=pointer]
+      - button "Plugins" [ref=f2e174] [cursor=pointer]
+      - button "Delete" [ref=f2e183] [cursor=pointer]
