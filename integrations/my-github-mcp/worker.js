@@ -710,7 +710,7 @@ async function genericGitHubTool(name,args,context,env){
  const token=context?.installation_token;if(typeof token!=="string"||!token)throw new Error("github_token_unavailable");
  if(name==="codespaces_list"){
   const result=await gh("/user/codespaces",token);
-  const message=String(result.data?.message||result.raw||"GitHub API request failed").replaceAll(token,"[REDACTED]").replace(/(Bearer\\s+)[A-Za-z0-9._~+/-]+=*/gi,"$1[REDACTED]").replace(/\\s+/g," ").slice(0,240);
+  const message=String(result.data?.message||result.raw||"GitHub API request failed").replaceAll(token,"[REDACTED]").replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi,"$1[REDACTED]").replace(/\s+/g," ").slice(0,240);
   if(!result.response.ok)return{status:result.response.status,error:{message}};
   const items=Array.isArray(result.data?.codespaces)?result.data.codespaces:[];
   return{status:result.response.status,count:items.length,codespaces:items.map(item=>({name:String(item.name||""),state:String(item.state||""),repository:String(item.repository?.full_name||"")}))};
