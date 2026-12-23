@@ -1841,13 +1841,21 @@
     var taskHeaderId = document.getElementById("runner-terminal-task-id");
     if (taskHeaderId && task.task_id) taskHeaderId.textContent = String(task.task_id);
     var pipeOverall = pipe ? pipe.overallStatus : String(task.status || "").toLowerCase();
+    var persistedStatus = String(task.task_status || task.status || "").toLowerCase();
+    var persistedStage = String(task.stage || stageValue || "").toLowerCase();
+    var persistedStageKeepsTaskActive = task.needs_resume === true ||
+      ["pr_creation_authorized", "pr_creation_pending", "mcp_request_pending", "relay_running", "runner_executing", "verifying", "verify_pending", "repairing"].includes(persistedStage);
+    var persistedHardTerminal = ["failed", "failure", "error", "timed_out", "cancelled", "canceled", "discarded", "aborted"].includes(persistedStatus) ||
+      ["failed", "failure", "error", "timed_out", "cancelled", "canceled", "aborted"].includes(pipeOverall);
+    var persistedAwaitingApproval = persistedStatus === "awaiting_approval" || pipeOverall === "awaiting_approval";
+    var effectivePipeOverall = persistedStageKeepsTaskActive && !persistedHardTerminal && !persistedAwaitingApproval ? "running" : pipeOverall;
     var isTear = !!(pipe && pipe.tearDetected);
-    var isCancellingTop = pipeOverall === "cancelling" || task.cancel_requested === true && !isTerminalTaskStatus(pipeOverall);
-    var isTerminalTop = isTear || isTerminalTaskStatus(pipeOverall) || pipeOverall === "awaiting_approval";
-    var topState = (isTear || ["failed", "failure", "error", "timed_out"].includes(pipeOverall)) ? "failed"
-      : pipeOverall === "awaiting_approval" ? "awaiting_approval"
-      : (pipeOverall === "success" || pipeOverall === "completed" || pipeOverall === "done") ? "completed"
-      : (pipeOverall === "cancelled" || pipeOverall === "canceled" || pipeOverall === "aborted") ? "cancelled"
+    var isCancellingTop = effectivePipeOverall === "cancelling" || task.cancel_requested === true && !isTerminalTaskStatus(effectivePipeOverall);
+    var isTerminalTop = isTear || persistedHardTerminal || persistedAwaitingApproval || (!persistedStageKeepsTaskActive && isTerminalTaskStatus(effectivePipeOverall));
+    var topState = (isTear || ["failed", "failure", "error", "timed_out"].includes(effectivePipeOverall)) ? "failed"
+      : effectivePipeOverall === "awaiting_approval" ? "awaiting_approval"
+      : (effectivePipeOverall === "success" || effectivePipeOverall === "completed" || effectivePipeOverall === "done") ? "completed"
+      : (effectivePipeOverall === "cancelled" || effectivePipeOverall === "canceled" || effectivePipeOverall === "aborted") ? "cancelled"
       : isCancellingTop ? "cancelling"
       : "running";
     var topText = isTear ? "状态撕裂 · 非成功"
