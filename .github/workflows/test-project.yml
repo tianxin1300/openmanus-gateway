@@ -75,7 +75,23 @@ jobs:
         id: plan
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node scripts/ci-test-plan.mjs --base "$BASE_SHA"
+          EVENT_NAME: ${{ github.event_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            # Manual L4 validation runs on the exact target branch. Use its
+            # merge-base with main so L1/L2 remain impact-based instead of
+            # degrading into a full-suite fallback when event.before is absent.
+            git fetch origin main --no-tags
+            BASE_SHA="$(git merge-base origin/main HEAD)"
+          fi
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Unable to resolve a valid base SHA for impact-based validation." >&2
+            exit 78
+          fi
+          echo "VALIDATION_BASE_SHA=$BASE_SHA"
+          node scripts/ci-test-plan.mjs --base "$BASE_SHA"
 
       - name: Restore PASS evidence for exact SHA and exact test scope
         id: evidence-cache
