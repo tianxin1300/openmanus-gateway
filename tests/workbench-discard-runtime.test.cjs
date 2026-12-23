@@ -13,7 +13,7 @@ const user = 'owner';
 const branch = 'code/discard-runtime';
 const taskId = 'task-discard-runtime';
 const baseSha = 'a'.repeat(40);
-const branchKey = `code:workbench-branch:${user}:${repo}`;
+const branchKey = `code:workbench-branch:${user}:${repo}:${taskId}`;
 const taskKey = `code:task:${user}:${repo}:${taskId}`;
 const historyKey = `code:history:${user}:${repo}`;
 
