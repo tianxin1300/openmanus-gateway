@@ -691,9 +691,8 @@ const qp=(path,values)=>{const q=new URLSearchParams();for(const[k,v]of Object.e
 const positiveId=(v,k)=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<1)throw new Error("invalid_"+k);return n;};
 async function genericGitHubTool(name,args,context){
  const token=context?.installation_token;if(typeof token!=="string"||!token)throw new Error("github_token_unavailable");
- const repo=args.repo||REPO,account=["list_repos","search_repos","search_code","get_rate_limit","get_token_permissions"].includes(name);
- if(!account&&!validOwnedRepo(repo))throw new Error("repository_outside_tianxin1300_account");
- if(name==="delete_branch"&&repo!==REPO)throw new Error("delete_branch_repository_must_be_tianxin1300_openmanus_gateway");
+ const repo=args.repo||context.repo||REPO,account=["list_repos","search_repos","search_code","get_rate_limit","get_token_permissions"].includes(name),allowed=new Set(context.allowed_repositories||DEFAULT_ALLOWED_REPOSITORIES);
+ if(!account&&!validOwnedRepo(repo,allowed))throw new Error("repository_outside_configured_allowlist");
  if(context.direct_bearer!==true&&context.repo&&repo!==context.repo)throw new Error("repository_outside_signed_context");
  const rp="/repos/"+repo,bp=b=>rp+"/branches/"+ep(b);
  const api=async(method,path,body)=>{const r=await gh(path,token,body===undefined?{method}:{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});if(!r.response.ok)throw new Error("github_api_http_"+r.response.status+":"+String(r.data?.message||r.raw||"GitHub API request failed").replace(/\s+/g," ").slice(0,180));return r.data;};
