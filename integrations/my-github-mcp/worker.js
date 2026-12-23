@@ -631,9 +631,9 @@ async function dispatchL4Validation(env) {
   return { content: [{ type: "text", text: JSON.stringify(data) }] };
 }
 
-async function fetchBranchProtection(token, branch) {
+async function fetchBranchProtection(token, repo, branch) {
   const encodedBranch = encodeURIComponent(branch);
-  const branchResult = await gh("/repos/" + REPO + "/branches/" + encodedBranch, token);
+  const branchResult = await gh("/repos/" + repo + "/branches/" + encodedBranch, token);
   if (branchResult.response.status === 404) throw new Error("branch_not_found");
   if (branchResult.response.status === 401) throw new Error("installation_token_invalid_or_expired");
   if (branchResult.response.status === 403) throw new Error("repository_contents_read_permission_required");
