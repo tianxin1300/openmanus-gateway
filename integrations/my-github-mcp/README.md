@@ -52,14 +52,14 @@ Direct Bearer `update_file` and non-L4 `dispatch_workflow` calls are forwarded o
 
 Other direct Bearer GitHub operations use the Worker-held `GATEWAY_GITHUB_TOKEN`; GitHub enforces its actual permissions and the MCP returns the real API errors. Branch/file writes reject `main`, `master`, the repository default branch, and branches reported protected (including a protection-read failure); path traversal and sensitive Secrets/credential paths are rejected. `delete_branch` is restricted to this repository, reports the pre-delete Head SHA, and verifies the branch is absent after deletion.
 
-The Worker currently declares **53 MCP tools** in its `tools/list` response (the five existing tools plus 42 additions):
+The Worker currently declares **54 MCP tools** in its `tools/list` response (the five existing tools plus 42 additions):
 
 | Area | Tools |
 | --- | --- |
 | Repository | `get_repo`, `list_repos`, `search_code`, `search_repos` |
 | Branch | `list_branches`, `get_branch`, `create_branch`, `delete_branch` |
 | Commit | `list_commits`, `get_commit`, `compare_commits` |
-| File | `get_file`, `create_file`, `update_file`, `delete_file`, `list_directory` |
+| File | `get_file`, `create_file`, `update_file`, `patch_file`, `delete_file`, `list_directory` |
 | Pull request | `list_prs`, `get_pr`, `create_pr`, `update_pr`, `close_pr`, `merge_pr`, `list_pr_files`, `list_pr_reviews`, `create_pr_review`, `add_pr_comment` |
 | Issue | `list_issues`, `get_issue`, `create_issue`, `update_issue`, `close_issue`, `add_issue_comment` |
 | Actions and task status | `dispatch_workflow`, `get_task_status`, `list_workflows`, `list_runs`, `get_run`, `list_run_jobs`, `get_job_logs`, `cancel_run`, `rerun_run` |
