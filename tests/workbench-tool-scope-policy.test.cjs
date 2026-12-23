@@ -1603,7 +1603,7 @@ test('TSP-034: real codeTaskLoad distinguishes KV outage from missing task and f
   assert.equal(missing.status, 403);
   assert.match(missing.msg, /未形成一致的服务端授权绑定/);
 
-  const valid = await sandbox.resolve({ KV: { get: async key => key === 'branch-record' ? branchRecord : storedTask } }, 'user-1', {
+  const valid = await sandbox.resolve({ KV: { get: async key => key === 'code:workbench-branch:user-1:owner/repo:task-abcdefgh1234' ? branchRecord : storedTask } }, 'user-1', {
     repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234'
   });
   assert.equal(valid.ok, true);
