@@ -3901,7 +3901,7 @@ async function codeWorkflowContext(env, user, body = {}, operation = "workbench.
       if (!storedBranchTaskId) {
         return { ok: false, status: 403, msg: "旧版临时分支缺少持久化任务 Manifest/检查点，不能自动补造 task_id 授权；请重新创建有明确范围的新任务分支" };
       }
-      if (!codeTaskMatches(storedBranchTaskId, taskId)) return { ok: false, status: 409, msg: "task_id 与当前项目临时分支不匹配，已拒绝启动工作流" };
+      if (storedBranchTaskId !== taskId) return { ok: false, status: 409, msg: "task_id 与当前项目临时分支不匹配，已拒绝启动工作流" };
       taskId = storedBranchTaskId;
     }
   }
