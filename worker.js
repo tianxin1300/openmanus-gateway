@@ -848,7 +848,7 @@ async function codeCreateTempBranch(env, repo, project, base = "main", options =
         return { ok: false, status: 409, error_code: "branch_sha_mismatch", msg: "目标分支已存在但 HEAD SHA 与基线不一致；拒绝覆盖或复用。" };
       }
       const previewConfig = typeof codePreviewConfig === "function" ? codePreviewConfig(scopeRepo) : null;
-      await env.KV.put(codeWorkbenchBranchKey(principal, scopeRepo), JSON.stringify({
+      await env.KV.put(codeWorkbenchBranchKey(principal, scopeRepo, taskId), JSON.stringify({
         task_id: taskId, project: String(project || scopeRepo.split("/").pop()).slice(0, 80),
         repo: scopeRepo, branch, baseBranch: safeBase, baseCommit: sha,
         created_by: String(principal), created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
@@ -1135,7 +1135,22 @@ async function codeHistorySave(env, user, repoOrRows, maybeRows) {
   const retained = codeHistoryRetain(rows, repo);
   await env.KV.put(codeHistoryKey(user, repo), JSON.stringify(retained), { expirationTtl: 31536000 });
 }
-const codeWorkbenchBranchKey = (user, repo) => "code:workbench-branch:" + String(user || "").slice(0, 120) + ":" + String(repo || "").slice(0, 120);
+const codeWorkbenchBranchLegacyKey = (user, repo) => "code:workbench-branch:" + String(user || "").slice(0, 120) + ":" + String(repo || "").slice(0, 120);
+const codeWorkbenchBranchKey = (user, repo, taskId) => codeWorkbenchBranchLegacyKey(user, repo) + ":" + String(codeTaskId(taskId) || "").slice(0, 160);
+async function codeWorkbenchBranchRecordGet(env, user, repo, taskId) {
+  const scopedTaskId = codeTaskId(taskId);
+  if (!scopedTaskId) throw new Error("task_id_required_for_branch_registry");
+  const scopedKey = codeWorkbenchBranchKey(user, repo, scopedTaskId);
+  const scoped = await env.KV.get(scopedKey, "json");
+  if (scoped != null) return scoped;
+  const legacyKey = codeWorkbenchBranchLegacyKey(user, repo);
+  const legacy = await env.KV.get(legacyKey, "json");
+  // A single-slot record is migratable only to the exact task it already names.
+  if (!legacy || typeof legacy !== "object" || Array.isArray(legacy) || String(legacy.task_id || "") !== scopedTaskId) return null;
+  await env.KV.put(scopedKey, JSON.stringify(legacy), { expirationTtl: 2592000 });
+  await env.KV.delete(legacyKey);
+  return legacy;
+}
 async function codeWorkbenchLockCall(env, repo, action, body) {
   if (!env.CODE_CLAIMS) return { ok: false, configured: false, msg: "CODE_CLAIMS Durable Object 未绑定" };
   const stub = env.CODE_CLAIMS.get(env.CODE_CLAIMS.idFromName("workbench:" + String(repo).trim().toLowerCase()));
@@ -1144,15 +1159,17 @@ async function codeWorkbenchLockCall(env, repo, action, body) {
   });
   return response.json().catch(() => ({ ok: false, msg: "Durable Object 返回了无效锁响应" }));
 }
-async function codeWorkbenchWithLock(env, user, repo, operation, run, scopeRefValue) {
+async function codeWorkbenchWithLock(env, user, repo, operation, run, scopeRefValue, taskIdValue) {
   // Reject non-owner write attempts before branch-current reads, preview refreshes or lock side effects.
   const ownerGuard = codeOwnerGuard(env, user, "执行工作台分支写操作");
   if (ownerGuard) return { ok: false, status: 403, msg: ownerGuard };
   if (!codeRepoOk(env, repo)) return { ok: false, status: 403, msg: "仓库不在 CODE_REPOS 授权范围内，拒绝工作台写操作" };
   if (!env.CODE_CLAIMS) return { ok: false, msg: "CODE_CLAIMS Durable Object 未绑定，拒绝无锁执行工作台写操作" };
-  let branchState = null;
-  if (typeof codeWorkbenchBranchCurrent === "function") {
-    branchState = await codeWorkbenchBranchCurrent(env, user, repo);
+  let branchState = { ok: true, active: false, repo };
+  const scopedTaskId = codeTaskId(taskIdValue);
+  if (!scopedTaskId && ["create", "review", "save", "preview", "discard", "merge"].includes(operation)) return { ok: false, status: 400, msg: "Workbench 分支操作缺少 task_id，拒绝使用仓库级单槽授权。" };
+  if (scopedTaskId && typeof codeWorkbenchBranchCurrent === "function") {
+    branchState = await codeWorkbenchBranchCurrent(env, user, repo, { task_id: scopedTaskId });
     if (!branchState || branchState.ok !== true) return {
       ok: false,
       status: Number(branchState && branchState.status) || 409,
@@ -1216,9 +1233,11 @@ async function codeWorkbenchWithLock(env, user, repo, operation, run, scopeRefVa
 }
 async function codeWorkbenchBranchCurrent(env, user, repo, options = {}) {
   if (!env.KV || !codeRepoOk(env, repo)) return { ok: false, msg: "项目仓库或 KV 配置不可用" };
-  const key = codeWorkbenchBranchKey(user, repo);
+  const taskId = codeTaskId(options.task_id);
+  if (!taskId) return { ok: false, status: 400, active: false, repo, msg: "读取 Workbench 分支必须提供 task_id。" };
+  const key = codeWorkbenchBranchKey(user, repo, taskId);
   let record;
-  try { record = await env.KV.get(key, "json"); }
+  try { record = await codeWorkbenchBranchRecordGet(env, user, repo, taskId); }
   catch { return { ok: false, status: 503, active: false, repo, msg: "读取当前任务分支授权记录失败，拒绝继续 Workbench 操作。" }; }
   if (record != null && (typeof record !== "object" || Array.isArray(record) || !String(record.branch || "").trim() || !/^code\/[A-Za-z0-9._\/-]+$/.test(String(record.branch || "").trim()) || String(record.branch || "").trim().split("/").some(segment => segment === "." || segment === "..") || (typeof codeVerifyRef === "function" && !codeVerifyRef(String(record.branch || "").trim())) || (record.task_id !== undefined && record.task_id !== null && record.task_id !== "" && (typeof record.task_id !== "string" || !codeTaskId(record.task_id))))) return { ok: false, status: 503, active: false, repo, msg: "当前任务分支授权记录格式或绑定无效，拒绝继续 Workbench 操作。" };
   if (!record) return { ok: true, active: false, repo };
@@ -1287,13 +1306,14 @@ async function codeWorkbenchBranchCurrent(env, user, repo, options = {}) {
 async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
   const repo = String(body.repo || ""), project = String(body.project || repo.split("/").pop() || "project").slice(0, 80);
   if (body.task_id && !codeTaskId(body.task_id)) return { ok: false, msg: "task_id 不合法" };
-  const taskId = codeTaskId(body.task_id) || codeNewTaskId();
+  const taskId = codeTaskId(body.task_id);
+  if (!taskId) return { ok: false, status: 400, msg: "创建 Workbench 分支必须提供 task_id。" };
   const base = codeVerifyRef(body.base || "main");
   if (!env.KV || !codeRepoOk(env, repo) || !base) return { ok: false, msg: "项目仓库、KV 或基线分支不合法" };
   const objective = String(body.task_objective || "").trim();
-  const key = codeWorkbenchBranchKey(user, repo);
+  const key = codeWorkbenchBranchKey(user, repo, taskId);
   let old;
-  try { old = await env.KV.get(key, "json"); }
+  try { old = await codeWorkbenchBranchRecordGet(env, user, repo, taskId); }
   catch { return { ok: false, status: 503, checkpoint_failed: true, msg: "读取当前任务分支授权记录失败，拒绝创建或覆盖分支。" }; }
   if (old != null && (typeof old !== "object" || Array.isArray(old) || !String(old.branch || "").trim() || !codeVerifyRef(String(old.branch || "").trim()) || !/^code\/[A-Za-z0-9._\/-]+$/.test(String(old.branch || "").trim()) || (old.task_id !== undefined && old.task_id !== null && old.task_id !== "" && (typeof old.task_id !== "string" || !codeTaskId(old.task_id))))) return { ok: false, status: 503, checkpoint_failed: true, msg: "当前任务分支授权记录格式或绑定无效，拒绝创建或覆盖分支。" };
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
@@ -1383,8 +1403,8 @@ async function codeWorkbenchBranchCreate(env, user, body = {}) {
   const repo = String(body.repo || "");
   return codeWorkbenchWithLock(env, user, repo, "create", () => codeWorkbenchBranchCreateUnlocked(env, user, body));
 }
-async function codeWorkbenchBranchDiff(env, user, repo) {
-  const current = await codeWorkbenchBranchCurrent(env, user, repo, { readOnly: true });
+async function codeWorkbenchBranchDiff(env, user, repo, taskIdValue) {
+  const current = await codeWorkbenchBranchCurrent(env, user, repo, { readOnly: true, task_id: taskIdValue });
   if (!current.ok || !current.active) return { ok: false, status: current.status || 409, msg: current.msg || "当前项目没有活动临时分支" };
   const taskId = codeTaskId(current.task_id);
   let taskRecord;
@@ -1423,7 +1443,7 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
   if (!codeRepoOk(env, repo) || !codePathOk(path)) return { ok: false, msg: "仓库或文件路径不合法" };
   const guard = codePushGuard(env, user, repo, path);
   if (guard) return { ok: false, msg: guard };
-  const current = await codeWorkbenchBranchCurrent(env, user, repo);
+  const current = await codeWorkbenchBranchCurrent(env, user, repo, { task_id: body.task_id });
   if (!current.ok || !current.active || (body.branch && body.branch !== current.branch)) return { ok: false, msg: "临时分支已变化，请刷新后重试" };
   if (!codeTaskMatches(current.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝审核操作" };
   if (!codeDeleteConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "拒绝文件改动可能恢复或删除文件，必须先明确确认。" };
@@ -1515,7 +1535,7 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
     delete audit.active;
     audit.last_reviewed_by = String(user);
     audit.review_events = [...(Array.isArray(audit.review_events) ? audit.review_events : []), { action: "reject_file", task_id: current.task_id || "", path, previous_path: String(body.previous_path || ""), actor: String(user), at: new Date().toISOString() }].slice(-100);
-    await env.KV.put(codeWorkbenchBranchKey(user, repo), JSON.stringify(audit), { expirationTtl: 2592000 });
+    await env.KV.put(codeWorkbenchBranchKey(user, repo, taskId), JSON.stringify(audit), { expirationTtl: 2592000 });
     auditSaved = true;
   } catch (_) {}
   if (taskId) {
@@ -1542,7 +1562,7 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   const guard = codePushGuard(env, user, repo, path);
   if (guard) return { ok: false, msg: guard };
   if (!/^[0-9a-f]{40}$/i.test(String(body.sha || ""))) return { ok: false, msg: "缺少有效文件 SHA，请重新读取文件后再保存" };
-  const current = await codeWorkbenchBranchCurrent(env, user, repo);
+  const current = await codeWorkbenchBranchCurrent(env, user, repo, { task_id: body.task_id });
   if (!current.ok || !current.active || current.branch !== branch) return { ok: false, conflict: true, status: 409, msg: "临时分支已变化，请刷新后重新读取文件" };
   if (!codeTaskMatches(current.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝保存。" };
   const taskId = codeTaskId(current.task_id);
@@ -1555,7 +1575,7 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝保存文件：" + policy.reason };
   const file = await codeGetFile(env, repo, path, branch, user);
   if (!file.ok || !file.exists) return { ok: false, msg: "读取当前临时分支文件失败：" + (file.msg || "文件不存在") };
-  const branchKey = codeWorkbenchBranchKey(user, repo);
+  const branchKey = codeWorkbenchBranchKey(user, repo, taskId);
   let branchRecord;
   try { branchRecord = await env.KV.get(branchKey, "json"); }
   catch { return { ok: false, status: 503, msg: "临时分支幂等记录读取失败，拒绝继续写入。" }; }
@@ -1637,7 +1657,7 @@ async function codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue) 
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
   const previewConfig = typeof codePreviewConfig === "function" ? codePreviewConfig(repo) : null;
   if (!previewConfig) return { ok: false, msg: "该项目仓库尚未配置隔离预览能力" };
-  const current = await codeWorkbenchBranchCurrent(env, user, repo);
+  const current = await codeWorkbenchBranchCurrent(env, user, repo, { task_id: taskIdValue });
   if (!current.ok || !current.active) return { ok: false, msg: "当前项目没有活动临时分支" };
   if (!codeTaskMatches(current.task_id, taskIdValue)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前预览分支不匹配" };
   const taskId = codeTaskId(current.task_id);
@@ -1677,7 +1697,7 @@ async function codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue) 
   current.preview_started_at = new Date().toISOString();
   current.preview_started_by = String(user);
   current.preview_events = [...(Array.isArray(current.preview_events) ? current.preview_events : []), { actor: String(user), task_id: taskId, request_id: requestId, at: current.preview_started_at, mode: "pages" }].slice(-100);
-  await env.KV.put(codeWorkbenchBranchKey(user, repo), JSON.stringify(current), { expirationTtl: 2592000 });
+  await env.KV.put(codeWorkbenchBranchKey(user, repo, taskId), JSON.stringify(current), { expirationTtl: 2592000 });
   let previewTask;
   try { previewTask = await codeTaskRecord(env, user, repo, taskId, { status: "running", stage: "preview_dispatched", branch: current.branch, preview_request_id: requestId, preview_status: "pending", preview_mode: "pages", ...(typeof codeWorkbenchExecutionContext === "function" ? { execution_context: codeWorkbenchExecutionContext(user, repo, current.branch, taskId, "workbench.branch.preview", policy, requestId) } : {}), event: { type: "preview_dispatched", request_id: requestId, branch: current.branch } }); }
   catch (_) { previewTask = null; }
@@ -1692,9 +1712,11 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
   if (!codeRepoOk(env, repo) || !env.KV) return { ok: false, msg: "项目仓库或 KV 配置不可用" };
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
   if (!codeDeleteConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "删除临时分支需要明确确认；该操作会删除分支及未保存改动，不会修改 main。" };
-  const key = codeWorkbenchBranchKey(user, repo);
+  const taskId = codeTaskId(body.task_id);
+  if (!taskId) return { ok: false, status: 400, msg: "丢弃 Workbench 分支必须提供 task_id。" };
+  const key = codeWorkbenchBranchKey(user, repo, taskId);
   let record;
-  try { record = await env.KV.get(key, "json"); }
+  try { record = await codeWorkbenchBranchRecordGet(env, user, repo, taskId); }
   catch { return { ok: false, status: 503, msg: "读取临时分支授权记录失败，拒绝丢弃。" }; }
   if (record != null) {
     const branchName = typeof record.branch === "string" ? record.branch.trim() : "";
@@ -1803,9 +1825,11 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}, options = 
   const repo = String(body.repo || "");
   if (!codeRepoOk(env, repo) || !env.KV) return { ok: false, msg: "项目仓库或 KV 配置不可用" };
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
-  const key = codeWorkbenchBranchKey(user, repo);
+  const taskId = codeTaskId(body.task_id);
+  if (!taskId) return { ok: false, status: 400, msg: "合并 Workbench 分支必须提供 task_id。" };
+  const key = codeWorkbenchBranchKey(user, repo, taskId);
   let record;
-  try { record = await env.KV.get(key, "json"); }
+  try { record = await codeWorkbenchBranchRecordGet(env, user, repo, taskId); }
   catch { return { ok: false, status: 503, msg: "读取临时分支授权记录失败，拒绝合并。" }; }
   if (!record) return { ok: false, status: 404, msg: "当前项目没有匹配的临时分支" };
   const branchName = typeof record.branch === "string" ? record.branch.trim() : "";
@@ -2400,9 +2424,11 @@ async function codeWorkbenchBranchApproveUnlocked(env, user, body = {}) {
   if (ownerError) return { ok: false, status: 403, msg: ownerError };
   if (!repo || !codeRepoOk(env, repo) || !env.KV) return { ok: false, status: 400, msg: "项目仓库或 KV 配置不可用。" };
   if (body.confirm_pr_merge !== true) return { ok: false, status: 409, confirmation_required: true, msg: "必须由仓库所有者明确确认批准并合并该 PR。" };
-  const key = codeWorkbenchBranchKey(user, repo);
+  const taskId = codeTaskId(body.task_id);
+  if (!taskId) return { ok: false, status: 400, msg: "PR 审批必须提供 task_id。" };
+  const key = codeWorkbenchBranchKey(user, repo, taskId);
   let record;
-  try { record = await env.KV.get(key, "json"); }
+  try { record = await codeWorkbenchBranchRecordGet(env, user, repo, taskId); }
   catch { return { ok: false, status: 503, msg: "读取 PR 审批状态失败，拒绝合并。" }; }
   if (!record || !record.pr_number || !record.pr_head_sha || !record.pr_base_sha) return { ok: false, status: 404, msg: "当前项目没有待批准的 Workbench PR。" };
   const prNumber = Number(record.pr_number);
@@ -3859,9 +3885,9 @@ async function codeWorkflowContext(env, user, body = {}, operation = "workbench.
   if (requested && !codeTaskId(requested)) return { ok: false, msg: "task_id 不合法" };
   let taskId = codeTaskId(requested), branchRecord = null, taskBindingRequired = !!taskId;
   if (env.KV) {
-    const key = codeWorkbenchBranchKey(user, repo);
+    const key = codeWorkbenchBranchKey(user, repo, taskId);
     try {
-      branchRecord = await env.KV.get(key, "json");
+      branchRecord = await codeWorkbenchBranchRecordGet(env, user, repo, taskId);
     } catch {
       // A failed policy-store read must never downgrade a task-bound branch to the legacy owner-confirmed path.
       return { ok: false, status: 503, msg: "读取任务分支授权记录失败，拒绝继续或降级到 legacy 工作流路径" };
@@ -4794,8 +4820,8 @@ async function codeTaskResumeDrive(env, user, repoValue, taskIdValue, body = {},
 
     const ensureActiveBranchRecord = async (verifiedBaseSha) => {
       if (!env || !env.KV || !targetBranch || !/^[0-9a-f]{40}$/i.test(verifiedBaseSha)) return true;
-      const bKey = codeWorkbenchBranchKey(user, scopeRepo);
-      const existing = await env.KV.get(bKey, "json").catch(() => null);
+      const bKey = codeWorkbenchBranchKey(user, scopeRepo, taskId);
+      const existing = await codeWorkbenchBranchRecordGet(env, user, scopeRepo, taskId).catch(() => null);
       if (existing && existing.branch === targetBranch && existing.task_id === taskId && existing.baseCommit === verifiedBaseSha && existing.status === "active") return true;
       const previewConfig = typeof codePreviewConfig === "function" ? codePreviewConfig(scopeRepo) : null;
       const branchRecord = {
@@ -20488,8 +20514,8 @@ async function handle(request, env, ctx) {
       const branchActivationStages = ["branch_creation_pending", "chat_branch_creation_pending", "relay_running", "runner_executing", "mcp_request_pending", "mcp_request_reconcile_error", "branch_created"];
       if (status === "completed" && tool === "dispatch_workflow" && mcpOp === "create_branch" &&
           branchActivationStages.includes(String(task.stage || "")) && opBranch === checkpoint.branch) {
-        const bKey = codeWorkbenchBranchKey(user, repo);
-        const existingBranch = await env.KV.get(bKey, "json").catch(() => null);
+        const bKey = codeWorkbenchBranchKey(user, repo, taskId);
+        const existingBranch = await codeWorkbenchBranchRecordGet(env, user, repo, taskId).catch(() => null);
         const branchAlreadyActive = !!existingBranch && existingBranch.task_id === taskId &&
           existingBranch.branch === checkpoint.branch && existingBranch.baseCommit === String(checkpoint.base_sha || "") &&
           existingBranch.status === "active";
