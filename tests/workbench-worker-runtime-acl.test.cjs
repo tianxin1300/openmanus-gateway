@@ -116,7 +116,7 @@ test('TSP-068: actual Worker branch-current route distinguishes task KV outage f
     return new Response(JSON.stringify({ object: { sha: 'b'.repeat(40) } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
   try {
-    const request = () => new Request('https://worker.test/api/code/branch/current?repo=owner%2Fapp', { headers: { Authorization: 'Bearer owner-token' } });
+    const request = () => new Request('https://worker.test/api/code/branch/current?repo=owner%2Fapp&task_id=task-abcdefgh1234', { headers: { Authorization: 'Bearer owner-token' } });
     const outage = await worker.fetch(request(), env, {});
     assert.equal(outage.status, 503, 'configured task KV read failure must remain a service-unavailable result');
     assert.match((await outage.json()).msg, /读取持久化任务记录失败/);
