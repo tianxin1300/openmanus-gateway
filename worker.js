@@ -12329,7 +12329,7 @@ async function agFeishu(env, text) {
   } catch (e) { return "飞书推送失败：" + String(e && e.message || e).slice(0, 80); }
 }
 async function agCronReminders(env, opts = {}) {
-  const user = String(env.AGENT_USER || "").trim();
+  const user = String(env.CODE_OWNER || env.AGENT_USER || "").trim();
   if (!feishuHasEnv(env)) return { ok: false, msg: "没配置 FEISHU_APP_ID / FEISHU_APP_SECRET" };
   if (opts.test) { const err = await agFeishu(env, "✅ 提醒你：OpenManus 到点提醒推送测试，能收到这条说明飞书应用 openmanus 配置正确。"); return err ? { ok: false, msg: err } : { ok: true, sent: 1, msg: "测试消息已发出" }; }
   if (!user || !env.KV) return { ok: false, msg: "没配置 AGENT_USER 或 KV" };
