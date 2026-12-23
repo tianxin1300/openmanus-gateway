@@ -1032,7 +1032,8 @@ const TOOLS = [
 {name:"get_release",description:"GitHub get_release operation scoped to the tianxin1300 account; GitHub permissions and HTTP errors are returned faithfully.",inputSchema:{type:"object",properties:{"repo":{"type":"string","pattern":"^tianxin1300/[A-Za-z0-9_.-]+$"},"release_id":{"type":"integer","minimum":1},"tag":{"type":"string"}},required:["repo"],additionalProperties:false}},
 {name:"list_tags",description:"GitHub list_tags operation scoped to the tianxin1300 account; GitHub permissions and HTTP errors are returned faithfully.",inputSchema:{type:"object",properties:{"repo":{"type":"string","pattern":"^tianxin1300/[A-Za-z0-9_.-]+$"},"per_page":{"type":"integer","minimum":1,"maximum":100},"page":{"type":"integer","minimum":1}},required:["repo"],additionalProperties:false}},
 {name:"get_rate_limit",description:"GitHub get_rate_limit operation scoped to the tianxin1300 account; GitHub permissions and HTTP errors are returned faithfully.",inputSchema:{type:"object",properties:{},required:[],additionalProperties:false}},
-{name:"get_token_permissions",description:"Probe token identity, rate limits and repository permissions without disclosing the token.",inputSchema:{type:"object",properties:{repo:{type:"string",pattern:"^tianxin1300/[A-Za-z0-9_.-]+$"}},required:[],additionalProperties:false}}
+{name:"get_token_permissions",description:"Probe token identity, rate limits and repository permissions without disclosing the token.",inputSchema:{type:"object",properties:{repo:{type:"string",pattern:"^tianxin1300/[A-Za-z0-9_.-]+$"}},required:[],additionalProperties:false}},
+{name:"codespaces_list",description:"Read the authenticated user Codespaces using the fixed GET /user/codespaces endpoint; returns only status, count, name, state and repository.",inputSchema:{type:"object",properties:{},required:[],additionalProperties:false}}
 ];;
 export default {
   async fetch(request, env) {
