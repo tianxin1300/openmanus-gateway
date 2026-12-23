@@ -52,9 +52,9 @@ function makeKV(initial = {}) {
   };
 }
 
-function taskRecord() {
+function taskRecord(id = taskId, branchName = branch) {
   return {
-    task_id: taskId,
+    task_id: id,
     owner_user: user,
     repo,
     status: 'running',
