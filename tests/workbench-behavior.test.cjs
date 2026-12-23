@@ -585,7 +585,7 @@ function mergeHarness(options = {}) {
   const approve = async (env, owner, body = {}) => {
     const current = await kv.get(branchKey, "json");
     return approveImpl(env, owner, {
-      ...body, repo, confirm_pr_merge: true,
+      ...body, repo, task_id: current && current.task_id || body.task_id, confirm_pr_merge: true,
       pr_number: current && current.pr_number || 1,
       expected_head_sha: current && current.pr_head_sha || headSha
     });
