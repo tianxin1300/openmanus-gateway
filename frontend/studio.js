@@ -1088,6 +1088,8 @@
     var content = document.getElementById("wb-task-status-content");
     var links = document.getElementById("wb-task-run-links");
     if (!data) return;
+    var activeTaskId = String(requestedTaskId || window.__omActiveTaskId || "");
+    if (activeTaskId && data.task_id && String(data.task_id) !== activeTaskId) return;
     var rawTaskStatus = String(data.task_status || "").toLowerCase();
     var runnerStatus = String(data.runner_status || data.status || "queued").toLowerCase();
     var taskIsCancelled = rawTaskStatus === "cancelled" || rawTaskStatus === "canceled";
@@ -1095,8 +1097,8 @@
     var taskIsFailed = ["failed", "failure", "error", "timed_out"].includes(rawTaskStatus) ||
       (lastPipelineTask && String(lastPipelineTask.task_id || "") === String(data.task_id || "") &&
        ["failed", "failure", "error", "timed_out"].includes(String(lastPipelineTask.status || "").toLowerCase()));
-    var taskStillRunning = ["running", "verifying", "queued", "pending", "cancelling"].includes(rawTaskStatus) || data.needs_resume === true || taskIsCancelling;
-    var effectiveStage = String(data.task_stage || data.stage || (lastPipelineTask && lastPipelineTask.stage) || "");
+    var taskStillRunning = ["running", "verifying", "queued", "pending", "cancelling", "authorizing"].includes(rawTaskStatus) || data.needs_resume === true || taskIsCancelling;
+    var effectiveStage = String(data.task_stage || data.stage || (lastPipelineTask && String(lastPipelineTask.task_id || "") === String(data.task_id || "") ? lastPipelineTask.stage : "") || "");
     var effectiveStageLabel = humanizeTaskStage(effectiveStage);
     var terminalStatus = taskIsCancelled ? "cancelled" : taskIsCancelling ? "cancelling" : taskIsFailed ? "failed" : (taskStillRunning && runnerStatus === "completed" ? "running" : runnerStatus);
     var statusText = taskIsCancelled
@@ -1111,6 +1113,9 @@
         (data.test_conclusion ? " · tests=" + data.test_conclusion : "") +
         (data.delivery_conclusion ? " · delivery=" + data.delivery_conclusion : "") +
         (data.log_delivery_state ? " · logs=" + data.log_delivery_state : ""));
+    if (data.error_code && !taskIsCancelled) {
+      statusText += " · " + String(data.error_code) + (data.retryable === true ? "（可重试）" : "");
+    }
     if (data.rate_limited === true || String(data.watch_status || "") === "rate_limited_waiting") {
       statusText += " · ⏳ GitHub API 限流降级等待中（不判失败）" + (data.next_poll_at ? " · 下次探测 " + String(data.next_poll_at).slice(11, 19) + "Z" : "");
     }
@@ -1139,8 +1144,12 @@
     if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(terminalStatus);
     if (stopButton) {
       var taskStatusForStop = String(data.task_status || data.status || "queued").toLowerCase();
-      var stopIsTerminal = isTerminalTaskStatus(taskStatusForStop) || taskStatusForStop === "awaiting_approval" ||
-        isTerminalTaskStatus(terminalStatus) || terminalStatus === "awaiting_approval";
+      var stopStage = String(data.task_stage || data.stage || effectiveStage || "").toLowerCase();
+      var stopStageKeepsTaskActive = data.needs_resume === true ||
+        ["pr_creation_authorized", "pr_creation_pending", "mcp_request_pending", "relay_running", "runner_executing", "verifying", "verify_pending", "repairing"].includes(stopStage);
+      var stopIsTerminal = taskIsCancelled || taskIsFailed || taskStatusForStop === "awaiting_approval" ||
+        (!taskIsCancelling && !stopStageKeepsTaskActive &&
+          (isTerminalTaskStatus(taskStatusForStop) || isTerminalTaskStatus(terminalStatus) || terminalStatus === "awaiting_approval"));
       var hasCancellableRun = /^\d{1,20}$/.test(String(data.target_run_id || "")) || /^\d{1,20}$/.test(String(data.relay_run_id || ""));
       var canCancelNonTerminal = !stopIsTerminal && !taskIsCancelled && !taskIsFailed && !taskIsCancelling && rawTaskStatus !== "awaiting_approval";
       syncStopButtonState(stopButton, {
@@ -1220,13 +1229,13 @@
     new_file_checkpoint_conflict: "write_commit", checkpoint_file_missing: "write_commit",
     dispatch_verify: "dispatch_verify", runner_executing: "dispatch_verify", verifying: "dispatch_verify",
     verify_pending: "dispatch_verify", verify_started: "dispatch_verify", verify_passed: "dispatch_verify",
-    verify_failed: "dispatch_verify", repairing: "dispatch_verify", preview_pending: "dispatch_verify",
+    verify_completed: "dispatch_verify", verify_failed: "dispatch_verify", repairing: "dispatch_verify", preview_pending: "dispatch_verify",
     preview_ready: "dispatch_verify", preview_failed: "dispatch_verify",
-    diff_sha: "diff_sha", diff_ready: "diff_sha", sha_verified: "diff_sha", sha_mismatch: "diff_sha",
+    diff_sha: "diff_sha", diff_ready: "diff_sha", diff_verified: "diff_sha", sha_verified: "diff_sha", sha_mismatch: "diff_sha",
     diff_computed: "diff_sha", branch_sha_mismatch: "diff_sha",
     create_pr: "create_pr", pr_creating: "create_pr", pr_creation_pending: "create_pr",
-    pr_creation_authorized: "create_pr", pr_created: "create_pr", pull_request_created: "create_pr",
-    pr_create_failed: "create_pr", pr_opened: "create_pr", pr_updated: "create_pr",
+    pr_creation_authorized: "create_pr", pr_created: "create_pr", pr_created_unpersisted: "create_pr", pr_state_recovered: "create_pr", pull_request_created: "create_pr",
+    pr_create_failed: "create_pr", pr_creation_failed: "create_pr", pr_opened: "create_pr", pr_updated: "create_pr",
     awaiting_review: "awaiting_approval", awaiting_approval: "awaiting_approval",
     task_awaiting_approval: "awaiting_approval", approval_pending: "awaiting_approval",
     completed: "awaiting_approval", task_done: "awaiting_approval"
@@ -1236,6 +1245,7 @@
     task_created: "任务已创建",
     queued: "任务已排队",
     task_queued: "任务已排队",
+    authorizing: "正在授权",
     ai_generating: "正在生成修改提案",
     manifest_locked: "任务范围已锁定",
     manifest_invalid: "任务清单无效",
@@ -1281,17 +1291,31 @@
     write_completed: "写入已完成",
     file_committed: "文件已提交",
     mcp_request_reconcile_error: "派发状态对账异常",
+    mcp_request_cancelling: "正在取消请求",
     mcp_request_failed: "派发请求失败",
     mcp_request_pending: "派发请求等待中",
     mcp_request_reconciled: "派发状态已对账",
     verifying: "正在验证",
+    verify_pending: "正在验证",
+    verify_completed: "验证已完成",
     verify_passed: "验证通过",
     verify_failed: "验证失败",
+    diff_verified: "Diff 与 SHA 已核对",
     sha_verified: "SHA 核对一致",
     sha_mismatch: "SHA 不一致",
     branch_sha_mismatch: "分支 SHA 不一致",
+    pr_creation_authorized: "已授权创建 PR",
+    pr_creation_pending: "正在创建 PR",
     pr_created: "PR 已创建",
+    pr_created_unpersisted: "PR 已创建待收敛",
+    pr_state_recovered: "已恢复 PR 状态",
     pr_create_failed: "创建 PR 失败",
+    pr_creation_failed: "创建 PR 失败",
+    aggregate_version_conflict: "任务状态版本冲突",
+    cancelled_with_open_pr: "任务已取消（需关闭 PR）",
+    task_cancelled: "任务已取消",
+    cancelling: "取消中",
+    cancelled: "已取消",
     awaiting_approval: "等待审批",
     task_awaiting_approval: "等待审批",
     completed: "已完成",
@@ -1306,7 +1330,7 @@
     "ai_generating", "branch_creation_pending", "chat_branch_creation_pending", "relay_running",
     "mcp_request_pending", "mcp_request_reconciled", "save_file_pending", "patch_file_pending",
     "runner_executing", "verifying", "verify_pending", "verify_started", "repairing",
-    "preview_pending", "pr_creating", "pr_creation_pending", "approval_pending"
+    "preview_pending", "pr_creating", "pr_creation_authorized", "pr_creation_pending", "approval_pending"
   ]);
   var STEP_SUCCESS_EVENT_NAMES = new Set([
     "created", "task_created", "request_received", "intent_declared", "authorization_decided",
@@ -1396,10 +1420,11 @@
     var rawHeadSha = String(t.diff_head_sha || t.pr_head_sha || t.execution_sha || t.head_sha || commitSha || "").trim();
     var hasDistinctHead = !!(rawHeadSha && (!baseSha || rawHeadSha.toLowerCase() !== baseSha.toLowerCase()));
     var headSha = hasDistinctHead ? rawHeadSha : "";
-    var relayRunId = String(t.relay_run_id || mcp.relay_run_id || "").trim();
-    var relayRunUrl = safeGhRunUrl(t.relay_run_url || mcp.relay_run_url || "");
-    var targetRunId = String(t.target_run_id || mcp.target_run_id || t.execution_run_id || "").trim();
-    var targetRunUrl = safeGhRunUrl(t.target_run_url || mcp.target_run_url || "");
+    var mcpSameRequest = !t.request_id || !mcp.request_id || String(t.request_id) === String(mcp.request_id);
+    var relayRunId = String(t.relay_run_id || (mcpSameRequest ? mcp.relay_run_id : "") || "").trim();
+    var relayRunUrl = safeGhRunUrl(t.relay_run_url || (mcpSameRequest ? mcp.relay_run_url : "") || "");
+    var targetRunId = String(t.target_run_id || t.execution_run_id || (mcpSameRequest ? mcp.target_run_id : "") || "").trim();
+    var targetRunUrl = safeGhRunUrl(t.target_run_url || (mcpSameRequest ? mcp.target_run_url : "") || "");
     var prNumber = String(t.pr_number || "").trim();
     var prUrl = safeGhPrUrl(t.pr_url || "");
     var hasRealPr = !!(prUrl && /^[1-9]\d*$/.test(prNumber));
@@ -1796,6 +1821,8 @@
 
   function renderPersistedTaskDetail(task) {
     if (!task || typeof task !== "object") return;
+    var activeTaskId = String(requestedTaskId || window.__omActiveTaskId || "");
+    if (activeTaskId && task.task_id && String(task.task_id) !== activeTaskId) return;
     var page = document.getElementById("runner-terminal-page");
     var inspector = document.getElementById("runner-terminal-inspector");
     var bodyNode = document.getElementById("runner-terminal-inspector-body");
@@ -1814,13 +1841,21 @@
     var taskHeaderId = document.getElementById("runner-terminal-task-id");
     if (taskHeaderId && task.task_id) taskHeaderId.textContent = String(task.task_id);
     var pipeOverall = pipe ? pipe.overallStatus : String(task.status || "").toLowerCase();
+    var persistedStatus = String(task.task_status || task.status || "").toLowerCase();
+    var persistedStage = String(task.stage || stageValue || "").toLowerCase();
+    var persistedStageKeepsTaskActive = task.needs_resume === true ||
+      ["pr_creation_authorized", "pr_creation_pending", "mcp_request_pending", "relay_running", "runner_executing", "verifying", "verify_pending", "repairing"].includes(persistedStage);
+    var persistedHardTerminal = ["failed", "failure", "error", "timed_out", "cancelled", "canceled", "discarded", "aborted"].includes(persistedStatus) ||
+      ["failed", "failure", "error", "timed_out", "cancelled", "canceled", "aborted"].includes(pipeOverall);
+    var persistedAwaitingApproval = persistedStatus === "awaiting_approval" || pipeOverall === "awaiting_approval";
+    var effectivePipeOverall = persistedStageKeepsTaskActive && !persistedHardTerminal && !persistedAwaitingApproval ? "running" : pipeOverall;
     var isTear = !!(pipe && pipe.tearDetected);
-    var isCancellingTop = pipeOverall === "cancelling" || task.cancel_requested === true && !isTerminalTaskStatus(pipeOverall);
-    var isTerminalTop = isTear || isTerminalTaskStatus(pipeOverall) || pipeOverall === "awaiting_approval";
-    var topState = (isTear || ["failed", "failure", "error", "timed_out"].includes(pipeOverall)) ? "failed"
-      : pipeOverall === "awaiting_approval" ? "awaiting_approval"
-      : (pipeOverall === "success" || pipeOverall === "completed" || pipeOverall === "done") ? "completed"
-      : (pipeOverall === "cancelled" || pipeOverall === "canceled" || pipeOverall === "aborted") ? "cancelled"
+    var isCancellingTop = effectivePipeOverall === "cancelling" || task.cancel_requested === true && !isTerminalTaskStatus(effectivePipeOverall);
+    var isTerminalTop = isTear || persistedHardTerminal || persistedAwaitingApproval || (!persistedStageKeepsTaskActive && isTerminalTaskStatus(effectivePipeOverall));
+    var topState = (isTear || ["failed", "failure", "error", "timed_out"].includes(effectivePipeOverall)) ? "failed"
+      : effectivePipeOverall === "awaiting_approval" ? "awaiting_approval"
+      : (effectivePipeOverall === "success" || effectivePipeOverall === "completed" || effectivePipeOverall === "done") ? "completed"
+      : (effectivePipeOverall === "cancelled" || effectivePipeOverall === "canceled" || effectivePipeOverall === "aborted") ? "cancelled"
       : isCancellingTop ? "cancelling"
       : "running";
     var topText = isTear ? "状态撕裂 · 非成功"
@@ -1828,21 +1863,23 @@
       : topState === "awaiting_approval" ? "等待审批"
       : topState === "completed" ? "已完成"
       : topState === "cancelled" ? "已取消"
-      : ("进行中" + (stageLabel ? " · " + stageLabel : ""));
+      : topState === "cancelling" ? ("取消中…" + (stageLabel ? " · " + stageLabel : ""))
+      : ("进行中" + (stageLabel ? " · " + stageLabel : "") + (task.error_code ? " · " + String(task.error_code) : ""));
     var statusEl = document.getElementById("wb-terminal-status");
     var statusLabelEl = document.getElementById("wb-task-status-label");
+    var stopBtn = document.getElementById("runner-terminal-stop");
     if (isTerminalTop) {
       if (statusEl) statusEl.textContent = topText;
       if (statusLabelEl) statusLabelEl.textContent = topText;
       window.__omActiveTaskStatus = topState;
       if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(topState);
-      var stopBtn = document.getElementById("runner-terminal-stop");
       if (stopBtn) syncStopButtonState(stopBtn, { isTerminal: true, isCancelling: false, canCancel: false });
-    } else if (statusEl && (!statusEl.textContent || statusEl.textContent.indexOf("等待") >= 0)) {
-      statusEl.textContent = topText;
-      if (statusLabelEl && (!statusLabelEl.textContent || statusLabelEl.textContent.indexOf("等待") >= 0)) statusLabelEl.textContent = topText;
+    } else {
+      if (statusEl && (!statusEl.textContent || statusEl.textContent.indexOf("等待") >= 0 || statusEl.textContent.indexOf("进行中") === 0 || statusEl.textContent.indexOf("取消中") === 0)) statusEl.textContent = topText;
+      if (statusLabelEl && (!statusLabelEl.textContent || statusLabelEl.textContent.indexOf("等待") >= 0 || statusLabelEl.textContent.indexOf("进行中") === 0 || statusLabelEl.textContent.indexOf("取消中") === 0)) statusLabelEl.textContent = topText;
       window.__omActiveTaskStatus = topState;
       if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(topState);
+      if (stopBtn) syncStopButtonState(stopBtn, { isTerminal: false, isCancelling: isCancellingTop, canCancel: !isCancellingTop });
     }
     var runNode = document.getElementById("runner-terminal-run-id");
     if (runNode) {
@@ -1962,6 +1999,7 @@
     return api("/api/code/tasks" + query, { cache: "no-store" })
       .then(function (response) { return response.json().catch(function () { return { ok: false }; }); })
       .then(function (result) {
+        if (String(requestedTaskId || window.__omActiveTaskId || "") !== id) return null;
         if (!result || result.ok !== true || !result.task || String(result.task.task_id || "") !== id ||
             String(result.task.repo || "").toLowerCase() !== scope.toLowerCase()) return null;
         renderPersistedTaskDetail(result.task);
@@ -2015,6 +2053,7 @@
         return r.json().catch(function () { return { ok: false }; });
       })
       .then(function (j) {
+        if (String(requestedTaskId || window.__omActiveTaskId || "") !== taskId) return null;
         if (j && j.__stopPoll) return null;
         if (j && j.forbidden === true) {
           if (mcpPollTimer) clearTimeout(mcpPollTimer); mcpPollTimer = 0;
@@ -2037,30 +2076,34 @@
         mcpRateLimitAttempts = 0;
         if (j.repo) state.project = String(j.repo);
         renderMcpTaskStatus(j);
-        var subOp = String(j.operation || j.resume_phase || (lastPipelineTask && lastPipelineTask.operation) || "");
-        var isSubRequestRunningTask = (j.task_status === "running") || (j.status === "completed" && (subOp === "create_branch" || subOp === "patch_file" || j.needs_resume));
-        var mergedPipeStatus = j.task_status || (isSubRequestRunningTask ? "running" : (j.status || (lastPipelineTask && lastPipelineTask.status) || ""));
-        renderTaskPipeline(Object.assign({}, lastPipelineTask || {}, {
-          task_id: taskId, repo: j.repo || requestedTaskRepo || state.project,
-          operation: subOp, workflow: j.workflow || (lastPipelineTask && lastPipelineTask.workflow) || "",
+        var prevPipe = lastPipelineTask && String(lastPipelineTask.task_id || "") === taskId ? lastPipelineTask : null;
+        var sameReqPipe = !!(prevPipe && (!j.request_id || !prevPipe.request_id || String(prevPipe.request_id) === String(j.request_id)));
+        var subOp = String(j.operation || j.resume_phase || (prevPipe && prevPipe.operation) || "");
+        var isSubRequestRunningTask = (j.task_status === "running" || j.task_status === "authorizing") || (j.status === "completed" && (subOp === "create_branch" || subOp === "patch_file" || subOp === "create_pr" || j.needs_resume));
+        var mergedPipeStatus = j.task_status || (isSubRequestRunningTask ? "running" : (j.status || (prevPipe && prevPipe.status) || ""));
+        renderTaskPipeline(Object.assign({}, prevPipe || {}, {
+          task_id: taskId, request_id: j.request_id || (prevPipe && prevPipe.request_id) || "", repo: j.repo || requestedTaskRepo || state.project,
+          operation: subOp, workflow: j.workflow || (prevPipe && prevPipe.workflow) || "",
           status: mergedPipeStatus,
-          conclusion: isSubRequestRunningTask ? null : (j.conclusion || (lastPipelineTask && lastPipelineTask.conclusion) || null),
-          stage: j.task_stage || j.stage || (lastPipelineTask && lastPipelineTask.stage) || "",
-          branch: j.branch || (lastPipelineTask && lastPipelineTask.branch) || "",
-          base_sha: j.base_sha || (lastPipelineTask && lastPipelineTask.base_sha) || "",
-          relay_run_id: j.relay_run_id || (lastPipelineTask && lastPipelineTask.relay_run_id) || "",
-          relay_run_url: j.relay_run_url || (lastPipelineTask && lastPipelineTask.relay_run_url) || "",
-          target_run_id: j.target_run_id || (lastPipelineTask && lastPipelineTask.target_run_id) || "",
-          target_run_url: j.target_run_url || (lastPipelineTask && lastPipelineTask.target_run_url) || "",
-          commit_sha: j.commit_sha || (lastPipelineTask && lastPipelineTask.commit_sha) || "",
-          head_sha: j.head_sha || (lastPipelineTask && lastPipelineTask.head_sha) || "",
-          pr_number: j.pr_number || (lastPipelineTask && lastPipelineTask.pr_number) || "",
-          pr_url: j.pr_url || (lastPipelineTask && lastPipelineTask.pr_url) || "",
-          error: j.error || (lastPipelineTask && lastPipelineTask.error) || "",
-          evidence_error: j.evidence_error || (lastPipelineTask && lastPipelineTask.evidence_error) || "",
+          conclusion: isSubRequestRunningTask ? null : (j.conclusion || (sameReqPipe && prevPipe && prevPipe.conclusion) || null),
+          stage: j.task_stage || j.stage || (prevPipe && prevPipe.stage) || "",
+          branch: j.branch || (prevPipe && prevPipe.branch) || "",
+          base_sha: j.base_sha || (prevPipe && prevPipe.base_sha) || "",
+          relay_run_id: j.relay_run_id || (sameReqPipe && prevPipe && prevPipe.relay_run_id) || "",
+          relay_run_url: j.relay_run_url || (sameReqPipe && prevPipe && prevPipe.relay_run_url) || "",
+          target_run_id: j.target_run_id || (sameReqPipe && prevPipe && prevPipe.target_run_id) || "",
+          target_run_url: j.target_run_url || (sameReqPipe && prevPipe && prevPipe.target_run_url) || "",
+          commit_sha: j.commit_sha || (prevPipe && prevPipe.commit_sha) || "",
+          head_sha: j.head_sha || (prevPipe && prevPipe.head_sha) || "",
+          pr_number: j.pr_number || (prevPipe && prevPipe.pr_number) || "",
+          pr_url: j.pr_url || (prevPipe && prevPipe.pr_url) || "",
+          error: j.error || (sameReqPipe && prevPipe && prevPipe.error) || "",
+          error_code: j.error_code || (sameReqPipe && prevPipe && prevPipe.error_code) || "",
+          retryable: typeof j.retryable === "boolean" ? j.retryable : (sameReqPipe && prevPipe ? prevPipe.retryable : undefined),
+          evidence_error: j.evidence_error || (sameReqPipe && prevPipe && prevPipe.evidence_error) || "",
           watch_error: j.watch_error || "",
-          test_conclusion: j.test_conclusion || (lastPipelineTask && lastPipelineTask.test_conclusion) || "",
-          delivery_conclusion: j.delivery_conclusion || (lastPipelineTask && lastPipelineTask.delivery_conclusion) || "",
+          test_conclusion: j.test_conclusion || (sameReqPipe && prevPipe && prevPipe.test_conclusion) || "",
+          delivery_conclusion: j.delivery_conclusion || (sameReqPipe && prevPipe && prevPipe.delivery_conclusion) || "",
           rate_limited: j.rate_limited === true,
           watch_status: j.watch_status || "",
           next_poll_at: j.next_poll_at || null
@@ -2102,8 +2145,8 @@
         var _pollHasPr = !!(j.pr_number && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/\d+(?:$|[?#])/.test(String(j.pr_url || "")));
         var _pollTaskTerminal = isTerminalTaskStatus(_pollTaskStatus) ||
           (_pollTaskStatus === "awaiting_approval" && _pollHasPr) ||
-          (!_pollTaskStatus && isTerminalTaskStatus(j.status) && j.needs_resume !== true && !["create_branch", "patch_file"].includes(_pollSubOp));
-        if (!_pollTaskTerminal && (j.needs_resume === true || ["queued", "pending", "submitting", "requested", "waiting", "running", "in_progress", "cancelling"].includes(String(j.status || "").toLowerCase()) || ["running", "verifying"].includes(_pollTaskStatus))) {
+          (!_pollTaskStatus && isTerminalTaskStatus(j.status) && j.needs_resume !== true && !["create_branch", "patch_file", "create_pr"].includes(_pollSubOp));
+        if (!_pollTaskTerminal && (j.needs_resume === true || ["queued", "pending", "submitting", "requested", "waiting", "running", "in_progress", "cancelling"].includes(String(j.status || "").toLowerCase()) || String(j.status || "").toLowerCase() === "authorizing" || ["running", "verifying", "authorizing", "cancelling"].includes(_pollTaskStatus))) {
           if (!mcpPollTimer) mcpPollTimer = setTimeout(function () { mcpPollTimer = 0; refreshMcpStatus(); }, 2500);
           return j;
         }
@@ -2150,6 +2193,16 @@
       if (typeof toast === "function") toast("当前对话没有可打开的 Agent 任务终端");
       return false;
     }
+    var switchedTask = !!(lastPipelineTask && String(lastPipelineTask.task_id || "") !== id);
+    if (switchedTask) {
+      lastPipelineTask = null;
+      var oldInsp = document.getElementById("runner-terminal-inspector");
+      if (oldInsp && oldInsp.dataset) oldInsp.dataset.snapshot = "";
+      var oldRun = document.getElementById("runner-terminal-run-id");
+      if (oldRun) { oldRun.removeAttribute("href"); oldRun.textContent = "等待 Target Run"; }
+      var oldBranch = document.getElementById("runner-terminal-branch");
+      if (oldBranch) { oldBranch.textContent = "—"; if (oldBranch.dataset) oldBranch.dataset.taskId = id; }
+    }
     requestedTaskId = id;
     if (repo && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(repo))) {
       requestedTaskRepo = String(repo);
@@ -2164,11 +2217,19 @@
     document.body.classList.add("runner-terminal-open");
     var taskNode = document.getElementById("runner-terminal-task-id");
     if (taskNode) taskNode.textContent = id;
+    var stopBtnInit = document.getElementById("runner-terminal-stop");
+    if (stopBtnInit) {
+      var initSt = String(window.__omActiveTaskStatus || "running").toLowerCase();
+      var initTerm = !switchedTask && (isTerminalTaskStatus(initSt) || initSt === "awaiting_approval");
+      var initCancelling = !switchedTask && !initTerm && initSt === "cancelling";
+      syncStopButtonState(stopBtnInit, { isTerminal: initTerm, isCancelling: initCancelling, canCancel: !initTerm && !initCancelling });
+    }
     renderTaskPipeline({ task_id: id, repo: requestedTaskRepo || state.project, status: "running", stage: "created", events: [] });
     var output = document.getElementById("wb-terminal-output");
     if (output && !runnerEventController) output.textContent = "正在读取真实 GitHub Actions Runner 日志…";
     if (typeof syncRunnerApproveButton === "function") syncRunnerApproveButton(null);
     refreshPersistedTaskDetail(id, requestedTaskRepo || state.project).then(function (task) {
+      if (String(requestedTaskId || window.__omActiveTaskId || "") !== id) return;
       var taskRepo = (task && task.repo) || requestedTaskRepo || state.project;
       if (task && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(taskRepo || ""))) {
         connectRunnerTerminal("", id, String(taskRepo));
