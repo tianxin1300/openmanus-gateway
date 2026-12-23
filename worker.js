@@ -1830,10 +1830,8 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}, options = 
   if (!record) return { ok: false, status: 404, msg: "当前项目没有匹配的临时分支" };
   const branchName = typeof record.branch === "string" ? record.branch.trim() : "";
   const segments = branchName.split("/");
-  const rawTaskId = record.task_id == null ? "" : String(record.task_id);
-  if (typeof record !== "object" || Array.isArray(record) || segments[0] !== "code" || segments.length < 2 ||
-      segments.slice(1).some(segment => !/^[A-Za-z0-9._-]+$/.test(segment) || segment === "." || segment === "..") ||
-      (rawTaskId !== "" && (typeof record.task_id !== "string" || !codeTaskId(record.task_id)))) {
+  if (typeof record !== "object" || Array.isArray(record) || record.task_id !== requestedTaskId || segments[0] !== "code" || segments.length < 2 ||
+      segments.slice(1).some(segment => !/^[A-Za-z0-9._-]+$/.test(segment) || segment === "." || segment === "..")) {
     return { ok: false, status: 503, msg: "临时分支授权记录格式或 task_id 绑定无效，拒绝合并。" };
   }
   if (body.branch && body.branch !== record.branch) return { ok: false, msg: "当前项目没有匹配的临时分支" };
