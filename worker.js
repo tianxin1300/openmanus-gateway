@@ -1712,11 +1712,11 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
   if (!codeRepoOk(env, repo) || !env.KV) return { ok: false, msg: "项目仓库或 KV 配置不可用" };
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
   if (!codeDeleteConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "删除临时分支需要明确确认；该操作会删除分支及未保存改动，不会修改 main。" };
-  const taskId = codeTaskId(body.task_id);
-  if (!taskId) return { ok: false, status: 400, msg: "丢弃 Workbench 分支必须提供 task_id。" };
-  const key = codeWorkbenchBranchKey(user, repo, taskId);
+  const requestedTaskId = codeTaskId(body.task_id);
+  if (!requestedTaskId) return { ok: false, status: 400, msg: "丢弃 Workbench 分支必须提供 task_id。" };
+  const key = codeWorkbenchBranchKey(user, repo, requestedTaskId);
   let record;
-  try { record = await codeWorkbenchBranchRecordGet(env, user, repo, taskId); }
+  try { record = await codeWorkbenchBranchRecordGet(env, user, repo, requestedTaskId); }
   catch { return { ok: false, status: 503, msg: "读取临时分支授权记录失败，拒绝丢弃。" }; }
   if (record != null) {
     const branchName = typeof record.branch === "string" ? record.branch.trim() : "";
