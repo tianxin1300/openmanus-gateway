@@ -1144,8 +1144,12 @@
     if (typeof syncRunnerTerminalDots === "function") syncRunnerTerminalDots(terminalStatus);
     if (stopButton) {
       var taskStatusForStop = String(data.task_status || data.status || "queued").toLowerCase();
-      var stopIsTerminal = isTerminalTaskStatus(taskStatusForStop) || taskStatusForStop === "awaiting_approval" ||
-        isTerminalTaskStatus(terminalStatus) || terminalStatus === "awaiting_approval";
+      var stopStage = String(data.task_stage || data.stage || effectiveStage || "").toLowerCase();
+      var stopStageKeepsTaskActive = data.needs_resume === true ||
+        ["pr_creation_authorized", "pr_creation_pending", "mcp_request_pending", "relay_running", "runner_executing", "verifying", "verify_pending", "repairing"].includes(stopStage);
+      var stopIsTerminal = taskIsCancelled || taskIsFailed || taskStatusForStop === "awaiting_approval" ||
+        (!taskIsCancelling && !stopStageKeepsTaskActive &&
+          (isTerminalTaskStatus(taskStatusForStop) || isTerminalTaskStatus(terminalStatus) || terminalStatus === "awaiting_approval"));
       var hasCancellableRun = /^\d{1,20}$/.test(String(data.target_run_id || "")) || /^\d{1,20}$/.test(String(data.relay_run_id || ""));
       var canCancelNonTerminal = !stopIsTerminal && !taskIsCancelled && !taskIsFailed && !taskIsCancelling && rawTaskStatus !== "awaiting_approval";
       syncStopButtonState(stopButton, {
