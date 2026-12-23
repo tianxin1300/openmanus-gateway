@@ -598,6 +598,15 @@ test("SRES-003: ZERO frontend polling — stream_complete after watchMcp success
       delivery_conclusion: "success"
     }
   });
+  // A newer task is created in the same user/repository before the older task resumes PR creation.
+  const newerTaskId = "task-sres-003-newer-4444-8444-444444444444";
+  await seedRunnerAndTask({
+    kv, runnerNs, taskId: newerTaskId,
+    branch: "code/openmanus-gateway-newer-cccc4444",
+    baseSha: "7".repeat(40), commitSha: "8".repeat(40),
+    verifyReqId: "mcp-" + "d".repeat(48), targetRunId: "510990004",
+    runnerInitialState: { status: "running" }
+  });
 
   const ghMock = makeGithubMockFetch({ branch, baseSha, commitSha, targetRunId, prNumber, prOpen: false });
   const mcpService = makeMcpServiceBinding(async (toolName, args) => {
