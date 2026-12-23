@@ -54,16 +54,15 @@ The Worker currently declares **47 MCP tools** in its `tools/list` response (the
 
 | Area | Tools |
 | --- | --- |
-| Existing Gateway tools | `dispatch_workflow`, `get_task_status`, `get_file`, `update_file`, `get_branch_protection` |
 | Repository | `get_repo`, `list_repos`, `search_code`, `search_repos` |
 | Branch | `list_branches`, `get_branch`, `create_branch`, `delete_branch` |
 | Commit | `list_commits`, `get_commit`, `compare_commits` |
-| File | `create_file`, `delete_file`, `list_directory` (alongside existing `get_file` and `update_file`) |
+| File | `get_file`, `create_file`, `update_file`, `delete_file`, `list_directory` |
 | Pull request | `list_prs`, `get_pr`, `create_pr`, `update_pr`, `close_pr`, `merge_pr`, `list_pr_files`, `list_pr_reviews`, `create_pr_review`, `add_pr_comment` |
 | Issue | `list_issues`, `get_issue`, `create_issue`, `update_issue`, `close_issue`, `add_issue_comment` |
-| Actions | `list_workflows`, `dispatch_workflow`, `list_runs`, `get_run`, `list_run_jobs`, `get_job_logs`, `cancel_run`, `rerun_run` |
+| Actions and task status | `dispatch_workflow`, `get_task_status`, `list_workflows`, `list_runs`, `get_run`, `list_run_jobs`, `get_job_logs`, `cancel_run`, `rerun_run` |
 | Release and tags | `list_releases`, `get_release`, `list_tags` |
-| Other | `get_branch_protection`, `get_task_status`, `get_rate_limit`, `get_token_permissions` |
+| Other | `get_branch_protection`, `get_rate_limit`, `get_token_permissions` |
 
 All generic repository operations are restricted to repositories owned by `tianxin1300`; `delete_branch` is further restricted to `tianxin1300/openmanus-gateway`. The two account-level probes, `get_rate_limit` and `get_token_permissions`, operate on the Worker-held `GATEWAY_GITHUB_TOKEN`; the latter reports `/user`, `/rate_limit`, and the target repository's `permissions` without returning the token. Registering a write tool does not grant permission: GitHub enforces the connected token's actual permissions and its HTTP status/message is surfaced on failure.
 
