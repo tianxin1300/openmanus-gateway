@@ -85,7 +85,7 @@ const paths = [
 for(const [id,label,input,valid] of paths)testCase(id,'多文件审核',input,'codePathOk',valid?'true':'false','路径校验结果与预期不一致',()=>assert.equal(codePathOk(input),valid));
 const discardSource = sliceSource('async function codeWorkbenchBranchDiscardUnlocked', 'async function codeWorkbenchBranchDiscard(');
 const discardHarness = (overrides = {}) => {
-  const state = { record: { project: 'p', branch: 'code/p-1', repo: 'owner/repo' }, deleted: 0, audit: 0, removed: 0 };
+  const state = { record: { task_id: 'task-12345678', project: 'p', branch: 'code/p-1', repo: 'owner/repo' }, deleted: 0, audit: 0, removed: 0 };
   const fn = evaluate(discardSource,'codeWorkbenchBranchDiscardUnlocked',{
     codeRepoOk:()=>true,codePushGuard:()=>'',codeWorkbenchBranchKey:()=> 'k',
     codeDeleteBranch:async()=>{state.deleted++;return{ok:true};},
