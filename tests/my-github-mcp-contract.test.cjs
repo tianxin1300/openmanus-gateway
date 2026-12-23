@@ -1425,3 +1425,50 @@ test('delete_branch fails closed for protected and missing branches and rejects 
     assert.equal(deleteCalls, 0);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+
+test('delete_branch verifies ownership, protection, pre-delete SHA, and post-delete absence', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  let branchReads = 0;
+  let deleteCalls = 0;
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = String(init.method || 'GET').toUpperCase();
+    calls.push({ path: url.pathname, method });
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway') {
+      return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200 });
+    }
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway/branches/feature%2Fsafe-delete/protection') {
+      return new Response('{}', { status: 404 });
+    }
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway/branches/feature%2Fsafe-delete') {
+      branchReads++;
+      if (branchReads === 1) return new Response(JSON.stringify({
+        commit: { sha: 'e'.repeat(40) }, protected: false
+      }), { status: 200 });
+      return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+    }
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway/git/refs/heads/feature/safe-delete' && method === 'DELETE') {
+      deleteCalls++;
+      return new Response(null, { status: 204 });
+    }
+    return new Response(JSON.stringify({ message: 'unexpected request: ' + url.pathname }), { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'delete_branch', arguments: { repo: 'tianxin1300/openmanus-gateway', branch: 'feature/safe-delete' }
+    }, { Authorization: 'Bearer ' + secret }), {
+      MCP_DISPATCH_TOKEN: secret, GATEWAY_GITHUB_TOKEN: 'gateway-token'
+    }, {});
+    const payload = await response.json();
+    assert.equal(payload.error, undefined, JSON.stringify(payload));
+    const result = JSON.parse(payload.result.content[0].text);
+    assert.equal(result.deleted, true);
+    assert.equal(result.head_sha_before, 'e'.repeat(40));
+    assert.equal(result.verified_absent, true);
+    assert.equal(deleteCalls, 1);
+    assert.equal(branchReads, 2);
+  } finally { globalThis.fetch = originalFetch; }
+});
