@@ -90,6 +90,8 @@ const discardHarness = (overrides = {}) => {
   const state = { record: { task_id: 'task-12345678', project: 'p', branch: 'code/p-1', repo: 'owner/repo', baseBranch: 'main', baseCommit: 'a'.repeat(40) }, deleted: 0, audit: 0, removed: 0 };
   const fn = evaluate(discardSource,'codeWorkbenchBranchDiscardUnlocked',{
     codeRepoOk:()=>true,codePushGuard:()=>'',codeWorkbenchBranchKey:()=> 'k',
+    codeTaskLoad:async(_env,user,repo,id)=>({owner_user:user,repo,task_id:id,task_manifest:{version:1,objective:'discard test',base_ref:'main',allowed_paths:['README.md'],expected_outputs:['README.md'],exit_checks:['test']},checkpoint:{version:1,branch:state.record.branch,base_ref:'main',base_sha:state.record.baseCommit,files:{}}}),
+    codeTaskRecord:async(_env,_user,_repo,id,patch)=>({task_id:id,...patch}),
     codeDeleteBranch:async()=>{state.deleted++;return{ok:true};},
     codeHistoryLoad:async()=>[],codeHistorySave:async()=>{state.audit++;},
     ...overrides
