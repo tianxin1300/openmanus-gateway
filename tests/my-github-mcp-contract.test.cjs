@@ -1531,7 +1531,7 @@ test('my-github-mcp exposes seven scoped Git Data and patch tools with strict sc
     assert.equal(tool.inputSchema.additionalProperties, false);
     assert.match(tool.inputSchema.properties.repo.pattern, /^\^tianxin1300/);
   }
-  assert.equal(payload.result.tools.length, 54);
+  assert.equal(payload.result.tools.length, 55);
 });
 
 test('Git Data read and write tools call the matching GitHub endpoints with validated payloads', async () => {
