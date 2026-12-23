@@ -6596,7 +6596,7 @@ async function codeAutoDebugTick(env, user, repo, pending) {
         }
         const removed = await codePendingDiscard(env, user, repo, rolling.pending, true);
         return { ok: !!(removed && removed.cleared), removed };
-      });
+      }, undefined, pending.task_id);
     } catch (lockError) {
       guarded = { ok: false, msg: "无法获取自动回滚工作台锁：" + String(lockError && lockError.message || lockError).slice(0, 300) };
     }
