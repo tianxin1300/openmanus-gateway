@@ -19283,7 +19283,19 @@ async function handle(request, env, ctx) {
             try { taskIndex = await env.KV.get("code:mcp-task:" + encodeURIComponent(String(user)) + ":" + taskId, "json"); }
             catch { return json({ ok: false, error_code: "chat_task_scope_unavailable" }, 503); }
           }
-          const boundChatId = String((taskIndex && taskIndex.chat_id) || (taskRecord && taskRecord.chat_id) || "").trim();
+          if (taskIndex && (
+            String(taskIndex.owner_user || "") !== String(user) ||
+            String(taskIndex.task_id || "") !== taskId ||
+            String(taskIndex.repo || "").toLowerCase() !== repo
+          )) {
+            return json({ ok: false, error_code: "chat_task_scope_mismatch" }, 404);
+          }
+          const indexChatId = String((taskIndex && taskIndex.chat_id) || "").trim();
+          const recordChatId = String((taskRecord && taskRecord.chat_id) || "").trim();
+          if (indexChatId && recordChatId && indexChatId !== recordChatId) {
+            return json({ ok: false, error_code: "chat_task_binding_conflict" }, 404);
+          }
+          const boundChatId = indexChatId || recordChatId;
           if (!boundChatId || boundChatId !== chatId) {
             return json({ ok: false, error_code: "chat_task_mismatch" }, 404);
           }
