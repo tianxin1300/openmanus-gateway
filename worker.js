@@ -1166,7 +1166,7 @@ async function codeWorkbenchWithLock(env, user, repo, operation, run, scopeRefVa
   if (!env.CODE_CLAIMS) return { ok: false, msg: "CODE_CLAIMS Durable Object 未绑定，拒绝无锁执行工作台写操作" };
   let branchState = { ok: true, active: false, repo };
   const scopedTaskId = codeTaskId(taskIdValue);
-  if (!scopedTaskId && ["create", "review", "save", "preview", "discard", "merge"].includes(operation)) return { ok: false, status: 400, msg: "Workbench 分支操作缺少 task_id，拒绝使用仓库级单槽授权。" };
+  if (!scopedTaskId && ["create", "review", "save", "preview", "discard", "merge", "auto-debug-repair", "auto_rollback"].includes(operation)) return { ok: false, status: 400, msg: "Workbench 分支操作缺少 task_id，拒绝执行未绑定任务的写操作。" };
   if (scopedTaskId && typeof codeWorkbenchBranchCurrent === "function") {
     branchState = await codeWorkbenchBranchCurrent(env, user, repo, { task_id: scopedTaskId });
     if (!branchState || branchState.ok !== true) return {
