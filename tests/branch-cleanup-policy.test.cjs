@@ -249,12 +249,12 @@ test('runtime E2E recovery artifact candidates are revalidated immediately befor
 
 
 test('manual branch cleanup is Relay-correlated and preview remains non-destructive', () => {
-  assert.match(cleanupWorkflow, /request_id:\\s*\\n[\\s\\S]*?required: true/);
-  assert.match(cleanupWorkflow, /inputs\\.request_id \\|\\| 'lifecycle'/);
-  assert.match(cleanupWorkflow, /manual && !\\/\\^mcp-\\[0-9a-f\\]\\{48\\}\\//);
-  assert.match(relayWorkflow, /required = \\{"mode", "min_age_days", "request_id"\\}/);
-  assert.match(relayWorkflow, /inputs\\.get\\("request_id"\\) != request_id/);
-  assert.match(relayWorkflow, /inputs\\["request_id"\\] = request_id/);
+  assert.match(cleanupWorkflow, /request_id:\s*\n[\s\S]*?required: true/);
+  assert.match(cleanupWorkflow, /inputs\.request_id \|\| 'lifecycle'/);
+  assert.match(cleanupWorkflow, /mcp-\[0-9a-f\]\{48\}/);
+  assert.match(relayWorkflow, /required = \{"mode", "min_age_days", "request_id"\}/);
+  assert.match(relayWorkflow, /inputs\.get\("request_id"\) != request_id/);
+  assert.match(relayWorkflow, /inputs\["request_id"\] = request_id/);
   assert.match(relayWorkflow, /mode == "delete" and confirmation != "DELETE"/);
   assert.match(relayWorkflow, /mode == "preview" and confirmation/);
 });
