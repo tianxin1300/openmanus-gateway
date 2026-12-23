@@ -728,6 +728,7 @@ async function genericGitHubTool(name,args,context){
   const searches=Array.isArray(args.search)?args.search:[args.search],replacements=Array.isArray(args.replace)?args.replace:[args.replace];
   if(!searches.length||searches.length>50||searches.length!==replacements.length||searches.some(v=>typeof v!=="string"||!v)||replacements.some(v=>typeof v!=="string"))throw new Error("invalid_patch_segments");
   if(searches.some(v=>enc.encode(v).byteLength>1024*1024)||replacements.some(v=>enc.encode(v).byteLength>1024*1024))throw new Error("patch_segment_too_large");
+  if(["main","master"].includes(branchName.replace(/^refs\\/heads\\//,"").toLowerCase()))throw new Error("protected_default_branch_update_forbidden");
   const branch=await writable(branchName),branchHead=String(branch.commit?.sha||"");
   if(!/^[0-9a-f]{40}$/i.test(branchHead))throw new Error("branch_head_sha_unavailable");
   const file=await api("GET",rp+"/contents/"+args.path.split("/").map(ep).join("/")+"?ref="+ep(branchName));
