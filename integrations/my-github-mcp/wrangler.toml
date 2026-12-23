@@ -15,6 +15,9 @@ keep_vars = true
 # binding for Gateway-originated signed HMAC calls and the external MCP bridge.
 # Never copy secret values into [vars], source files, or logs.
 
+[vars]
+MCP_ALLOWED_REPOSITORIES = "tianxin1300/openmanus-gateway,tianxin1300/openmanus-v2"
+
 [[services]]
 binding = "GATEWAY"
 service = "openmanus-gateway"
