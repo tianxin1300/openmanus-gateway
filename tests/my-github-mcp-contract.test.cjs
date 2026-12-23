@@ -143,8 +143,8 @@ test('my-github-mcp preserves original tool names and parameter schemas', async 
   const worker = await workerPromise;
   const response = await worker.fetch(rpc('tools/list', {}), { MCP_DISPATCH_TOKEN: secret }, {});
   const payload = await response.json();
-  assert.deepEqual(payload.result.tools.map(tool => tool.name), ["dispatch_workflow","get_task_status","get_file","update_file","get_branch_protection","get_repo","list_repos","search_code","search_repos","list_branches","get_branch","create_branch","delete_branch","list_commits","get_commit","get_ref","get_tree","create_blob","create_tree","create_commit","update_ref","patch_file","compare_commits","create_file","delete_file","list_directory","list_prs","get_pr","create_pr","update_pr","close_pr","merge_pr","list_pr_files","list_pr_reviews","create_pr_review","add_pr_comment","list_issues","get_issue","create_issue","update_issue","close_issue","add_issue_comment","list_workflows","list_runs","get_run","list_run_jobs","get_job_logs","cancel_run","rerun_run","list_releases","get_release","list_tags","get_rate_limit","get_token_permissions"]);
-  assert.equal(payload.result.tools.length, 54);
+  assert.deepEqual(payload.result.tools.map(tool => tool.name), ["dispatch_workflow","get_task_status","get_file","update_file","get_branch_protection","get_repo","list_repos","search_code","search_repos","list_branches","get_branch","create_branch","delete_branch","list_commits","get_commit","get_ref","get_tree","create_blob","create_tree","create_commit","update_ref","patch_file","compare_commits","create_file","delete_file","list_directory","list_prs","get_pr","create_pr","update_pr","close_pr","merge_pr","list_pr_files","list_pr_reviews","create_pr_review","add_pr_comment","list_issues","get_issue","create_issue","update_issue","close_issue","add_issue_comment","list_workflows","list_runs","get_run","list_run_jobs","get_job_logs","cancel_run","rerun_run","list_releases","get_release","list_tags","get_rate_limit","get_token_permissions","codespaces_list"]);
+  assert.equal(payload.result.tools.length, 55);
   assert.ok(payload.result.tools.every(tool => tool.inputSchema?.type === 'object' && tool.inputSchema.additionalProperties === false));
   const [dispatch, getTaskStatus, getFile, updateFile, branchProtection] = payload.result.tools;
   assert.deepEqual(dispatch.inputSchema.required, ['target_workflow', 'target_ref', 'target_inputs']);
@@ -1531,7 +1531,52 @@ test('my-github-mcp exposes seven scoped Git Data and patch tools with strict sc
     assert.equal(tool.inputSchema.additionalProperties, false);
     assert.match(tool.inputSchema.properties.repo.pattern, /^\^tianxin1300/);
   }
-  assert.equal(payload.result.tools.length, 54);
+  assert.equal(payload.result.tools.length, 55);
+});
+
+
+test('codespaces_list uses only GET /user/codespaces and returns a minimal redacted projection', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    calls.push({ method: String(init.method || 'GET').toUpperCase(), path: url.pathname, authorization: new Headers(init.headers).get('Authorization') });
+    return new Response(JSON.stringify({ codespaces: [
+      { name: 'quiet-otter', state: 'Available', repository: { full_name: 'tianxin1300/openmanus-v2' }, secrets: { value: 'must-not-leak' } },
+      { name: 'brisk-panda', state: 'Shutdown', repository: { full_name: 'tianxin1300/openmanus-gateway' } }
+    ] }), { status: 200 });
+  };
+  try {
+    const result = await callDirectGitDataTool(worker, 'codespaces_list', {});
+    assert.equal(result.payload.error, undefined, JSON.stringify(result.payload));
+    const value = JSON.parse(result.payload.result.content[0].text);
+    assert.equal(value.status, 200);
+    assert.equal(value.count, 2);
+    assert.deepEqual(value.codespaces, [
+      { name: 'quiet-otter', state: 'Available', repository: 'tianxin1300/openmanus-v2' },
+      { name: 'brisk-panda', state: 'Shutdown', repository: 'tianxin1300/openmanus-gateway' }
+    ]);
+    assert.equal(JSON.stringify(value).includes('must-not-leak'), false);
+    assert.deepEqual(calls, [{ method: 'GET', path: '/user/codespaces', authorization: 'Bearer gateway-github-token' }]);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('codespaces_list preserves GitHub HTTP status and sanitized original error without leaking credentials', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    assert.equal(new URL(String(input)).pathname, '/user/codespaces');
+    assert.equal(String(init.method || 'GET').toUpperCase(), 'GET');
+    return new Response(JSON.stringify({ message: 'Resource not accessible by integration: gateway-github-token' }), { status: 403 });
+  };
+  try {
+    const result = await callDirectGitDataTool(worker, 'codespaces_list', {});
+    const value = JSON.parse(result.payload.result.content[0].text);
+    assert.equal(value.status, 403);
+    assert.match(value.error.message, /Resource not accessible by integration/);
+    assert.equal(value.error.message.includes('gateway-github-token'), false);
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 test('Git Data read and write tools call the matching GitHub endpoints with validated payloads', async () => {

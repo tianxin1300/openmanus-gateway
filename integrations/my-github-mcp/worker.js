@@ -236,7 +236,7 @@ async function prepareDirectBearerContext(env, name, args) {
     context.expected_head_sha = String(branchResult.data.commit.sha);
     context.expected_blob_sha = fileResult.response.ok ? String(fileResult.data.sha) : "";
   } else if (GENERIC_TOOL_NAMES.has(name)) {
-    const accountTools=["list_repos","search_repos","get_rate_limit"],repo=args.repo||REPO;
+    const accountTools=["list_repos","search_repos","get_rate_limit","codespaces_list"],repo=args.repo||REPO;
     if(!accountTools.includes(name))requireAllowedRepo(env,repo);
     context.repo=repo;context.operation=name;
   } else { throw new Error("direct_bearer_tool_not_supported"); }
@@ -702,13 +702,20 @@ async function fetchBranchProtection(token, repo, branch) {
 }
 
 
-const GENERIC_TOOL_NAMES=new Set("get_repo list_repos search_code search_repos list_branches get_branch get_branch_protection create_branch delete_branch list_commits get_commit get_ref get_tree create_blob create_tree create_commit update_ref update_file compare_commits patch_file create_file delete_file list_directory list_prs get_pr create_pr update_pr close_pr merge_pr list_pr_files list_pr_reviews create_pr_review add_pr_comment list_issues get_issue create_issue update_issue close_issue add_issue_comment list_workflows list_runs get_run list_run_jobs get_job_logs cancel_run rerun_run list_releases get_release list_tags get_rate_limit get_token_permissions".split(" "));
+const GENERIC_TOOL_NAMES=new Set("get_repo list_repos search_code search_repos list_branches get_branch get_branch_protection create_branch delete_branch list_commits get_commit get_ref get_tree create_blob create_tree create_commit update_ref update_file compare_commits patch_file create_file delete_file list_directory list_prs get_pr create_pr update_pr close_pr merge_pr list_pr_files list_pr_reviews create_pr_review add_pr_comment list_issues get_issue create_issue update_issue close_issue add_issue_comment list_workflows list_runs get_run list_run_jobs get_job_logs cancel_run rerun_run list_releases get_release list_tags get_rate_limit get_token_permissions codespaces_list".split(" "));
 const validOwnedRepo=v=>typeof v==="string"&&/^tianxin1300\/[A-Za-z0-9_.-]+$/.test(v),ep=v=>encodeURIComponent(String(v));
 const qp=(path,values)=>{const q=new URLSearchParams();for(const[k,v]of Object.entries(values||{}))if(v!==undefined&&v!==null&&v!=="")q.set(k,String(v));return q.size?path+"?"+q.toString():path;};
 const positiveId=(v,k)=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<1)throw new Error("invalid_"+k);return n;};
 async function genericGitHubTool(name,args,context,env){
  const token=context?.installation_token;if(typeof token!=="string"||!token)throw new Error("github_token_unavailable");
- const repo=args.repo||context.repo||REPO,account=["list_repos","search_repos","get_rate_limit"].includes(name);
+ if(name==="codespaces_list"){
+  const result=await gh("/user/codespaces",token);
+  const message=String(result.data?.message||result.raw||"GitHub API request failed").replaceAll(token,"[REDACTED]").replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi,"$1[REDACTED]").replace(/\s+/g," ").slice(0,240);
+  if(!result.response.ok)return{status:result.response.status,error:{message}};
+  const items=Array.isArray(result.data?.codespaces)?result.data.codespaces:[];
+  return{status:result.response.status,count:items.length,codespaces:items.map(item=>({name:String(item.name||""),state:String(item.state||""),repository:String(item.repository?.full_name||"")}))};
+ }
+ const repo=args.repo||context.repo||REPO,account=["list_repos","search_repos","get_rate_limit","codespaces_list"].includes(name);
  if(!account)requireAllowedRepo(env,repo);
  if(context.direct_bearer!==true&&context.repo&&repo!==context.repo)throw new Error("repository_outside_signed_context");
  const rp="/repos/"+repo,bp=b=>rp+"/branches/"+ep(b);
@@ -1025,7 +1032,8 @@ const TOOLS = [
 {name:"get_release",description:"GitHub get_release operation scoped to the tianxin1300 account; GitHub permissions and HTTP errors are returned faithfully.",inputSchema:{type:"object",properties:{"repo":{"type":"string","pattern":"^tianxin1300/[A-Za-z0-9_.-]+$"},"release_id":{"type":"integer","minimum":1},"tag":{"type":"string"}},required:["repo"],additionalProperties:false}},
 {name:"list_tags",description:"GitHub list_tags operation scoped to the tianxin1300 account; GitHub permissions and HTTP errors are returned faithfully.",inputSchema:{type:"object",properties:{"repo":{"type":"string","pattern":"^tianxin1300/[A-Za-z0-9_.-]+$"},"per_page":{"type":"integer","minimum":1,"maximum":100},"page":{"type":"integer","minimum":1}},required:["repo"],additionalProperties:false}},
 {name:"get_rate_limit",description:"GitHub get_rate_limit operation scoped to the tianxin1300 account; GitHub permissions and HTTP errors are returned faithfully.",inputSchema:{type:"object",properties:{},required:[],additionalProperties:false}},
-{name:"get_token_permissions",description:"Probe token identity, rate limits and repository permissions without disclosing the token.",inputSchema:{type:"object",properties:{repo:{type:"string",pattern:"^tianxin1300/[A-Za-z0-9_.-]+$"}},required:[],additionalProperties:false}}
+{name:"get_token_permissions",description:"Probe token identity, rate limits and repository permissions without disclosing the token.",inputSchema:{type:"object",properties:{repo:{type:"string",pattern:"^tianxin1300/[A-Za-z0-9_.-]+$"}},required:[],additionalProperties:false}},
+{name:"codespaces_list",description:"Read the authenticated user Codespaces using the fixed GET /user/codespaces endpoint; returns only status, count, name, state and repository.",inputSchema:{type:"object",properties:{},required:[],additionalProperties:false}}
 ];;
 export default {
   async fetch(request, env) {
