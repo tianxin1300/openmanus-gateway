@@ -33,3 +33,23 @@ test('my-github-mcp Wrangler config preserves production secret binding out-of-b
   assert.match(mcpWrangler, /^service = "openmanus-gateway"$/m);
   assert.doesNotMatch(mcpWrangler, /^\[\[(?:durable_objects|kv_namespaces)\]\]$/m);
 });
+
+
+test('Gateway external MCP keeps an explicit path allowlist and never enables repository-wide wildcard access', () => {
+  const match = gatewayWrangler.match(/^MCP_EXTERNAL_ALLOWED_PATHS = '([^']+)'$/m);
+  assert.ok(match, 'Gateway declares the external MCP path policy');
+  const paths = JSON.parse(match[1]);
+  assert.ok(Array.isArray(paths) && paths.length > 0);
+  assert.ok(!paths.includes('*'), 'repository-wide wildcard access remains disabled');
+  for (const required of [
+    'integrations/my-github-mcp/worker.js',
+    'integrations/my-github-mcp/README.md',
+    'integrations/my-github-mcp/wrangler.toml',
+    'tests/my-github-mcp-contract.test.cjs',
+    'tests/my-github-mcp-wrangler-config.test.cjs',
+    'tests/runner-log-delivery-closure.test.cjs',
+    'tests/branch-cleanup-policy.test.cjs',
+    '.github/workflows/controlled-workflow-dispatch-relay.yml',
+    '.github/workflows/cleanup-merged-branches.yml'
+  ]) assert.ok(paths.includes(required), 'external MCP explicitly permits ' + required);
+});
