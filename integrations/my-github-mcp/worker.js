@@ -673,7 +673,7 @@ async function fetchBranchProtection(token, branch) {
 }
 
 
-const GENERIC_TOOL_NAMES=new Set("get_repo list_repos search_code search_repos list_branches get_branch create_branch delete_branch list_commits get_commit get_ref get_tree create_blob create_tree create_commit update_ref compare_commits create_file delete_file list_directory list_prs get_pr create_pr update_pr close_pr merge_pr list_pr_files list_pr_reviews create_pr_review add_pr_comment list_issues get_issue create_issue update_issue close_issue add_issue_comment list_workflows list_runs get_run list_run_jobs get_job_logs cancel_run rerun_run list_releases get_release list_tags get_rate_limit get_token_permissions".split(" "));
+const GENERIC_TOOL_NAMES=new Set("get_repo list_repos search_code search_repos list_branches get_branch create_branch delete_branch list_commits get_commit get_ref get_tree create_blob create_tree create_commit update_ref compare_commits patch_file create_file delete_file list_directory list_prs get_pr create_pr update_pr close_pr merge_pr list_pr_files list_pr_reviews create_pr_review add_pr_comment list_issues get_issue create_issue update_issue close_issue add_issue_comment list_workflows list_runs get_run list_run_jobs get_job_logs cancel_run rerun_run list_releases get_release list_tags get_rate_limit get_token_permissions".split(" "));
 const validOwnedRepo=v=>typeof v==="string"&&/^tianxin1300\/[A-Za-z0-9_.-]+$/.test(v),ep=v=>encodeURIComponent(String(v));
 const qp=(path,values)=>{const q=new URLSearchParams();for(const[k,v]of Object.entries(values||{}))if(v!==undefined&&v!==null&&v!=="")q.set(k,String(v));return q.size?path+"?"+q.toString():path;};
 const positiveId=(v,k)=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<1)throw new Error("invalid_"+k);return n;};
@@ -720,6 +720,34 @@ async function genericGitHubTool(name,args,context){
   const currentBranch=await writable(branchName),currentSha=String(currentBranch.commit?.sha||"");
   if(args.expected_sha&&currentSha!==String(args.expected_sha).toLowerCase())throw new Error("branch_head_sha_mismatch");
   return await api("PATCH",rp+"/git/refs/heads/"+branchName.split("/").map(ep).join("/"),{sha,force:args.force===true});
+ }
+
+ if(name==="patch_file"){
+  const branchName=String(args.branch||"");
+  if(!validPath(args.path))throw new Error("invalid_file_path");
+  const searches=Array.isArray(args.search)?args.search:[args.search],replacements=Array.isArray(args.replace)?args.replace:[args.replace];
+  if(!searches.length||searches.length>50||searches.length!==replacements.length||searches.some(v=>typeof v!=="string"||!v)||replacements.some(v=>typeof v!=="string"))throw new Error("invalid_patch_segments");
+  if(searches.some(v=>enc.encode(v).byteLength>1024*1024)||replacements.some(v=>enc.encode(v).byteLength>1024*1024))throw new Error("patch_segment_too_large");
+  const branch=await writable(branchName),branchHead=String(branch.commit?.sha||"");
+  if(!/^[0-9a-f]{40}$/i.test(branchHead))throw new Error("branch_head_sha_unavailable");
+  const file=await api("GET",rp+"/contents/"+args.path.split("/").map(ep).join("/")+"?ref="+ep(branchName));
+  const blobSha=gitSha(file.sha,"file_blob_sha"),blob=await api("GET",rp+"/git/blobs/"+blobSha);
+  if(blob.encoding!=="base64"||typeof blob.content!=="string")throw new Error("file_blob_base64_unavailable");
+  let updated;
+  try{updated=new TextDecoder("utf-8",{fatal:true}).decode(decodeWorkflowContent(blob.content));}catch{throw new Error("file_blob_not_valid_utf8");}
+  const bytesBefore=enc.encode(updated).byteLength;if(bytesBefore>20*1024*1024)throw new Error("patch_file_too_large");
+  for(let i=0;i<searches.length;i++){const needle=searches[i];let count=0,pos=0;while((pos=updated.indexOf(needle,pos))!==-1){count++;pos+=needle.length;if(count>1)break;}if(count===0)throw new Error("patch_search_not_found:"+i);if(count!==1)throw new Error("patch_search_not_unique:"+i);const at=updated.indexOf(needle);updated=updated.slice(0,at)+replacements[i]+updated.slice(at+needle.length);}
+  const bytesAfter=enc.encode(updated).byteLength;if(bytesAfter>20*1024*1024)throw new Error("patched_file_too_large");
+  const parent=await api("GET",rp+"/git/commits/"+branchHead),baseTree=gitSha(parent.tree?.sha,"parent_tree_sha");
+  const snapshot=await api("GET",rp+"/git/trees/"+baseTree+"?recursive=1");if(snapshot.truncated===true)throw new Error("branch_tree_truncated");
+  const entry=(snapshot.tree||[]).find(v=>v.path===args.path);if(!entry||entry.type!=="blob")throw new Error("file_path_not_found_in_branch_tree");
+  const createdBlob=await api("POST",rp+"/git/blobs",{content:updated,encoding:"utf-8"}),newBlobSha=gitSha(createdBlob.sha,"created_blob_sha");
+  const createdTree=await api("POST",rp+"/git/trees",{base_tree:baseTree,tree:[{path:args.path,mode:entry.mode==="100755"?"100755":"100644",type:"blob",sha:newBlobSha}]});
+  const treeSha=gitSha(createdTree.sha,"created_tree_sha"),message=String(args.message||("patch_file: "+args.path)).slice(0,500);
+  const createdCommit=await api("POST",rp+"/git/commits",{message,tree:treeSha,parents:[branchHead]}),commitSha=gitSha(createdCommit.sha,"created_commit_sha");
+  const latest=await api("GET",bp(branchName));if(String(latest.commit?.sha||"")!==branchHead)throw new Error("branch_head_changed_before_patch_ref_update");
+  await api("PATCH",rp+"/git/refs/heads/"+branchName.split("/").map(ep).join("/"),{sha:commitSha,force:false});
+  return{repository:repo,branch:branchName,path:args.path,commit_sha:commitSha,blob_sha:newBlobSha,previous_blob_sha:blobSha,parent_sha:branchHead,searches_applied:searches.length,bytes_before:bytesBefore,bytes_after:bytesAfter,url:"https://github.com/"+repo+"/commit/"+commitSha};
  }
 
  let path="",method="GET",body;
@@ -906,6 +934,7 @@ const TOOLS = [
 {name:"create_commit",description:"Create a Git commit with a tree and one or more parent commits.",inputSchema:{type:"object",properties:{repo:{type:"string",pattern:"^tianxin1300/[A-Za-z0-9_.-]+$"},message:{type:"string",minLength:1,maxLength:5000},tree_sha:{type:"string",pattern:"^[0-9a-fA-F]{40}$"},parents:{type:"array",items:{type:"string",pattern:"^[0-9a-fA-F]{40}$"},minItems:1,maxItems:20}},required:["repo","message","tree_sha","parents"],additionalProperties:false}},
 {name:"update_ref",description:"Update an existing non-default branch ref; main, master, protected and default branches are rejected. Optional expected_sha checks the current head before updating.",inputSchema:{type:"object",properties:{repo:{type:"string",pattern:"^tianxin1300/[A-Za-z0-9_.-]+$"},ref:{type:"string"},sha:{type:"string",pattern:"^[0-9a-fA-F]{40}$"},force:{type:"boolean"},expected_sha:{type:"string",pattern:"^[0-9a-fA-F]{40}$"}},required:["repo","ref","sha"],additionalProperties:false}},
 
+{name:"patch_file",description:"Apply exact unique-match patches to a file on an existing non-default, unprotected branch using Git Blob/Tree/Commit APIs.",inputSchema:{type:"object",properties:{repo:{type:"string",pattern:"^tianxin1300/[A-Za-z0-9_.-]+$"},branch:{type:"string",minLength:1},path:{type:"string",minLength:1},search:{oneOf:[{type:"string",minLength:1},{type:"array",items:{type:"string",minLength:1},minItems:1,maxItems:50}]},replace:{oneOf:[{type:"string"},{type:"array",items:{type:"string"},minItems:1,maxItems:50}]},message:{type:"string",maxLength:500}},required:["repo","branch","path","search","replace"],additionalProperties:false}},
 {name:"compare_commits",description:"GitHub compare_commits operation scoped to the tianxin1300 account; GitHub permissions and HTTP errors are returned faithfully.",inputSchema:{type:"object",properties:{"repo":{"type":"string","pattern":"^tianxin1300/[A-Za-z0-9_.-]+$"},"base":{"type":"string"},"head":{"type":"string"}},required:["repo","base","head"],additionalProperties:false}},
 {name:"create_file",description:"GitHub create_file operation scoped to the tianxin1300 account; GitHub permissions and HTTP errors are returned faithfully.",inputSchema:{type:"object",properties:{"repo":{"type":"string","pattern":"^tianxin1300/[A-Za-z0-9_.-]+$"},"path":{"type":"string"},"content":{"type":"string"},"branch":{"type":"string"},"message":{"type":"string"}},required:["repo","path","content","branch"],additionalProperties:false}},
 {name:"delete_file",description:"GitHub delete_file operation scoped to the tianxin1300 account; GitHub permissions and HTTP errors are returned faithfully.",inputSchema:{type:"object",properties:{"repo":{"type":"string","pattern":"^tianxin1300/[A-Za-z0-9_.-]+$"},"path":{"type":"string"},"branch":{"type":"string"},"message":{"type":"string"}},required:["repo","path","branch"],additionalProperties:false}},
