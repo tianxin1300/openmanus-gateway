@@ -1498,7 +1498,7 @@ test('my-github-mcp exposes six scoped Git Data tools with strict schemas', asyn
     assert.ok(names.includes(name), name + ' must be registered');
     const tool = payload.result.tools.find(item => item.name === name);
     assert.equal(tool.inputSchema.additionalProperties, false);
-    assert.match(tool.inputSchema.properties.repo.pattern, /^\\^tianxin1300/);
+    assert.match(tool.inputSchema.properties.repo.pattern, /^\^tianxin1300/);
   }
   assert.equal(payload.result.tools.length, 53);
 });
@@ -1588,8 +1588,26 @@ test('create_blob accepts ordered chunks for multi-megabyte content and rejects 
 test('update_ref refuses main/master/default and expected-head mismatches before PATCH', async () => {
   const worker = await workerPromise;
   const originalFetch = globalThis.fetch;
-  let calls = 0;
-  globalThis.fetch = async () => { calls++; return new Response('{}', { status: 200 }); };
+  let calls = 0, patches = 0;
+  globalThis.fetch = async (input, init = {}) => {
+    calls++;
+    const url = new URL(String(input));
+    const method = String(init.method || 'GET').toUpperCase();
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway/branches/code%2Fgit-data') {
+      return new Response(JSON.stringify({ protected: false, commit: { sha: 'a'.repeat(40) } }), { status: 200 });
+    }
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway') {
+      return new Response(JSON.stringify({ default_branch: 'trunk' }), { status: 200 });
+    }
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway/branches/code%2Fgit-data/protection') {
+      return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+    }
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway/git/refs/heads/code/git-data' && method === 'PATCH') {
+      patches++;
+      return new Response(JSON.stringify({ ref: 'refs/heads/code/git-data' }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ message: 'unexpected request' }), { status: 404 });
+  };
   try {
     for (const ref of ['main', 'refs/heads/main', 'master', 'refs/heads/master']) {
       const result = await callDirectGitDataTool(worker, 'update_ref', {
@@ -1597,7 +1615,17 @@ test('update_ref refuses main/master/default and expected-head mismatches before
       });
       assert.match(result.payload.error.message, /protected_default_branch_update_forbidden/);
     }
-    assert.equal(calls, 0, 'default refs must be rejected before GitHub API access');
+    assert.equal(calls, 0, 'main/master must be rejected before GitHub API access');
+    const defaultBranch = await callDirectGitDataTool(worker, 'update_ref', {
+      repo: 'tianxin1300/openmanus-gateway', ref: 'trunk', sha: 'f'.repeat(40)
+    });
+    assert.match(defaultBranch.payload.error.message, /default_branch_write_forbidden/);
+    const mismatch = await callDirectGitDataTool(worker, 'update_ref', {
+      repo: 'tianxin1300/openmanus-gateway', ref: 'code/git-data',
+      sha: 'f'.repeat(40), expected_sha: 'b'.repeat(40)
+    });
+    assert.match(mismatch.payload.error.message, /branch_head_sha_mismatch/);
+    assert.equal(patches, 0, 'default branch and expected-head failures must never PATCH a ref');
   } finally { globalThis.fetch = originalFetch; }
 });
 
