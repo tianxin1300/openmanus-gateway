@@ -834,7 +834,7 @@ test("WB-DISCARD-01: a mismatched branch name cannot delete the currently record
 });
 
 test("WB-DISCARD-02: GitHub branch deletion failure retains the local branch record", async () => {
-  const kv = makeKV({ [branchKey]: { branch, baseBranch: "workbench-candidate", project: "project" } });
+  const kv = makeKV({ [branchKey]: { task_id: "task-12345678", branch, baseBranch: "workbench-candidate", project: "project" } });
   const discard = loadFunction("codeWorkbenchBranchDiscardUnlocked", {
     codeRepoOk: () => true,
     codePushGuard: () => "",
