@@ -303,7 +303,7 @@ test("WORKBENCH-RUNNER-LOG-009: direct update_file is indexed against its Workbe
   assert.match(setup, /name === "update_file"/);
   assert.match(setup, /workbench-github-write\.yml/);
   assert.match(setup, /workbenchLogTracked/);
-  assert.match(worker, /if \(name === "update_file" && options\.reconcile !== true\)/);
+  assert.match(worker, /if \(workbenchLogTracked && options\.reconcile !== true\)/);
   assert.match(worker, /target_workflow: "workbench-github-write\.yml"/);
   assert.match(worker, /target_request_id: requestId/);
   assert.match(worker, /code:mcp-runner:/);
