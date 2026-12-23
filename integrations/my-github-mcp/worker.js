@@ -1,4 +1,11 @@
 const REPO = "tianxin1300/openmanus-gateway";
+const DEFAULT_ALLOWED_REPOSITORIES = new Set(["tianxin1300/openmanus-gateway", "tianxin1300/openmanus-v2"]);
+const validRepositoryName = value => typeof value === "string" && /^tianxin1300\/[A-Za-z0-9_.-]+$/.test(value);
+const configuredAllowedRepositories = env => {
+  const configured = String(env?.MCP_ALLOWED_REPOSITORIES || "").split(",").map(value => value.trim()).filter(Boolean);
+  if (configured.some(value => !validRepositoryName(value))) throw new Error("invalid_repository_allowlist");
+  return new Set([...DEFAULT_ALLOWED_REPOSITORIES, ...configured]);
+};
 const RELAY = "controlled-workflow-dispatch-relay.yml";
 const API = "https://api.github.com";
 const GATEWAY_TASK_STATUS_INTERNAL_URL = "https://gateway.internal/api/internal/mcp/task-status";
@@ -674,7 +681,7 @@ async function fetchBranchProtection(token, branch) {
 
 
 const GENERIC_TOOL_NAMES=new Set("get_repo list_repos search_code search_repos list_branches get_branch create_branch delete_branch list_commits get_commit get_ref get_tree create_blob create_tree create_commit update_ref compare_commits patch_file create_file delete_file list_directory list_prs get_pr create_pr update_pr close_pr merge_pr list_pr_files list_pr_reviews create_pr_review add_pr_comment list_issues get_issue create_issue update_issue close_issue add_issue_comment list_workflows list_runs get_run list_run_jobs get_job_logs cancel_run rerun_run list_releases get_release list_tags get_rate_limit get_token_permissions".split(" "));
-const validOwnedRepo=v=>typeof v==="string"&&/^tianxin1300\/[A-Za-z0-9_.-]+$/.test(v),ep=v=>encodeURIComponent(String(v));
+const validOwnedRepo=(v,allowed=DEFAULT_ALLOWED_REPOSITORIES)=>validRepositoryName(v)&&allowed.has(v),ep=v=>encodeURIComponent(String(v));
 const qp=(path,values)=>{const q=new URLSearchParams();for(const[k,v]of Object.entries(values||{}))if(v!==undefined&&v!==null&&v!=="")q.set(k,String(v));return q.size?path+"?"+q.toString():path;};
 const positiveId=(v,k)=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<1)throw new Error("invalid_"+k);return n;};
 async function genericGitHubTool(name,args,context){
