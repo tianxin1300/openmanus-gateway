@@ -9130,7 +9130,7 @@ async function mergeWorkbenchBranch() {
         : "\n\n临时分支与恢复记录已保留。可再次点击「推」完成恢复清理，不会重复创建合并提交。"), true);
       if (branchDeleted) {
         try {
-          const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(workbenchRepoFull()), { cache: "no-store" });
+          const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(workbenchRepoFull()) + "&task_id=" + encodeURIComponent(activeBranchRecord.task_id || ""), { cache: "no-store" });
           activeBranchRecord = current.active ? current : null;
           REPO.branch = activeBranchRecord ? activeBranchRecord.branch : "main";
           if (!activeBranchRecord) {
