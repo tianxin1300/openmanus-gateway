@@ -2425,6 +2425,7 @@ async function codeWorkbenchBranchApproveUnlocked(env, user, body = {}) {
   try { record = await codeWorkbenchBranchRecordGet(env, user, repo, requestedTaskId); }
   catch { return { ok: false, status: 503, msg: "读取 PR 审批状态失败，拒绝合并。" }; }
   if (!record || !record.pr_number || !record.pr_head_sha || !record.pr_base_sha) return { ok: false, status: 404, msg: "当前项目没有待批准的 Workbench PR。" };
+  if (record.task_id !== requestedTaskId) return { ok: false, status: 409, conflict: true, msg: "PR 审批记录与请求 task_id 不一致，拒绝继续。" };
   const prNumber = Number(record.pr_number);
   const taskId = codeTaskId(record.task_id);
   if (!Number.isInteger(prNumber) || prNumber < 1 || !taskId ||
