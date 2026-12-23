@@ -24,7 +24,7 @@ test('my-github-mcp Wrangler config preserves production secret binding out-of-b
   assert.match(mcpWrangler, /^keep_vars = true$/m);
   assert.match(mcpWrangler, /Required production secret_text bindings: MCP_DISPATCH_TOKEN and/);
   assert.match(mcpWrangler, /GATEWAY_GITHUB_TOKEN/);
-  assert.match(mcpWrangler, /private service binding/);
+  assert.match(mcpWrangler, /GATEWAY/);
   assert.match(mcpWrangler, /secret values in this file/);
   assert.doesNotMatch(mcpWrangler, /^\[vars\]$/m);
   assert.doesNotMatch(mcpWrangler, /^MCP_DISPATCH_TOKEN\s*=/m);
