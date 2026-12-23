@@ -210,6 +210,7 @@ test('external file-read task Manifest is narrowed to the requested path, not th
     CODE_OWNER: 'canonical-owner',
     KV: { get: async () => null, put: async () => {} }
   });
-  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(payload));
   assert.deepEqual(JSON.parse(JSON.stringify(savedPatch.task_manifest.allowed_paths)), ['worker.js']);
 });
