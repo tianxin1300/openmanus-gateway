@@ -23,7 +23,7 @@ function loadWorkflowContext({ task = validTask(), branchRecord = null, repoAllo
     codeRepoOk: (_env, repo) => repoAllowed && ['owner/repo', 'owner/other'].includes(repo),
     codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
     codeNewTaskId: () => { generatedTaskIds++; return 'task-newtaskid123'; },
-    codeTaskMatches: (stored, supplied) => !stored || !supplied || stored === supplied,
+    codeTaskMatches: (stored, supplied) => !!stored && !!supplied && stored === supplied,
     codeTaskManifestNormalize: value => value && value.version === 1 && typeof value.base_ref === 'string' && Array.isArray(value.allowed_paths) ? value : null,
     codeTaskLoad: async (_env, _user, repo, taskId) => task && task.repo.toLowerCase() === repo.toLowerCase() && task.task_id === taskId ? task : null,
     codeTaskRecord: async () => ({ task_id: 'task-legacyid123' }),
