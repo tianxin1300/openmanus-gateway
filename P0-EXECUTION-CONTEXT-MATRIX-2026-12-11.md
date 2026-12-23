@@ -152,3 +152,13 @@ This does **not** close the production execution chain. The real task `task-8123
 - Created `ci/terminal-acceptance-20261218` from PR #2070 merge SHA `6e015b9fbe2c8fbc1714a4547de54306d255c602`; the old PR #2011 branch name currently exists as an unused alias at the same SHA; it is not the acceptance target and is left untouched pending explicit cleanup authorization.
 - OIDC Runner log streaming and execution-level `merge_branch` / `rollback` denial remain unverified (PR jobs skipped); must be exercised during the real task.
 - Follow-up error classification is being implemented separately on `fix/mcp-dispatch-error-diagnostics-20261218`; do not mark production acceptance ready until it is validated, merged and deployed.
+
+
+## 2026-12-23 — P0: external MCP write/dispatch authorization closure (PR #2435)
+
+- Status: implemented on `code/github-connector-capability-closure-20261223`; PR #2435 open, not merged/deployed.
+- Reuses Gateway's existing external MCP bridge and controlled Relay for direct MCP `update_file` and non-L4 workflow dispatch. Task ID, Manifest/checkpoint, canonical owner, App Installation Token and signed HMAC context are produced/validated server-side.
+- No direct human-token dispatch to `workbench-github-write.yml`; no Relay actor relaxation; no repository-wide wildcard. Per-file task Manifest is narrowed to the requested path.
+- Token scope reporting now distinguishes unknown scope headers from denied permissions. Repository role permissions are not treated as token scopes.
+- Branch cleanup preview dispatch is now Relay request-correlated; preview remains non-destructive, deletion requires explicit confirmation.
+- Remaining acceptance gates: exact-head L1/L2 + OIDC Runner CI; merge/deployment authorization; post-merge cleanup preview and production MCP round-trip. `main` branch protection remains off and must be configured separately by repository owner; the connector currently exposes read-only branch-protection inspection.
