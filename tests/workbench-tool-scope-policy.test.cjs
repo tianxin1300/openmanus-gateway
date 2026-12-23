@@ -1641,7 +1641,7 @@ test('TSP-035: branch creation fails closed when the existing branch authorizati
   assert.equal(malformed.status, 503);
   assert.equal(githubCalls, 0, 'must not proceed when the persisted task binding is malformed');
   const numericTaskId = await sandbox.createBranch({ KV: { get: async () => ({ task_id: 0, branch: 'code/valid-branch' }) } }, 'user-1', {
-    repo: 'owner/repo', base: 'main', task_objective: 'update a file', allowed_paths: ['worker.js']
+    repo: 'owner/repo', task_id: 'task-abcdefgh1234', base: 'main', task_objective: 'update a file', allowed_paths: ['worker.js']
   });
   assert.equal(numericTaskId.ok, false);
   assert.equal(numericTaskId.status, 503);
