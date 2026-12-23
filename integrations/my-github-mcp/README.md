@@ -104,9 +104,11 @@ No caller-provided task identity or extra input is accepted by this adapter. It 
 not authorize other workflows, refs, merge operations, or production deployments.
 The `GATEWAY` Service Binding is restricted to this internal Gateway endpoint by code;
 Gateway-originated ordinary MCP operations continue to require their existing signed
-Gateway authorization context. Direct Connector calls use the separately described
-Bearer-authenticated path and private token broker; this does not disable or weaken
-HMAC validation for Gateway-originated requests.
+Gateway authorization context. Direct Connector `update_file` and non-L4
+`dispatch_workflow` calls are forwarded over the private `GATEWAY` Service Binding
+to the existing external MCP bridge; generic GitHub REST operations continue to use
+the Worker-held token. The public Connector endpoint remains unchanged. This routing
+does not disable or weaken HMAC validation for Gateway-originated requests.
 In particular, `get_task_status` must only be invoked with its intended
 service-authenticated context. If Gateway authorization-context validation fails,
 fix the legitimate server-side context injection; never bypass authorization or
