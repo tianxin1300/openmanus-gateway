@@ -14193,6 +14193,10 @@ async function fsTUpdateFile(cx, args) {
   const pending = /^Update pending:/i.test(String(result.text || ""));
   return { ok: result.ok, text: result.text, pending: pending ? result.request_id : null, request_id: result.request_id };
 }
+async function fsTPatchFile(cx, args) {
+  const result = await fsTMcpCall(cx, "patch_file", args);
+  return { ok: result.ok, text: result.text, request_id: result.request_id, task_id: result.task_id || cx.task_id };
+}
 const FS_TOOLS = [
   { name: "create_doc", write: true, slow: true, ack: "…正在建文档", desc: "新建一篇飞书文档，建完自动授权给发消息的人，返回链接。建 + 写内容 + 回读核对一起做完才算成功：只建了空壳 / 只写一半，系统会如实回“只建了空壳 / 只建了半截”；建完系统把标题、链接和正文原样回给用户，你不用再复述。", params: "title: 文档标题; content: 文档正文（Markdown，你自己写好；需要材料就先调 hotlist / search 拿到再写。一两句话的便条也是正文）", run: fsTCreateDoc },
   { name: "write_tables", write: true, slow: true, ack: "…正在写表", desc: "往多维表格追加一行（第一列写内容，另写一列时间）。不指定表 = 写配置里的全部表。", params: "text: 要写入的内容; tables: \"all\"（默认）或表名 / 组名，多张用数组", run: fsTWrite },
@@ -14223,6 +14227,7 @@ const FS_TOOLS = [
   { name: "read_chat_file", slow: true, ack: "…正在读文件", desc: "读用户在聊天里直接上传的本地文件（.docx / .xlsx / .pdf / 文本）。系统自己定位那份文件（被回复的那条，或这个聊天最近上传的），不用传任何参数，不要向用户要文件名 / ID。用户说“读一下刚才那个文件 / 这个文件”、且这个聊天里有上传的文件时用它；下载走聊天消息的资源接口，不是云盘接口。读完直接回内容（第一段 / 要点），不要先问确认。", params: "（无）", run: fsTReadChatFile },
   { name: "dispatch_workflow", write: true, danger: (a) => /cleanup|deploy|production|release/i.test(String(a && a.target_workflow || "")) || ["merge_branch", "rollback"].includes(String(a && a.target_inputs && a.target_inputs.operation || "")), desc: "调用原始 my-github-mcp dispatch_workflow 工具；服务端只使用当前登录用户的 GitHub App Installation Token，通过原 controlled-workflow-dispatch-relay.yml workflow_dispatch 执行。相同参数在同一任务中重复调用会复用 request_id，不得改参数重试以制造第二次执行。", params: "target_workflow: 原目标 workflow 文件名; target_ref: 目标 ref; target_inputs: workflow 输入对象（只允许标量值）", run: fsTDispatchWorkflow },
   { name: "get_file", desc: "调用原始 my-github-mcp get_file 工具，读取当前用户 Installation 已授权仓库中的文件；路径受任务 Manifest 限制。大文件按 Blob 分片解码并只返回匹配 query 的相关行段。", params: "repo: 固定仓库 tianxin1300/openmanus-gateway; path: 文件路径; branch: 分支（可选，默认当前任务分支）; query: 目标函数名、符号或关键词", run: fsTGetFile },
+  { name: "patch_file", write: true, desc: "在当前任务分支对 Manifest.allowed_paths 内的仓库文件应用精确行段补丁。只提交 search/replace 片段，不把整文件上传给模型；每个 search 必须唯一命中，禁止 main，服务端校验任务检查点与分支 HEAD SHA。", params: "repo: 固定仓库 tianxin1300/openmanus-gateway; branch: 当前任务 code/* 分支; path: Manifest.allowed_paths 内的文件路径; search: 唯一匹配的原始行段（字符串或最多 50 段数组）; replace: 对应替换行段（可为空字符串或数组）; message: commit message（可选）", run: fsTPatchFile },
   { name: "update_file", write: true, desc: "调用原始 my-github-mcp update_file 工具。文件写入不会直写 Contents，而是通过原 Relay 派发 workbench-github-write.yml；同一任务、同一参数重试会复用幂等 request_id。若返回 Update pending，保持参数不变再次调用以查询同一 Run，不能宣称已提交。", params: "repo: 固定仓库 tianxin1300/openmanus-gateway; path: 必须在当前任务 Manifest.allowed_paths; content: 文件完整 UTF-8 内容; branch: 当前任务分支（可选）; message: commit message（可选）", run: fsTUpdateFile },
   { name: "ask", direct: true, slow: true, ack: "想一想…", desc: "回答上面工具都不适合的问题：天气、地图 / 附近、汇率 / 股价 / 金价、普通知识、闲聊。结果会原样回给用户。", params: "question: 把用户原话放这里", run: fsTAsk }
 ];
@@ -14918,6 +14923,7 @@ const FS_TOOL_ARGUMENT_SCHEMAS = Object.freeze({
   ask:{required:["question"],fields:{question:"string"}},
   dispatch_workflow:{required:["target_workflow","target_ref","target_inputs"],fields:{target_workflow:"string",target_ref:"string",target_inputs:"jsonObject"}},
   get_file:{required:["repo","path"],fields:{repo:"string",path:"string",branch:"string",query:"string"}},
+  patch_file:{required:["repo","branch","path","search","replace"],fields:{repo:"string",branch:"string",path:"string",search:"patchSegments",replace:"patchSegments",message:"string"}},
   update_file:{required:["repo","path","content"],fields:{repo:"string",path:"string",branch:"string",content:"longString",message:"string"}}
 });
 function fsToolArgsValidate(tool,args){
@@ -14939,16 +14945,18 @@ function fsToolArgsValidate(tool,args){
   for(const key of keys){
     const value=args[key],type=schema.fields[key]; let valid=false;
     if(value===null||value===undefined)return{ok:false,reason:"arg_null",fields:[key]};
-    if(schema.required.includes(key)&&typeof value==="string"&&!value.trim())return{ok:false,reason:"required_arg_empty",fields:[key]};
+    if(schema.required.includes(key)&&typeof value==="string"&&!value.trim()&&!(tool.name==="patch_file"&&key==="replace"))return{ok:false,reason:"required_arg_empty",fields:[key]};
     if(type==="string")valid=typeof value==="string"&&value.length<=12000;
     else if(type==="positiveInteger")valid=Number.isSafeInteger(value)&&value>0;
     else if(type==="stringArray")valid=Array.isArray(value)&&value.length>0&&value.length<=50&&value.every(x=>typeof x==="string"&&x.trim().length>0&&x.length<=512);
     else if(type==="tableSelection")valid=value==="all"||(typeof value==="string"&&value.trim().length>0&&value.length<=256)||(Array.isArray(value)&&value.length>0&&value.length<=50&&value.every(x=>typeof x==="string"&&x.trim().length>0&&x.length<=256));
     else if(type==="jsonObject")valid=!!value&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).length<=25&&Object.values(value).every(x=>["string","number","boolean"].includes(typeof x)&&String(x).length<=10000);
     else if(type==="longString")valid=typeof value==="string"&&value.length<=1000000;
+    else if(type==="patchSegments"){const parts=Array.isArray(value)?value:[value];valid=parts.length>0&&parts.length<=50&&parts.every(part=>typeof part==="string"&&(key==="replace"||part.length>0)&&new TextEncoder().encode(part).byteLength<=1000000);}
     else if(type.startsWith("enum:"))valid=typeof value==="string"&&type.slice(5).split("|").includes(value);
     if(!valid)return{ok:false,reason:"arg_type_or_value_invalid",fields:[key]};
   }
+  if(tool.name==="patch_file"){const searchArray=Array.isArray(args.search),replaceArray=Array.isArray(args.replace);const searches=searchArray?args.search:[args.search],replacements=replaceArray?args.replace:[args.replace];if(searchArray!==replaceArray||searches.length!==replacements.length||!searches.length||searches.some(part=>typeof part!=="string"||!part.trim())||replacements.some(part=>typeof part!=="string")||searches.reduce((sum,part)=>sum+new TextEncoder().encode(part).byteLength,0)>1000000||replacements.reduce((sum,part)=>sum+new TextEncoder().encode(part).byteLength,0)>1000000)return{ok:false,reason:"patch_segments_invalid"};}
   return{ok:true};
 }
 function fsToolPolicyCheck(tool, args, cx, mode) {
@@ -16615,8 +16623,8 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   const principal = String(user || "").trim();
   const taskId = codeTaskId(taskIdValue);
   const scope = String(repo || "").trim().toLowerCase();
-  if (["get_file", "update_file"].includes(name) && scope !== "tianxin1300/openmanus-gateway") return { ok: false, status: 403, msg: "原 MCP get_file/update_file 的既有工具参数固定为 tianxin1300/openmanus-gateway；其他仓库仅允许通过授权 Installation 调度 Relay。" };
-  if (!principal || !taskId || !scope || !["dispatch_workflow", "get_file", "update_file"].includes(name)) {
+  if (["get_file", "update_file", "patch_file"].includes(name) && scope !== "tianxin1300/openmanus-gateway") return { ok: false, status: 403, msg: "Agent 仓库文件工具固定为 tianxin1300/openmanus-gateway；其他仓库仅允许通过授权 Installation 调度 Relay。" };
+  if (!principal || !taskId || !scope || !["dispatch_workflow", "get_file", "update_file", "patch_file"].includes(name)) {
     return { ok: false, status: 400, msg: "MCP 调用缺少有效的登录身份、任务或工具。" };
   }
   if (!env.MCP_DISPATCH_TOKEN) return { ok: false, status: 503, msg: "Gateway 未配置 MCP_DISPATCH_TOKEN，已拒绝转发。" };
@@ -16637,6 +16645,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   if (task && task.task_manifest && !manifest) return { ok: false, status: 403, msg: "任务 Manifest 无效，MCP 调用已拒绝。" };
   const allowedPaths = manifest ? manifest.allowed_paths : [];
   const requestedPath = String(args && args.path || "");
+  let patchFileExpectedHeadSha = "";
   let branch = String((args && args.branch) || (checkpoint && checkpoint.branch) || "main");
   if (!codeVerifyRef(branch)) return { ok: false, status: 400, msg: "MCP 分支名称不合法。" };
   if (checkpoint && checkpoint.branch && branch !== checkpoint.branch && branch !== (checkpoint.base_ref || "main")) {
@@ -16653,6 +16662,27 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         !allowedPaths.includes(requestedPath) || branch !== checkpoint.branch || !checkpoint.files ||
         !Object.prototype.hasOwnProperty.call(checkpoint.files, requestedPath)) {
       return { ok: false, status: 403, msg: "写入必须绑定当前用户的有效任务、检查点及 Manifest.allowed_paths。" };
+    }
+  }
+  if (name === "patch_file") {
+    const searches = Array.isArray(args.search) ? args.search : [args.search];
+    const replacements = Array.isArray(args.replace) ? args.replace : [args.replace];
+    const segmentBytes = values => values.reduce((sum, value) => sum + (typeof value === "string" ? new TextEncoder().encode(value).byteLength : 0), 0);
+    if (!task || !manifest || !checkpoint || args.repo !== scope || !codePathOk(requestedPath) || codePathProtected(requestedPath) ||
+        !allowedPaths.includes(requestedPath) || !checkpoint.files ||
+        !Object.prototype.hasOwnProperty.call(checkpoint.files, requestedPath) ||
+        branch !== checkpoint.branch || String(args.branch || "") !== checkpoint.branch ||
+        !/^code\/[A-Za-z0-9._/-]+$/.test(branch) || ["main", "master"].includes(branch.toLowerCase()) ||
+        !Array.isArray(searches) || !Array.isArray(replacements) || !searches.length || searches.length > 50 ||
+        searches.length !== replacements.length || searches.some(value => typeof value !== "string" || !value.trim()) ||
+        replacements.some(value => typeof value !== "string") ||
+        segmentBytes(searches) > 1000000 || segmentBytes(replacements) > 1000000) {
+      return { ok: false, status: 403, msg: "patch_file 必须绑定当前任务 Manifest、检查点内的 code/* 分支和路径，并提交有效的唯一匹配行段。" };
+    }
+    const patchRefResult = await codeGhApi(requestEnv, codeGitRefUrl(scope, "heads/" + branch), {}, access);
+    patchFileExpectedHeadSha = String(patchRefResult.data && patchRefResult.data.object && patchRefResult.data.object.sha || "");
+    if (!patchRefResult.ok || !/^[0-9a-f]{40}$/i.test(patchFileExpectedHeadSha)) {
+      return { ok: false, status: patchRefResult.status || 503, msg: "无法验证 Agent patch_file 当前分支 HEAD SHA，已拒绝写入。" };
     }
   }
   const terminalBranchCleanup = name === "dispatch_workflow" && options.internalWorkbench === true &&
@@ -16699,7 +16729,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
     }
     args = { ...args, target_inputs: { ...inputs, task_id: taskId } };
   }
-  let expectedHeadSha = "", expectedBlobSha = "", expectedBaseSha = "";
+  let expectedHeadSha = patchFileExpectedHeadSha, expectedBlobSha = "", expectedBaseSha = "";
   const targetInputsBeforeRequestId = name === "dispatch_workflow" &&
     args && args.target_inputs && typeof args.target_inputs === "object" && !Array.isArray(args.target_inputs)
       ? { ...args.target_inputs } : null;
@@ -16733,8 +16763,8 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
   }
   const argumentSummary = name === "dispatch_workflow"
     ? { target_workflow: String(args.target_workflow || ""), target_ref: String(args.target_ref || ""), target_input_keys: Object.keys(targetInputs).sort() }
-    : name === "get_file" || name === "update_file"
-      ? { path: String(args.path || ""), branch: String(args.branch || branch) }
+    : ["get_file", "update_file", "patch_file"].includes(name)
+      ? { path: String(args.path || ""), branch: String(args.branch || branch), segment_count: name === "patch_file" ? (Array.isArray(args.search) ? args.search.length : 1) : undefined }
       : {};
   console.info("mcp_gateway_request", { tool: name, repo: scope, request_id: requestId, task_id: taskId, entrypoint, argument_summary: argumentSummary });
   console.info("mcp_installation_token_ready", { request_id: requestId, task_id: taskId, installation_id: String(access.installation_id || ""), token_ready: !!access.token });
@@ -17157,7 +17187,7 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
         update_file: { required: ["repo", "path", "content"], properties: ["repo", "path", "branch", "content", "message"] }
       };
       // Preserve the three legacy contracts while allowing separately approved future tools.
-      const schemaMatches = listedTools.length >= Object.keys(expectedSchemas).length && Object.entries(expectedSchemas).every(([toolName, expected]) => {
+      const legacySchemasMatch = listedTools.length >= Object.keys(expectedSchemas).length && Object.entries(expectedSchemas).every(([toolName, expected]) => {
         const tool = listedTools.find(item => item && item.name === toolName);
         const schema = tool && tool.inputSchema;
         const required = schema && Array.isArray(schema.required) ? [...schema.required].sort() : [];
@@ -17167,6 +17197,15 @@ async function codeMcpCall(env, user, repo, taskIdValue, name, args, options = {
           JSON.stringify(properties) === JSON.stringify([...expected.properties].sort()) &&
           schema.additionalProperties === false;
       });
+      const patchTool = listedTools.find(item => item && item.name === "patch_file");
+      const patchSchema = patchTool && patchTool.inputSchema;
+      const patchRequired = patchSchema && Array.isArray(patchSchema.required) ? [...patchSchema.required].sort() : [];
+      const patchProperties = patchSchema && patchSchema.properties && typeof patchSchema.properties === "object" ? Object.keys(patchSchema.properties).sort() : [];
+      const patchSchemaMatches = name !== "patch_file" || !!(patchSchema && patchSchema.type === "object" &&
+        JSON.stringify(patchRequired) === JSON.stringify(["branch", "path", "repo", "replace", "search"]) &&
+        JSON.stringify(patchProperties) === JSON.stringify(["branch", "message", "path", "repo", "replace", "search"]) &&
+        patchSchema.additionalProperties === false);
+      const schemaMatches = legacySchemasMatch && patchSchemaMatches;
       console.info("mcp_tools_list_preflight", {
         request_id: requestId, task_id: taskId, http_status: listResponse.status,
         tool_names: listedTools.map(item => String(item && item.name || "")).filter(Boolean).slice(0, 20),
