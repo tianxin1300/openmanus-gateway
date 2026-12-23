@@ -26,7 +26,10 @@ function evaluate(source, expose, globals = {}) {
     codeGitRefWriteUrl: (repo, ref) => 'https://api.github.com/repos/' + repo + '/git/refs/' + String(ref).split('/').map(encodeURIComponent).join('/')
   };
   vm.runInNewContext(source + '\nglobalThis.__out = {' + expose + '};', sandbox);
-  return sandbox.__out;
+  const out = sandbox.__out;
+  if (typeof out.codeWorkbenchBranchCurrent === 'function') { const fn = out.codeWorkbenchBranchCurrent; out.codeWorkbenchBranchCurrent = (env,user,repo,options={}) => fn(env,user,repo,{...options,task_id:options.task_id || 'task-12345678'}); }
+  if (typeof out.codeWorkbenchBranchDiscardUnlocked === 'function') { const fn = out.codeWorkbenchBranchDiscardUnlocked; out.codeWorkbenchBranchDiscardUnlocked = (env,user,body={}) => fn(env,user,{...body,task_id:body.task_id || 'task-12345678'}); }
+  return out;
 }
 const validators = evaluate(
   sliceSource('const codeRepoList = (env) =>', 'const codeVerifyKey') +
