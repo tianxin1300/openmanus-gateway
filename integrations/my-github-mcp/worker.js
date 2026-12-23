@@ -673,7 +673,7 @@ async function fetchBranchProtection(token, branch) {
 }
 
 
-const GENERIC_TOOL_NAMES=new Set("get_repo list_repos search_code search_repos list_branches get_branch create_branch delete_branch list_commits get_commit compare_commits create_file delete_file list_directory list_prs get_pr create_pr update_pr close_pr merge_pr list_pr_files list_pr_reviews create_pr_review add_pr_comment list_issues get_issue create_issue update_issue close_issue add_issue_comment list_workflows list_runs get_run list_run_jobs get_job_logs cancel_run rerun_run list_releases get_release list_tags get_rate_limit get_token_permissions".split(" "));
+const GENERIC_TOOL_NAMES=new Set("get_repo list_repos search_code search_repos list_branches get_branch create_branch delete_branch list_commits get_commit get_ref get_tree create_blob create_tree create_commit update_ref compare_commits patch_file create_file delete_file list_directory list_prs get_pr create_pr update_pr close_pr merge_pr list_pr_files list_pr_reviews create_pr_review add_pr_comment list_issues get_issue create_issue update_issue close_issue add_issue_comment list_workflows list_runs get_run list_run_jobs get_job_logs cancel_run rerun_run list_releases get_release list_tags get_rate_limit get_token_permissions".split(" "));
 const validOwnedRepo=v=>typeof v==="string"&&/^tianxin1300\/[A-Za-z0-9_.-]+$/.test(v),ep=v=>encodeURIComponent(String(v));
 const qp=(path,values)=>{const q=new URLSearchParams();for(const[k,v]of Object.entries(values||{}))if(v!==undefined&&v!==null&&v!=="")q.set(k,String(v));return q.size?path+"?"+q.toString():path;};
 const positiveId=(v,k)=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<1)throw new Error("invalid_"+k);return n;};
@@ -686,7 +686,71 @@ async function genericGitHubTool(name,args,context){
  const rp="/repos/"+repo,bp=b=>rp+"/branches/"+ep(b);
  const api=async(method,path,body)=>{const r=await gh(path,token,body===undefined?{method}:{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});if(!r.response.ok)throw new Error("github_api_http_"+r.response.status+":"+String(r.data?.message||r.raw||"GitHub API request failed").replace(/\s+/g," ").slice(0,180));return r.data;};
  const page=Math.min(100,Math.max(1,Number(args.per_page||30))),p=Math.max(1,Number(args.page||1)),id=k=>positiveId(args[k],k);
+ const gitSha=(value,key)=>{const sha=String(value||"");if(!/^[0-9a-f]{40}$/i.test(sha))throw new Error("invalid_"+key);return sha.toLowerCase();};
+ const gitRef=value=>{let ref=String(value||"").trim();if(ref.startsWith("refs/"))ref=ref.slice(5);if(!ref.includes("/"))ref="heads/"+ref;if(!validRef(ref)||ref.split("/").some(part=>!part||part==="."||part===".."))throw new Error("invalid_git_ref");return ref;};
+ const gitBranch=value=>{let ref=String(value||"").trim();if(ref.startsWith("refs/heads/"))ref=ref.slice("refs/heads/".length);else if(ref.startsWith("heads/"))ref=ref.slice("heads/".length);else if(ref.startsWith("refs/")||ref.startsWith("tags/"))throw new Error("branch_ref_required");if(!validRef(ref)||ref.split("/").some(part=>!part||part==="."||part===".."))throw new Error("invalid_branch");if(["main","master"].includes(ref.toLowerCase()))throw new Error("protected_default_branch_update_forbidden");return ref;};
+ if(name==="get_ref"){const ref=gitRef(args.ref);return await api("GET",rp+"/git/ref/"+ref.split("/").map(ep).join("/"));}
+ if(name==="get_tree"){const sha=gitSha(args.tree_sha,"tree_sha");return await api("GET",rp+"/git/trees/"+sha+(args.recursive===true?"?recursive=1":""));}
+ if(name==="create_blob"){
+  const encoding=args.encoding||"utf-8";if(!["utf-8","base64"].includes(encoding))throw new Error("invalid_blob_encoding");
+  const hasContent=typeof args.content==="string",hasChunks=Array.isArray(args.chunks);if(hasContent===hasChunks)throw new Error("blob_content_or_chunks_required");
+  if(hasChunks&&(args.chunks.length<1||args.chunks.length>256||args.chunks.some(chunk=>typeof chunk!=="string")))throw new Error("invalid_blob_chunks");
+  const content=hasContent?args.content:args.chunks.join("");const maxBytes=20*1024*1024;
+  if(encoding==="base64"){if(!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(content))throw new Error("invalid_blob_base64");const padding=content.endsWith("==")?2:content.endsWith("=")?1:0;if(content.length/4*3-padding>maxBytes)throw new Error("blob_content_too_large");}
+  else if(enc.encode(content).byteLength>maxBytes)throw new Error("blob_content_too_large");
+  return await api("POST",rp+"/git/blobs",{content,encoding});
+ }
+ if(name==="create_tree"){
+  if(!Array.isArray(args.tree)||args.tree.length<1||args.tree.length>1000)throw new Error("invalid_tree_entries");
+  const tree=args.tree.map(entry=>{if(!entry||typeof entry!=="object"||!validPath(entry.path))throw new Error("invalid_tree_path");const mode=String(entry.mode||""),type=String(entry.type||"");if(!["100644","100755","040000","160000","120000"].includes(mode)||!["blob","tree","commit"].includes(type))throw new Error("invalid_tree_mode_or_type");if((mode==="040000"&&type!=="tree")||(mode==="160000"&&type!=="commit")||(["100644","100755","120000"].includes(mode)&&type!=="blob"))throw new Error("tree_mode_type_mismatch");return{path:entry.path,mode,type,sha:gitSha(entry.sha,"tree_entry_sha")};});
+  const body={tree};if(args.base_tree!==undefined&&args.base_tree!==null&&args.base_tree!=="")body.base_tree=gitSha(args.base_tree,"base_tree_sha");
+  return await api("POST",rp+"/git/trees",body);
+ }
+ if(name==="create_commit"){
+  const message=String(args.message||"");if(!message.trim()||message.length>5000)throw new Error("invalid_commit_message");
+  if(!Array.isArray(args.parents)||args.parents.length<1||args.parents.length>20)throw new Error("invalid_commit_parents");
+  const parents=args.parents.map(sha=>gitSha(sha,"parent_sha"));
+  return await api("POST",rp+"/git/commits",{message,tree:gitSha(args.tree_sha,"tree_sha"),parents});
+ }
+
  const writable=async b=>{if(!validRef(b)||["main","master"].includes(String(b).toLowerCase()))throw new Error("non_main_branch_required");const [x,repository]=await Promise.all([api("GET",bp(b)),api("GET",rp)]);if(b===repository.default_branch)throw new Error("default_branch_write_forbidden");if(x.protected===true)throw new Error("protected_branch_write_forbidden");const z=await gh(rp+"/branches/"+ep(b)+"/protection",token);if(z.response.status===200)throw new Error("protected_branch_write_forbidden");if(z.response.status!==404)throw new Error("branch_protection_check_failed_http_"+z.response.status);return x;};
+ if(name==="update_ref"){
+  const branchName=gitBranch(args.ref),sha=gitSha(args.sha,"commit_sha");
+  if(args.expected_sha!==undefined&&args.expected_sha!==null)gitSha(args.expected_sha,"expected_sha");
+  const currentBranch=await writable(branchName),currentSha=String(currentBranch.commit?.sha||"");
+  if(args.expected_sha&&currentSha!==String(args.expected_sha).toLowerCase())throw new Error("branch_head_sha_mismatch");
+  return await api("PATCH",rp+"/git/refs/heads/"+branchName.split("/").map(ep).join("/"),{sha,force:args.force===true});
+ }
+
+ if(name==="patch_file"){
+  const branchName=String(args.branch||"");
+  if(!validPath(args.path))throw new Error("invalid_file_path");
+  const searches=Array.isArray(args.search)?args.search:[args.search],replacements=Array.isArray(args.replace)?args.replace:[args.replace];
+  if(!searches.length||searches.length>50||searches.length!==replacements.length||searches.some(v=>typeof v!=="string"||!v)||replacements.some(v=>typeof v!=="string"))throw new Error("invalid_patch_segments");
+  if(searches.some(v=>enc.encode(v).byteLength>1024*1024)||replacements.some(v=>enc.encode(v).byteLength>1024*1024))throw new Error("patch_segment_too_large");
+  if(["main","master"].includes(branchName.replace(/^refs\/heads\//,"").toLowerCase()))throw new Error("protected_default_branch_update_forbidden");
+  const branch=await writable(branchName),branchHead=String(branch.commit?.sha||"");
+  if(!/^[0-9a-f]{40}$/i.test(branchHead))throw new Error("branch_head_sha_unavailable");
+  const file=await api("GET",rp+"/contents/"+args.path.split("/").map(ep).join("/")+"?ref="+ep(branchName));
+  const blobSha=gitSha(file.sha,"file_blob_sha"),blob=await api("GET",rp+"/git/blobs/"+blobSha);
+  if(blob.encoding!=="base64"||typeof blob.content!=="string")throw new Error("file_blob_base64_unavailable");
+  let updated;
+  try{updated=new TextDecoder("utf-8",{fatal:true}).decode(decodeWorkflowContent(blob.content));}catch{throw new Error("file_blob_not_valid_utf8");}
+  const bytesBefore=enc.encode(updated).byteLength;if(bytesBefore>20*1024*1024)throw new Error("patch_file_too_large");
+  for(let i=0;i<searches.length;i++){const needle=searches[i];let count=0,pos=0;while((pos=updated.indexOf(needle,pos))!==-1){count++;pos+=needle.length;if(count>1)break;}if(count===0)throw new Error("patch_search_not_found:"+i);if(count!==1)throw new Error("patch_search_not_unique:"+i);const at=updated.indexOf(needle);updated=updated.slice(0,at)+replacements[i]+updated.slice(at+needle.length);}
+  const bytesAfter=enc.encode(updated).byteLength;if(bytesAfter>20*1024*1024)throw new Error("patched_file_too_large");
+  const parent=await api("GET",rp+"/git/commits/"+branchHead),baseTree=gitSha(parent.tree?.sha,"parent_tree_sha");
+  const snapshot=await api("GET",rp+"/git/trees/"+baseTree+"?recursive=1");if(snapshot.truncated===true)throw new Error("branch_tree_truncated");
+  const entry=(snapshot.tree||[]).find(v=>v.path===args.path);if(!entry||entry.type!=="blob")throw new Error("file_path_not_found_in_branch_tree");
+  const createdBlob=await api("POST",rp+"/git/blobs",{content:updated,encoding:"utf-8"}),newBlobSha=gitSha(createdBlob.sha,"created_blob_sha");
+  const createdTree=await api("POST",rp+"/git/trees",{base_tree:baseTree,tree:[{path:args.path,mode:entry.mode==="100755"?"100755":"100644",type:"blob",sha:newBlobSha}]});
+  const treeSha=gitSha(createdTree.sha,"created_tree_sha"),message=String(args.message||("patch_file: "+args.path)).slice(0,500);
+  const createdCommit=await api("POST",rp+"/git/commits",{message,tree:treeSha,parents:[branchHead]}),commitSha=gitSha(createdCommit.sha,"created_commit_sha");
+  const latest=await api("GET",bp(branchName));if(String(latest.commit?.sha||"")!==branchHead)throw new Error("branch_head_changed_before_patch_ref_update");
+  await api("PATCH",rp+"/git/refs/heads/"+branchName.split("/").map(ep).join("/"),{sha:commitSha,force:false});
+  return{repository:repo,branch:branchName,path:args.path,commit_sha:commitSha,blob_sha:newBlobSha,previous_blob_sha:blobSha,parent_sha:branchHead,searches_applied:searches.length,bytes_before:bytesBefore,bytes_after:bytesAfter,url:"https://github.com/"+repo+"/commit/"+commitSha};
+ }
+
  let path="",method="GET",body;
  if(name==="get_token_permissions"){const[u,r,rr]=await Promise.all([gh("/user",token),gh("/rate_limit",token),gh("/repos/"+REPO,token)]);for(const[k,x]of [["user",u],["rate_limit",r],["repository",rr]])if(!x.response.ok)throw new Error(k+"_probe_http_"+x.response.status+":"+String(x.data?.message||x.raw||"").slice(0,160));const a=u.data||{},b=rr.data||{},tokenScopes=u.response.headers.get("x-oauth-scopes"),acceptedScopes=u.response.headers.get("x-accepted-oauth-scopes");return{identity:{login:a.login||null,id:a.id||null,type:a.type||null,html_url:a.html_url||null},token_scopes:tokenScopes,accepted_scopes:acceptedScopes,token_scope_visibility:tokenScopes===null?"header_absent":tokenScopes.trim()?"header_present":"header_empty",repository:{full_name:b.full_name||REPO,permissions:b.permissions||null,permissions_semantics:"repository_role_not_token_scopes",private:b.private===true,default_branch:b.default_branch||null},write_permission_verification:"not_individually_verified_by_read_only_probe",token_scope_note:"GitHub may not expose fine-grained token permissions through OAuth scope headers; absent or empty headers do not mean no access.",rate_limit:r.data?.resources||r.data,token_value_returned:false};}
  if(name==="get_rate_limit")return await api("GET","/rate_limit");
@@ -863,6 +927,15 @@ const TOOLS = [
 {name:"delete_branch",description:"GitHub delete_branch operation scoped to the tianxin1300 account; GitHub permissions and HTTP errors are returned faithfully.",inputSchema:{type:"object",properties:{"repo":{"type":"string","enum":["tianxin1300/openmanus-gateway"]},"branch":{"type":"string"}},required:["repo","branch"],additionalProperties:false}},
 {name:"list_commits",description:"GitHub list_commits operation scoped to the tianxin1300 account; GitHub permissions and HTTP errors are returned faithfully.",inputSchema:{type:"object",properties:{"repo":{"type":"string","pattern":"^tianxin1300/[A-Za-z0-9_.-]+$"},"branch":{"type":"string"},"path":{"type":"string"},"author":{"type":"string"},"since":{"type":"string"},"until":{"type":"string"},"per_page":{"type":"integer","minimum":1,"maximum":100},"page":{"type":"integer","minimum":1}},required:["repo"],additionalProperties:false}},
 {name:"get_commit",description:"GitHub get_commit operation scoped to the tianxin1300 account; GitHub permissions and HTTP errors are returned faithfully.",inputSchema:{type:"object",properties:{"repo":{"type":"string","pattern":"^tianxin1300/[A-Za-z0-9_.-]+$"},"ref":{"type":"string"}},required:["repo","ref"],additionalProperties:false}},
+
+{name:"get_ref",description:"Read a Git reference in a tianxin1300-owned repository.",inputSchema:{type:"object",properties:{repo:{type:"string",pattern:"^tianxin1300/[A-Za-z0-9_.-]+$"},ref:{type:"string"}},required:["repo","ref"],additionalProperties:false}},
+{name:"get_tree",description:"Read a Git tree by SHA; recursive=true includes nested entries.",inputSchema:{type:"object",properties:{repo:{type:"string",pattern:"^tianxin1300/[A-Za-z0-9_.-]+$"},tree_sha:{type:"string",pattern:"^[0-9a-fA-F]{40}$"},recursive:{type:"boolean"}},required:["repo","tree_sha"],additionalProperties:false}},
+{name:"create_blob",description:"Create a Git blob from complete UTF-8/base64 content or ordered string chunks (up to 20 MiB total).",inputSchema:{type:"object",properties:{repo:{type:"string",pattern:"^tianxin1300/[A-Za-z0-9_.-]+$"},content:{type:"string"},chunks:{type:"array",items:{type:"string"},minItems:1,maxItems:256},encoding:{type:"string",enum:["utf-8","base64"]}},required:["repo"],anyOf:[{required:["content"]},{required:["chunks"]}],additionalProperties:false}},
+{name:"create_tree",description:"Create a Git tree from validated blob/tree/commit entries in a tianxin1300-owned repository.",inputSchema:{type:"object",properties:{repo:{type:"string",pattern:"^tianxin1300/[A-Za-z0-9_.-]+$"},base_tree:{type:"string",pattern:"^[0-9a-fA-F]{40}$"},tree:{type:"array",minItems:1,maxItems:1000,items:{type:"object",properties:{path:{type:"string"},mode:{type:"string",enum:["100644","100755","040000","160000","120000"]},type:{type:"string",enum:["blob","tree","commit"]},sha:{type:"string",pattern:"^[0-9a-fA-F]{40}$"}},required:["path","mode","type","sha"],additionalProperties:false}}},required:["repo","tree"],additionalProperties:false}},
+{name:"create_commit",description:"Create a Git commit with a tree and one or more parent commits.",inputSchema:{type:"object",properties:{repo:{type:"string",pattern:"^tianxin1300/[A-Za-z0-9_.-]+$"},message:{type:"string",minLength:1,maxLength:5000},tree_sha:{type:"string",pattern:"^[0-9a-fA-F]{40}$"},parents:{type:"array",items:{type:"string",pattern:"^[0-9a-fA-F]{40}$"},minItems:1,maxItems:20}},required:["repo","message","tree_sha","parents"],additionalProperties:false}},
+{name:"update_ref",description:"Update an existing non-default branch ref; main, master, protected and default branches are rejected. Optional expected_sha checks the current head before updating.",inputSchema:{type:"object",properties:{repo:{type:"string",pattern:"^tianxin1300/[A-Za-z0-9_.-]+$"},ref:{type:"string"},sha:{type:"string",pattern:"^[0-9a-fA-F]{40}$"},force:{type:"boolean"},expected_sha:{type:"string",pattern:"^[0-9a-fA-F]{40}$"}},required:["repo","ref","sha"],additionalProperties:false}},
+
+{name:"patch_file",description:"Apply exact unique-match patches to a file on an existing non-default, unprotected branch using Git Blob/Tree/Commit APIs.",inputSchema:{type:"object",properties:{repo:{type:"string",pattern:"^tianxin1300/[A-Za-z0-9_.-]+$"},branch:{type:"string",minLength:1},path:{type:"string",minLength:1},search:{oneOf:[{type:"string",minLength:1},{type:"array",items:{type:"string",minLength:1},minItems:1,maxItems:50}]},replace:{oneOf:[{type:"string"},{type:"array",items:{type:"string"},minItems:1,maxItems:50}]},message:{type:"string",maxLength:500}},required:["repo","branch","path","search","replace"],additionalProperties:false}},
 {name:"compare_commits",description:"GitHub compare_commits operation scoped to the tianxin1300 account; GitHub permissions and HTTP errors are returned faithfully.",inputSchema:{type:"object",properties:{"repo":{"type":"string","pattern":"^tianxin1300/[A-Za-z0-9_.-]+$"},"base":{"type":"string"},"head":{"type":"string"}},required:["repo","base","head"],additionalProperties:false}},
 {name:"create_file",description:"GitHub create_file operation scoped to the tianxin1300 account; GitHub permissions and HTTP errors are returned faithfully.",inputSchema:{type:"object",properties:{"repo":{"type":"string","pattern":"^tianxin1300/[A-Za-z0-9_.-]+$"},"path":{"type":"string"},"content":{"type":"string"},"branch":{"type":"string"},"message":{"type":"string"}},required:["repo","path","content","branch"],additionalProperties:false}},
 {name:"delete_file",description:"GitHub delete_file operation scoped to the tianxin1300 account; GitHub permissions and HTTP errors are returned faithfully.",inputSchema:{type:"object",properties:{"repo":{"type":"string","pattern":"^tianxin1300/[A-Za-z0-9_.-]+$"},"path":{"type":"string"},"branch":{"type":"string"},"message":{"type":"string"}},required:["repo","path","branch"],additionalProperties:false}},

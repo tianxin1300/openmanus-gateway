@@ -218,17 +218,21 @@ test('external file-read task Manifest is narrowed to the requested path, not th
 
 test('external MCP bridge persists terminal task failure when Gateway dispatch rejects', async () => {
   const patches = [];
-  const { handle, secret } = loadBridge({
+  const secret = 'bridge-secret';
+  const handle = loadBridge({
     codeTaskRecord: async (_env, user, repo, taskId, patch) => {
       patches.push(JSON.parse(JSON.stringify(patch)));
       return { owner_user: user, repo, task_id: taskId, ...patch };
     },
     codeMcpCall: async () => ({ ok: false, status: 404, msg: 'target_ref_not_found:code/mcp-bridge-smoke' })
   });
-  const response = await handle(request('dispatch_workflow', {
-    target_workflow: 'test-project.yml',
-    target_ref: 'code/mcp-bridge-smoke',
-    target_inputs: { ref: 'code/mcp-bridge-smoke', authorize_l4: 'no' }
+  const response = await handle(request({
+    jsonrpc: '2.0', id: 10, method: 'tools/call',
+    params: { name: 'dispatch_workflow', arguments: {
+      target_workflow: 'test-project.yml',
+      target_ref: 'code/mcp-bridge-smoke',
+      target_inputs: { ref: 'code/mcp-bridge-smoke', authorize_l4: 'no' }
+    } }
   }), {
     MCP_DISPATCH_TOKEN: secret,
     MCP_EXTERNAL_ALLOWED_PATHS: '["worker.js"]',
