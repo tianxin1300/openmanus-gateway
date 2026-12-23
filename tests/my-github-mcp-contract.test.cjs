@@ -144,7 +144,7 @@ test('my-github-mcp preserves original tool names and parameter schemas', async 
   const response = await worker.fetch(rpc('tools/list', {}), { MCP_DISPATCH_TOKEN: secret }, {});
   const payload = await response.json();
   assert.deepEqual(payload.result.tools.map(tool => tool.name), ["dispatch_workflow","get_task_status","get_file","update_file","get_branch_protection","get_repo","list_repos","search_code","search_repos","list_branches","get_branch","create_branch","delete_branch","list_commits","get_commit","get_ref","get_tree","create_blob","create_tree","create_commit","update_ref","compare_commits","create_file","delete_file","list_directory","list_prs","get_pr","create_pr","update_pr","close_pr","merge_pr","list_pr_files","list_pr_reviews","create_pr_review","add_pr_comment","list_issues","get_issue","create_issue","update_issue","close_issue","add_issue_comment","list_workflows","list_runs","get_run","list_run_jobs","get_job_logs","cancel_run","rerun_run","list_releases","get_release","list_tags","get_rate_limit","get_token_permissions"]);
-  assert.equal(payload.result.tools.length, 53);
+  assert.equal(payload.result.tools.length, 54);
   assert.ok(payload.result.tools.every(tool => tool.inputSchema?.type === 'object' && tool.inputSchema.additionalProperties === false));
   const [dispatch, getTaskStatus, getFile, updateFile, branchProtection] = payload.result.tools;
   assert.deepEqual(dispatch.inputSchema.required, ['target_workflow', 'target_ref', 'target_inputs']);
@@ -1628,6 +1628,60 @@ test('update_ref refuses main/master/default and expected-head mismatches before
     assert.match(mismatch.payload.error.message, /branch_head_sha_mismatch/);
     assert.equal(patches, 0, 'default branch and expected-head failures must never PATCH a ref');
   } finally { globalThis.fetch = originalFetch; }
+});
+
+
+test('patch_file applies multiple unique patches to a 1.98 MB worker.js via Git Data', async () => {
+ const worker=await workerPromise, original=globalThis.fetch, oldBlob='1'.repeat(40), head='a'.repeat(40), baseTree='b'.repeat(40);
+ const newBlob='2'.repeat(40), tree='3'.repeat(40), commit='4'.repeat(40), marker='const PATCH_FILE_TEST_MARKER = "before";';
+ const source='/* large worker fixture */\\n'+'x'.repeat(1980000)+'\\n'+marker+'\\n', encoded=Buffer.from(source).toString('base64');
+ const calls=[];let branchReads=0;
+ globalThis.fetch=async(input,init={})=>{
+  const u=new URL(String(input)),m=String(init.method||'GET').toUpperCase(),body=init.body?JSON.parse(String(init.body)):null;calls.push({path:u.pathname,m,body});
+  if(u.pathname.endsWith('/branches/code%2Fpatch-file')){branchReads++;return new Response(JSON.stringify({protected:false,commit:{sha:head}}));}
+  if(u.pathname==='/repos/tianxin1300/openmanus-gateway')return new Response(JSON.stringify({default_branch:'main'}));
+  if(u.pathname.endsWith('/branches/code%2Fpatch-file/protection'))return new Response('{}',{status:404});
+  if(u.pathname.endsWith('/contents/integrations/my-github-mcp/worker.js'))return new Response(JSON.stringify({sha:oldBlob}));
+  if(u.pathname.endsWith('/git/blobs/'+oldBlob))return new Response(JSON.stringify({encoding:'base64',content:encoded}));
+  if(u.pathname.endsWith('/git/commits/'+head))return new Response(JSON.stringify({tree:{sha:baseTree}}));
+  if(u.pathname.endsWith('/git/trees/'+baseTree))return new Response(JSON.stringify({truncated:false,tree:[{path:'integrations/my-github-mcp/worker.js',mode:'100644',type:'blob'}]}));
+  if(u.pathname.endsWith('/git/blobs')&&m==='POST')return new Response(JSON.stringify({sha:newBlob}),{status:201});
+  if(u.pathname.endsWith('/git/trees')&&m==='POST')return new Response(JSON.stringify({sha:tree}),{status:201});
+  if(u.pathname.endsWith('/git/commits')&&m==='POST')return new Response(JSON.stringify({sha:commit}),{status:201});
+  if(u.pathname.endsWith('/git/refs/heads/code/patch-file')&&m==='PATCH')return new Response(JSON.stringify({ref:'refs/heads/code/patch-file'}));
+  return new Response(JSON.stringify({message:'unexpected '+m+' '+u.pathname}),{status:404});
+ };
+ try{
+  const result=await callDirectGitDataTool(worker,'patch_file',{repo:'tianxin1300/openmanus-gateway',branch:'code/patch-file',path:'integrations/my-github-mcp/worker.js',search:[marker,'/* large worker fixture */'],replace:['const PATCH_FILE_TEST_MARKER = "after";','/* patched fixture */']});
+  assert.equal(result.payload.error,undefined,JSON.stringify(result.payload));
+  const value=JSON.parse(result.payload.result.content[0].text);
+  assert.equal(value.commit_sha,commit);assert.equal(value.bytes_before,Buffer.byteLength(source));assert.equal(value.searches_applied,2);
+  const blobWrite=calls.find(x=>x.path.endsWith('/git/blobs')&&x.m==='POST');
+  assert.ok(blobWrite.body.content.includes('PATCH_FILE_TEST_MARKER = "after"'));assert.ok(blobWrite.body.content.includes('/* patched fixture */'));
+  assert.equal(calls.filter(x=>x.m==='PATCH').length,1);assert.equal(branchReads,2);
+ }finally{globalThis.fetch=original;}
+});
+
+test('patch_file rejects missing/multiple matches without writes and refuses main', async () => {
+ const worker=await workerPromise,original=globalThis.fetch,blob='5'.repeat(40),head='a'.repeat(40);let writes=0,calls=0;
+ globalThis.fetch=async(input,init={})=>{
+  calls++;const u=new URL(String(input)),m=String(init.method||'GET').toUpperCase();if(m==='POST'||m==='PATCH')writes++;
+  if(u.pathname.endsWith('/branches/code%2Fpatch-file'))return new Response(JSON.stringify({protected:false,commit:{sha:head}}));
+  if(u.pathname==='/repos/tianxin1300/openmanus-gateway')return new Response(JSON.stringify({default_branch:'main'}));
+  if(u.pathname.endsWith('/branches/code%2Fpatch-file/protection'))return new Response('{}',{status:404});
+  if(u.pathname.endsWith('/contents/test.txt'))return new Response(JSON.stringify({sha:blob}));
+  if(u.pathname.endsWith('/git/blobs/'+blob))return new Response(JSON.stringify({encoding:'base64',content:Buffer.from('alpha\\nbeta alpha\\n').toString('base64')}));
+  return new Response('{}',{status:404});
+ };
+ try{
+  for(const [search,expected] of [['missing',/patch_search_not_found/],['alpha',/patch_search_not_unique/]]){
+   const result=await callDirectGitDataTool(worker,'patch_file',{repo:'tianxin1300/openmanus-gateway',branch:'code/patch-file',path:'test.txt',search,replace:'x'});
+   assert.match(result.payload.error.message,expected);
+  }
+  assert.equal(writes,0);
+  const before=calls,main=await callDirectGitDataTool(worker,'patch_file',{repo:'tianxin1300/openmanus-gateway',branch:'main',path:'test.txt',search:'x',replace:'y'});
+  assert.match(main.payload.error.message,/protected_default_branch_update_forbidden/);assert.equal(calls,before);
+ }finally{globalThis.fetch=original;}
 });
 
 test('Git Data tools reject repositories outside the tianxin1300 owner before API access', async () => {
