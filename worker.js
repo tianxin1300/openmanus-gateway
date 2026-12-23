@@ -17599,9 +17599,27 @@ async function codeExternalMcpHandle(request, env) {
   }
   console.info("external_mcp_bridge_request", { tool: name, repo, task_id: taskId, branch, allowed_path_count: taskAllowedPaths.length });
   let result;
-  try { result = await codeMcpCall(env, user, repo, taskId, name, args, { entrypoint: "mcp_proxy" }); }
-  catch (error) { return rpcError(id, -32000, "MCP tool execution failed: " + String(error && error.message || "unknown").slice(0, 220)); }
-  if (!result || result.ok !== true) return rpcError(id, -32000, "MCP tool execution failed: " + String(result && result.msg || "unknown").slice(0, 220));
+  try {
+    result = await codeMcpCall(env, user, repo, taskId, name, args, { entrypoint: "mcp_proxy" });
+  } catch (error) {
+    const reason = String(error && error.message || "unknown").slice(0, 220);
+    await codeTaskRecord(env, user, repo, taskId, {
+      status: "failure", stage: "external_mcp_failed",
+      error_code: "MCP_TOOL_EXECUTION_FAILED", error_stage: "external_mcp", retryable: false,
+      event: { type: "external_mcp_failed", tool: name, reason }
+    }).catch(() => null);
+    return rpcError(id, -32000, "MCP tool execution failed: " + reason);
+  }
+  if (!result || result.ok !== true) {
+    const reason = String(result && result.msg || "unknown").slice(0, 220);
+    await codeTaskRecord(env, user, repo, taskId, {
+      status: "failure", stage: "external_mcp_failed",
+      error_code: "MCP_TOOL_EXECUTION_FAILED", error_stage: "external_mcp", retryable: false,
+      event: { type: "external_mcp_failed", tool: name, reason,
+        ...(result && result.request_id ? { request_id: String(result.request_id) } : {}) }
+    }).catch(() => null);
+    return rpcError(id, -32000, "MCP tool execution failed: " + reason);
+  }
   const mcpResult = result.result && typeof result.result === "object" ? result.result : { content: [{ type: "text", text: String(result.text || "") }] };
   return rpcResult(id, {
     ...mcpResult,
