@@ -1401,7 +1401,7 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
 }
 async function codeWorkbenchBranchCreate(env, user, body = {}) {
   const repo = String(body.repo || "");
-  return codeWorkbenchWithLock(env, user, repo, "create", () => codeWorkbenchBranchCreateUnlocked(env, user, body));
+  return codeWorkbenchWithLock(env, user, repo, "create", () => codeWorkbenchBranchCreateUnlocked(env, user, body), undefined, body.task_id);
 }
 async function codeWorkbenchBranchDiff(env, user, repo, taskIdValue) {
   const current = await codeWorkbenchBranchCurrent(env, user, repo, { readOnly: true, task_id: taskIdValue });
@@ -1552,7 +1552,7 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
 }
 async function codeWorkbenchBranchRejectFile(env, user, body = {}) {
   const repo = String(body.repo || "");
-  return codeWorkbenchWithLock(env, user, repo, "review", () => codeWorkbenchBranchRejectFileUnlocked(env, user, body));
+  return codeWorkbenchWithLock(env, user, repo, "review", () => codeWorkbenchBranchRejectFileUnlocked(env, user, body), undefined, body.task_id);
 }
 async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   const repo = String(body.repo || ""), path = String(body.path || ""), branch = String(body.branch || "");
@@ -1651,7 +1651,7 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
 }
 async function codeWorkbenchBranchSaveFile(env, user, body = {}) {
   const repo = String(body.repo || "");
-  return codeWorkbenchWithLock(env, user, repo, "save", () => codeWorkbenchBranchSaveFileUnlocked(env, user, body));
+  return codeWorkbenchWithLock(env, user, repo, "save", () => codeWorkbenchBranchSaveFileUnlocked(env, user, body), undefined, body.task_id);
 }
 async function codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue) {
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
@@ -1705,7 +1705,7 @@ async function codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue) 
   return { ok: true, task_id: taskId, preview_url: "", request_id: requestId, branch: current.branch, state: "dispatched", preview_status: "pending", msg: "Pages Preview 已启动，等待分支预览地址通过 HTTP 200 和 Playwright 验证" };
 }
 async function codeWorkbenchBranchPreview(env, user, repo, taskIdValue) {
-  return codeWorkbenchWithLock(env, user, repo, "preview", () => codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue));
+  return codeWorkbenchWithLock(env, user, repo, "preview", () => codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue), undefined, taskIdValue);
 }
 async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
   const repo = String(body.repo || "");
@@ -1818,7 +1818,7 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
 }
 async function codeWorkbenchBranchDiscard(env, user, body = {}) {
   const repo = String(body.repo || "");
-  return codeWorkbenchWithLock(env, user, repo, "discard", () => codeWorkbenchBranchDiscardUnlocked(env, user, body));
+  return codeWorkbenchWithLock(env, user, repo, "discard", () => codeWorkbenchBranchDiscardUnlocked(env, user, body), undefined, body.task_id);
 }
 async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}, options = {}) {
   if (user && (!env || env.__codeGithubUser !== String(user))) env = { ...(env || {}), __codeGithubUser: String(user) };
@@ -2416,7 +2416,7 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}, options = 
 async function codeWorkbenchBranchMerge(env, user, body = {}) {
   const repo = String(body.repo || "");
   if (!codeMergeConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "合并到主分支或重试合并清理，需要明确确认后才能执行。" };
-  return codeWorkbenchWithLock(env, user, repo, "merge", () => codeWorkbenchBranchMergeUnlocked(env, user, body));
+  return codeWorkbenchWithLock(env, user, repo, "merge", () => codeWorkbenchBranchMergeUnlocked(env, user, body), undefined, body.task_id);
 }
 async function codeWorkbenchBranchApproveUnlocked(env, user, body = {}) {
   const repo = String(body.repo || "").trim().toLowerCase();
@@ -2639,7 +2639,7 @@ async function codeWorkbenchBranchApproveUnlocked(env, user, body = {}) {
 async function codeWorkbenchBranchApprove(env, user, body = {}) {
   const repo = String(body.repo || "");
   if (body.confirm_pr_merge !== true) return { ok: false, status: 409, confirmation_required: true, msg: "必须明确确认批准并合并 PR。" };
-  return codeWorkbenchWithLock(env, user, repo, "merge", () => codeWorkbenchBranchApproveUnlocked(env, user, body));
+  return codeWorkbenchWithLock(env, user, repo, "merge", () => codeWorkbenchBranchApproveUnlocked(env, user, body), undefined, body.task_id);
 }
 async function codeCompleteSuggestion(env, user, body = {}) {
   const repo = String(body.repo || "").trim().toLowerCase();
@@ -2656,7 +2656,7 @@ async function codeCompleteSuggestion(env, user, body = {}) {
   if (!Number.isInteger(cursor) || cursor < 0 || cursor > content.length || content.length > 60000 || selectionStart < 0 || selectionEnd < selectionStart || selectionEnd > content.length || selectionEnd - selectionStart > 4000) {
     return { ok: false, status: 400, msg: "编辑器上下文范围无效或文件超过补全上限。" };
   }
-  const current = await codeWorkbenchBranchCurrent(env, user, repo, { readOnly: true });
+  const current = await codeWorkbenchBranchCurrent(env, user, repo, { readOnly: true, task_id: body.task_id });
   if (!current || !current.ok || !current.active || current.branch !== ref) return { ok: false, status: 409, msg: "当前临时分支不属于本用户的活动任务，已拒绝补全。" };
   const taskId = codeTaskId(current.task_id);
   let taskRecord;
@@ -2891,7 +2891,7 @@ async function codeRollback(env, user, body) {
   }
   const resolvedBody = { ...(body || {}), repo, id: item.id };
   let result;
-  try { result = await codeWorkbenchWithLock(env, user, repo, "rollback", () => codeRollbackUnlocked(env, user, resolvedBody)); }
+  try { result = await codeWorkbenchWithLock(env, user, repo, "rollback", () => codeRollbackUnlocked(env, user, resolvedBody), undefined, taskId); }
   catch (error) { result = { ok: false, msg: String(error && error.message || error).slice(0, 300) }; }
   if (taskId) {
     try {
