@@ -1786,7 +1786,7 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
     try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); recoveryRecordSaved = true; } catch (_) {}
     return { ok: false, discarded: true, branch_deleted: true, audit_saved: true, task_event_saved: true, recovery_record_saved: recoveryRecordSaved, msg: "临时分支已删除且任务事件已记录，但状态记录清理失败；恢复记录" + (recoveryRecordSaved ? "已保留，可重试清理：" : "可能仅保留原 discard_pending 状态，请重试清理：") + (recordError && recordError.message || "KV 删除失败") };
   }
-  return { ok: true, discarded: true, task_id: codeTaskId(record.task_id) || "", branch: record.branch, main_untouched: true, audit_saved: true };
+  return { ok: true, discarded: true, task_id: taskId, branch: record.branch, main_untouched: true, audit_saved: true };
 }
 async function codeWorkbenchBranchDiscard(env, user, body = {}) {
   const repo = String(body.repo || "");
