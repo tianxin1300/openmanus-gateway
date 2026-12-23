@@ -5,7 +5,7 @@ compatibility_flags = ["fetch_redirect_error"]
 keep_vars = true
 
 [vars]
-MCP_EXTERNAL_ALLOWED_PATHS = '["worker.js","tests/code-create-branch-reconcile.test.cjs","tests/external-mcp-bridge.test.cjs"]'
+MCP_EXTERNAL_ALLOWED_PATHS = '["worker.js","tests/code-create-branch-reconcile.test.cjs","tests/external-mcp-bridge.test.cjs","integrations/my-github-mcp/worker.js","integrations/my-github-mcp/README.md","integrations/my-github-mcp/wrangler.toml","tests/my-github-mcp-contract.test.cjs","tests/my-github-mcp-wrangler-config.test.cjs","tests/runner-log-delivery-closure.test.cjs","tests/branch-cleanup-policy.test.cjs",".github/workflows/controlled-workflow-dispatch-relay.yml",".github/workflows/cleanup-merged-branches.yml","PROJECT-MEMORY.md","P0-EXECUTION-CONTEXT-MATRIX-2026-12-11.md","ACCEPTANCE.md"]'
 # Restored non-secret runtime configuration from Cloudflare version 1174.
 # Credential-like historical plain_text bindings are intentionally excluded;
 # provision those as Worker secrets after owner review.

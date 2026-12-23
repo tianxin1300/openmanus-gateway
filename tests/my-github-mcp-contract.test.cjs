@@ -154,8 +154,11 @@ test('my-github-mcp preserves original tool names and parameter schemas', async 
   assert.equal(getTaskStatus.inputSchema.additionalProperties, false);
   assert.deepEqual(getFile.inputSchema.required, ['repo', 'path']);
   assert.deepEqual(Object.keys(getFile.inputSchema.properties), ['repo', 'path', 'branch']);
-  assert.deepEqual(updateFile.inputSchema.required, ['repo', 'path', 'content']);
+  assert.deepEqual(updateFile.inputSchema.required, ['repo', 'path', 'branch', 'content']);
   assert.deepEqual(Object.keys(updateFile.inputSchema.properties), ['repo', 'path', 'branch', 'content', 'message']);
+  assert.equal(updateFile.inputSchema.properties.branch.pattern, '^code/[A-Za-z0-9._/-]+$');
+  assert.match(updateFile.description, /Gateway task authorization/);
+  assert.match(dispatch.description, /Gateway creates task_id and request_id/);
   assert.deepEqual(branchProtection.inputSchema.required, ['repo', 'branch']);
   assert.deepEqual(Object.keys(branchProtection.inputSchema.properties), ['repo', 'branch']);
 });
@@ -442,95 +445,107 @@ test('direct Bearer path blocks main writes, merge operations and sensitive path
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test('direct Bearer dispatches allowed workflows through the existing Relay using GATEWAY_GITHUB_TOKEN', async () => {
+test('direct Bearer dispatch_workflow uses the private Gateway external MCP bridge and returns task correlation', async () => {
   const worker = await workerPromise;
   const originalFetch = globalThis.fetch;
-  let dispatched = false, directRequestId = "";
-  globalThis.fetch = async (input, init = {}) => {
-    const url = new URL(String(input));
-    const method = String(init.method || 'GET').toUpperCase();
-    const workflowResponse = await workflowContentResponse(url);
-    if (workflowResponse) return workflowResponse;
-    assert.equal(new Headers(init.headers || {}).get('Authorization'), 'Bearer gateway-github-token');
-    if (url.pathname.endsWith('/git/ref/heads/main')) return new Response(JSON.stringify({ ref: 'refs/heads/main', object: { sha: 'a'.repeat(40) } }), { status: 200 });
-    if (url.pathname.endsWith('/git/ref/tags/main')) return new Response('{}', { status: 404 });
-    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') {
-      const body = JSON.parse(String(init.body || '{}'));
-      assert.equal(body.ref, 'main');
-      directRequestId = body.inputs.request_id;
-      assert.match(directRequestId, /^mcp-[0-9a-f]{48}$/);
-      assert.equal(JSON.parse(body.inputs.target_inputs).request_id, directRequestId);
-      dispatched = true;
-      return new Response(null, { status: 204 });
+  let bridgeRequest = null;
+  let bridgeCalls = 0;
+  globalThis.fetch = async () => { throw new Error('public global fetch must not be used for Gateway dispatch'); };
+  const gateway = {
+    fetch: async request => {
+      bridgeCalls++;
+      assert.equal(request.url, 'https://gateway.internal/api/external/mcp');
+      assert.equal(request.method, 'POST');
+      assert.equal(request.redirect, 'error');
+      assert.equal(request.headers.get('Authorization'), 'Bearer ' + secret);
+      bridgeRequest = await request.json();
+      return new Response(JSON.stringify({
+        jsonrpc: '2.0', id: bridgeRequest.id,
+        result: { content: [{ type: 'text', text: 'dispatch accepted' }], structuredContent: {
+          task_id: 'task-bridge-12345678', request_id: 'mcp-' + 'a'.repeat(48)
+        } }
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
-    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/runs')) return new Response(JSON.stringify({ workflow_runs: dispatched ? [{ id: 401, display_title: 'Dispatch relay · ' + directRequestId, status: 'completed', conclusion: 'success' }] : [] }), { status: 200 });
-    if (url.pathname.endsWith('/actions/workflows/verify-project.yml/runs')) return new Response(JSON.stringify({ workflow_runs: [{ id: 402, display_title: 'verify-project · ' + directRequestId, status: 'in_progress', conclusion: null, head_sha: 'a'.repeat(40) }] }), { status: 200 });
-    if (url.pathname.endsWith('/actions/runs/401/jobs') || url.pathname.endsWith('/actions/runs/402/jobs')) return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
-    return new Response(JSON.stringify({ message: 'unexpected request: ' + url.pathname }), { status: 404 });
   };
   try {
     const response = await worker.fetch(rpc('tools/call', {
       name: 'dispatch_workflow',
-      arguments: { target_workflow: 'verify-project.yml', target_ref: 'main', target_inputs: { ref: 'main' } }
+      arguments: { target_workflow: 'test-project.yml', target_ref: 'code/connector-test', target_inputs: { ref: 'code/connector-test', authorize_l4: 'no' } }
     }, { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' }), {
-      MCP_DISPATCH_TOKEN: secret, GATEWAY_GITHUB_TOKEN: 'gateway-github-token'
-    }, {});
-    const payload = await response.json();
-    assert.equal(response.status, 200);
-    assert.equal(payload.error, undefined);
-    const result = JSON.parse(payload.result.content[0].text);
-    assert.equal(result.relay_run_id, 401);
-    assert.equal(result.target_run_id, 402);
-    assert.equal(result.status, 'in_progress');
-  } finally { globalThis.fetch = originalFetch; }
-});
-
-test('direct Bearer update_file uses GATEWAY_GITHUB_TOKEN and the original Relay, never Contents PUT', async () => {
-  const worker = await workerPromise;
-  const originalFetch = globalThis.fetch;
-  const calls = [];
-  let directRequestId = "";
-  globalThis.fetch = async (input, init = {}) => {
-    const url = new URL(String(input));
-    const method = String(init.method || 'GET').toUpperCase();
-    calls.push({ path: url.pathname, method, authorization: new Headers(init.headers || {}).get('Authorization') });
-    assert.equal(new Headers(init.headers || {}).get('Authorization'), 'Bearer gateway-github-token');
-    if (url.pathname.includes('/branches/feature%2Fdirect')) return new Response(JSON.stringify({ commit: { sha: 'e'.repeat(40) } }), { status: 200 });
-    if (url.pathname.endsWith('/contents/worker.js') && url.searchParams.get('ref') === 'feature/direct') return new Response(JSON.stringify({ sha: 'f'.repeat(40) }), { status: 200 });
-    const workflowResponse = await workflowContentResponse(url);
-    if (workflowResponse) return workflowResponse;
-    if (url.pathname.endsWith('/git/ref/heads/main')) return new Response(JSON.stringify({ ref: 'refs/heads/main', object: { sha: 'a'.repeat(40) } }), { status: 200 });
-    if (url.pathname.endsWith('/git/ref/tags/main')) return new Response('{}', { status: 404 });
-    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/dispatches') && method === 'POST') {
-      const body = JSON.parse(String(init.body || '{}'));
-      directRequestId = body.inputs.request_id;
-      const inputs = JSON.parse(body.inputs.target_inputs);
-      assert.equal(body.ref, 'main');
-      assert.equal(inputs.operation, 'update_file');
-      assert.equal(inputs.branch, 'feature/direct');
-      assert.equal(inputs.path, 'worker.js');
-      assert.equal(inputs.allowed_paths_json, '["*"]');
-      assert.equal(inputs.expected_head_sha, 'e'.repeat(40));
-      assert.equal(inputs.expected_blob_sha, 'f'.repeat(40));
-      assert.equal(inputs.request_id, directRequestId);
-      return new Response(null, { status: 204 });
-    }
-    if (url.pathname.endsWith('/actions/workflows/controlled-workflow-dispatch-relay.yml/runs')) return new Response(JSON.stringify({ workflow_runs: [{ id: 501, display_title: 'Dispatch relay · ' + directRequestId, status: 'completed', conclusion: 'success' }] }), { status: 200 });
-    if (url.pathname.endsWith('/actions/workflows/workbench-github-write.yml/runs')) return new Response(JSON.stringify({ workflow_runs: [{ id: 502, display_title: 'Workbench Git write · ' + directRequestId, status: 'in_progress', conclusion: null, head_sha: 'a'.repeat(40) }] }), { status: 200 });
-    if (url.pathname.endsWith('/actions/runs/501/jobs') || url.pathname.endsWith('/actions/runs/502/jobs')) return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
-    return new Response(JSON.stringify({ message: 'unexpected request: ' + url.pathname }), { status: 404 });
-  };
-  try {
-    const response = await worker.fetch(rpc('tools/call', {
-      name: 'update_file', arguments: { repo: context.repo, path: 'worker.js', branch: 'feature/direct', content: 'updated' }
-    }, { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' }), {
-      MCP_DISPATCH_TOKEN: secret, GATEWAY_GITHUB_TOKEN: 'gateway-github-token'
+      MCP_DISPATCH_TOKEN: secret, GATEWAY: gateway
     }, {});
     const payload = await response.json();
     assert.equal(response.status, 200);
     assert.equal(payload.error, undefined, JSON.stringify(payload));
-    assert.ok(calls.some(x => x.path.includes('/branches/feature%2Fdirect')));
-    assert.ok(calls.every(x => x.method !== 'PUT'), 'GitHub Contents API must never be used for writes');
+    assert.equal(bridgeCalls, 1);
+    assert.equal(bridgeRequest.method, 'tools/call');
+    assert.equal(bridgeRequest.params.name, 'dispatch_workflow');
+    assert.deepEqual(bridgeRequest.params.arguments, {
+      target_workflow: 'test-project.yml', target_ref: 'code/connector-test',
+      target_inputs: { ref: 'code/connector-test', authorize_l4: 'no' }
+    });
+    assert.equal(payload.result.structuredContent.task_id, 'task-bridge-12345678');
+    assert.equal(payload.result.structuredContent.request_id, 'mcp-' + 'a'.repeat(48));
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('direct Bearer update_file uses the private Gateway task bridge, not a human-token Relay dispatch', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  let bridgeRequest = null;
+  let bridgeCalls = 0;
+  globalThis.fetch = async () => { throw new Error('public global fetch must not be used for task-bound writes'); };
+  const gateway = {
+    fetch: async request => {
+      bridgeCalls++;
+      assert.equal(request.url, 'https://gateway.internal/api/external/mcp');
+      assert.equal(request.method, 'POST');
+      assert.equal(request.headers.get('Authorization'), 'Bearer ' + secret);
+      bridgeRequest = await request.json();
+      return new Response(JSON.stringify({
+        jsonrpc: '2.0', id: bridgeRequest.id,
+        result: { content: [{ type: 'text', text: 'Update committed: ' + 'd'.repeat(40) }], structuredContent: {
+          task_id: 'task-bridge-87654321', request_id: 'mcp-' + 'b'.repeat(48)
+        } }
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'update_file',
+      arguments: { repo: context.repo, path: 'worker.js', branch: 'code/connector-test', content: 'updated', message: 'test update' }
+    }, { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' }), {
+      MCP_DISPATCH_TOKEN: secret, GATEWAY: gateway
+    }, {});
+    const payload = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(payload.error, undefined, JSON.stringify(payload));
+    assert.equal(bridgeCalls, 1);
+    assert.equal(bridgeRequest.params.name, 'update_file');
+    assert.deepEqual(bridgeRequest.params.arguments, {
+      repo: context.repo, path: 'worker.js', branch: 'code/connector-test', content: 'updated', message: 'test update'
+    });
+    assert.equal(payload.result.structuredContent.task_id, 'task-bridge-87654321');
+    assert.equal(payload.result.structuredContent.request_id, 'mcp-' + 'b'.repeat(48));
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('direct Bearer update_file fails closed when the Gateway Service Binding is unavailable', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error('global fetch fallback forbidden'); };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'update_file',
+      arguments: { repo: context.repo, path: 'worker.js', branch: 'code/connector-test', content: 'updated' }
+    }, { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' }), {
+      MCP_DISPATCH_TOKEN: secret
+    }, {});
+    const payload = await response.json();
+    assert.equal(payload.error.code, -32001);
+    assert.match(payload.error.message, /external_mcp_gateway_binding_unavailable/);
+    assert.equal(calls, 0);
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -1254,6 +1269,10 @@ test('get_token_permissions probes the Worker GATEWAY_GITHUB_TOKEN without discl
     assert.equal(result.identity.login, 'tianxin1300');
     assert.equal(result.repository.permissions.admin, true);
     assert.equal(result.repository.default_branch, 'main');
+    assert.equal(result.repository.permissions_semantics, 'repository_role_not_token_scopes');
+    assert.equal(result.token_scope_visibility, 'header_present');
+    assert.equal(result.write_permission_verification, 'not_individually_verified_by_read_only_probe');
+    assert.match(result.token_scope_note, /absent or empty headers do not mean no access/);
     assert.equal(result.token_value_returned, false);
     assert.deepEqual(calls.map(x => x.path).sort(), ['/rate_limit', '/repos/tianxin1300/openmanus-gateway', '/user'].sort());
     assert.ok(calls.every(x => x.authorization === 'Bearer gateway-token-secret'));
@@ -1261,6 +1280,37 @@ test('get_token_permissions probes the Worker GATEWAY_GITHUB_TOKEN without discl
   } finally { globalThis.fetch = originalFetch; }
 });
 
+
+
+test('get_token_permissions marks missing OAuth scope headers as unknown, not denied', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === '/user') return new Response(JSON.stringify({ login: 'tianxin1300', id: 42, type: 'User' }), { status: 200 });
+    if (url.pathname === '/rate_limit') return new Response(JSON.stringify({ resources: { core: { limit: 5000, remaining: 4990 } } }), { status: 200 });
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway') return new Response(JSON.stringify({
+      full_name: 'tianxin1300/openmanus-gateway', permissions: { admin: true, push: true, pull: true }, default_branch: 'main'
+    }), { status: 200 });
+    return new Response('{}', { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'get_token_permissions', arguments: {}
+    }, { Authorization: 'Bearer ' + secret }), {
+      MCP_DISPATCH_TOKEN: secret, GATEWAY_GITHUB_TOKEN: 'gateway-token-secret'
+    }, {});
+    const payload = await response.json();
+    assert.equal(payload.error, undefined, JSON.stringify(payload));
+    const result = JSON.parse(payload.result.content[0].text);
+    assert.equal(result.token_scopes, null);
+    assert.equal(result.token_scope_visibility, 'header_absent');
+    assert.equal(result.repository.permissions.admin, true);
+    assert.equal(result.repository.permissions_semantics, 'repository_role_not_token_scopes');
+    assert.equal(result.write_permission_verification, 'not_individually_verified_by_read_only_probe');
+    assert.equal(result.token_value_returned, false);
+  } finally { globalThis.fetch = originalFetch; }
+});
 
 test('all generic GitHub tool routes map to their intended REST endpoint and HTTP method', async () => {
   const worker = await workerPromise;
@@ -1376,5 +1426,52 @@ test('delete_branch fails closed for protected and missing branches and rejects 
     assert.match(outsidePayload.error.message, /delete_branch_repository_must_be_tianxin1300_openmanus_gateway/);
     assert.equal(calls, beforeScopeCheck, 'out-of-scope repository must be rejected before GitHub API access');
     assert.equal(deleteCalls, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+
+test('delete_branch verifies ownership, protection, pre-delete SHA, and post-delete absence', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  let branchReads = 0;
+  let deleteCalls = 0;
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = String(init.method || 'GET').toUpperCase();
+    calls.push({ path: url.pathname, method });
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway') {
+      return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200 });
+    }
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway/branches/feature%2Fsafe-delete/protection') {
+      return new Response('{}', { status: 404 });
+    }
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway/branches/feature%2Fsafe-delete') {
+      branchReads++;
+      if (branchReads === 1) return new Response(JSON.stringify({
+        commit: { sha: 'e'.repeat(40) }, protected: false
+      }), { status: 200 });
+      return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+    }
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway/git/refs/heads/feature/safe-delete' && method === 'DELETE') {
+      deleteCalls++;
+      return new Response(null, { status: 204 });
+    }
+    return new Response(JSON.stringify({ message: 'unexpected request: ' + url.pathname }), { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'delete_branch', arguments: { repo: 'tianxin1300/openmanus-gateway', branch: 'feature/safe-delete' }
+    }, { Authorization: 'Bearer ' + secret }), {
+      MCP_DISPATCH_TOKEN: secret, GATEWAY_GITHUB_TOKEN: 'gateway-token'
+    }, {});
+    const payload = await response.json();
+    assert.equal(payload.error, undefined, JSON.stringify(payload));
+    const result = JSON.parse(payload.result.content[0].text);
+    assert.equal(result.deleted, true);
+    assert.equal(result.head_sha_before, 'e'.repeat(40));
+    assert.equal(result.verified_absent, true);
+    assert.equal(deleteCalls, 1);
+    assert.equal(branchReads, 2);
   } finally { globalThis.fetch = originalFetch; }
 });

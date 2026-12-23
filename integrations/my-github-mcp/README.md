@@ -48,7 +48,9 @@ Every public MCP request must pass the existing `Authorization: Bearer <MCP_DISP
 
 Gateway-originated internal calls continue to use the existing signed `X-Openmanus-Context` / `X-Openmanus-Signature` path, including the Gateway-provided Installation Token, task Manifest, request correlation, SHA checks and HMAC verification. The direct Bearer path and the internal HMAC path coexist; the public Connector is not redirected to Gateway and no OAuth flow is introduced.
 
-Direct Bearer operations are restricted server-side: the existing `update_file` operation remains on the controlled Relay; generic file creation/deletion and other GitHub writes are sent to GitHub using the Worker-held `GATEWAY_GITHUB_TOKEN`, so GitHub enforces the token permissions and returns the actual API errors. Branch/file writes reject `main`, `master`, the repository default branch, and branches reported protected (including a protection-read failure); path traversal and sensitive Secrets/credential paths are rejected. `delete_branch` is restricted to this repository, reports the pre-delete Head SHA, and verifies the branch is absent after deletion. The fixed main L4 validation adapter and Gateway-originated internal calls continue to use the private `GATEWAY` Service Binding with their existing signed service context.
+Direct Bearer `update_file` and non-L4 `dispatch_workflow` calls are forwarded over the private `GATEWAY` Service Binding to the existing `/api/external/mcp` bridge using `MCP_DISPATCH_TOKEN`. Gateway creates the task ID, persists the task Manifest/checkpoint, applies `MCP_EXTERNAL_ALLOWED_PATHS`, resolves the canonical `CODE_OWNER` (falling back to historical `AGENT_USER` only when unset), obtains that owner's configured GitHub App Installation Token, and calls this MCP Worker again with the existing signed HMAC context. The Worker then uses the original controlled Relay; the public Connector remains connected directly to this MCP endpoint, and no user PAT is used to impersonate the GitHub App. Missing Service Binding, missing task storage, invalid task scope, absent path allowlist, or App authorization failures are fail-closed. The Gateway's `MCP_EXTERNAL_ALLOWED_PATHS` is an explicit server-side maximum; for each `get_file`/`update_file` request, the persisted task Manifest is narrowed to that single requested path. No repository-wide `*` wildcard is enabled. The exact main L4 request remains on its separate fixed `test-project.yml` / `main` / `authorize_l4=yes` adapter.
+
+Other direct Bearer GitHub operations use the Worker-held `GATEWAY_GITHUB_TOKEN`; GitHub enforces its actual permissions and the MCP returns the real API errors. Branch/file writes reject `main`, `master`, the repository default branch, and branches reported protected (including a protection-read failure); path traversal and sensitive Secrets/credential paths are rejected. `delete_branch` is restricted to this repository, reports the pre-delete Head SHA, and verifies the branch is absent after deletion.
 
 The Worker currently declares **47 MCP tools** in its `tools/list` response (the five existing tools plus 42 additions):
 
@@ -65,6 +67,10 @@ The Worker currently declares **47 MCP tools** in its `tools/list` response (the
 | Other | `get_branch_protection`, `get_rate_limit`, `get_token_permissions` |
 
 All generic repository operations are restricted to repositories owned by `tianxin1300`; `delete_branch` is further restricted to `tianxin1300/openmanus-gateway`. The two account-level probes, `get_rate_limit` and `get_token_permissions`, operate on the Worker-held `GATEWAY_GITHUB_TOKEN`; the latter reports `/user`, `/rate_limit`, and the target repository's `permissions` without returning the token. Registering a write tool does not grant permission: GitHub enforces the connected token's actual permissions and its HTTP status/message is surfaced on failure.
+
+`get_token_permissions` reports the OAuth scope headers when GitHub supplies them. An absent or empty `x-oauth-scopes` header is **unknown/not exposed**, not proof that the token has no access. The repository `permissions` object is the authenticated principal's repository role (for example `admin` or `push`), not a fine-grained token permission list. The probe is read-only and deliberately does not attempt destructive writes to infer permissions; write capability is proven only by the actual GitHub API result or a controlled task-bound write.
+
+The current 47-tool contract has read-only Release/Tag coverage (`list_releases`, `get_release`, `list_tags`) and read-only branch protection (`get_branch_protection`). It does not expose release creation/update, tag creation, or branch-protection mutation. On the 2026-12-23 repository audit, `main` returned `protected: false`; this PR does not silently change repository settings. Enable required `main` rules separately in GitHub repository settings after agreeing the required checks and admin policy.
 
 The source declaration is the inventory contract, not proof that a particular
 production deployment is serving it. Verify the deployed Worker version and call
@@ -96,11 +102,14 @@ Installation actor, exact main/ref/authorization inputs, and Gateway-generated I
 
 No caller-provided task identity or extra input is accepted by this adapter. It does
 not authorize other workflows, refs, merge operations, or production deployments.
-The `GATEWAY` Service Binding is restricted to this internal Gateway endpoint by code;
-Gateway-originated ordinary MCP operations continue to require their existing signed
-Gateway authorization context. Direct Connector calls use the separately described
-Bearer-authenticated path and private token broker; this does not disable or weaken
-HMAC validation for Gateway-originated requests.
+The `GATEWAY` Service Binding is used only for the fixed L4 dispatch endpoint
+and the existing external MCP bridge; this Worker does not construct arbitrary public
+Gateway URLs. Gateway-to-MCP operations continue to require their existing signed
+Gateway authorization context. Direct Connector `update_file` and non-L4
+`dispatch_workflow` calls are forwarded over the private `GATEWAY` Service Binding
+to the existing external MCP bridge; generic GitHub REST operations continue to use
+the Worker-held token. The public Connector endpoint remains unchanged. This routing
+does not disable or weaken HMAC validation for Gateway-originated requests.
 In particular, `get_task_status` must only be invoked with its intended
 service-authenticated context. If Gateway authorization-context validation fails,
 fix the legitimate server-side context injection; never bypass authorization or

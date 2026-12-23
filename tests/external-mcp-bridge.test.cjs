@@ -24,7 +24,7 @@ function loadBridge(stubs = {}) {
     codeVerifyRef: ref => typeof ref === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(ref) && !ref.split('/').some(x => !x || x === '.' || x === '..') ? ref : null,
     codeNewTaskId: () => 'task-bridge-12345678',
     codeTaskManifestBuild: (_objective, base, paths) => ({ version: 1, objective: 'external MCP', base_ref: base, allowed_paths: paths, expected_outputs: ['test'], exit_checks: ['test'] }),
-    codeTaskRecord: async (_env, user, repo, taskId, patch) => ({ owner_user: user, repo, task_id: taskId, ...patch }),
+    codeTaskRecord: stubs.codeTaskRecord || (async (_env, user, repo, taskId, patch) => ({ owner_user: user, repo, task_id: taskId, ...patch })),
     githubAppAccess: async () => ({ ok: true, token: 'installation-token', installation_id: '42', repositories: [{ full_name: 'tianxin1300/openmanus-gateway' }] }),
     codeGhApi: async (_env, url) => url.includes('/git/ref/heads/')
       ? { ok: true, data: { object: { sha: 'a'.repeat(40) } } }
@@ -56,11 +56,12 @@ test('external MCP bridge accepts a valid token, creates a server task and prese
   const response = await handle(request({
     jsonrpc: '2.0', id: 1, method: 'tools/call',
     params: { name: 'get_file', arguments: { repo: 'tianxin1300/openmanus-gateway', path: 'worker.js', branch: 'main' } }
-  }), { MCP_DISPATCH_TOKEN: 'bridge-secret', MCP_EXTERNAL_ALLOWED_PATHS: '["worker.js"]', AGENT_USER: 'agent-user', KV: { get: async () => null, put: async () => {} } });
+  }), { MCP_DISPATCH_TOKEN: 'bridge-secret', MCP_EXTERNAL_ALLOWED_PATHS: '["worker.js"]', CODE_OWNER: 'canonical-owner', AGENT_USER: 'legacy-agent', KV: { get: async () => null, put: async () => {} } });
   const payload = await response.json();
   assert.equal(response.status, 200);
   assert.equal(payload.result.structuredContent.task_id, 'task-bridge-12345678');
   assert.equal(payload.result.structuredContent.request_id, 'mcp-' + 'c'.repeat(48));
+  assert.equal(observed[1], 'canonical-owner', 'canonical CODE_OWNER takes precedence over historical AGENT_USER');
   assert.equal(observed[3], 'task-bridge-12345678');
   assert.equal(observed[4], 'get_file');
   assert.deepEqual(JSON.parse(JSON.stringify(observed[6])), { entrypoint: 'mcp_proxy' });
@@ -154,4 +155,62 @@ test('external MCP bridge fails closed when the server-side path allowlist is no
   }), { MCP_DISPATCH_TOKEN: 'bridge-secret', AGENT_USER: 'agent-user', KV: { get: async () => null, put: async () => {} } });
   assert.equal(response.status, 503);
   assert.equal(called, false);
+});
+
+
+test('external MCP bridge creates a task-bound dispatch identity for code/* test-project runs', async () => {
+  let observed = null;
+  const handle = loadBridge({
+    codeMcpCall: async (...args) => {
+      observed = args;
+      return { ok: true, request_id: 'mcp-' + 'e'.repeat(48), result: { content: [{ type: 'text', text: 'dispatch accepted' }] } };
+    }
+  });
+  const response = await handle(request({
+    jsonrpc: '2.0', id: 7, method: 'tools/call',
+    params: { name: 'dispatch_workflow', arguments: {
+      target_workflow: 'test-project.yml', target_ref: 'code/connector-test',
+      target_inputs: { ref: 'code/connector-test', authorize_l4: 'no' }
+    } }
+  }), {
+    MCP_DISPATCH_TOKEN: 'bridge-secret',
+    MCP_EXTERNAL_ALLOWED_PATHS: '["worker.js"]',
+    AGENT_USER: 'agent-user',
+    KV: { get: async () => null, put: async () => {} }
+  });
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(payload.error, undefined, JSON.stringify(payload));
+  assert.equal(observed[3], 'task-bridge-12345678');
+  assert.equal(observed[4], 'dispatch_workflow');
+  assert.equal(observed[5].target_workflow, 'test-project.yml');
+  assert.equal(observed[5].target_ref, 'code/connector-test');
+  assert.equal(payload.result.structuredContent.task_id, 'task-bridge-12345678');
+  assert.equal(payload.result.structuredContent.request_id, 'mcp-' + 'e'.repeat(48));
+  assert.match(gateway, /args = \{ \.\.\.args, target_inputs: \{ \.\.\.inputs, task_id: taskId \} \}/);
+});
+
+
+test('external file-read task Manifest is narrowed to the requested path, not the global allowlist', async () => {
+  let savedPatch = null;
+  const handle = loadBridge({
+    codeTaskRecord: async (_env, user, repo, taskId, patch) => {
+      savedPatch = patch;
+      return { owner_user: user, repo, task_id: taskId, ...patch };
+    }
+  });
+  const response = await handle(request({
+    jsonrpc: '2.0', id: 11, method: 'tools/call',
+    params: { name: 'get_file', arguments: {
+      repo: 'tianxin1300/openmanus-gateway', path: 'worker.js', branch: 'main'
+    } }
+  }), {
+    MCP_DISPATCH_TOKEN: 'bridge-secret',
+    MCP_EXTERNAL_ALLOWED_PATHS: '["worker.js","tests/external-mcp-bridge.test.cjs"]',
+    CODE_OWNER: 'canonical-owner',
+    KV: { get: async () => null, put: async () => {} }
+  });
+  const payload = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(payload));
+  assert.deepEqual(JSON.parse(JSON.stringify(savedPatch.task_manifest.allowed_paths)), ['worker.js']);
 });

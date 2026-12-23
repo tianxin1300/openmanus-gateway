@@ -557,6 +557,30 @@ function isExactL4ValidationRequest(args) {
     inputs.ref === "main" && inputs.authorize_l4 === "yes";
 }
 
+const GATEWAY_EXTERNAL_MCP_URL = "https://gateway.internal/api/external/mcp";
+async function callGatewayExternalMcp(env, id, name, args) {
+  if (!env || !env.MCP_DISPATCH_TOKEN) throw new Error("external_mcp_service_auth_unavailable");
+  if (!env.GATEWAY || typeof env.GATEWAY.fetch !== "function") throw new Error("external_mcp_gateway_binding_unavailable");
+  const rpc = { jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } };
+  const response = await env.GATEWAY.fetch(new Request(GATEWAY_EXTERNAL_MCP_URL, {
+    method: "POST", redirect: "error", cache: "no-store",
+    headers: {
+      Authorization: "Bearer " + env.MCP_DISPATCH_TOKEN,
+      "Content-Type": "application/json",
+      Accept: "application/json"
+    },
+    body: JSON.stringify(rpc)
+  }));
+  const raw = await response.text();
+  let data = null;
+  try { data = raw ? JSON.parse(raw) : null; } catch {}
+  if (!response.ok) throw new Error("external_mcp_gateway_http_" + response.status);
+  if (!data || data.jsonrpc !== "2.0" || data.id !== id) throw new Error("external_mcp_gateway_response_invalid");
+  if (data.error) throw new Error(String(data.error.message || "external_mcp_gateway_rejected").slice(0, 240));
+  if (!data.result || typeof data.result !== "object") throw new Error("external_mcp_gateway_result_missing");
+  return data.result;
+}
+
 async function dispatchL4Validation(env) {
   if (!env || !env.MCP_DISPATCH_TOKEN) throw new Error("l4_dispatch_service_auth_unavailable");
   if (!env.GATEWAY || typeof env.GATEWAY.fetch !== "function") throw new Error("l4_dispatch_gateway_binding_unavailable");
@@ -664,7 +688,7 @@ async function genericGitHubTool(name,args,context){
  const page=Math.min(100,Math.max(1,Number(args.per_page||30))),p=Math.max(1,Number(args.page||1)),id=k=>positiveId(args[k],k);
  const writable=async b=>{if(!validRef(b)||["main","master"].includes(String(b).toLowerCase()))throw new Error("non_main_branch_required");const [x,repository]=await Promise.all([api("GET",bp(b)),api("GET",rp)]);if(b===repository.default_branch)throw new Error("default_branch_write_forbidden");if(x.protected===true)throw new Error("protected_branch_write_forbidden");const z=await gh(rp+"/branches/"+ep(b)+"/protection",token);if(z.response.status===200)throw new Error("protected_branch_write_forbidden");if(z.response.status!==404)throw new Error("branch_protection_check_failed_http_"+z.response.status);return x;};
  let path="",method="GET",body;
- if(name==="get_token_permissions"){const[u,r,rr]=await Promise.all([gh("/user",token),gh("/rate_limit",token),gh("/repos/"+REPO,token)]);for(const[k,x]of [["user",u],["rate_limit",r],["repository",rr]])if(!x.response.ok)throw new Error(k+"_probe_http_"+x.response.status+":"+String(x.data?.message||x.raw||"").slice(0,160));const a=u.data||{},b=rr.data||{};return{identity:{login:a.login||null,id:a.id||null,type:a.type||null,html_url:a.html_url||null},token_scopes:u.response.headers.get("x-oauth-scopes"),accepted_scopes:u.response.headers.get("x-accepted-oauth-scopes"),rate_limit:r.data?.resources||r.data,repository:{full_name:b.full_name||REPO,permissions:b.permissions||null,private:b.private===true,default_branch:b.default_branch||null},token_value_returned:false};}
+ if(name==="get_token_permissions"){const[u,r,rr]=await Promise.all([gh("/user",token),gh("/rate_limit",token),gh("/repos/"+REPO,token)]);for(const[k,x]of [["user",u],["rate_limit",r],["repository",rr]])if(!x.response.ok)throw new Error(k+"_probe_http_"+x.response.status+":"+String(x.data?.message||x.raw||"").slice(0,160));const a=u.data||{},b=rr.data||{},tokenScopes=u.response.headers.get("x-oauth-scopes"),acceptedScopes=u.response.headers.get("x-accepted-oauth-scopes");return{identity:{login:a.login||null,id:a.id||null,type:a.type||null,html_url:a.html_url||null},token_scopes:tokenScopes,accepted_scopes:acceptedScopes,token_scope_visibility:tokenScopes===null?"header_absent":tokenScopes.trim()?"header_present":"header_empty",repository:{full_name:b.full_name||REPO,permissions:b.permissions||null,permissions_semantics:"repository_role_not_token_scopes",private:b.private===true,default_branch:b.default_branch||null},write_permission_verification:"not_individually_verified_by_read_only_probe",token_scope_note:"GitHub may not expose fine-grained token permissions through OAuth scope headers; absent or empty headers do not mean no access.",rate_limit:r.data?.resources||r.data,token_value_returned:false};}
  if(name==="get_rate_limit")return await api("GET","/rate_limit");
  if(name==="list_repos")path=qp("/users/tianxin1300/repos",{type:"owner",sort:args.sort||"updated",direction:args.direction||"desc",per_page:page,page:p});
  else if(name==="search_repos"){if(!args.query?.trim())throw new Error("search_query_required");path=qp("/search/repositories",{q:args.query.trim()+" user:tianxin1300",sort:args.sort,order:args.order,per_page:page,page:p});}
@@ -824,10 +848,10 @@ async function callTool(name, args, context, env) {
   throw new Error("tool_not_allowlisted");
 }
 const TOOLS = [
-{name:"dispatch_workflow",description:"Dispatch via the controlled Relay.",inputSchema:{type:"object",properties:{target_workflow:{type:"string"},target_ref:{type:"string"},target_inputs:{type:"object"}},required:["target_workflow","target_ref","target_inputs"],additionalProperties:false}},
+{name:"dispatch_workflow",description:"Dispatch an allowlisted non-L4 workflow through Gateway task authorization and the controlled Relay; Gateway creates task_id and request_id. The exact main L4 request remains on the separate fixed adapter.",inputSchema:{type:"object",properties:{target_workflow:{type:"string"},target_ref:{type:"string"},target_inputs:{type:"object"}},required:["target_workflow","target_ref","target_inputs"],additionalProperties:false}},
 {name:"get_task_status",description:"Read persisted Runner status.",inputSchema:{type:"object",properties:{task_id:{type:"string",pattern:"^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$"}},required:["task_id"],additionalProperties:false}},
 {name:"get_file",description:"Read a file from the fixed Gateway repository.",inputSchema:{type:"object",properties:{repo:{type:"string",enum:[REPO]},path:{type:"string"},branch:{type:"string"}},required:["repo","path"],additionalProperties:false}},
-{name:"update_file",description:"Update a file through the controlled write Relay.",inputSchema:{type:"object",properties:{repo:{type:"string",enum:[REPO]},path:{type:"string"},branch:{type:"string"},content:{type:"string"},message:{type:"string"}},required:["repo","path","content"],additionalProperties:false}},
+{name:"update_file",description:"Update one explicitly allowlisted file on a code/* branch through Gateway task authorization and the controlled Relay. Gateway creates the task identity and per-file Manifest/checkpoint; path must be in MCP_EXTERNAL_ALLOWED_PATHS.",inputSchema:{type:"object",properties:{repo:{type:"string",enum:[REPO]},path:{type:"string"},branch:{type:"string",pattern:"^code/[A-Za-z0-9._/-]+$"},content:{type:"string"},message:{type:"string"}},required:["repo","path","branch","content"],additionalProperties:false}},
 {name:"get_branch_protection",description:"Read Gateway repository branch protection.",inputSchema:{type:"object",properties:{repo:{type:"string",enum:[REPO]},branch:{type:"string"}},required:["repo","branch"],additionalProperties:false}},
 {name:"get_repo",description:"GitHub get_repo operation scoped to the tianxin1300 account; GitHub permissions and HTTP errors are returned faithfully.",inputSchema:{type:"object",properties:{"repo":{"type":"string","pattern":"^tianxin1300/[A-Za-z0-9_.-]+$"}},required:["repo"],additionalProperties:false}},
 {name:"list_repos",description:"GitHub list_repos operation scoped to the tianxin1300 account; GitHub permissions and HTTP errors are returned faithfully.",inputSchema:{type:"object",properties:{"sort":{"type":"string"},"direction":{"type":"string","enum":["asc","desc"]},"per_page":{"type":"integer","minimum":1,"maximum":100},"page":{"type":"integer","minimum":1}},required:[],additionalProperties:false}},
@@ -894,6 +918,18 @@ export default {
     const params = body.params || {}, name = params.name, args = params.arguments || {};
     if (!args || typeof args !== "object" || Array.isArray(args)) return err(id, -32602, "Invalid arguments");
     const l4ValidationRequest = name === "dispatch_workflow" && isExactL4ValidationRequest(args);
+    const hasSignedGatewayContext = !!(request.headers.get("X-Openmanus-Context") || request.headers.get("X-Openmanus-Signature"));
+    const mainDispatchRequest = name === "dispatch_workflow" && String(args.target_ref || "").trim().toLowerCase() === "main";
+    const bridgeDirectUpdate = name === "update_file" && /^code\/[A-Za-z0-9._/-]+$/.test(String(args.branch || ""));
+    const bridgeDirectDispatch = name === "dispatch_workflow" && !l4ValidationRequest && !mainDispatchRequest;
+    if (!hasSignedGatewayContext && (bridgeDirectUpdate || bridgeDirectDispatch)) {
+      try {
+        const bridged = await callGatewayExternalMcp(env, id, name, args);
+        return out(id, bridged);
+      } catch (error) {
+        return err(id, -32001, String(error?.message || "Gateway external MCP authorization failed").slice(0, 240));
+      }
+    }
     let context;
     if (name === "get_task_status" || l4ValidationRequest) {
       context = {};

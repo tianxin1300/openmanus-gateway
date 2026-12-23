@@ -14,6 +14,7 @@ const {
   referencesOpenPullRequest
 } = require('../scripts/branch-cleanup-policy.cjs');
 const cleanupWorkflow = fs.readFileSync(path.resolve(__dirname, '../.github/workflows/cleanup-merged-branches.yml'), 'utf8');
+const relayWorkflow = fs.readFileSync(path.resolve(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
 
 const cutoff = Date.parse('2026-12-01T00:00:00Z');
 const repository = 'tianxin1300/openmanus-gateway';
@@ -244,4 +245,16 @@ test('runtime E2E recovery artifact candidates are revalidated immediately befor
   assert.match(cleanupWorkflow, /const runtimeRecovery = await runtimeRecoveryOwnership\(name, sha, mainSha\)/);
   assert.match(cleanupWorkflow, /item\.kind === "runtime E2E artifact"/);
   assert.match(cleanupWorkflow, /runtime E2E rollback\/base ancestry proof changed/);
+});
+
+
+test('manual branch cleanup is Relay-correlated and preview remains non-destructive', () => {
+  assert.match(cleanupWorkflow, /request_id:\s*\n[\s\S]*?required: true/);
+  assert.match(cleanupWorkflow, /inputs\.request_id \|\| 'lifecycle'/);
+  assert.match(cleanupWorkflow, /mcp-\[0-9a-f\]\{48\}/);
+  assert.match(relayWorkflow, /required = \{"mode", "min_age_days", "request_id"\}/);
+  assert.match(relayWorkflow, /inputs\.get\("request_id"\) != request_id/);
+  assert.match(relayWorkflow, /inputs\["request_id"\] = request_id/);
+  assert.match(relayWorkflow, /mode == "delete" and confirmation != "DELETE"/);
+  assert.match(relayWorkflow, /mode == "preview" and confirmation/);
 });

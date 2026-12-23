@@ -949,3 +949,17 @@ Documentation-only follow-up: `PROJECT-MEMORY.md`, the P0 execution-context matr
 - MCP preflights branch/tag refs and returns an explicit `target_ref_not_found` error before Relay dispatch; a failed Relay run with no target run is reported as Relay protocol rejection rather than success or identity failure.
 - Regression tests cover identity wording, distinct Relay-vs-missing-ref messages, and branch/tag lookup behavior.
 - Do not send the production acceptance command until this follow-up's review/CI/merge/deployment is complete. OIDC and execution-level negative tests remain pending real-task acceptance.
+
+
+## 2026-12-23 — GitHub MCP Connector closure (PR #2435)
+
+- Consolidated implementation branch: `code/github-connector-capability-closure-20261223`; PR #2435 targets `main`. This is the single PR for this connector repair round.
+- Direct Bearer `update_file` and non-L4 `dispatch_workflow` requests use the existing private `GATEWAY` Service Binding and `MCP_DISPATCH_TOKEN` to enter Gateway's external MCP bridge. Gateway creates/persists task identity and Manifest/checkpoint, resolves `CODE_OWNER` before legacy `AGENT_USER`, obtains the App Installation Token, and calls the MCP Worker with signed HMAC context. Existing Relay App-actor checks remain intact.
+- Per-file external MCP tasks receive a Manifest narrowed to the requested path. Global `MCP_EXTERNAL_ALLOWED_PATHS` remains an explicit exact-path maximum; no `*` wildcard or Default Deny relaxation.
+- `get_token_permissions` distinguishes absent/empty OAuth scope headers from denied access. Repository `permissions` are role-level evidence, not fine-grained token scopes. No token value is returned.
+- Manual merged-branch cleanup requires Relay-generated `request_id`; preview is non-destructive and deletion still requires explicit `DELETE` confirmation.
+- Current inventory: 47 registered tools. Release/Tag and branch-protection operations are read-only; no unsupported write APIs are claimed. `main` reports `protected: false`; no repository settings changed.
+- Historical reconciliation: PR #2346's token-binding documentation is recovered in #2435; PR #2374's Runner correlation implementation is already in `main` and a direct regression assertion is added; closed PR #2325's protected-path guards are already in `main`, while its repo-wide wildcard was intentionally not restored. PR #2357 is a separate reachability/UI feature and remains independent.
+- PR CI Run `51241522796` passed L1/L2 impact validation, L3 integration E2E, and negative runtime rejection checks at code/test SHA `7d458b655bdacd185e01e5d7c53d1ef367ae7dcf`; L4 was skipped because there were no frontend changes.
+- Post-dispatch OIDC Run `51241744224`: test execution passed and sanitized artifact `test-project-runner-log` uploaded, but the delivery gate correctly failed with HTTP 404 `runner_request_not_found` (CF-Ray `a6e46ba32e31fb43-MSP`). The deployed Worker had not yet received this PR's Gateway task/Runner-index creation path. Repeat after merge/deploy through the new external MCP bridge before declaring end-to-end acceptance.
+- No merge or production deployment has yet been performed.
