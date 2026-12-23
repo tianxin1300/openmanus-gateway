@@ -1726,3 +1726,52 @@ test('Git Data tools reject repositories outside the configured allowlist before
     assert.equal(calls, 0, 'an owner-valid but non-allowlisted repository must be rejected before GitHub API access');
   } finally { globalThis.fetch = originalFetch; }
 });
+test("MCP accepts both primary MCP_DISPATCH_TOKEN and secondary MCP_DISPATCH_TOKEN_SECONDARY without weakening Gateway HMAC", async () => {
+  const worker = await workerPromise;
+  const primary = "primary-dispatch-token-fixture";
+  const secondary = "secondary-dispatch-token-fixture";
+  const dualEnv = { MCP_DISPATCH_TOKEN: primary, MCP_DISPATCH_TOKEN_SECONDARY: secondary };
+  const initReq = (bearer) => new Request("https://my-github-mcp.internal/mcp", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(bearer !== null ? { Authorization: "Bearer " + bearer } : {})
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })
+  });
+
+  // Primary token accepted
+  const rPrimary = await worker.fetch(initReq(primary), dualEnv);
+  assert.equal(rPrimary.status, 200);
+  // Secondary token accepted
+  const rSecondary = await worker.fetch(initReq(secondary), dualEnv);
+  assert.equal(rSecondary.status, 200);
+  // Wrong or empty token rejected with 401
+  assert.equal((await worker.fetch(initReq("wrong-token"), dualEnv)).status, 401);
+  assert.equal((await worker.fetch(initReq(""), dualEnv)).status, 401);
+  assert.equal((await worker.fetch(initReq(null), dualEnv)).status, 401);
+  // Missing both tokens returns 503
+  assert.equal((await worker.fetch(initReq(secondary), {})).status, 503);
+  // Secondary-only config accepts secondary and rejects arbitrary token
+  const secondaryOnlyEnv = { MCP_DISPATCH_TOKEN_SECONDARY: secondary };
+  assert.equal((await worker.fetch(initReq(secondary), secondaryOnlyEnv)).status, 200);
+  assert.equal((await worker.fetch(initReq(primary), secondaryOnlyEnv)).status, 401);
+
+  // Secondary token must NOT satisfy signed Gateway context HMAC (verifyContext stays bound to MCP_DISPATCH_TOKEN)
+  const payload = Buffer.from(JSON.stringify({ iss: "openmanus-gateway", aud: "my-github-mcp" })).toString("base64url");
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secondary), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = Buffer.from(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload))).toString("base64url");
+  const forgedSignedReq = new Request("https://my-github-mcp.internal/mcp", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + secondary,
+      "X-Openmanus-Context": payload,
+      "X-Openmanus-Signature": sig
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "get_file", arguments: { repo: "tianxin1300/openmanus-gateway", path: "README.md" } } })
+  });
+  const forgedRes = await worker.fetch(forgedSignedReq, dualEnv);
+  const forgedJson = await forgedRes.json();
+  assert.equal(forgedJson?.error?.code, -32001);
+});
