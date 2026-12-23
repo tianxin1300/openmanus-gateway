@@ -861,7 +861,7 @@ test("WB-DISCARD-03: repeated discard with no branch record is idempotent", asyn
 });
 
 test("WB-DISCARD-04: audit failure after branch deletion preserves a recovery record", async () => {
-  const kv = makeKV({ [branchKey]: { task_id: "task-12345678", branch, baseBranch: "workbench-candidate", project: "project" } });
+  const kv = makeKV({ [branchKey]: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha, project: "project" } });
   const discard = loadFunction("codeWorkbenchBranchDiscardUnlocked", {
     codeRepoOk: () => true,
     codePushGuard: () => "",
