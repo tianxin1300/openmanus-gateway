@@ -49,7 +49,7 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
         // prefix must not fan out into every Workbench suite.
         if (file === "tests/workbench-repo-acl.test.cjs" || file === "tests/workbench-worker-runtime-acl.test.cjs") continue;
         const base = file.split("/").pop();
-        const group = base.match(/^(agent|code|task|feishu|dify|workbench|workflow|gateway|ci)-/)?.[1];
+        const group = base.match(/^(agent|code|task|feishu|dify|workbench|workflow|gateway|ci|my-github-mcp)-/)?.[1];
         if (group) {
           tests.filter((name) => name.split("/").pop().startsWith(group + "-") && name !== file).forEach((name) => l2.add(name));
         }
@@ -77,7 +77,7 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
       }
 
       if (file === "worker.js") {
-        add(l1, ["github-app-installation", "github-app-touch-target", "code-permission-guard", "agent-conversation-capability"]);
+        add(l1, ["github-app-installation", "github-app-touch-target", "code-permission-guard", "agent-conversation-capability", "agent-tool-policy", "workbench-project-read"]);
         add(l2, ["workbench-repo-acl", "workbench-worker-runtime-acl", "workbench-github-write-runtime-guard", "my-github-mcp-contract", "workbench-behavior"]);
         l3 = true;
         continue;
