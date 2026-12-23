@@ -154,12 +154,21 @@ test('my-github-mcp preserves original tool names and parameter schemas', async 
   assert.equal(getTaskStatus.inputSchema.additionalProperties, false);
   assert.deepEqual(getFile.inputSchema.required, ['repo', 'path']);
   assert.deepEqual(Object.keys(getFile.inputSchema.properties), ['repo', 'path', 'branch']);
-  assert.deepEqual(updateFile.inputSchema.required, ['repo', 'path', 'content']);
+  assert.deepEqual(updateFile.inputSchema.required, ['repo', 'path', 'branch', 'content']);
   assert.deepEqual(Object.keys(updateFile.inputSchema.properties), ['repo', 'path', 'branch', 'content', 'message']);
   assert.equal(updateFile.inputSchema.properties.branch.type, 'string');
   assert.equal(updateFile.inputSchema.properties.branch.pattern, undefined);
   assert.deepEqual(branchProtection.inputSchema.required, ['repo', 'branch']);
   assert.deepEqual(Object.keys(branchProtection.inputSchema.properties), ['repo', 'branch']);
+  const repoScopedTools = ['get_file', 'update_file', 'get_branch_protection', 'search_code', 'delete_branch', 'get_token_permissions'];
+  for (const name of repoScopedTools) {
+    const tool = payload.result.tools.find(item => item.name === name);
+    assert.ok(tool, name + ' must be registered');
+    assert.equal(tool.inputSchema.properties.repo.type, 'string', name + ' must accept a repo parameter');
+    assert.equal(tool.inputSchema.properties.repo.pattern, '^tianxin1300/[A-Za-z0-9_.-]+$', name + ' repo must be owner-scoped');
+    if (['get_file', 'update_file', 'get_branch_protection', 'delete_branch'].includes(name)) assert.ok(tool.inputSchema.required.includes('repo'), name + ' must require repo');
+    else assert.ok(!tool.inputSchema.required.includes('repo'), name + ' repo remains optional');
+  }
 });
 test('my-github-mcp get_task_status works with service auth alone via GATEWAY Service Binding and zero global fetch', async () => {
   const worker = await workerPromise;
@@ -1390,41 +1399,63 @@ test('all generic GitHub tool routes map to their intended REST endpoint and HTT
 });
 
 
-test('delete_branch fails closed for protected and missing branches and rejects another repository', async () => {
+test('delete_branch works for openmanus-v2 and preserves default-branch and protection guards', async () => {
   const worker = await workerPromise;
   const originalFetch = globalThis.fetch;
+  const repo = 'tianxin1300/openmanus-v2';
+  const calls = [];
   let deleteCalls = 0;
-  let calls = 0;
+  let featureReads = 0;
   globalThis.fetch = async (input, init = {}) => {
-    calls++;
     const url = new URL(String(input));
     const method = String(init.method || 'GET').toUpperCase();
-    if (method === 'DELETE') { deleteCalls++; return new Response(null, { status: 204 }); }
-    if (url.pathname.endsWith('/branches/protected')) return new Response(JSON.stringify({ commit: { sha: 'e'.repeat(40) }, protected: true }), { status: 200 });
-    if (url.pathname.endsWith('/branches/missing')) return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
-    if (url.pathname === '/repos/tianxin1300/openmanus-gateway') return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200 });
-    return new Response('{}', { status: 404 });
-  };
-  try {
-    for (const branchName of ['protected', 'missing']) {
-      const response = await worker.fetch(rpc('tools/call', {
-        name: 'delete_branch', arguments: { repo: 'tianxin1300/openmanus-gateway', branch: branchName }
-      }, { Authorization: 'Bearer ' + secret }), {
-        MCP_DISPATCH_TOKEN: secret, GATEWAY_GITHUB_TOKEN: 'gateway-token'
-      }, {});
-      const payload = await response.json();
-      assert.ok(payload.error, branchName + ' must not be reported as deleted');
+    calls.push({ path: url.pathname, method });
+    if (url.pathname === '/repos/' + repo) {
+      const default_branch = 'stable-default';
+      return new Response(JSON.stringify({ default_branch }), { status: 200 });
     }
-    const beforeScopeCheck = calls;
-    const outside = await worker.fetch(rpc('tools/call', {
-      name: 'delete_branch', arguments: { repo: 'tianxin1300/another-repo', branch: 'feature' }
+    if (url.pathname === '/repos/' + repo + '/branches/feature') {
+      featureReads++;
+      if (featureReads === 1) return new Response(JSON.stringify({ commit: { sha: 'e'.repeat(40) }, protected: false }), { status: 200 });
+      return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+    }
+    if (url.pathname === '/repos/' + repo + '/branches/feature/protection') return new Response('{}', { status: 404 });
+    if (url.pathname === '/repos/' + repo + '/git/refs/heads/feature' && method === 'DELETE') {
+      deleteCalls++;
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname === '/repos/' + repo + '/branches/stable-default') {
+      return new Response(JSON.stringify({ commit: { sha: 'f'.repeat(40) }, protected: false }), { status: 200 });
+    }
+    if (url.pathname === '/repos/' + repo + '/branches/protected') {
+      return new Response(JSON.stringify({ commit: { sha: 'a'.repeat(40) }, protected: true }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+  };
+  const callDelete = async branchName => {
+    const response = await worker.fetch(rpc('tools/call', {
+      name: 'delete_branch', arguments: { repo, branch: branchName }
     }, { Authorization: 'Bearer ' + secret }), {
       MCP_DISPATCH_TOKEN: secret, GATEWAY_GITHUB_TOKEN: 'gateway-token'
     }, {});
-    const outsidePayload = await outside.json();
-    assert.match(outsidePayload.error.message, /delete_branch_repository_must_be_tianxin1300_openmanus_gateway/);
-    assert.equal(calls, beforeScopeCheck, 'out-of-scope repository must be rejected before GitHub API access');
-    assert.equal(deleteCalls, 0);
+    return response.json();
+  };
+  try {
+    const success = await callDelete('feature');
+    assert.equal(success.error, undefined, JSON.stringify(success));
+    const result = JSON.parse(success.result.content[0].text);
+    assert.equal(result.repository, repo);
+    assert.equal(result.deleted, true);
+    assert.equal(result.head_sha_before, 'e'.repeat(40));
+    assert.equal(result.verified_absent, true);
+    assert.equal(deleteCalls, 1);
+
+    const defaultBranch = await callDelete('stable-default');
+    assert.match(defaultBranch.error.message, /protected_default_branch_delete_forbidden/);
+    const protectedBranch = await callDelete('protected');
+    assert.match(protectedBranch.error.message, /protected_branch_delete_forbidden/);
+    assert.equal(deleteCalls, 1, 'default and protected branches must never be deleted');
+    assert.ok(calls.every(call => call.path.startsWith('/repos/' + repo)), 'all GitHub API calls must stay within openmanus-v2');
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -1684,14 +1715,14 @@ test('patch_file rejects missing/multiple matches without writes and refuses mai
  }finally{globalThis.fetch=original;}
 });
 
-test('Git Data tools reject repositories outside the tianxin1300 owner before API access', async () => {
+test('Git Data tools reject repositories outside the configured allowlist before API access', async () => {
   const worker = await workerPromise;
   const originalFetch = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = async () => { calls++; return new Response('{}', { status: 200 }); };
   try {
-    const result = await callDirectGitDataTool(worker, 'get_ref', { repo: 'someone-else/repo', ref: 'heads/main' });
-    assert.match(result.payload.error.message, /repository_outside_tianxin1300_account/);
-    assert.equal(calls, 0);
+    const result = await callDirectGitDataTool(worker, 'get_ref', { repo: 'tianxin1300/another-repo', ref: 'heads/main' });
+    assert.match(result.payload.error.message, /repository_not_allowlisted/);
+    assert.equal(calls, 0, 'an owner-valid but non-allowlisted repository must be rejected before GitHub API access');
   } finally { globalThis.fetch = originalFetch; }
 });
