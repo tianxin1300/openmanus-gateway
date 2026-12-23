@@ -16,7 +16,7 @@ const schemaSource = sourceBetween('const FS_TOOL_ARGUMENT_SCHEMAS =', 'function
 const branchRegistrySource = sourceBetween('const codeWorkbenchBranchKey =', '\nasync function codeWorkbenchLockCall');
 
 function loadWorkflowContext({ task = validTask(), branchRecord = null, repoAllowed = true } = {}) {
-  const source = sourceBetween('function workbenchPolicyScopeResolve(', '\nconst codeTaskKey');
+  const source = branchRegistrySource + '\n' + sourceBetween('function workbenchPolicyScopeResolve(', '\nconst codeTaskKey');
   const sandbox = {
     URL, Date, String, JSON, Object, Array, Set, Number, RegExp,
     codeVerifyRef: value => typeof value === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(value) && !value.includes('..') ? value : null,
