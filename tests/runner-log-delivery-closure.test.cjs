@@ -293,3 +293,18 @@ test("WORKBENCH-RUNNER-LOG-008: branch-write OIDC uploader has a pre-dispatch im
   assert.match(workbenchWorkflow, /id-token: write/);
   assert.match(workbenchWorkflow, /python3 scripts\/runner-log-stream\.py --file workbench-run\.log/);
 });
+
+
+test("WORKBENCH-RUNNER-LOG-009: direct update_file is indexed against its Workbench Runner request before dispatch", () => {
+  const start = worker.indexOf('const runnerWorkflow = name === "dispatch_workflow"');
+  const end = worker.indexOf("if (runnerTracked)", start);
+  assert.ok(start >= 0 && end > start, "Runner correlation setup must exist");
+  const setup = worker.slice(start, end);
+  assert.match(setup, /name === "update_file"/);
+  assert.match(setup, /workbench-github-write\\.yml/);
+  assert.match(setup, /workbenchLogTracked/);
+  assert.match(worker, /if \(name === "update_file" && options\.reconcile !== true\)/);
+  assert.match(worker, /target_workflow: "workbench-github-write\\.yml"/);
+  assert.match(worker, /target_request_id: requestId/);
+  assert.match(worker, /code:mcp-runner:/);
+});
