@@ -17565,7 +17565,8 @@ async function codeExternalMcpHandle(request, env) {
     }
   }
   const taskId = codeNewTaskId();
-  const manifest = codeTaskManifestBuild("External MCP service request " + taskId, "main", allowedPaths);
+  const taskAllowedPaths = name === "get_file" || name === "update_file" ? [String(args.path)] : allowedPaths;
+  const manifest = codeTaskManifestBuild("External MCP service request " + taskId, "main", taskAllowedPaths);
   if (!manifest) return rpcError(id, -32002, "Unable to build a valid server-side task Manifest", 503);
   const patch = {
     status: "running", stage: "external_mcp_authorized", branch,
@@ -17596,7 +17597,7 @@ async function codeExternalMcpHandle(request, env) {
       !saved.task_manifest || (name === "update_file" && !saved.checkpoint)) {
     return rpcError(id, -32002, "Server-side task Manifest/checkpoint persistence failed", 503);
   }
-  console.info("external_mcp_bridge_request", { tool: name, repo, task_id: taskId, branch, allowed_path_count: allowedPaths.length });
+  console.info("external_mcp_bridge_request", { tool: name, repo, task_id: taskId, branch, allowed_path_count: taskAllowedPaths.length });
   let result;
   try { result = await codeMcpCall(env, user, repo, taskId, name, args, { entrypoint: "mcp_proxy" }); }
   catch (error) { return rpcError(id, -32000, "MCP tool execution failed: " + String(error && error.message || "unknown").slice(0, 220)); }
