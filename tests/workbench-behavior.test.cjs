@@ -820,7 +820,7 @@ test("WB-MERGE-08: a no-change branch is cleaned up without creating a merge com
 
 test("WB-DISCARD-01: a mismatched branch name cannot delete the currently recorded branch", async () => {
   let deletes = 0;
-  const kv = makeKV({ [branchKey]: { branch, baseBranch: "workbench-candidate", project: "project" } });
+  const kv = makeKV({ [branchKey]: { task_id: "task-12345678", branch, baseBranch: "workbench-candidate", project: "project" } });
   const discard = loadFunction("codeWorkbenchBranchDiscardUnlocked", {
     codeRepoOk: () => true,
     codePushGuard: () => "",
