@@ -1813,12 +1813,12 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}, options = 
   if (body.branch && body.branch !== record.branch) return { ok: false, msg: "当前项目没有匹配的临时分支" };
   if (record.task_id !== requestedTaskId) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝合并。" };
   const taskId = codeTaskId(record.task_id);
-  let taskRecord = null;
-  try { taskRecord = taskId ? await codeTaskLoad(env, user, repo, taskId, { strictRead: true }) : null; }
+  if (!taskId) return { ok: false, status: 503, manifest_violation: true, msg: "任务分支记录缺少有效 task_id，已阻止合并。" };
+  let taskRecord;
+  try { taskRecord = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
   catch { return { ok: false, status: 503, manifest_violation: true, msg: "任务范围清单读取失败，已阻止合并。" }; }
   const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
   const persistCommittedTaskState = async (sha) => {
-    if (!taskId) return true;
     const verificationRunIds = (Array.isArray(taskRecord && taskRecord.runs) ? taskRecord.runs : []).filter(item => item && (item.kind === "verify" || String(item.workflow || "").includes("verify"))).map(item => String(item.run_id || "")).filter(id => /^\\d{1,24}$/.test(id));
     const deliveryEvidence = codeDeliveryEvidenceNormalize({ version: 1, task_id: record.task_id, repo, branch: record.branch, commit_sha: String(sha || ""),
       preview: { status: record.preview_status || (record.preview_url ? "ready" : "skipped"), url: record.preview_url || "", run_id: record.preview_run_id || "" },
