@@ -2656,3 +2656,12 @@ Production deployment proof:
 **Still not accepted:** OIDC task-bound Runner log stream, execution-level `merge_branch` denial, execution-level `rollback` denial, and the real user-created task's Relay/Target/SSE/final conclusion. The three PR-stage execution jobs were SKIPPED and cannot be counted as passes.
 
 A separate follow-up branch `fix/mcp-dispatch-error-diagnostics-20261218` adds precise error classes for Relay protocol rejection, missing target ref, and missing identity/scope. It is not merged or deployed yet. Keep the production JSON acceptance blocked until that follow-up is validated and deployed; do not ask the user to retry through another entrypoint.
+
+
+## 2026-12-23 — Consolidated GitHub MCP connector repair PR #2435
+
+- Single PR: [#2435](https://github.com/tianxin1300/openmanus-gateway/pull/2435), branch `code/github-connector-capability-closure-20261223`, base `main` at `e4360a4899296ee2ec934516c496628a7277cbf9`.
+- Scope includes direct MCP write/dispatch Gateway authorization, task Manifest/checkpoint and Runner correlation, token-scope evidence semantics, explicit external path allowlist, Relay-correlated cleanup preview, and regression tests for the 47-tool contract.
+- Historical work recovered: #2346 binding documentation; #2374 Runner correlation regression (implementation already present in main). #2325 repo-wide wildcard intentionally excluded. #2357 remains a separate repository-reachability UI PR.
+- No PR merge, production deployment, branch deletion, or repository setting mutation has been performed in this round so far.
+- Verification at time of recording: task-bound `test-project.yml` run `51239288987` was started against the consolidated branch; final result must be checked before acceptance.
