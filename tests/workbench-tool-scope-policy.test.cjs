@@ -1657,8 +1657,8 @@ test('TSP-036: branch-current resolver distinguishes KV outage and malformed rec
     codeWorkbenchBranchKey: () => 'branch-record',
     codeGhApi: async () => { throw new Error('GitHub must not be called'); }
   };
-  vm.runInNewContext(source + '\nglobalThis.currentBranch = codeWorkbenchBranchCurrent;', sandbox);
-  const failed = await sandbox.currentBranch({ KV: { get: async () => { throw new Error('simulated KV outage'); } } }, 'user-1', 'owner/repo');
+  vm.runInNewContext(branchRegistrySource + '\n' + source + '\nglobalThis.currentBranch = codeWorkbenchBranchCurrent;', sandbox);
+  const failed = await sandbox.currentBranch({ KV: { get: async () => { throw new Error('simulated KV outage'); } } }, 'user-1', 'owner/repo', { task_id: 'task-abcdefgh1234' });
   assert.equal(failed.ok, false);
   assert.equal(failed.status, 503);
   const malformed = await sandbox.currentBranch({ KV: { get: async () => [] } }, 'user-1', 'owner/repo');
