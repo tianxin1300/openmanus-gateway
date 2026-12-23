@@ -920,9 +920,6 @@ export default {
     const l4ValidationRequest = name === "dispatch_workflow" && isExactL4ValidationRequest(args);
     const hasSignedGatewayContext = !!(request.headers.get("X-Openmanus-Context") || request.headers.get("X-Openmanus-Signature"));
     const mainDispatchRequest = name === "dispatch_workflow" && String(args.target_ref || "").trim().toLowerCase() === "main";
-    if (!hasSignedGatewayContext && mainDispatchRequest && !l4ValidationRequest) {
-      return err(id, -32000, "main_workflow_dispatch_requires_fixed_l4_contract");
-    }
     const bridgeDirectUpdate = name === "update_file" && /^code\/[A-Za-z0-9._/-]+$/.test(String(args.branch || ""));
     const bridgeDirectDispatch = name === "dispatch_workflow" && !l4ValidationRequest && !mainDispatchRequest;
     if (!hasSignedGatewayContext && (bridgeDirectUpdate || bridgeDirectDispatch)) {
