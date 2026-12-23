@@ -280,6 +280,29 @@ test('S4-BRANCH-REGISTRY-03: mismatched legacy task is never migrated or consume
   }
 });
 
+test('S4-BRANCH-REGISTRY-04: legacy slot without task_id is never migrated', async () => {
+  const worker = await workerPromise;
+  const legacyKey = `code:workbench-branch:${user}:${repo}`;
+  const scopedKey = `${legacyKey}:${taskId}`;
+  const legacyRecord = branchRecord();
+  delete legacyRecord.task_id;
+  const KV = makeKV({
+    ['token:owner-token']: user,
+    [legacyKey]: legacyRecord,
+    [taskKey]: taskRecord()
+  });
+  const github = installGitHub({ deleted: false });
+  try {
+    const response = await worker.fetch(currentRequest(taskId), makeEnvironment(KV, { CODE_REPOS: repo }), {});
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).active, false);
+    assert.equal(KV.values.has(scopedKey), false);
+    assert.equal(KV.values.has(legacyKey), true);
+  } finally {
+    github.restore();
+  }
+});
+
 test('S4-DISCARD-RUNTIME-03: concurrent discard is rejected by the real route lock before branch deletion', async () => {
   const worker = await workerPromise;
   const KV = makeKV({
