@@ -680,6 +680,10 @@ test("SRES-003: ZERO frontend polling — stream_complete after watchMcp success
     assert.equal(savedTask.execution_sha, commitSha);
     assert.equal(savedTask.execution_run_id, targetRunId);
     assert.equal(mcpService.calls.filter(c => c.args.target_inputs.operation === "create_pr").length, 1);
+    const olderBranchKey = "code:workbench-branch:19279885917:tianxin1300/openmanus-gateway:" + taskId;
+    const newerBranchKey = "code:workbench-branch:19279885917:tianxin1300/openmanus-gateway:" + newerTaskId;
+    assert.equal((await kv.get(olderBranchKey, "json")).task_id, taskId, "older task registry remains available after its PR is created");
+    assert.equal((await kv.get(newerBranchKey, "json")).task_id, newerTaskId, "newer task registry remains independent");
 
     // Confirm frontend/studio.js buildTaskPipeline marks awaiting_approval green with these server fields
     const buildTaskPipeline = loadStudioPipeline();
