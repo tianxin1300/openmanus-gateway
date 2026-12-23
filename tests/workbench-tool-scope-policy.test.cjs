@@ -1626,9 +1626,9 @@ test('TSP-035: branch creation fails closed when the existing branch authorizati
     codeWorkbenchBranchKey: () => 'branch-record',
     codeGhApi: async () => { githubCalls++; return { ok: true }; }
   };
-  vm.runInNewContext(source + '\nglobalThis.createBranch = codeWorkbenchBranchCreateUnlocked;', sandbox);
+  vm.runInNewContext(branchRegistrySource + '\n' + source + '\nglobalThis.createBranch = codeWorkbenchBranchCreateUnlocked;', sandbox);
   const result = await sandbox.createBranch({ KV: { get: async () => { throw new Error('simulated KV outage'); } } }, 'user-1', {
-    repo: 'owner/repo', base: 'main', task_objective: 'update a file', allowed_paths: ['worker.js']
+    repo: 'owner/repo', task_id: 'task-abcdefgh1234', base: 'main', task_objective: 'update a file', allowed_paths: ['worker.js']
   });
   assert.equal(result.ok, false);
   assert.equal(result.status, 503);
