@@ -2001,7 +2001,7 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}, options = 
       if (savedErr) taskRecord = savedErr;
       return { ok: !!savedErr };
     };
-    if (taskId && mergeContext && typeof codeTaskRecord === "function" && typeof codeExecutionContextNormalize === "function") {
+    if (mergeContext && typeof codeTaskRecord === "function" && typeof codeExecutionContextNormalize === "function") {
       const authDiag = {};
       let mergeAuthorized;
       try {
