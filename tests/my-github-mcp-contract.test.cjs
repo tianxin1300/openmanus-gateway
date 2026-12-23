@@ -1429,7 +1429,7 @@ test('delete_branch fails closed for protected and missing branches and rejects 
       MCP_DISPATCH_TOKEN: secret, GATEWAY_GITHUB_TOKEN: 'gateway-token'
     }, {});
     const outsidePayload = await outside.json();
-    assert.match(outsidePayload.error.message, /delete_branch_repository_must_be_tianxin1300_openmanus_gateway/);
+    assert.match(outsidePayload.error.message, /repository_not_allowlisted/);
     assert.equal(calls, beforeScopeCheck, 'out-of-scope repository must be rejected before GitHub API access');
     assert.equal(deleteCalls, 0);
   } finally { globalThis.fetch = originalFetch; }
