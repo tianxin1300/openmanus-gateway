@@ -810,7 +810,7 @@ async function genericGitHubTool(name,args,context){
 async function callTool(name, args, context, env) {
   const token = context && context.installation_token;
   if (name === "get_branch_protection") {
-    if (context.operation !== "get_branch_protection" || !validOwnedRepo(context.repo, new Set(context.allowed_repositories)) || args.repo !== context.repo ||
+    if (context.operation !== "get_branch_protection" || !validOwnedRepo(context.repo, configuredAllowedRepositories(env)) || args.repo !== context.repo ||
         (context.direct_bearer !== true && context.internal_tool !== "get_branch_protection")) {
       throw new Error("internal_branch_protection_read_only_context_required");
     }
@@ -864,7 +864,7 @@ async function callTool(name, args, context, env) {
     return { content: [{ type: "text", text: JSON.stringify(data) }] };
   }
   if (name === "get_file") {
-    if (args.repo !== context.repo || !validOwnedRepo(context.repo, new Set(context.allowed_repositories)) || !validPath(args.path)) throw new Error("repository_or_path_not_allowed");
+    if (args.repo !== context.repo || !validOwnedRepo(context.repo, configuredAllowedRepositories(env)) || !validPath(args.path)) throw new Error("repository_or_path_not_allowed");
     const branch = args.branch || context.branch || "main";
     if (!validRef(branch)) throw new Error("invalid_branch");
     if (context.branch && branch !== context.branch && branch !== (context.base_ref || "main")) throw new Error("branch_outside_task_scope");
