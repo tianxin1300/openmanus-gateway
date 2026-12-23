@@ -157,8 +157,10 @@ This does **not** close the production execution chain. The real task `task-8123
 ## 2026-12-23 — P0: external MCP write/dispatch authorization closure (PR #2435)
 
 - Status: implemented on `code/github-connector-capability-closure-20261223`; PR #2435 open, not merged/deployed.
-- Reuses Gateway's existing external MCP bridge and controlled Relay for direct MCP `update_file` and non-L4 workflow dispatch. Task ID, Manifest/checkpoint, canonical owner, App Installation Token and signed HMAC context are produced/validated server-side.
+- Direct MCP `update_file` and non-L4 workflow dispatch reuse Gateway's existing external MCP bridge and controlled Relay. Gateway creates task identity, Manifest/checkpoint, canonical owner, App Installation Token, signed HMAC context, and Runner request index before dispatch.
 - No direct human-token dispatch to `workbench-github-write.yml`; no Relay actor relaxation; no repository-wide wildcard. Per-file task Manifest is narrowed to the requested path.
-- Token scope reporting now distinguishes unknown scope headers from denied permissions. Repository role permissions are not treated as token scopes.
-- Branch cleanup preview dispatch is now Relay request-correlated; preview remains non-destructive, deletion requires explicit confirmation.
-- Remaining acceptance gates: exact-head L1/L2 + OIDC Runner CI; merge/deployment authorization; post-merge cleanup preview and production MCP round-trip. `main` branch protection remains off and must be configured separately by repository owner; the connector currently exposes read-only branch-protection inspection.
+- Token scope reporting distinguishes unknown scope headers from denied permissions. Repository role permissions are not treated as token scopes.
+- Manual branch cleanup preview is Relay request-correlated; preview is non-destructive, deletion requires explicit confirmation.
+- PR Run `51241522796`: L1/L2, L3 integration E2E, and negative runtime checks passed; L4 skipped because no frontend changes.
+- OIDC Run `51241744224`: test execution passed, but Runner log delivery gate returned `runner_request_not_found` (HTTP 404, CF-Ray `a6e46ba32e31fb43-MSP`) because the currently deployed Worker predates the Gateway task/Runner-index bridge in this PR. Post-merge deployment and a new task-bound Connector dispatch are required to close the live round-trip.
+- Remaining acceptance gates: merge/deploy after PR checks; verify the MCP Worker and Gateway deployment SHAs; repeat OIDC through the new bridge; run the new non-destructive branch-cleanup preview. L4 remains not applicable.
