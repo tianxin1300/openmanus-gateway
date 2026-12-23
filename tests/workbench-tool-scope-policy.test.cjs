@@ -402,7 +402,7 @@ test('TSP-017: real verification handler denies a task/ref mismatch before lock 
   };
   const kv = { get: async () => branchRecord, put: async () => { kvWrites++; } };
   const env = { KV: kv };
-  vm.runInNewContext(contextSource + '\n' + verifySource + '\nglobalThis.verify = codeVerifyStart;', sandbox);
+  vm.runInNewContext(branchRegistrySource + '\n' + contextSource + '\n' + verifySource + '\nglobalThis.verify = codeVerifyStart;', sandbox);
   const denied = await sandbox.verify(env, 'user-1', { repo: 'owner/repo', ref: 'main', task_id: 'task-abcdefgh1234', confirm_command: true });
   assert.equal(denied.ok, false);
   assert.equal(denied.status, 409);
