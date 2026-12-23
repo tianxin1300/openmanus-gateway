@@ -13,6 +13,7 @@ function sourceBetween(startToken, endToken) {
 }
 
 const schemaSource = sourceBetween('const FS_TOOL_ARGUMENT_SCHEMAS =', 'function fsToolPolicyCheck(');
+const branchRegistrySource = sourceBetween('const codeWorkbenchBranchKey =', '\nasync function codeWorkbenchLockCall');
 
 function loadWorkflowContext({ task = validTask(), branchRecord = null, repoAllowed = true } = {}) {
   const source = sourceBetween('function workbenchPolicyScopeResolve(', '\nconst codeTaskKey');
