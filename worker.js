@@ -1140,15 +1140,26 @@ async function codeWorkbenchBranchRecordGet(env, user, repo, taskId) {
   const scopedTaskId = codeTaskId(taskId);
   if (!scopedTaskId) throw new Error("task_id_required_for_branch_registry");
   const scopedKey = codeWorkbenchBranchKey(user, repo, scopedTaskId);
-  const scoped = await env.KV.get(scopedKey, "json");
-  if (scoped != null) return scoped;
-  // One-time migration only: never read the old slot as an operational fallback.
   const legacyKey = "code:workbench-branch:" + String(user || "").slice(0, 120) + ":" + String(repo || "").slice(0, 120);
+  const scoped = await env.KV.get(scopedKey, "json");
+  if (scoped != null) {
+    if (scoped && scoped._legacy_migration_cleanup === true) {
+      const pendingLegacy = await env.KV.get(legacyKey, "json");
+      if (pendingLegacy && pendingLegacy.task_id === scopedTaskId) await env.KV.delete(legacyKey);
+      delete scoped._legacy_migration_cleanup;
+      await env.KV.put(scopedKey, JSON.stringify(scoped), { expirationTtl: 2592000 });
+    }
+    return scoped;
+  }
+  // One-time migration only: the old slot is never an operational fallback.
   const legacy = await env.KV.get(legacyKey, "json");
   if (!legacy || typeof legacy !== "object" || Array.isArray(legacy) || legacy.task_id !== scopedTaskId) return null;
-  await env.KV.put(scopedKey, JSON.stringify(legacy), { expirationTtl: 2592000 });
-  await env.KV.delete(legacyKey);
-  return legacy;
+  const migrated = { ...legacy, _legacy_migration_cleanup: true };
+  await env.KV.put(scopedKey, JSON.stringify(migrated), { expirationTtl: 2592000 });
+  if (legacy.task_id === scopedTaskId) await env.KV.delete(legacyKey);
+  delete migrated._legacy_migration_cleanup;
+  await env.KV.put(scopedKey, JSON.stringify(migrated), { expirationTtl: 2592000 });
+  return migrated;
 }
 async function codeWorkbenchLockCall(env, repo, action, body) {
   if (!env.CODE_CLAIMS) return { ok: false, configured: false, msg: "CODE_CLAIMS Durable Object 未绑定" };
