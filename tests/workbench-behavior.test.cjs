@@ -855,7 +855,7 @@ test("WB-DISCARD-03: repeated discard with no branch record is idempotent", asyn
     codeWorkbenchBranchKey: () => branchKey,
     codeDeleteBranch: async () => { throw new Error("must not delete"); }
   });
-  const result = await discard({ KV: kv }, user, { repo, confirm_delete: true });
+  const result = await discard({ KV: kv }, user, { repo, task_id: "task-12345678", confirm_delete: true });
   assert.equal(result.ok, true);
   assert.equal(result.already_absent, true);
 });
