@@ -1555,7 +1555,7 @@ test('TSP-033: an explicit task binding still requires persisted task state when
 
 
 test('TSP-034: real codeTaskLoad distinguishes KV outage from missing task and fails closed', async () => {
-  const contextSource = sourceBetween('async function codeWorkflowContext(', '\nasync function codeVerifyStart');
+  const contextSource = branchRegistrySource + '\n' + sourceBetween('async function codeWorkflowContext(', '\nasync function codeVerifyStart');
   const branchRecord = { branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' };
   const storedTask = {
     owner_user: 'user-1',
