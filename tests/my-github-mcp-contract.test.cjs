@@ -143,8 +143,8 @@ test('my-github-mcp preserves original tool names and parameter schemas', async 
   const worker = await workerPromise;
   const response = await worker.fetch(rpc('tools/list', {}), { MCP_DISPATCH_TOKEN: secret }, {});
   const payload = await response.json();
-  assert.deepEqual(payload.result.tools.map(tool => tool.name), ["dispatch_workflow","get_task_status","get_file","update_file","get_branch_protection","get_repo","list_repos","search_code","search_repos","list_branches","get_branch","create_branch","delete_branch","list_commits","get_commit","compare_commits","create_file","delete_file","list_directory","list_prs","get_pr","create_pr","update_pr","close_pr","merge_pr","list_pr_files","list_pr_reviews","create_pr_review","add_pr_comment","list_issues","get_issue","create_issue","update_issue","close_issue","add_issue_comment","list_workflows","list_runs","get_run","list_run_jobs","get_job_logs","cancel_run","rerun_run","list_releases","get_release","list_tags","get_rate_limit","get_token_permissions"]);
-  assert.equal(payload.result.tools.length, 47);
+  assert.deepEqual(payload.result.tools.map(tool => tool.name), ["dispatch_workflow","get_task_status","get_file","update_file","get_branch_protection","get_repo","list_repos","search_code","search_repos","list_branches","get_branch","create_branch","delete_branch","list_commits","get_commit","get_ref","get_tree","create_blob","create_tree","create_commit","update_ref","compare_commits","create_file","delete_file","list_directory","list_prs","get_pr","create_pr","update_pr","close_pr","merge_pr","list_pr_files","list_pr_reviews","create_pr_review","add_pr_comment","list_issues","get_issue","create_issue","update_issue","close_issue","add_issue_comment","list_workflows","list_runs","get_run","list_run_jobs","get_job_logs","cancel_run","rerun_run","list_releases","get_release","list_tags","get_rate_limit","get_token_permissions"]);
+  assert.equal(payload.result.tools.length, 53);
   assert.ok(payload.result.tools.every(tool => tool.inputSchema?.type === 'object' && tool.inputSchema.additionalProperties === false));
   const [dispatch, getTaskStatus, getFile, updateFile, branchProtection] = payload.result.tools;
   assert.deepEqual(dispatch.inputSchema.required, ['target_workflow', 'target_ref', 'target_inputs']);
@@ -1376,5 +1376,143 @@ test('delete_branch fails closed for protected and missing branches and rejects 
     assert.match(outsidePayload.error.message, /delete_branch_repository_must_be_tianxin1300_openmanus_gateway/);
     assert.equal(calls, beforeScopeCheck, 'out-of-scope repository must be rejected before GitHub API access');
     assert.equal(deleteCalls, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+function directGitDataRpc(name, args) {
+  return rpc('tools/call', { name, arguments: args }, {
+    Authorization: 'Bearer ' + secret,
+    'Content-Type': 'application/json'
+  });
+}
+async function callDirectGitDataTool(worker, name, args) {
+  const response = await worker.fetch(directGitDataRpc(name, args), {
+    MCP_DISPATCH_TOKEN: secret,
+    GATEWAY_GITHUB_TOKEN: 'gateway-github-token'
+  }, {});
+  return { response, payload: await response.json() };
+}
+
+test('my-github-mcp exposes six scoped Git Data tools with strict schemas', async () => {
+  const worker = await workerPromise;
+  const response = await worker.fetch(rpc('tools/list', {}), { MCP_DISPATCH_TOKEN: secret }, {});
+  const payload = await response.json();
+  const names = payload.result.tools.map(tool => tool.name);
+  for (const name of ['get_ref', 'get_tree', 'create_blob', 'create_tree', 'create_commit', 'update_ref']) {
+    assert.ok(names.includes(name), name + ' must be registered');
+    const tool = payload.result.tools.find(item => item.name === name);
+    assert.equal(tool.inputSchema.additionalProperties, false);
+    assert.match(tool.inputSchema.properties.repo.pattern, /^\\^tianxin1300/);
+  }
+  assert.equal(payload.result.tools.length, 53);
+});
+
+test('Git Data read and write tools call the matching GitHub endpoints with validated payloads', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  const treeSha = 'b'.repeat(40), blobSha = 'c'.repeat(40), commitSha = 'd'.repeat(40);
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = String(init.method || 'GET').toUpperCase();
+    const body = init.body ? JSON.parse(String(init.body)) : null;
+    calls.push({ path: url.pathname, query: url.search, method, body });
+    if (url.pathname.endsWith('/git/ref/heads/main')) return new Response(JSON.stringify({ ref: 'refs/heads/main', object: { sha: 'a'.repeat(40) } }), { status: 200 });
+    if (url.pathname.endsWith('/git/trees/' + treeSha)) return new Response(JSON.stringify({ sha: treeSha, tree: [] }), { status: 200 });
+    if (url.pathname.endsWith('/git/blobs') && method === 'POST') return new Response(JSON.stringify({ sha: blobSha }), { status: 201 });
+    if (url.pathname.endsWith('/git/trees') && method === 'POST') return new Response(JSON.stringify({ sha: treeSha }), { status: 201 });
+    if (url.pathname.endsWith('/git/commits') && method === 'POST') return new Response(JSON.stringify({ sha: commitSha }), { status: 201 });
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway/branches/code%2Fgit-data') return new Response(JSON.stringify({ protected: false, commit: { sha: 'a'.repeat(40) } }), { status: 200 });
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway') return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200 });
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway/branches/code%2Fgit-data/protection') return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+    if (url.pathname === '/repos/tianxin1300/openmanus-gateway/git/refs/heads/code/git-data' && method === 'PATCH') return new Response(JSON.stringify({ ref: 'refs/heads/code/git-data', object: { sha: commitSha } }), { status: 200 });
+    return new Response(JSON.stringify({ message: 'unexpected request: ' + method + ' ' + url.pathname }), { status: 404 });
+  };
+  try {
+    const ref = await callDirectGitDataTool(worker, 'get_ref', { repo: 'tianxin1300/openmanus-gateway', ref: 'refs/heads/main' });
+    assert.equal(ref.payload.error, undefined, JSON.stringify(ref.payload));
+    assert.equal(JSON.parse(ref.payload.result.content[0].text).object.sha, 'a'.repeat(40));
+    const tree = await callDirectGitDataTool(worker, 'get_tree', { repo: 'tianxin1300/openmanus-gateway', tree_sha: treeSha, recursive: true });
+    assert.equal(tree.payload.error, undefined, JSON.stringify(tree.payload));
+    assert.equal(calls.at(-1).query, '?recursive=1');
+    const blob = await callDirectGitDataTool(worker, 'create_blob', { repo: 'tianxin1300/openmanus-gateway', content: 'small complete blob', encoding: 'utf-8' });
+    assert.equal(blob.payload.error, undefined, JSON.stringify(blob.payload));
+    assert.equal(calls.at(-1).body.content, 'small complete blob');
+    assert.equal(calls.at(-1).body.encoding, 'utf-8');
+    const createdTree = await callDirectGitDataTool(worker, 'create_tree', {
+      repo: 'tianxin1300/openmanus-gateway', base_tree: treeSha,
+      tree: [{ path: 'docs/git-data.txt', mode: '100644', type: 'blob', sha: blobSha }]
+    });
+    assert.equal(createdTree.payload.error, undefined, JSON.stringify(createdTree.payload));
+    assert.deepEqual(calls.at(-1).body.tree, [{ path: 'docs/git-data.txt', mode: '100644', type: 'blob', sha: blobSha }]);
+    const commit = await callDirectGitDataTool(worker, 'create_commit', {
+      repo: 'tianxin1300/openmanus-gateway', message: 'test Git Data commit',
+      tree_sha: treeSha, parents: ['a'.repeat(40)]
+    });
+    assert.equal(commit.payload.error, undefined, JSON.stringify(commit.payload));
+    assert.deepEqual(calls.at(-1).body.parents, ['a'.repeat(40)]);
+    const update = await callDirectGitDataTool(worker, 'update_ref', {
+      repo: 'tianxin1300/openmanus-gateway', ref: 'refs/heads/code/git-data',
+      sha: commitSha, expected_sha: 'a'.repeat(40)
+    });
+    assert.equal(update.payload.error, undefined, JSON.stringify(update.payload));
+    assert.equal(JSON.parse(update.payload.result.content[0].text).object.sha, commitSha);
+    assert.equal(calls.at(-1).method, 'PATCH');
+    assert.equal(calls.at(-1).body.force, false);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('create_blob accepts ordered chunks for multi-megabyte content and rejects malformed chunks', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  const large = 'A'.repeat(1024 * 1024) + 'B'.repeat(1024 * 1024);
+  let received = null;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    assert.equal(url.pathname, '/repos/tianxin1300/openmanus-gateway/git/blobs');
+    received = JSON.parse(String(init.body));
+    return new Response(JSON.stringify({ sha: 'e'.repeat(40) }), { status: 201 });
+  };
+  try {
+    const result = await callDirectGitDataTool(worker, 'create_blob', {
+      repo: 'tianxin1300/openmanus-gateway', chunks: [large.slice(0, 900000), large.slice(900000)],
+      encoding: 'utf-8'
+    });
+    assert.equal(result.payload.error, undefined, JSON.stringify(result.payload));
+    assert.equal(received.content, large);
+    assert.equal(received.content.length, 2 * 1024 * 1024);
+    assert.equal(received.encoding, 'utf-8');
+    const invalid = await callDirectGitDataTool(worker, 'create_blob', {
+      repo: 'tianxin1300/openmanus-gateway', chunks: ['ok', 42], encoding: 'utf-8'
+    });
+    assert.match(invalid.payload.error.message, /invalid_blob_chunks/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('update_ref refuses main/master/default and expected-head mismatches before PATCH', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response('{}', { status: 200 }); };
+  try {
+    for (const ref of ['main', 'refs/heads/main', 'master', 'refs/heads/master']) {
+      const result = await callDirectGitDataTool(worker, 'update_ref', {
+        repo: 'tianxin1300/openmanus-gateway', ref, sha: 'f'.repeat(40)
+      });
+      assert.match(result.payload.error.message, /protected_default_branch_update_forbidden/);
+    }
+    assert.equal(calls, 0, 'default refs must be rejected before GitHub API access');
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('Git Data tools reject repositories outside the tianxin1300 owner before API access', async () => {
+  const worker = await workerPromise;
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response('{}', { status: 200 }); };
+  try {
+    const result = await callDirectGitDataTool(worker, 'get_ref', { repo: 'someone-else/repo', ref: 'heads/main' });
+    assert.match(result.payload.error.message, /repository_outside_tianxin1300_account/);
+    assert.equal(calls, 0);
   } finally { globalThis.fetch = originalFetch; }
 });

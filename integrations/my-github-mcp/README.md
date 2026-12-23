@@ -50,7 +50,7 @@ Gateway-originated internal calls continue to use the existing signed `X-Openman
 
 Direct Bearer operations are restricted server-side: the existing `update_file` operation remains on the controlled Relay; generic file creation/deletion and other GitHub writes are sent to GitHub using the Worker-held `GATEWAY_GITHUB_TOKEN`, so GitHub enforces the token permissions and returns the actual API errors. Branch/file writes reject `main`, `master`, the repository default branch, and branches reported protected (including a protection-read failure); path traversal and sensitive Secrets/credential paths are rejected. `delete_branch` is restricted to this repository, reports the pre-delete Head SHA, and verifies the branch is absent after deletion. The fixed main L4 validation adapter and Gateway-originated internal calls continue to use the private `GATEWAY` Service Binding with their existing signed service context.
 
-The Worker currently declares **47 MCP tools** in its `tools/list` response (the five existing tools plus 42 additions):
+The Worker currently declares **53 MCP tools** in its `tools/list` response (the five existing tools plus 42 additions):
 
 | Area | Tools |
 | --- | --- |
@@ -63,6 +63,9 @@ The Worker currently declares **47 MCP tools** in its `tools/list` response (the
 | Actions and task status | `dispatch_workflow`, `get_task_status`, `list_workflows`, `list_runs`, `get_run`, `list_run_jobs`, `get_job_logs`, `cancel_run`, `rerun_run` |
 | Release and tags | `list_releases`, `get_release`, `list_tags` |
 | Other | `get_branch_protection`, `get_rate_limit`, `get_token_permissions` |
+| Git Data | `get_ref`, `get_tree`, `create_blob`, `create_tree`, `create_commit`, `update_ref` |
+
+Git Data reads and writes are restricted to repositories owned by `tianxin1300`. `create_blob` accepts complete UTF-8/base64 content or up to 256 ordered chunks, with a 20 MiB aggregate limit. `create_tree` validates every path, mode, type and object SHA; `create_commit` requires a tree and one or more parent SHAs. `update_ref` accepts branch refs only, rejects `main`, `master`, the repository default branch and protected branches, and supports an optional expected-head SHA check before updating.
 
 All generic repository operations are restricted to repositories owned by `tianxin1300`; `delete_branch` is further restricted to `tianxin1300/openmanus-gateway`. The two account-level probes, `get_rate_limit` and `get_token_permissions`, operate on the Worker-held `GATEWAY_GITHUB_TOKEN`; the latter reports `/user`, `/rate_limit`, and the target repository's `permissions` without returning the token. Registering a write tool does not grant permission: GitHub enforces the connected token's actual permissions and its HTTP status/message is surfaced on failure.
 
