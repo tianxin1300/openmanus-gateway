@@ -1243,8 +1243,9 @@ test("Runner terminal Stop button stays visible, enabled, unobstructed, and canc
         found: true,
         task_id: auditTaskId,
         repo: REPO,
-        status: cancelled ? "cancelled" : "running",
-        task_status: cancelled ? "cancelled" : "authorizing",
+        status: cancelled ? "cancelled" : "completed",
+        task_status: cancelled ? "cancelled" : "completed",
+        runner_status: cancelled ? "cancelled" : "completed",
         task_stage: cancelled ? "task_cancelled" : "pr_creation_authorized",
         stage: cancelled ? "task_cancelled" : "pr_creation_authorized",
         cancel_requested: cancelled,
@@ -1292,7 +1293,8 @@ test("Runner terminal Stop button stays visible, enabled, unobstructed, and canc
   }, auditTaskId);
 
   const stop = page.locator("#runner-terminal-stop");
-  await expect(page.locator("#wb-terminal-status")).toContainText("已授权创建 PR");
+  await expect(page.locator("#runner-terminal-stage")).toContainText("已授权创建 PR");
+  await expect(page.locator("#wb-terminal-status")).toContainText("Runner 已完成 · 任务进行中");
   await expect(stop).toBeVisible();
   await expect(stop).toBeEnabled();
   await expect(stop).toHaveText("停止");
