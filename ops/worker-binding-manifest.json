@@ -1,0 +1,249 @@
+{
+  "schema_version": 1,
+  "worker": "openmanus-gateway",
+  "baseline_commit": "31e849584065ce7698addd37ad4c7d02b20b753f",
+  "description": "Exact production binding-name and binding-type allowlist. Contains no binding values.",
+  "binding_count": 60,
+  "bindings": [
+    {
+      "name": "AGENT_TOOL_KEY",
+      "type": "plain_text"
+    },
+    {
+      "name": "AGENT_USER",
+      "type": "plain_text"
+    },
+    {
+      "name": "AMAP_JS_KEY",
+      "type": "plain_text"
+    },
+    {
+      "name": "AMAP_JS_SECURITY",
+      "type": "plain_text"
+    },
+    {
+      "name": "AMAP_KEY",
+      "type": "plain_text"
+    },
+    {
+      "name": "BAIDU_FANYI_APPID",
+      "type": "plain_text"
+    },
+    {
+      "name": "BAIDU_FANYI_KEY",
+      "type": "plain_text"
+    },
+    {
+      "name": "BAIDU_MAP_AK",
+      "type": "plain_text"
+    },
+    {
+      "name": "BAIDU_MAP_JS_AK",
+      "type": "plain_text"
+    },
+    {
+      "name": "BRIEF_CITY",
+      "type": "plain_text"
+    },
+    {
+      "name": "CODE_CLAIMS",
+      "type": "durable_object_namespace"
+    },
+    {
+      "name": "CODE_OWNER",
+      "type": "plain_text"
+    },
+    {
+      "name": "CODE_PREVIEW_URL",
+      "type": "plain_text"
+    },
+    {
+      "name": "CODE_REPOS",
+      "type": "secret_text"
+    },
+    {
+      "name": "CODE_RUNNER",
+      "type": "durable_object_namespace"
+    },
+    {
+      "name": "COZE_API_BASE",
+      "type": "plain_text"
+    },
+    {
+      "name": "COZE_API_TOKEN",
+      "type": "plain_text"
+    },
+    {
+      "name": "COZE_BOT_ID",
+      "type": "plain_text"
+    },
+    {
+      "name": "DIFY_APP_KEY",
+      "type": "plain_text"
+    },
+    {
+      "name": "EXA_KEY",
+      "type": "plain_text"
+    },
+    {
+      "name": "FEISHU_APP_ID",
+      "type": "plain_text"
+    },
+    {
+      "name": "FEISHU_APP_SECRET",
+      "type": "plain_text"
+    },
+    {
+      "name": "FEISHU_BITABLE_TABLES",
+      "type": "plain_text"
+    },
+    {
+      "name": "FEISHU_ENCRYPT_KEY",
+      "type": "plain_text"
+    },
+    {
+      "name": "FEISHU_USER_TOKEN",
+      "type": "plain_text"
+    },
+    {
+      "name": "FEISHU_VERIFY_TOKEN",
+      "type": "plain_text"
+    },
+    {
+      "name": "FEISHU_WEBHOOK",
+      "type": "plain_text"
+    },
+    {
+      "name": "FIGMA_TOKEN",
+      "type": "plain_text"
+    },
+    {
+      "name": "GATEWAY",
+      "type": "plain_text"
+    },
+    {
+      "name": "GATEWAY_GITHUB_TOKEN",
+      "type": "secret_text"
+    },
+    {
+      "name": "GEMINI_KEYS",
+      "type": "plain_text"
+    },
+    {
+      "name": "GH_PAT",
+      "type": "plain_text"
+    },
+    {
+      "name": "GITHUB_APP_CLIENT_ID",
+      "type": "plain_text"
+    },
+    {
+      "name": "GITHUB_APP_CLIENT_SECRET",
+      "type": "secret_text"
+    },
+    {
+      "name": "GITHUB_APP_FRONTEND_URL",
+      "type": "plain_text"
+    },
+    {
+      "name": "GITHUB_APP_ID",
+      "type": "plain_text"
+    },
+    {
+      "name": "GITHUB_APP_PRIVATE_KEY",
+      "type": "secret_text"
+    },
+    {
+      "name": "GITHUB_APP_SLUG",
+      "type": "plain_text"
+    },
+    {
+      "name": "GITHUB_MODELS_TOKEN",
+      "type": "plain_text"
+    },
+    {
+      "name": "GROQ_KEYS",
+      "type": "plain_text"
+    },
+    {
+      "name": "HF_TOKEN",
+      "type": "plain_text"
+    },
+    {
+      "name": "KV",
+      "type": "kv_namespace"
+    },
+    {
+      "name": "MCP_DISPATCH_TOKEN",
+      "type": "secret_text"
+    },
+    {
+      "name": "MCP_EXTERNAL_ALLOWED_PATHS",
+      "type": "plain_text"
+    },
+    {
+      "name": "MY_GITHUB_MCP",
+      "type": "service"
+    },
+    {
+      "name": "NVIDIA_KEYS",
+      "type": "plain_text"
+    },
+    {
+      "name": "OPENROUTER_KEYS",
+      "type": "plain_text"
+    },
+    {
+      "name": "REG_TOKEN",
+      "type": "plain_text"
+    },
+    {
+      "name": "SH_BUS_TOKEN",
+      "type": "plain_text"
+    },
+    {
+      "name": "TANG_HOT_KEY",
+      "type": "plain_text"
+    },
+    {
+      "name": "TAVILY_KEY",
+      "type": "plain_text"
+    },
+    {
+      "name": "TENCENT_MAP_KEY",
+      "type": "plain_text"
+    },
+    {
+      "name": "TENCENT_MAP_SK",
+      "type": "plain_text"
+    },
+    {
+      "name": "TOTER_API_KEY",
+      "type": "plain_text"
+    },
+    {
+      "name": "TOTER_MODELS",
+      "type": "plain_text"
+    },
+    {
+      "name": "VOLCANO_API_KEY",
+      "type": "plain_text"
+    },
+    {
+      "name": "VOLCANO_MODEL",
+      "type": "plain_text"
+    },
+    {
+      "name": "YOUDAO_FANYI_APPID",
+      "type": "plain_text"
+    },
+    {
+      "name": "YOUDAO_FANYI_KEY",
+      "type": "plain_text"
+    },
+    {
+      "name": "ZHIPU_KEYS",
+      "type": "plain_text"
+    }
+  ]
+}

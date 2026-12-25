@@ -1,1 +1,0 @@
-Cloudflare Access JWT signature, issuer, audience, expiry and subject are validated server-side. Request-body identity fields never establish authority. Unauthenticated calls fail closed.

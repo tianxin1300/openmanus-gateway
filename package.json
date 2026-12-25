@@ -1,1 +1,16 @@
-{"name":"openmanus-v2","version":"0.1.0","private":true,"type":"module","engines":{"node":">=20"},"scripts":{"test":"node --test tests/l1/*.test.mjs","check:lines":"node scripts/check-line-budget.mjs","scan:secrets":"node scripts/secret-scan.mjs"}}
+{
+  "name": "openmanus-gateway",
+  "private": true,
+  "version": "1.1.0",
+  "scripts": {
+    "dev": "node --watch server.js",
+    "start": "node server.js",
+    "test": "node --test tests/*.test.cjs",
+    "lint": "node --check server.js && node --check worker.js && node --check github-app.js",
+    "build": "npm run lint && node --check frontend/gateway-client.js && node --check frontend/workspace-home.js && node --check frontend/task-evidence.js && node --check frontend/studio.js"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  }
+}

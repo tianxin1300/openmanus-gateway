@@ -1,1 +1,0 @@
-Chat is the only enabled user command channel. Channel adapters must resolve to the same chat orchestrator, execution envelope, Policy, Audit, workflow state machine, and task store.

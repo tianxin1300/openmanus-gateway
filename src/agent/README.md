@@ -1,1 +1,0 @@
-The single-agent cognition kernel boundary. It does not own root orchestration, task persistence, policy, audit, or a second workflow. No legacy agent runtime is copied.

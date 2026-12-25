@@ -1,1 +1,0 @@
-The initial GitHub adapter uses Git Data API: temporary branch, bounded Blob chunk reads, exact unique-match patch, commit/ref update, Actions verification, then PR. No legacy Relay is imported.

@@ -1,49 +1,64 @@
-name = "openmanus-v2"
-main = "src/index.mjs"
-account_id = "09ed899db903b3657d82a62425f6afec"
-compatibility_date = "2026-12-01"
+name = "openmanus-gateway"
+main = "worker.js"
+compatibility_date = "2026-12-17"
+compatibility_flags = ["fetch_redirect_error"]
+keep_vars = true
 
-[assets]
-directory = "./frontend"
-binding = "ASSETS"
-run_worker_first = ["/api/*"]
+[vars]
+MCP_EXTERNAL_ALLOWED_PATHS = '["worker.js","tests/code-create-branch-reconcile.test.cjs","tests/external-mcp-bridge.test.cjs"]'
+# Restored non-secret runtime configuration from Cloudflare version 1174.
+# Credential-like historical plain_text bindings are intentionally excluded;
+# provision those as Worker secrets after owner review.
+BRIEF_CITY = "上海"
+CODE_PREVIEW_URL = "https://zhineng-et5.pages.dev/"
+COZE_API_BASE = "https://api.coze.cn/"
+COZE_BOT_ID = "7709079086123548699"
+BAIDU_FANYI_APPID = "20261116002718495"
+FEISHU_APP_ID = "cli_aa7b6e387b385cf0"
+GITHUB_APP_CLIENT_ID = "Iv23li6nlAA5vJZL4KQE"
+GITHUB_APP_FRONTEND_URL = "https://zhineng-et5.pages.dev"
+GITHUB_APP_ID = "6239418"
+GITHUB_APP_SLUG = "openmanus-gateway-app"
+TOTER_MODELS = "claude-sonnet-4-5,claude-opus-4-5,gemini-3-flash,gemini-3.1-pro,gemini-2.5-pro,deepseek-v4.1-flash,入梦 Flash"
+VOLCANO_MODEL = "ep-20261117170151-hvwss"
+YOUDAO_FANYI_APPID = "1e5e689de2b93e37"
+[[kv_namespaces]]
+binding = "KV"
+id = "b7af651ce05a42049c6da51921ccbcd7"
 
-[version_metadata]
-binding = "CF_VERSION_METADATA"
+[[previews.kv_namespaces]]
+binding = "KV"
+id = "64c76b72f3a24a8a9d0d209e11a154c6"
 
 [[durable_objects.bindings]]
-name = "TASKS"
-class_name = "TaskRecord"
-
+name = "CODE_CLAIMS"
+class_name = "CodeClaimDO"
 [[durable_objects.bindings]]
-name = "CONNECTIONS"
-class_name = "ConnectionRecord"
-
-[[durable_objects.bindings]]
-name = "AUDIT"
-class_name = "AuditRecord"
+name = "CODE_RUNNER"
+class_name = "CodeRunnerDO"
 
 [[migrations]]
-tag = "v1"
-new_sqlite_classes = ["TaskRecord", "AuditRecord"]
-
+tag = "code-claims-v1"
+new_sqlite_classes = ["CodeClaimDO"]
 [[migrations]]
-tag = "github-app-connections-v1"
-new_sqlite_classes = ["ConnectionRecord"]
+tag = "code-runner-v1"
+new_sqlite_classes = ["CodeRunnerDO"]
 
+# The only inter-Worker network capability is this dedicated Service Binding.
+# No public global fetch is enabled; other outbound network access remains fail-closed.
 [[services]]
 binding = "MY_GITHUB_MCP"
 service = "my-github-mcp"
 
+[triggers]
+crons = ["0 0 * * *"]
 
-[vars]
-PROVIDER = "groq"
-AI_MODEL = "openai/gpt-oss-120b"
-CF_ACCESS_TEAM_DOMAIN = "https://juheti-open-pages.cloudflareaccess.com"
-CF_ACCESS_AUD = "1bf28d1a790b54098eee437b7627654076ce51445eb830852cc31eb390ef7021"
-AUTH_ALLOWED_REPOS = "tianxin1300/openmanus-v2"
-CF_ACCOUNT_ID = "09ed899db903b3657d82a62425f6afec"
-CF_WORKER_NAME = "openmanus-v2"
-GITHUB_APP_CALLBACK_URL = "https://openmanus-v2.tianxinyuan881.workers.dev/api/github/app/callback"
+# Persist Worker invocation and custom diagnostics for production troubleshooting.
+[observability]
+enabled = true
+head_sampling_rate = 1.0
 
-RUNNER_ACCESS_SERVICE_NAME = "openmanus-runner"
+[observability.logs]
+enabled = true
+invocation_logs = true
+head_sampling_rate = 1.0
