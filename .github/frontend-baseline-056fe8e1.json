@@ -1,0 +1,90 @@
+{
+  "baselineCommit": "056fe8e1f46c93fa95aa7a8f29ede8805f4bd6f2",
+  "algorithm": "sha256",
+  "frozenFiles": {
+    "frontend/index.html": "a570c671e60553339629e57ca392f393dcd0e3f4e9aa04c29af38b91d6f27d4c",
+    "frontend/js/api.mjs": "9270c7c7d64695e1cc7fffe275182cab71fa398486d43b914bde9dc921d0e0a6",
+    "frontend/js/app.mjs": "2a82d4a7a39a5042e2f0165749abd98ac648889e61359f031017680623a0250a",
+    "frontend/js/changed-files-card.mjs": "178b06c7db97b3c4a65bacdd173eadb2d36c0a861f4a862eff7bc32a2b78a839",
+    "frontend/js/context-sheet.mjs": "732afbb161f3cd20ea7a6f8351949b7a2af2383b30a66a1c518f70cdde90a3df",
+    "frontend/js/diff-core.mjs": "8510a6ed20eb7dc94b074d9632599ac3ff0e1d3abb88265a5329a2c6976ba795",
+    "frontend/js/diff.mjs": "ed8a9127f7e13d44556ffcd779504ba4f31fe4fd1cfe64ffbea5b77c0793f8e4",
+    "frontend/js/file-viewer-menu.mjs": "383175628be4724f180ba979c97959ee5a0c675ae863bc59de1d6071735ecbfc",
+    "frontend/js/file-viewer.mjs": "af7ea15116da3433508fc3d80a582700fddaf61d12edd3267b02bcb5f5928efc",
+    "frontend/js/fixture.mjs": "4bd4ef8c9c43b996d0fce3f0718fdfebacfc10433c8592e3afcfae393992969f",
+    "frontend/js/home.mjs": "8a5ee582d608963007267bd2bd61dd9b597fd95a510f8e32a201d00057d0f2fa",
+    "frontend/js/icons.mjs": "f9a3e52210725de09c6ff708f2cf17048cd255c0f5007478c2850650c1b0f02a",
+    "frontend/js/inline-tokens.mjs": "6c7287fc9ea251141a7e8fad2f9fe0240789c8bbb2fb0d89b57d4a2e2268d94a",
+    "frontend/js/item-sheet.mjs": "65c75428cec90c144fca8364d90787bd8f98382109501913934946136880993d",
+    "frontend/js/markdown.mjs": "f3ec30e9108c901fa82d8ad92149b25596de77b15fff76672e5b652d75f6181f",
+    "frontend/js/menus.mjs": "4fb13dc62815b0a09b61f7c27bced48b84a337f611b766b098420131c5d7a8ec",
+    "frontend/js/messages.mjs": "4d3add9e466f45ca8cf059bfeef8aab11c06dea664537df9ac7f4c32d00364c8",
+    "frontend/js/progress.mjs": "85182cab4ff99f5d6f8ea092578ff6f060b461841c3ed1f003ecee8d0993de9a",
+    "frontend/js/settings-sheet.mjs": "1713e77e61f1bc5fc116e25f0eb54f18980ea0b6cf4745f27b62872af2ad03a7",
+    "frontend/js/syntax.mjs": "59adf093cc119a2ebfc4cc8d168d6c8321bb2f3cfacae077c24cb8f2d7dfe18e",
+    "frontend/js/task-actions.mjs": "cba9194a3677b16889c02b4a7dc6d9263f562b3f36886cfd6e81e8e729da3305",
+    "frontend/js/tools-sheet.mjs": "6d563550da3e2012df663c3ab07172e87849fa751c047e5b73db64458a77e056",
+    "frontend/styles/app.css": "e26ea5e7e53c0e068c565eb4d807f385ac5df8e631b118da4697271f2562ed40"
+  },
+  "allowlist": {
+    "frontend/js/api.mjs": "88b6ac06fe8f074bf1340518550027374bd469f65752afbcf2d2f7028249799e",
+    "frontend/js/app.mjs": {
+      "currentMainSha256": "ca8b9baa058a42fdd522e6312d218d0387ea1a6b60fad996eb89cbdd29ee2d9c",
+      "baselineSha256": "2a82d4a7a39a5042e2f0165749abd98ac648889e61359f031017680623a0250a",
+      "reason": "Registered deviation from 056fe8e1 for GitHub App connection card, repository settings dialog, and callback redirect handling; Pass parentTaskId and ref on follow-up chat messages to inherit prior task branch and file state (compact formatting <= 500 lines); Preserve rootThreadId/lastWorkTaskId/boundBranch/boundPr across follow-ups and render #thread-binding-bar; Background task panel: SSE task event stream replaces polling; Render structured approval cards and submit button decisions"
+    },
+    "frontend/js/tools-sheet.mjs": {
+      "currentMainSha256": "489d537eae1ddc93f143c69cfacdc104f2a2fa636e8293222d6ee385d579600c",
+      "baselineSha256": "6d563550da3e2012df663c3ab07172e87849fa751c047e5b73db64458a77e056",
+      "reason": "Registered deviation from 056fe8e1 for GitHub App connection card, repository settings dialog, and callback redirect handling"
+    },
+    "frontend/js/i18n.mjs": "bc4e1cde5df050d4a7626e099aee268ab88462014c4c8f099adf1abdcd510948",
+    "frontend/styles/app.css": {
+      "currentMainSha256": "43887869609474a88a10a7e03d2c603bfbf77baf08f44663cb9d2dd5e9d6f164",
+      "baselineSha256": "a0a53fe4718dfceb9f2f4e20ce7e4159c6eebc282b6244a97e4679b6de056b31",
+      "reason": "Registered deviation from 056fe8e1 for GitHub App connection card, repository settings dialog, and callback redirect handling; Tighten #item-sheet menu density (width, padding, row height 44px, icon/label alignment, top item visible) and copy-path feedback styles; Add compact styles for #thread-binding-bar and branch/PR chips"
+    },
+    "frontend/js/file-viewer-menu.mjs": {
+      "currentMainSha256": "cf431622d8b3f3283f4699d884b5ae45f8ad70ace2480b0731ea4e60a904884d",
+      "baselineSha256": "383175628be4724f180ba979c97959ee5a0c675ae863bc59de1d6071735ecbfc",
+      "reason": "Fix silent clipboard failure with copyPathWithFallback (Clipboard API -> textarea execCommand -> manual hint) and i18n labels"
+    },
+    "frontend/js/file-viewer.mjs": {
+      "currentMainSha256": "3eeef03bc357bf90ee3e6b668ebad3ff4a25f4ef66d99691b6a137e2b9120b25",
+      "baselineSha256": "af7ea15116da3433508fc3d80a582700fddaf61d12edd3267b02bcb5f5928efc",
+      "reason": "Wire copy-path notice banner and selectable fallback input into file viewer"
+    },
+    "frontend/index.html": {
+      "currentMainSha256": "931ef42256fff74e3e48ab5cd3f02bdfb9f6695a17b924539884b88060b0f076",
+      "baselineSha256": "a570c671e60553339629e57ca392f393dcd0e3f4e9aa04c29af38b91d6f27d4c",
+      "reason": "Add compact single-line #thread-binding-bar below chat topbar to display bound branch and PR; Background task panel: SSE task event stream replaces polling"
+    },
+    "frontend/js/fixture.mjs": {
+      "currentMainSha256": null,
+      "baselineSha256": "4bd4ef8c9c43b996d0fce3f0718fdfebacfc10433c8592e3afcfae393992969f",
+      "reason": "Approved test-only intent-flow fixture for real end-to-end progress, correction, cancellation and long-document screenshots"
+    },
+    "frontend/js/task-actions.mjs": {
+      "currentMainSha256": "f091a0b4cf8626939fe7becce12bef7f373eb65fc63853b0efb7e8e877c4bed4",
+      "baselineSha256": "cba9194a3677b16889c02b4a7dc6d9263f562b3f36886cfd6e81e8e729da3305",
+      "reason": "Approved dynamic cancellation and restored-file status copy; derive visible status from actual task progress and branch file state; Background task panel: SSE task event stream replaces polling"
+    },
+    "frontend/js/progress.mjs": {
+      "currentMainSha256": "27b8e8bc70eee0828178957fe7884b7368baeb82",
+      "baselineSha256": "85182cab4ff99f5d6f8ea092578ff6f060b461841c3ed1f003ecee8d0993de9a",
+      "reason": "Instrument step duration display and task timing summary in task card progress view"
+    },
+    "frontend/js/task-panel.mjs": "0a648431b1aa8047e4b9dde7083d6ccf8522ce9d70f0776f7ce7198ae8027057",
+    "frontend/js/task-stream.mjs": {
+      "currentMainSha256": "4b6bfb53f88359a52a0ee60ba26f3bd29317b26796a6e43c81a6f766b26f6488",
+      "baselineSha256": null,
+      "reason": "Added for Background task panel: SSE task event stream replaces polling"
+    },
+    "frontend/styles/task-panel.css": "dbdea4e48604b5c023187acb1c02df85a5d11274f3ec99b68bf19c86afbe93c9",
+    "frontend/js/approval-card.mjs": {
+      "currentMainSha256": "215e6ba7f8f3d477bf9d2898d71500f07543cce961039cf894a27a9b91f8d6b9",
+      "baselineSha256": null,
+      "reason": "Added for single agent loop structured approval card UI (safe DOM approve/reject buttons)"
+    }
+  }
+}

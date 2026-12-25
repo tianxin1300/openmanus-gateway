@@ -1,0 +1,475 @@
+import { evaluatePolicy, assertPolicyBinding } from "../policy/index.mjs";
+import { auditFor } from "../audit/index.mjs";
+import { createExecutionEnvelope } from "../contracts/v1/execution-context.mjs";
+import {
+  getBranch,
+  readRepositoryFileContent,
+  isFileNotFoundError,
+  describeMissingFile,
+  isValidRepoFormat,
+  callGithubMcpTool,
+} from "../tools/github.mjs";
+import { isReadOnlyCommandBatch, validateCommandBatch } from "./command-policy.mjs";
+import { applyWorkspaceChanges, sliceFileLineRange } from "./file-ops.mjs";
+import { normalizeProviderName, WORKSPACE_TOOL_NAMES } from "./tools.mjs";
+import { registerRunnerClaim, closeRunnerClaim } from "./runner-stream.mjs";
+import { appendTaskEvents, updateTaskRecord } from "../workflow/task-store.mjs";
+
+const ALLOWED_TOOL_SET = new Set(WORKSPACE_TOOL_NAMES);
+const WORKSPACE_RUNNER_WORKFLOW = "workspace-runner.yml";
+
+function fail(message, code = "workspace_error") {
+  const err = new Error(message);
+  err.code = code;
+  throw err;
+}
+
+function sha256Hex(text) {
+  return crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(text ?? ""))).then((buf) =>
+    [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("")
+  );
+}
+
+function isProtectedBranch(branch) {
+  const b = String(branch || "").trim();
+  return !b || b === "main" || b === "master" || b.startsWith("main/") || b.startsWith("master/");
+}
+
+function stripModelActorFields(rawArgs) {
+  if (!rawArgs || typeof rawArgs !== "object" || Array.isArray(rawArgs)) return {};
+  const clean = { ...rawArgs };
+  delete clean.actor_id;
+  delete clean.actorId;
+  delete clean.user_id;
+  delete clean.userId;
+  delete clean.tenant_id;
+  delete clean.tenantId;
+  return clean;
+}
+
+function deriveCapability(toolName) {
+  if (toolName === "workspace_read_range") return "github:read";
+  if (toolName === "workspace_exec") return "workspace:exec";
+  if (toolName === "workspace_snapshot") return "workspace:snapshot";
+  if (toolName === "workspace_rollback") return "workspace:rollback";
+  return "github:file:write";
+}
+
+function resolveSnapshotStore(task) {
+  if (!Array.isArray(task.workspaceSnapshots)) task.workspaceSnapshots = [];
+  return task.workspaceSnapshots;
+}
+
+export function createWorkspaceMcpAdapter({ env, repo, branch, scope, onMissingFile = null }) {
+  const validatePath = (p) => {
+    if (typeof p !== "string" || !p || p.startsWith("/") || p.includes("\\") || p.split("/").includes("..")) {
+      fail("invalid_repository_path", "invalid_path");
+    }
+  };
+  return {
+    branch,
+    validatePath,
+    async getBranchHead() {
+      const info = await getBranch(env, repo, branch, scope);
+      return info?.commit?.sha || "";
+    },
+    async readFile(path) {
+      try {
+        const res = await readRepositoryFileContent(env, repo, branch, path, {}, scope);
+        return typeof res?.content === "string" ? res.content : String(res ?? "");
+      } catch (err) {
+        if (onMissingFile && isFileNotFoundError(err)) {
+          const info = await onMissingFile(path);
+          throw new Error(info.message);
+        }
+        throw err;
+      }
+    },
+    async createFile(path, content, message) {
+      await callGithubMcpTool(env, "create_file", { repo, branch, path, content, message }, scope);
+    },
+    async patchFile(path, search, replace, message) {
+      await callGithubMcpTool(env, "patch_file", { repo, branch, path, search, replace, message }, scope);
+    },
+    async deleteFile(path, message) {
+      await callGithubMcpTool(env, "delete_file", { repo, branch, path, message }, scope);
+    },
+  };
+}
+
+async function createSnapshotRecord({ env, task, repo, branch, label, actorId, agentProvider, toolCallId, beforeSha, adapter }) {
+  const headSha = beforeSha || (await adapter.getBranchHead());
+  if (!headSha) fail("branch_head_missing", "branch_head_missing");
+  const snapshotId = "snap-" + crypto.randomUUID().slice(0, 12);
+  const contentHash = await sha256Hex(repo + ":" + branch + ":" + headSha);
+  const record = {
+    snapshot_id: snapshotId,
+    label: String(label || "auto").slice(0, 120),
+    repo,
+    branch,
+    commit_sha: headSha,
+    content_hash: contentHash,
+    created_at: new Date().toISOString(),
+    created_by: actorId,
+  };
+  const list = resolveSnapshotStore(task);
+  list.push(record);
+  await auditFor(env, task).writeBound("workspace.snapshot.created", {
+    actor_id: actorId,
+    agent_provider: agentProvider,
+    tool_call_id: toolCallId,
+    tool_name: "workspace_snapshot",
+    branch,
+    before_sha: headSha,
+    after_sha: headSha,
+    changed_paths: [],
+    snapshot_id: snapshotId,
+    content_hash: contentHash,
+    label: record.label,
+  });
+  return record;
+}
+
+export async function executeWorkspaceTool({
+  env,
+  principal,
+  task,
+  toolName,
+  args = {},
+  agentProvider = "unknown",
+  toolCallId = "",
+  runnerDispatch = null,
+  restoreBranchRef = null,
+} = {}) {
+  if (!ALLOWED_TOOL_SET.has(toolName)) {
+    return { ok: false, error: "unsupported_workspace_tool:" + String(toolName || ""), status: 400 };
+  }
+  if (!principal?.userId) return { ok: false, error: "authenticated_principal_required", status: 401 };
+  if (!task?.taskId || !task?.repo) return { ok: false, error: "task_context_required", status: 400 };
+  if (!isValidRepoFormat(task.repo)) return { ok: false, error: "invalid_repository", status: 400 };
+
+  // Server-enforced actor_id: never trust model-supplied identity fields.
+  const actorId = String(principal.actorId || principal.userId);
+  const providerName = normalizeProviderName(agentProvider);
+  const callId = typeof toolCallId === "string" && toolCallId.trim() ? toolCallId.trim() : "tc-" + crypto.randomUUID().slice(0, 12);
+  const cleanArgs = stripModelActorFields(args);
+  const repo = task.repo;
+  const branch = String(task.branch || "");
+  const capability = deriveCapability(toolName);
+  const resource = { tenantId: principal.userId, projectId: repo, resourceId: task.taskId };
+
+  const policyDecision = evaluatePolicy({
+    principal: {
+      tenantId: principal.userId,
+      userId: principal.userId,
+      actorId,
+      capabilitySet: Array.isArray(principal.capabilitySet) ? principal.capabilitySet : [capability],
+      resourceScope: resource,
+    },
+    capability,
+    resource,
+  });
+  if (!policyDecision.allowed) {
+    await auditFor(env, task).writeBound("workspace.exec.blocked", {
+      actor_id: actorId,
+      agent_provider: providerName,
+      tool_call_id: callId,
+      tool_name: toolName,
+      reason: policyDecision.reason,
+      changed_paths: [],
+      snapshot_id: null,
+    }).catch(() => {});
+    return { ok: false, error: "policy_denied:" + policyDecision.reason, status: 403 };
+  }
+
+  const execCtx = task.executionContext || createExecutionEnvelope({
+    user: principal.userId,
+    repo,
+    ref: task.ref || "main",
+    taskId: task.taskId,
+    parentTaskId: task.parentTaskId ?? null,
+    operation: "workspace." + toolName,
+    policy: policyDecision,
+  });
+  const bindCheck = assertPolicyBinding({
+    context: execCtx,
+    policyDecision,
+    scope: { principal: principal.userId, repo, ref: execCtx.ref, task: task.taskId },
+  });
+  if (!bindCheck.ok) {
+    return { ok: false, error: "policy_binding_denied:" + bindCheck.reason, status: 403 };
+  }
+
+  const isReadOnlyExec = toolName === "workspace_exec" && isReadOnlyCommandBatch(cleanArgs.commands);
+  const execBranch = branch || execCtx.ref || "main";
+  if (toolName !== "workspace_read_range" && !isReadOnlyExec && isProtectedBranch(branch)) {
+    await auditFor(env, task).writeBound("workspace.exec.blocked", {
+      actor_id: actorId, agent_provider: providerName, tool_call_id: callId, tool_name: toolName,
+      branch, reason: "protected_branch_write_denied", changed_paths: [], snapshot_id: null,
+    }).catch(() => {});
+    return { ok: false, error: "protected_branch_write_denied", status: 403 };
+  }
+
+  const scope = { task };
+  const adapter = createWorkspaceMcpAdapter({
+    env,
+    repo,
+    branch: branch || execCtx.ref || "main",
+    scope,
+    onMissingFile: (missingPath) => describeMissingFile(env, repo, branch || "main", missingPath, scope),
+  });
+
+  if (toolName === "workspace_read_range") {
+    const path = String(cleanArgs.path || "").trim();
+    adapter.validatePath(path);
+    const full = await readRepositoryFileContent(env, repo, branch || execCtx.ref || "main", path, {}, scope);
+    const range = sliceFileLineRange(full?.content || "", cleanArgs.start_line, cleanArgs.end_line);
+    await auditFor(env, task).writeBound("workspace.tool.executed", {
+      actor_id: actorId,
+      agent_provider: providerName,
+      tool_call_id: callId,
+      tool_name: toolName,
+      branch: branch || execCtx.ref || "main",
+      before_sha: full?.sha || null,
+      after_sha: full?.sha || null,
+      changed_paths: [],
+      snapshot_id: null,
+      path,
+      start_line: range.start_line,
+      end_line: range.end_line,
+      truncated: range.truncated,
+    });
+    return { ok: true, tool: toolName, actor_id: actorId, agent_provider: providerName, tool_call_id: callId, path, sha: full?.sha || null, ...range };
+  }
+
+  if (toolName === "workspace_snapshot") {
+    const snap = await createSnapshotRecord({
+      env, task, repo, branch, label: cleanArgs.label || "manual",
+      actorId, agentProvider: providerName, toolCallId: callId, adapter,
+    });
+    return { ok: true, tool: toolName, actor_id: actorId, agent_provider: providerName, tool_call_id: callId, ...snap };
+  }
+
+  if (toolName === "workspace_rollback") {
+    const snapshotId = String(cleanArgs.snapshot_id || "").trim();
+    const snap = resolveSnapshotStore(task).find((s) => s.snapshot_id === snapshotId && s.repo === repo && s.branch === branch);
+    if (!snap) return { ok: false, error: "snapshot_not_found:" + snapshotId, status: 404 };
+    const beforeSha = await adapter.getBranchHead();
+    const refUpdater = restoreBranchRef || (async ({ repo: r, branch: b, sha }) => {
+      await callGithubMcpTool(env, "update_ref", { repo: r, ref: "heads/" + b, sha, force: true }, scope);
+    });
+    await refUpdater({ repo, branch, sha: snap.commit_sha });
+    const afterSha = await adapter.getBranchHead();
+    const actualHash = await sha256Hex(repo + ":" + branch + ":" + afterSha);
+    if (afterSha !== snap.commit_sha || actualHash !== snap.content_hash) {
+      await auditFor(env, task).writeBound("workspace.rollback.failed", {
+        actor_id: actorId,
+        agent_provider: providerName,
+        tool_call_id: callId,
+        tool_name: toolName,
+        branch,
+        before_sha: beforeSha,
+        after_sha: afterSha,
+        expected_sha: snap.commit_sha,
+        snapshot_id: snapshotId,
+        changed_paths: [],
+      });
+      return { ok: false, error: "rollback_hash_mismatch", expectedSha: snap.commit_sha, actualSha: afterSha, status: 409 };
+    }
+    await auditFor(env, task).writeBound("workspace.rollback.completed", {
+      actor_id: actorId,
+      agent_provider: providerName,
+      tool_call_id: callId,
+      tool_name: toolName,
+      branch,
+      before_sha: beforeSha,
+      after_sha: afterSha,
+      changed_paths: [],
+      snapshot_id: snapshotId,
+      content_hash: actualHash,
+      hash_verified: true,
+    });
+    return {
+      ok: true, tool: toolName, actor_id: actorId, agent_provider: providerName, tool_call_id: callId,
+      snapshot_id: snapshotId, before_sha: beforeSha, after_sha: afterSha, content_hash: actualHash, hash_verified: true,
+    };
+  }
+
+  if (toolName === "workspace_edit" || toolName === "workspace_delete") {
+    const beforeSha = await adapter.getBranchHead();
+    const snap = await createSnapshotRecord({
+      env, task, repo, branch, label: "pre-" + toolName,
+      actorId, agentProvider: providerName, toolCallId: callId, beforeSha, adapter,
+    });
+    const patch = toolName === "workspace_delete"
+      ? { path: cleanArgs.path, action: "delete", message: cleanArgs.message || "chore: delete file per task" }
+      : { path: cleanArgs.path, action: cleanArgs.action, content: cleanArgs.content, search: cleanArgs.search, replace: cleanArgs.replace, message: cleanArgs.message };
+    const result = await applyWorkspaceChanges(adapter, beforeSha, [patch]);
+    const changedPaths = result.changes.map((c) => c.path);
+    const eventType = toolName === "workspace_delete" ? "workspace.file.deleted" : "workspace.tool.executed";
+    await auditFor(env, task).writeBound(eventType, {
+      actor_id: actorId,
+      agent_provider: providerName,
+      tool_call_id: callId,
+      tool_name: toolName,
+      branch,
+      before_sha: beforeSha,
+      after_sha: result.headSha,
+      changed_paths: changedPaths,
+      snapshot_id: snap.snapshot_id,
+    });
+    return {
+      ok: true, tool: toolName, actor_id: actorId, agent_provider: providerName, tool_call_id: callId,
+      snapshot_id: snap.snapshot_id, before_sha: beforeSha, after_sha: result.headSha,
+      changed_paths: changedPaths, changes: result.changes,
+    };
+  }
+
+  // workspace_exec via GitHub Actions Runner
+  const cmdCheck = validateCommandBatch(cleanArgs.commands);
+  if (!cmdCheck.ok) {
+    await auditFor(env, task).writeBound("workspace.exec.blocked", {
+      actor_id: actorId,
+      agent_provider: providerName,
+      tool_call_id: callId,
+      tool_name: toolName,
+      branch,
+      reason: cmdCheck.reason,
+      blocked_command: cmdCheck.blockedCommand || "",
+      changed_paths: [],
+      snapshot_id: null,
+    });
+    return { ok: false, error: cmdCheck.reason, blockedCommand: cmdCheck.blockedCommand || "", status: 403 };
+  }
+  const beforeSha = await adapter.getBranchHead();
+  const snap = isReadOnlyExec ? null : await createSnapshotRecord({
+    env, task, repo, branch: execBranch, label: "pre-workspace_exec",
+    actorId, agentProvider: providerName, toolCallId: callId, beforeSha, adapter,
+  });
+  const timeoutMs = Math.min(300000, Math.max(1000, Number(cleanArgs.timeout_ms) || 120000));
+  const timeoutSec = Math.min(300, Math.max(10, Math.ceil(timeoutMs / 1000)));
+  const dispatch = runnerDispatch || (async (payload) => {
+    const startedAt = Date.now();
+    const reqId = payload.requestId || ("mcp-" + [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join(""));
+    const runName = "Workspace Exec " + payload.toolCallId;
+    await callGithubMcpTool(env, "dispatch_workflow", {
+      repo: payload.repo, target_workflow: WORKSPACE_RUNNER_WORKFLOW, target_ref: "main",
+      target_inputs: {
+        repo: payload.repo, branch: payload.branch, task_id: payload.taskId, tool_call_id: payload.toolCallId,
+        commands_json: JSON.stringify(payload.commands), timeout_sec: String(payload.timeoutSec), snapshot_sha: payload.snapshotSha, request_id: reqId,
+        read_only: payload.readOnly ? "true" : "false",
+        ...(payload.claimId && payload.tenantKey ? { claim_id: payload.claimId, tenant_key: payload.tenantKey } : {}),
+      },
+    }, scope);
+    const parseResult = (result) => {
+      const value = result?.structuredContent || result?.content?.find((item) => item.type === "text")?.text || result;
+      if (typeof value !== "string") return value;
+      try { return JSON.parse(value); } catch { return value; }
+    };
+    const deadline = startedAt + Math.min(payload.timeoutMs + 45000, 330000);
+    let run = null;
+    while (Date.now() < deadline) {
+      const listing = parseResult(await callGithubMcpTool(env, "list_runs", {
+        repo: payload.repo, event: "workflow_dispatch", branch: "main", per_page: 100, page: 1,
+      }, scope));
+      const runs = Array.isArray(listing) ? listing : listing?.workflow_runs || listing?.runs || [];
+      run = runs.find((item) => String(item.display_title || "").includes(runName) && (!String(item.display_title || "").includes(" · ") || String(item.display_title || "").includes(reqId)) && item.path?.includes(WORKSPACE_RUNNER_WORKFLOW));
+      if (run?.status === "completed") break;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+    if (!run || run.status !== "completed") return { status: "timed_out", afterSha: payload.snapshotSha, changedPaths: [], logs: ["Workspace Runner did not reach a terminal state before timeout."], runId: run?.id || null, runUrl: run?.html_url || null };
+    const jobsResult = parseResult(await callGithubMcpTool(env, "list_run_jobs", {
+      repo: payload.repo, run_id: run.id, filter: "latest", per_page: 100, page: 1,
+    }, scope));
+    const jobs = Array.isArray(jobsResult) ? jobsResult : jobsResult?.jobs || [];
+    const job = jobs.find((item) => item.name === "exec") || jobs[0];
+    const logResult = job ? await callGithubMcpTool(env, "get_job_logs", { repo: payload.repo, job_id: job.id }, scope) : null;
+    const parsedLogs = logResult ? parseResult(logResult) : "";
+    const logText = typeof parsedLogs === "string"
+      ? parsedLogs
+      : typeof parsedLogs?.logs === "string"
+        ? parsedLogs.logs
+        : (logResult?.content || []).map((item) => item.text || "").join("\n");
+    const afterSha = logText.match(/AFTER_SHA=([0-9a-f]{40})/i)?.[1] || payload.snapshotSha;
+    const changedText = logText.match(/CHANGED_PATHS=([^\r\n]+)/)?.[1]?.trim() || "";
+    let changedPaths = [];
+    if (changedText) {
+      try { const parsed = JSON.parse(changedText); changedPaths = Array.isArray(parsed) ? parsed : changedText.split(",").filter(Boolean); }
+      catch { changedPaths = changedText.split(",").filter(Boolean); }
+    }
+    const claimReason = logText.match(/STREAM_CLAIM_REASON=([^\r\n]+)/)?.[1]?.trim() || null;
+    const streamWarn = logText.match(/STREAM_WARNING=([^\r\n]+)/)?.[1]?.trim() || null;
+    return {
+      status: run.conclusion === "success" && job?.conclusion === "success" ? "completed" : "failed",
+      afterSha, changedPaths, logs: logText ? [logText.slice(-16000)] : [],
+      runId: run.id, runUrl: run.html_url || null, claimReason, streamWarning: streamWarn,
+    };
+  });
+  const execStartedMs = Date.now();
+  const warnings = [];
+  const claim = await registerRunnerClaim(env, task, callId);
+  if (!claim?.ok) warnings.push({ code: claim?.reason || "claim_failed", message: claim?.message || "Runner 认领失败，实时输出不可用，已回退为最终日志尾部兜底。" });
+  const startEvents = [
+    ...(warnings.length ? [{ type: "stream.warning", data: { toolCallId: callId, code: warnings[0].code, message: warnings[0].message } }] : []),
+    { type: "exec.started", data: { toolCallId: callId, branch: execBranch, readOnly: isReadOnlyExec, commands: cmdCheck.commands.map((c) => c.command) } },
+  ];
+  const startPersist = await appendTaskEvents(env, task, startEvents);
+  if (startPersist && startPersist.ok === false) warnings.push({ code: startPersist.error || "event_persist_failed", message: startPersist.message || "事件日志持久化失败。" });
+  const requestId = "mcp-" + [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const execResult = await dispatch({
+    repo, branch: execBranch, readOnly: isReadOnlyExec, taskId: task.taskId, toolCallId: callId, requestId,
+    claimId: claim?.ok ? claim.claimId : "", tenantKey: claim?.ok ? claim.tenantKey : "",
+    commands: cmdCheck.commands, timeoutMs, timeoutSec, snapshotSha: beforeSha,
+  });
+  let cancelled = false;
+  if (execResult?.status === "timed_out" && execResult?.runId) {
+    try { await callGithubMcpTool(env, "cancel_run", { repo, run_id: Number(execResult.runId) }, scope); cancelled = true; }
+    catch { cancelled = false; }
+  }
+  const afterSha = execResult?.afterSha || (await adapter.getBranchHead()) || beforeSha;
+  const changedPaths = Array.isArray(execResult?.changedPaths) ? execResult.changedPaths : [];
+  const execStatus = execResult?.status || "completed";
+  const streamed = await closeRunnerClaim(env, task, callId);
+  if (execResult?.claimReason && !warnings.some((w) => w.code === execResult.claimReason)) {
+    const isMissingToken = /missing_access|missing_claim|token_missing/.test(execResult.claimReason);
+    warnings.push({ code: execResult.claimReason, message: isMissingToken ? "推送令牌缺失或认领凭据未配置（" + execResult.claimReason + "），已保留最终日志尾部兜底。" : "Runner 认领失败（" + execResult.claimReason + "），已保留最终日志尾部兜底。" });
+  }
+  if (execResult?.streamWarning) warnings.push({ code: "stream_warning", message: execResult.streamWarning });
+  if (streamed.tokenExpired) warnings.push({ code: "stream_token_expired", message: "实时推送令牌已过期，已补齐最终日志尾部。" });
+  else if (streamed.degraded) warnings.push({ code: "stream_delivery_degraded", message: "实时推送中断或降级，已补齐最终日志尾部。" });
+  else if (!streamed.received && !warnings.length) warnings.push({ code: "stream_token_missing_or_no_events", message: "未收到实时推送输出（可能推送令牌缺失），已回退为最终日志尾部兜底。" });
+  const streamIncomplete = !streamed.received || streamed.tokenExpired || streamed.degraded || !streamed.streamComplete || execStatus === "timed_out";
+  const fallbackLines = streamIncomplete ? (Array.isArray(execResult?.logs) ? execResult.logs : [])
+    .flatMap((item) => (typeof item === "string" ? item : JSON.stringify(item)).split(/\r?\n/)).slice(-200) : [];
+  const endPersist = await appendTaskEvents(env, task, [
+    ...warnings.map((w) => ({ type: "stream.warning", data: { toolCallId: callId, code: w.code, message: w.message } })),
+    ...(fallbackLines.length ? [{ type: "output", data: { toolCallId: callId, stream: "log", tail: true, partialRecovery: streamed.received > 0, lines: fallbackLines } }] : []),
+    { type: "exec.finished", data: { toolCallId: callId, requestId, status: execStatus, durationMs: Date.now() - execStartedMs, afterSha, changedPaths, runId: execResult?.runId || null, runUrl: execResult?.runUrl || null } },
+  ]);
+  if (endPersist && endPersist.ok === false) warnings.push({ code: endPersist.error || "event_persist_failed", message: endPersist.message || "事件日志持久化失败。" });
+  const streamWarningText = warnings.length ? [...new Set(warnings.map((w) => w.message))].join("；") : null;
+  if (streamWarningText) {
+    task.streamWarning = streamWarningText;
+    await updateTaskRecord(env, task, null, { streamWarning: streamWarningText }).catch((err) => {
+      console.error("stream_warning_snapshot_persist_failed", task?.taskId || "", err instanceof Error ? err.message : String(err));
+    });
+  }
+  await auditFor(env, task).writeBound("workspace.tool.executed", {
+    actor_id: actorId, agent_provider: providerName, tool_call_id: callId, tool_name: toolName,
+    branch: execBranch, before_sha: beforeSha, after_sha: afterSha, changed_paths: changedPaths,
+    snapshot_id: snap?.snapshot_id || null, exec_status: execStatus, read_only: isReadOnlyExec,
+    request_id: requestId, ...(execResult?.runId ? { run_id: execResult.runId } : {}),
+    ...(cancelled ? { cancelled: true } : {}),
+  });
+  return {
+    ok: execStatus !== "failed" && execStatus !== "timed_out",
+    tool: toolName, actor_id: actorId, agent_provider: providerName, tool_call_id: callId,
+    snapshot_id: snap?.snapshot_id || null, before_sha: beforeSha, after_sha: afterSha,
+    changed_paths: changedPaths, status: execStatus, read_only: isReadOnlyExec,
+    request_id: requestId, ...(execResult?.runId ? { run_id: execResult.runId } : {}),
+    ...(cancelled ? { cancelled: true } : {}),
+    run_url: execResult?.runUrl || null,
+    logs: Array.isArray(execResult?.logs) ? execResult.logs : [],
+    ...(streamWarningText ? { stream_warning: streamWarningText, stream_warnings: warnings } : {}),
+  };
+}

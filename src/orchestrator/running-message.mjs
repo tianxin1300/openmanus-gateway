@@ -1,0 +1,260 @@
+import { getTaskRecord, updateTaskRecord } from "../workflow/task-store.mjs";
+import { githubAppAccess } from "./github-app.mjs";
+import { auditFor } from "../audit/index.mjs";
+import { buildEventEnvelope } from "../contracts/v1/event-schema.mjs";
+import { evaluatePolicy } from "../policy/index.mjs";
+import { getProvider } from "../providers/index.mjs";
+import { looksLikeCancelIntent } from "./pending-action.mjs";
+import { commandNeedsImpactConfirmation, isCommandExplainIntent, isCommandExecuteIntent, isExplicitHighImpactConfirmation } from "./command-confirmation.mjs";
+import { executeConfirmedCommand } from "./command-execution.mjs";
+import { inferApprovalDecision } from "./running-semantic-router.mjs";
+import { executeApprovedMcpWrite, emitThreadEvents, runChatToolLoop } from "./tool-loop.mjs";
+import { actor } from "./principal.mjs";
+import { humanizeToolError } from "./humanize-error.mjs";
+import { json } from "../shared/http.mjs";
+
+const ACTIVE_TASK_STATES = new Set(["RECEIVED", "CONTEXT_BOUND", "PLANNED", "AUTHORIZED", "ASSIGNED", "EXECUTING", "VERIFYING"]);
+
+function allowed(user, capability, resource) {
+  const principal = {
+    tenantId: user.userId, userId: user.userId, actorId: user.actorId,
+    actorType: user.actorType, authnMethod: user.authnMethod,
+    capabilitySet: [capability], resourceScope: resource,
+  };
+  return evaluatePolicy({ principal, capability, resource }).allowed;
+}
+
+function progressFor(task) {
+  const steps = Array.isArray(task.steps) ? task.steps : [];
+  const done = steps.filter((step) => step.status === "completed").length;
+  const active = steps.find((step) => step.status === "in_progress") || steps.find((step) => step.status === "failed");
+  const start = Date.parse(task.createdAt || "");
+  const elapsedSeconds = Number.isFinite(start) ? Math.max(0, Math.floor((Date.now() - start) / 1000)) : null;
+  const longDoc = task.longDocState;
+  const writtenChars = (longDoc?.chaptersEvidence || []).reduce((sum, item) => sum + (Number(item.actualChars) || 0), 0);
+  const currentStepNumber = steps.length ? Math.min(done + (active ? 1 : 0), steps.length) : 0;
+  const waitingFor = task.status === "EXPIRED" ? "等待审批已过期，已保留 Diff、PR 与审计证据"
+    : task.status === "CANCELLED" ? "任务已停止"
+    : task.status === "AWAITING_APPROVAL" ? "等待你审批代码变更"
+      : task.deployStatus === "pending" ? "生产部署流水线返回结果"
+        : task.status === "VERIFYING" ? "自动化验证结果"
+          : task.status === "EXECUTING" && task.longDoc?.enabled ? "模型返回本章正文或章节结构"
+            : task.status === "EXECUTING" ? "模型返回当前步骤结果"
+              : task.status === "DELIVERED" ? "没有待办，任务已交付"
+                : active ? "当前步骤完成后继续" : "下一步调度";
+  return {
+    completedSteps: done,
+    totalVisibleSteps: steps.length,
+    currentStepNumber,
+    currentStep: active?.title || (task.status === "VERIFYING" ? "检查文件和测试" : "准备下一步"),
+    waitingFor,
+    elapsedSeconds,
+    ...(longDoc ? {
+      chapter: Math.min((longDoc.currentChapterIndex || 0) + 1, longDoc.totalChapters || (longDoc.currentChapterIndex || 1)),
+      totalChapters: longDoc.totalChapters || null,
+      writtenChars,
+      file: longDoc.path || null,
+    } : {}),
+  };
+}
+
+function formatProgress(progress) {
+  const elapsed = progress.elapsedSeconds === null ? "耗时暂不可用" : "已耗时 " + progress.elapsedSeconds + " 秒";
+  const longDoc = progress.totalChapters
+    ? "；长文第 " + progress.chapter + "/" + progress.totalChapters + " 章，已写约 " + progress.writtenChars + " 字"
+    : "";
+  const step = progress.totalVisibleSteps ? "第 " + progress.currentStepNumber + "/" + progress.totalVisibleSteps + " 步" : "步骤尚未生成";
+  return "当前任务进度：" + step + "，已完成 " + progress.completedSteps + " 项，当前步骤「" + progress.currentStep + "」；目前在等：" + progress.waitingFor + "；" + elapsed + longDoc + "。";
+}
+
+function filesOnBranch(task) {
+  const paths = new Set((Array.isArray(task.diff) ? task.diff : []).map((item) => item?.path).filter(Boolean));
+  if (task.longDocState?.path && task.longDocState?.writtenToBranch) paths.add(task.longDocState.path);
+  return [...paths];
+}
+
+function buildCancelReply(task, progress) {
+  const completed = (task.steps || []).filter((step) => step.status === "completed");
+  const active = (task.steps || []).find((step) => step.status === "in_progress");
+  const files = filesOnBranch(task);
+  const chapterCount = task.longDocState?.completedChapters?.length || 0;
+  const where = active?.title ? "停止时正在「" + active.title + "」" : "停止时没有正在运行的步骤";
+  const fileText = files.length
+    ? "已写入 " + files.join("、") + "；这些改动保留在分支「" + (task.branch || "尚未创建") + "」上，没有自动删除。"
+    : "尚未落盘文件改动，没有需要保留或丢弃的文件。";
+  const chapterText = task.longDocState ? "已完成 " + chapterCount + " 章，累计约 " + progress.writtenChars + " 字。" : "";
+  const nextStep = task.longDocState ? "下一步可从第 " + (chapterCount + 1) + " 章继续，或先检查已保留的论文文件。" : "下一步可先查看分支改动，再决定是否重新发起任务。";
+  return "任务已停止。已完成 " + completed.length + " 项；" + where + "。" + chapterText + fileText + nextStep + "当前任务状态为“已取消”。";
+}
+
+function buildTaskContextBlock(task, progress) {
+  const parts = [
+    "当前绑定任务 ID：" + task.taskId,
+    "任务状态：" + task.status,
+    "任务目标：" + String(task.instruction || ""),
+    "关联分支：" + (task.branch || task.boundBranch || "未创建（只读命令默认在 main 执行，不新建分支）"),
+    "关联 PR：" + (task.pr?.number ? "#" + task.pr.number + " (" + (task.pr.state || "unknown") + ")" : (task.boundPr?.number ? "#" + task.boundPr.number : "无")),
+    "已有改动文件：" + (filesOnBranch(task).join("、") || "尚无"),
+    formatProgress(progress),
+  ];
+  return parts.join("\n");
+}
+
+function formatHistory(messages) {
+  if (!Array.isArray(messages) || !messages.length) return [];
+  return messages.slice(-10)
+    .filter((item) => item?.role && typeof item?.content === "string" && item.content.trim())
+    .map((item) => ({ role: item.role === "assistant" ? "assistant" : "user", content: item.content.slice(0, 2500) }));
+}
+
+async function resolveCommandPending({ env, user, repo, task, message, progress, provider }) {
+  const command = task.pendingAction.knownParams?.command || "";
+  if (isCommandExplainIntent(message)) {
+    let explanation = "";
+    try {
+      explanation = await provider.complete([
+        { role: "system", content: "解释该命令的作用、关键参数、影响和风险，不执行命令。使用中文回复。\nCommand: " + command },
+        { role: "user", content: "请解释这条命令。" },
+      ], { timeoutMs: 30000 });
+    } catch (error) {
+      explanation = humanizeToolError(error, { repo }).humanMessage;
+    }
+    return json({ kind: "running_chat", taskId: task.taskId, status: task.status, task, progress, pendingAction: task.pendingAction, reply: String(explanation || "").trim() + "\n\n" + formatProgress(progress) });
+  }
+  if (commandNeedsImpactConfirmation(command) && (!task.pendingAction.impactConfirmed || !isExplicitHighImpactConfirmation(message))) {
+    const pendingAction = { ...task.pendingAction, impactConfirmed: true };
+    const next = await updateTaskRecord(env, task, null, { pendingAction });
+    return json({
+      kind: "running_clarify", taskId: task.taskId, status: next.status, task: next, progress, pendingAction,
+      reply: "该命令涉及删除、覆盖、权限变更或生产影响。目标仓库「" + repo + "」、分支「" + (task.branch || "未创建") + "」。请再次明确回复「确认影响并执行」或通过审批卡片批准；未收到确认前不会执行。\n\n" + formatProgress(progress),
+    });
+  }
+  const executionResult = await executeConfirmedCommand({
+    env, user, repo, task, command, branch: task.branch, provider, principal: actor(user),
+  });
+  const next = await updateTaskRecord(env, task, null, { pendingAction: null });
+  const kind = executionResult.kind === "clarify" ? "running_clarify" : "running_chat";
+  return json({
+    kind, taskId: task.taskId, status: next.status, task: next, progress, hasEvents: Boolean(executionResult.execution),
+    reply: executionResult.reply + "\n\n" + formatProgress(progress),
+  }, executionResult.status || 200);
+}
+
+export async function handleRunningTaskMessage(body, env, user, attachments = [], options = {}) {
+  const repo = typeof body.repo === "string" ? body.repo.trim() : "";
+  const taskId = typeof body.taskId === "string" ? body.taskId.trim() : "";
+  const message = typeof body.message === "string" ? body.message.trim() : "";
+  if (!repo || !taskId || !message) return json({ error: "task_message_invalid", message: "缺少仓库、任务编号或消息内容。" }, 400);
+  const access = await githubAppAccess(env, user, repo);
+  if (!access.ok) return json({ error: access.reason, message: access.message || "无法确认当前账号仍有权访问这个仓库，请检查 GitHub App 授权范围后重试。" }, access.status || 403);
+  const resource = { tenantId: user.userId, projectId: repo, resourceId: taskId };
+  if (!allowed(user, "chat:send", resource) || !allowed(user, "task:read", resource)) return json({ error: "policy_denied", message: "当前账号没有查看或继续这项任务的权限，任务未被修改。" }, 403);
+  const task = await getTaskRecord(env, user.userId, repo, taskId);
+  if (!task || task.userId !== user.userId || task.repo !== repo) return json({ error: "task_not_found", message: "找不到这项任务，或任务不属于当前账号；没有执行任何改动。" }, 404);
+  if (!allowed(user, "audit:append", resource)) return json({ error: "policy_denied", message: "当前账号没有记录任务操作的权限，任务未被修改。" }, 403);
+
+  const progress = progressFor(task);
+  const provider = options.provider || getProvider(env, {
+    preferredProvider: task.preferredProvider || undefined,
+    preferredModel: task.preferredModel || undefined,
+    providerOrder: Array.isArray(task.providerOrder) ? task.providerOrder : undefined,
+    rotateKeysOn429: typeof task.rotateKeysOn429 === "boolean" ? task.rotateKeysOn429 : true,
+  });
+
+  // 1) Resolve an existing pending tool/command approval if the user replied explicitly.
+  const pending = task.pendingAction;
+  if (pending && pending.status === "pending") {
+    const decision = inferApprovalDecision(message);
+    if (pending.actionType === "command_confirmation" && !looksLikeCancelIntent(message) && (isCommandExplainIntent(message) || isCommandExecuteIntent(message) || decision === "approve")) {
+      if (!allowed(user, "task:advance", resource)) return json({ error: "policy_denied" }, 403);
+      return resolveCommandPending({ env, user, repo, task, message, progress, provider });
+    }
+    if (pending.actionType === "mcp_write_approval" && (decision === "approve" || decision === "reject")) {
+      if (decision === "reject") {
+        await emitThreadEvents(env, task, [{ type: "tool.approval.rejected", data: { tool: pending.knownParams?.toolName || "" } }]);
+        const next = await updateTaskRecord(env, task, null, { pendingAction: null });
+        return json({ kind: "running_chat", taskId, status: next.status, route: "approval", task: next, progress, pendingAction: null, pendingActionCleared: true, reply: "已拒绝该写操作，未对仓库做任何修改。\n\n" + formatProgress(progress) });
+      }
+      if (!allowed(user, "task:advance", resource)) return json({ error: "policy_denied" }, 403);
+      return executeApprovedMcpWrite({
+        env, user, repo, task, conversationThread: task, pendingAction: pending, provider,
+        boundPayload: { taskId, status: task.status, progress },
+        persist: async ({ reply, pendingAction, boundPr }) => updateTaskRecord(env, task, null, {
+          pendingAction,
+          ...(boundPr !== undefined ? { boundPr } : {}),
+          messages: [...(Array.isArray(task.messages) ? task.messages : []), { role: "assistant", content: reply, at: new Date().toISOString() }],
+        }),
+        callTool: options.callTool,
+      });
+    }
+    if (pending.actionType === "command_confirmation" && decision === "reject") {
+      await emitThreadEvents(env, task, [{ type: "tool.approval.rejected", data: { tool: "workspace_exec" } }]);
+      const next = await updateTaskRecord(env, task, null, { pendingAction: null });
+      return json({ kind: "running_chat", taskId, status: next.status, route: "approval", task: next, progress, pendingAction: null, pendingActionCleared: true, reply: "已拒绝执行待确认命令。\n\n" + formatProgress(progress) });
+    }
+  }
+
+  // 2) Explicit bare cancellation for an actively running task.
+  if (ACTIVE_TASK_STATES.has(task.status) && looksLikeCancelIntent(message)) {
+    if (!allowed(user, "task:cancel", resource) || !allowed(user, "task:advance", resource)) return json({ error: "policy_denied" }, 403);
+    await auditFor(env, task).write(buildEventEnvelope(task, "task.cancel.requested", {
+      completedSteps: progress.completedSteps, files: filesOnBranch(task),
+    }));
+    const next = await updateTaskRecord(env, task, "CANCELLED", { cancelRequestedAt: new Date().toISOString(), pendingAction: null });
+    return json({ kind: "running_cancelled", taskId, status: next.status, route: "cancel", reply: buildCancelReply(task, progress), task: next, progress });
+  }
+
+  // 3) Unified Single Agent Loop: EVERY task-bound conversation (active, AWAITING_APPROVAL,
+  // or finished/expired) enters runChatToolLoop with ALL MCP + workspace_exec tools mounted.
+  if (!allowed(user, "provider:invoke", resource)) return json({ error: "policy_denied", message: "当前账号没有调用模型的权限。" }, 403);
+  await auditFor(env, task).write(buildEventEnvelope(task, "intent.routed", {
+    layer: 1, intent: "single_agent_loop", confidence: 1, taskStatus: task.status, taskBound: true,
+  }));
+
+  const now = new Date().toISOString();
+  const persistBoundTurn = async ({ reply, kind, modelUsed = null, pendingAction = null, boundPr }) => {
+    const latest = await getTaskRecord(env, user.userId, repo, taskId).catch(() => task);
+    const base = latest || task;
+    const mergedAtt = [...(Array.isArray(base.attachments) ? base.attachments : []), ...attachments].slice(-8);
+    const nextMessages = [
+      ...(Array.isArray(base.messages) ? base.messages : []),
+      { role: "user", content: message, at: now },
+      { role: "assistant", content: reply, kind, modelUsed, at: now },
+    ];
+    return updateTaskRecord(env, base, null, {
+      messages: nextMessages,
+      attachments: mergedAtt,
+      modelUsed,
+      pendingAction,
+      ...(boundPr !== undefined ? { boundPr } : {}),
+      updatedAt: now,
+    });
+  };
+
+  const loopRes = await runChatToolLoop({
+    env, user, repo,
+    chatTask: task,
+    canonicalThread: task,
+    provider,
+    message,
+    historyMsgs: formatHistory(task.messages),
+    continuityBlock: buildTaskContextBlock(task, progress),
+    boundBranch: task.branch || task.boundBranch || null,
+    boundPayload: { taskId, status: task.status, progress, taskBound: true },
+    persist: persistBoundTurn,
+    listSpecs: options.listSpecs,
+    callTool: options.callTool,
+    executeWorkspace: options.executeWorkspace,
+    runnerDispatch: options.runnerDispatch,
+  });
+
+  const payload = await loopRes.json().catch(() => ({}));
+  return json({
+    ...payload,
+    taskId,
+    status: payload.task?.status || task.status,
+    threadStatus: payload.task?.status || task.status,
+    progress,
+    taskBound: true,
+  }, loopRes.status);
+}
