@@ -416,8 +416,30 @@ export async function executeWorkspaceTool({
   const startPersist = await appendTaskEvents(env, task, startEvents);
   if (startPersist && startPersist.ok === false) warnings.push({ code: startPersist.error || "event_persist_failed", message: startPersist.message || "事件日志持久化失败。" });
   const requestId = "mcp-" + [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  let dispatchRes = null;
+  try {
+    const parseRes = (r) => {
+      const v = r?.structuredContent || r?.content?.find((item) => item.type === "text")?.text || r;
+      if (typeof v !== "string") return v;
+      try { return JSON.parse(v); } catch { return v; }
+    };
+    dispatchRes = parseRes(await callGithubMcpTool(env, "dispatch_workflow", {
+      repo, target_workflow: WORKSPACE_RUNNER_WORKFLOW, target_ref: "main",
+      target_inputs: {
+        repo, branch: execBranch, task_id: task.taskId, tool_call_id: callId,
+        commands_json: JSON.stringify(cmdCheck.commands), timeout_sec: String(timeoutSec), snapshot_sha: beforeSha, request_id: requestId,
+        read_only: isReadOnlyExec ? "true" : "false",
+        ...(claim?.ok && claim.claimId && claim.tenantKey ? { claim_id: claim.claimId, tenant_key: claim.tenantKey } : {}),
+      },
+    }, scope));
+  } catch (err) {
+    const errText = err instanceof Error ? err.message : String(err);
+    console.error("workspace_exec_dispatch_failed", task?.taskId || "", errText);
+    throw new Error(errText);
+  }
+  const assignedRequestId = dispatchRes?.request_id || requestId;
   const execResult = await dispatch({
-    repo, branch: execBranch, readOnly: isReadOnlyExec, taskId: task.taskId, toolCallId: callId, requestId,
+    repo, branch: execBranch, readOnly: isReadOnlyExec, taskId: task.taskId, toolCallId: callId, requestId: assignedRequestId,
     claimId: claim?.ok ? claim.claimId : "", tenantKey: claim?.ok ? claim.tenantKey : "",
     commands: cmdCheck.commands, timeoutMs, timeoutSec, snapshotSha: beforeSha,
   });

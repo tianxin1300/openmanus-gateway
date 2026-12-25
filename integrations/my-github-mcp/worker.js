@@ -236,6 +236,12 @@ async function prepareDirectBearerContext(env, name, args) {
       throw new Error("direct_main_write_forbidden");
     }
     if (["update_file", "patch_file", "delete_file"].includes(op) && !validPath(inputs.path)) throw new Error("invalid_or_protected_file_path");
+    if (inputs.request_id !== undefined && inputs.request_id !== "") {
+      if (typeof inputs.request_id !== "string" || !/^mcp-[0-9a-f]{48}$/.test(inputs.request_id)) {
+        throw new Error("invalid_request_id");
+      }
+      context.request_id = inputs.request_id;
+    }
     context.operation = "dispatch_workflow";
     context.branch = String(args.target_ref || "main");
   } else if (name === "get_file") {
@@ -1093,7 +1099,7 @@ async function callTool(name, args, context, env) {
   if (name === "dispatch_workflow") {
     const result = await dispatchThroughRelay(context, args.target_workflow, args.target_ref, args.target_inputs);
     return { content: [
-      { type: "text", text: JSON.stringify({ accepted: result.accepted, repository: result.repository, workflow: result.workflow, dispatch_ref: result.dispatch_ref, target_ref: result.target_ref, run_id: result.run_id, run_url: result.run_url, relay_run_id: result.relay_run_id, target_run_id: result.target_run_id, target_run_url: result.target_run_url, target_run_pending: result.target_run_pending, status: result.status, conclusion: result.conclusion, commit_sha: result.commit_sha, head_sha: result.head_sha, jobs: result.jobs || [], jobs_available: result.jobs_available, evidence_valid: result.evidence_valid, evidence_error: result.evidence_error }) },
+      { type: "text", text: JSON.stringify({ accepted: result.accepted, repository: result.repository, workflow: result.workflow, dispatch_ref: result.dispatch_ref, target_ref: result.target_ref, request_id: result.request_id, run_id: result.run_id, run_url: result.run_url, relay_run_id: result.relay_run_id, relay_run_url: result.relay_run_url, target_run_id: result.target_run_id, target_run_url: result.target_run_url, target_run_pending: result.target_run_pending, status: result.status, conclusion: result.conclusion, commit_sha: result.commit_sha, head_sha: result.head_sha, jobs: result.jobs || [], jobs_available: result.jobs_available, evidence_valid: result.evidence_valid, evidence_error: result.evidence_error }) },
       ...(result.artifact_log ? [{ type: "text", text: "Run logs (tail):\n" + result.artifact_log }] : [])
     ] };
   }

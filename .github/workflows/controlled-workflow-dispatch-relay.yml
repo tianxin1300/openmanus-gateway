@@ -70,15 +70,27 @@ jobs:
 
           if workflow == "workspace-runner.yml":
               required = {"repo", "branch", "task_id", "tool_call_id", "commands_json", "timeout_sec", "snapshot_sha", "request_id"}
-              if set(inputs) != required:
+              optional = {"read_only", "claim_id", "tenant_key"}
+              keys = set(inputs)
+              if not required.issubset(keys) or not keys.issubset(required | optional):
+                  raise SystemExit("relay_workspace_runner_input_schema_invalid")
+              read_only = str(inputs.get("read_only", "false"))
+              if read_only not in {"true", "false"}:
+                  raise SystemExit("relay_workspace_runner_input_schema_invalid")
+              if inputs.get("claim_id") and not re.fullmatch(r"[A-Za-z0-9_-]{16,80}", str(inputs["claim_id"])):
+                  raise SystemExit("relay_workspace_runner_input_schema_invalid")
+              if inputs.get("tenant_key") and not re.fullmatch(r"[0-9a-f]{32,64}", str(inputs["tenant_key"])):
                   raise SystemExit("relay_workspace_runner_input_schema_invalid")
               branch = str(inputs["branch"])
               branch_parts = branch.split("/")
-              if inputs["repo"] != repo or not re.fullmatch(r"code/[A-Za-z0-9._/-]{1,160}", branch) or any(part in {"", ".", ".."} for part in branch_parts):
+              branch_ok = (read_only == "true" and branch == "main") or (
+                  re.fullmatch(r"code/[A-Za-z0-9._/-]{1,160}", branch) and not any(part in {"", ".", ".."} for part in branch_parts)
+              )
+              if inputs["repo"] != repo or not branch_ok:
                   raise SystemExit("relay_workspace_branch_scope_denied")
               if len(str(inputs["commands_json"])) > 8000:
                   raise SystemExit("relay_workspace_command_payload_too_large")
-              if not re.fullmatch(r"task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}", str(inputs["task_id"])):
+              if not re.fullmatch(r"(?:task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}|chat-[0-9a-f-]{8,100}|[0-9a-f]{32})", str(inputs["task_id"])):
                   raise SystemExit("relay_task_id_invalid")
               if not re.fullmatch(r"[A-Za-z0-9._:-]{8,160}", str(inputs["tool_call_id"])):
                   raise SystemExit("relay_tool_call_id_invalid")
