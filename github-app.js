@@ -551,16 +551,59 @@ async function callback(request, env, url) {
   }
 }
 async function status(env, user) {
+  // Global status is a service-level, read-only repository reachability probe.
+  // It deliberately does not require a per-user GitHub App Installation record.
+  const repositoryName = "tianxin1300/openmanus-gateway";
+  const probeToken = String(env && env.GATEWAY_GITHUB_TOKEN || "").trim();
+  if (!probeToken) return json({
+    ok: false, connected: false, repository_reachable: false,
+    code: "GITHUB_REPOSITORY_PROBE_TOKEN_MISSING",
+    msg: "Worker 未配置 GATEWAY_GITHUB_TOKEN，无法执行仓库只读探测。"
+  }, 503);
+
+  let repository;
+  try {
+    const probe = await githubRequest("/repos/" + repositoryName, probeToken);
+    const data = probe.data || {};
+    if (String(data.full_name || "").toLowerCase() !== repositoryName.toLowerCase() ||
+        !/^[0-9]+$/.test(String(data.id || ""))) {
+      return json({
+        ok: true, connected: false, repository_reachable: false,
+        code: "GITHUB_REPOSITORY_IDENTITY_MISMATCH",
+        repository: { full_name: repositoryName },
+        msg: "GitHub API 返回的仓库身份与配置目标不一致。"
+      });
+    }
+    repository = {
+      id: String(data.id), full_name: String(data.full_name),
+      html_url: String(data.html_url || ""),
+      default_branch: String(data.default_branch || "main"),
+      private: !!data.private
+    };
+  } catch (error) {
+    return json({
+      ok: true, connected: false, repository_reachable: false,
+      code: "GITHUB_REPOSITORY_PROBE_FAILED",
+      repository: { full_name: repositoryName },
+      probe_http_status: Number(error && error.status || 0) || null,
+      msg: "Worker 仓库只读探测失败：" + String(error && error.message || "GitHub API request failed").slice(0, 180)
+    });
+  }
+
+  const unavailableCapabilities = {
+    contents_read: false, actions_read: false, actions_dispatch: false,
+    direct_contents_write: false, direct_git_ref_write: false, write_via_relay: false,
+    write_transport: "controlled-workflow-dispatch-relay.yml"
+  };
   try {
     const live = await getLiveConnection(env, user);
     if (!live.record) return json({
-      ok: true, connected: false, repositories: [], selected_repository_ids: [],
-      permissions: {}, capabilities: {
-        contents_read: false, actions_read: false, actions_dispatch: false,
-        direct_contents_write: false, direct_git_ref_write: false, write_via_relay: false,
-        write_transport: "controlled-workflow-dispatch-relay.yml"
-      }
+      ok: true, connected: false, repository_reachable: true, repository,
+      installation_status: "not_connected",
+      repositories: [], selected_repository_ids: [], permissions: {},
+      capabilities: unavailableCapabilities
     });
+
     const selected = new Set(live.record.selected_repository_ids.map(String));
     const permissions = live.permissions || {};
     const canRead = value => ["read", "write"].includes(String(value || "").toLowerCase());
@@ -588,7 +631,8 @@ async function status(env, user) {
       }
     }
     return json({
-      ok: true, connected: true,
+      ok: true, connected: true, repository_reachable: true, repository,
+      installation_status: "connected",
       account: { login: live.record.account_login, id: live.record.account_id },
       repositories: live.repositories.map(repo => ({ ...repo, selected: selected.has(repo.id) })),
       selected_repository_ids: [...selected],
@@ -605,7 +649,14 @@ async function status(env, user) {
       }
     });
   } catch (error) {
-    return json({ ok: false, msg: "GitHub Installation 无法验证，已拒绝列出或执行仓库。 " + String(error.message || "").slice(0, 180) }, error.status || 503);
+    // App/Installation validation is separate from the successful service-level probe.
+    return json({
+      ok: true, connected: false, repository_reachable: true, repository,
+      installation_status: "unavailable",
+      installation_error: String(error && error.message || "Installation validation failed").slice(0, 180),
+      repositories: [], selected_repository_ids: [], permissions: {},
+      capabilities: unavailableCapabilities
+    });
   }
 }
 async function saveSelection(env, user, request) {
