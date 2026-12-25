@@ -23,7 +23,7 @@ function load(source, name, globals = {}) {
     codeRunnerLockCall: async () => ({ ok: true }),
     codeWorkbenchWithLock: async (_env, _user, _repo, _operation, run) => run(),
     codeTaskId: taskId,
-    codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)),
+    codeTaskMatches: (stored, supplied) => !!taskId(stored) && !!taskId(supplied) && taskId(stored) === taskId(supplied),
     codeWorkflowContext: async (_env, _user, body = {}) => ({ ok: true, repo: body.repo || "owner/repo", ref: body.ref, task_id: taskId(body.task_id) || "task-test-task-12345678" }),
     codeTaskManifestNormalize: value => value && value.version === 1 && Array.isArray(value.allowed_paths) ? value : null,
     codeTaskManifestAllowsPath: (manifest, file) => !!manifest && manifest.allowed_paths.includes(file),
@@ -33,6 +33,7 @@ function load(source, name, globals = {}) {
       checkpoint: { version: 1, branch: "code/task", base_ref: "main", base_sha: "a".repeat(40), files: { "new.js": { base_blob_sha: "b".repeat(40) }, "src/app.js": { base_blob_sha: "c".repeat(40) } } }
     }),
     codeTaskRecord: async () => ({ ok: true }),
+    codeWorkbenchBranchRecordGet: async (env, _user, _repo, id) => { if (!taskId(id)) throw Error("task_id_required"); const key = globals.codeWorkbenchBranchKey ? globals.codeWorkbenchBranchKey() : "branch"; return env && env.KV ? env.KV.get(key, "json") : null; },
     codeWorkbenchPolicyEvaluate: () => ({ ok: true }), workbenchPolicyDecision: () => ({ ok: true }),
     ...globals, Date, String, Number, Object, Array, Set, Map, Promise, JSON, Math
   };
@@ -310,11 +311,11 @@ test('P2-PERM-011: temporary branch discard requires explicit confirmation befor
     codeHistorySave: async () => {},
     codeWorkbenchBranchDiscard: async () => ({ ok: true })
   });
-  const record = { branch: 'code/task', repo: 'owner/repo', project: '聚合体' };
+  const record = { task_id: 'task-test-task-12345678', branch: 'code/task', repo: 'owner/repo', project: '聚合体', baseBranch: 'main', baseCommit: 'a'.repeat(40) };
   const env = { KV: { async get() { return record; }, async put() {}, async delete() {} } };
-  assert.equal((await discard(env, 'owner', { repo: 'owner/repo', branch: 'code/task' })).confirmation_required, true);
+  assert.equal((await discard(env, 'owner', { repo: 'owner/repo', branch: 'code/task', task_id: record.task_id })).confirmation_required, true);
   assert.equal(deleted, 0, 'branch must remain intact without confirmation');
-  const accepted = await discard(env, 'owner', { repo: 'owner/repo', branch: 'code/task', confirm_delete: true });
+  const accepted = await discard(env, 'owner', { repo: 'owner/repo', branch: 'code/task', task_id: record.task_id, confirm_delete: true });
   assert.equal(accepted.ok, true);
   assert.equal(deleted, 1);
 });

@@ -92,7 +92,7 @@ test("TSP-050: actual Worker uses the current user's GitHub App Installation and
 
 test('TSP-068: actual Worker branch-current route distinguishes task KV outage from missing task before mutations', async () => {
   const { default: worker } = await import('../worker.js');
-  const branchKey = 'code:workbench-branch:owner:owner/app';
+  const branchKey = 'code:workbench-branch:owner:owner/app:task-abcdefgh1234';
   const taskKey = 'code:task:owner:owner/app:task-abcdefgh1234';
   const branchRecord = { branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', baseCommit: 'a'.repeat(40), baseBranch: 'main' };
   const data = new Map([['token:owner-token', 'owner'], [branchKey, JSON.stringify(branchRecord)]]);
@@ -116,7 +116,7 @@ test('TSP-068: actual Worker branch-current route distinguishes task KV outage f
     return new Response(JSON.stringify({ object: { sha: 'b'.repeat(40) } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
   try {
-    const request = () => new Request('https://worker.test/api/code/branch/current?repo=owner%2Fapp', { headers: { Authorization: 'Bearer owner-token' } });
+    const request = () => new Request('https://worker.test/api/code/branch/current?repo=owner%2Fapp&task_id=task-abcdefgh1234', { headers: { Authorization: 'Bearer owner-token' } });
     const outage = await worker.fetch(request(), env, {});
     assert.equal(outage.status, 503, 'configured task KV read failure must remain a service-unavailable result');
     assert.match((await outage.json()).msg, /读取持久化任务记录失败/);
@@ -136,7 +136,7 @@ test('TSP-068: actual Worker branch-current route distinguishes task KV outage f
 
 test('TSP-070: actual Worker verify route fails closed on configured task-store outage before dispatch', async () => {
   const { default: worker } = await import('../worker.js');
-  const branchKey = 'code:workbench-branch:owner:owner/app';
+  const branchKey = 'code:workbench-branch:owner:owner/app:task-abcdefgh1234';
   const taskKey = 'code:task:owner:owner/app:task-abcdefgh1234';
   const data = new Map([['token:owner-token', 'owner'], [branchKey, JSON.stringify({ branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' })]]);
   let puts = 0, githubCalls = 0;
@@ -170,7 +170,7 @@ test('TSP-071: actual Worker save/reject/merge routes fail closed on task-store 
   const { default: worker } = await import('../worker.js');
   const taskId = 'task-abcdefgh1234';
   const branch = 'code/task-abcdefgh';
-  const branchKey = 'code:workbench-branch:owner:owner/app';
+  const branchKey = 'code:workbench-branch:owner:owner/app:' + taskId;
   const taskKey = 'code:task:owner:owner/app:' + taskId;
   const data = new Map([
     ['token:owner-token', 'owner'],
@@ -314,7 +314,7 @@ test('TSP-073: actual Worker reject-file reports partial completion when task au
   const { default: worker } = await import('../worker.js');
   const taskId = 'task-abcdefgh1234';
   const branch = 'code/task-abcdefgh';
-  const branchKey = 'code:workbench-branch:owner:owner/app';
+  const branchKey = 'code:workbench-branch:owner:owner/app:' + taskId;
   const taskKey = 'code:task:owner:owner/app:' + taskId;
   const manifest = {
     version: 1, objective: 'Restore the reviewed README change',

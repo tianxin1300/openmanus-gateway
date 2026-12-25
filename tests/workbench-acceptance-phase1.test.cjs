@@ -17,7 +17,7 @@ function evaluate(source, expose, globals = {}) {
   const taskId = value => { const id = String(value || "").trim(); return /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(id) ? id : ""; };
   const sandbox = {
     codeRepoOk: globals.codeRepoOk || (() => true),
-    codeTaskId: taskId, codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)), codeNewTaskId: () => "task-12345678-1234-4123-8123-123456789abc", codeTaskRecord: async () => null, codeWorkbenchPolicyEvaluate: () => ({ ok: true }), workbenchPolicyDecision: () => ({ ok: true }),
+    codeTaskId: taskId, codeTaskMatches: (stored, supplied) => !!taskId(stored) && !!taskId(supplied) && taskId(stored) === taskId(supplied), codeTaskManifestNormalize: value => value && value.version === 1 ? value : null, codeNewTaskId: () => "task-12345678-1234-4123-8123-123456789abc", codeTaskRecord: async () => null, codeWorkbenchBranchRecordGet: async (env,_user,_repo,id) => { if (!taskId(id)) throw Error('task_id_required'); const key = globals.codeWorkbenchBranchKey ? globals.codeWorkbenchBranchKey() : 'k'; return env && env.KV ? env.KV.get(key,'json') : null; }, codeWorkbenchPolicyEvaluate: () => ({ ok: true }), workbenchPolicyDecision: () => ({ ok: true }),
     codeRunnerLockCall: async () => ({ ok: true }),
     ...globals, codeOwnerGuard: globals.codeOwnerGuard || (() => ""), codeDeleteConfirmation: globals.codeDeleteConfirmation || (() => true), codeMergeConfirmation: globals.codeMergeConfirmation || (() => true), codeRollbackConfirmation: globals.codeRollbackConfirmation || (() => true), URL, Date, Math, JSON, Set, Map, Promise, AbortController,
     AbortSignal, console, crypto: require('node:crypto').webcrypto,
@@ -26,7 +26,10 @@ function evaluate(source, expose, globals = {}) {
     codeGitRefWriteUrl: (repo, ref) => 'https://api.github.com/repos/' + repo + '/git/refs/' + String(ref).split('/').map(encodeURIComponent).join('/')
   };
   vm.runInNewContext(source + '\nglobalThis.__out = {' + expose + '};', sandbox);
-  return sandbox.__out;
+  const out = sandbox.__out;
+  if (typeof out.codeWorkbenchBranchCurrent === 'function') { const fn = out.codeWorkbenchBranchCurrent; out.codeWorkbenchBranchCurrent = (env,user,repo,options={}) => fn(env,user,repo,{...options,task_id:options.task_id || 'task-12345678'}); }
+  if (typeof out.codeWorkbenchBranchDiscardUnlocked === 'function') { const fn = out.codeWorkbenchBranchDiscardUnlocked; out.codeWorkbenchBranchDiscardUnlocked = (env,user,body={}) => fn(env,user,{...body,task_id:body.task_id || 'task-12345678'}); }
+  return out;
 }
 const validators = evaluate(
   sliceSource('const codeRepoList = (env) =>', 'const codeVerifyKey') +
@@ -63,6 +66,8 @@ testCase('012','幂等并发','CODE_REPOS 大小写不同','allow','仓库白名
 // 2. 幂等性与并发重复：验证真实锁包装器的拒绝、释放和异常路径。
 const lockSource = sliceSource('async function codeWorkbenchLockCall', 'async function codeWorkbenchBranchCurrent');
 const lockFns = evaluate(lockSource,'codeWorkbenchLockCall,codeWorkbenchWithLock');
+const rawLockWithTask = lockFns.codeWorkbenchWithLock;
+lockFns.codeWorkbenchWithLock = (env,user,repo,operation,run,scopeRef,taskId) => rawLockWithTask(env,user,repo,operation,run,scopeRef,taskId || 'task-12345678');
 testCase('013','幂等并发','CODE_CLAIMS 缺失','reject','写操作不执行并返回失败','无 Durable Object 时执行回调',async()=>{let ran=false;const r=await lockFns.codeWorkbenchWithLock({},'u','owner/repo','save',async()=>{ran=true;});assert.equal(r.ok,false);assert.equal(ran,false);});
 testCase('014','幂等并发','DO claim busy=true','reject','busy=true 且业务回调不执行','锁竞争时仍执行写操作',async()=>{let ran=false;const env={CODE_CLAIMS:{idFromName:()=>1,get:()=>({fetch:async()=>({json:async()=>({ok:false,busy:true,msg:'busy'})})})}};const r=await lockFns.codeWorkbenchWithLock(env,'u','Owner/Repo','save',async()=>{ran=true;});assert.equal(r.busy,true);assert.equal(ran,false);});
 testCase('015','幂等并发','DO claim succeeds','allow','回调执行一次且随后 unlock','成功操作未释放锁',async()=>{const actions=[];const env={CODE_CLAIMS:{idFromName:id=>id,get:()=>({fetch:async url=>{actions.push(url);return{json:async()=>({ok:true})}}})}};let count=0;const r=await lockFns.codeWorkbenchWithLock(env,'u','Owner/Repo','save',async()=>{count++;return{ok:true,value:1};});assert.equal(count,1);assert.equal(r.value,1);assert.ok(actions.some(x=>x.endsWith('/branch-unlock')));});
@@ -82,9 +87,11 @@ const paths = [
 for(const [id,label,input,valid] of paths)testCase(id,'多文件审核',input,'codePathOk',valid?'true':'false','路径校验结果与预期不一致',()=>assert.equal(codePathOk(input),valid));
 const discardSource = sliceSource('async function codeWorkbenchBranchDiscardUnlocked', 'async function codeWorkbenchBranchDiscard(');
 const discardHarness = (overrides = {}) => {
-  const state = { record: { project: 'p', branch: 'code/p-1', repo: 'owner/repo' }, deleted: 0, audit: 0, removed: 0 };
+  const state = { record: { task_id: 'task-12345678', project: 'p', branch: 'code/p-1', repo: 'owner/repo', baseBranch: 'main', baseCommit: 'a'.repeat(40) }, deleted: 0, audit: 0, removed: 0 };
   const fn = evaluate(discardSource,'codeWorkbenchBranchDiscardUnlocked',{
     codeRepoOk:()=>true,codePushGuard:()=>'',codeWorkbenchBranchKey:()=> 'k',
+    codeTaskLoad:async(_env,user,repo,id)=>({owner_user:user,repo,task_id:id,task_manifest:{version:1,objective:'discard test',base_ref:'main',allowed_paths:['README.md'],expected_outputs:['README.md'],exit_checks:['test']},checkpoint:{version:1,branch:state.record.branch,base_ref:'main',base_sha:state.record.baseCommit,files:{}}}),
+    codeTaskRecord:async(_env,_user,_repo,id,patch)=>({task_id:id,...patch}),
     codeDeleteBranch:async()=>{state.deleted++;return{ok:true};},
     codeHistoryLoad:async()=>[],codeHistorySave:async()=>{state.audit++;},
     ...overrides
@@ -102,9 +109,9 @@ testCase('037','失败清理','KV delete throws','recovery status','保存 disca
 const currentSource = sliceSource('async function codeWorkbenchBranchCurrent', 'async function codeWorkbenchBranchCreateUnlocked');
 const currentFn = evaluate(currentSource,'codeWorkbenchBranchCurrent',{codeRepoOk:()=>true,codeWorkbenchBranchKey:()=> 'k',codeGitRefUrl:()=>'/ref',codeGhApi:async()=>({ok:false,status:404})});
 testCase('038','失败清理','KV 无分支记录','inactive','返回 active=false','空记录误报活动分支',async()=>{const f=evaluate(currentSource,'codeWorkbenchBranchCurrent',{codeRepoOk:()=>true,codeWorkbenchBranchKey:()=> 'k',codeGhApi:async()=>({ok:true})});const r=await f.codeWorkbenchBranchCurrent({KV:{get:async()=>null}},'u','owner/repo');assert.equal(r.active,false);});
-testCase('039','失败清理','GitHub ref 404','stale cleanup','删除过期记录并返回 stale_branch_record','404 后保留无效活动记录',async()=>{let deleted=0;const f=evaluate(currentSource,'codeWorkbenchBranchCurrent',{codeRepoOk:()=>true,codeWorkbenchBranchKey:()=> 'k',codeGitRefUrl:()=>'/ref',codeGhApi:async()=>({ok:false,status:404})});const r=await f.codeWorkbenchBranchCurrent({KV:{get:async()=>({branch:'code/x'}),delete:async()=>deleted++}},'u','owner/repo');assert.equal(r.stale_branch_record,true);assert.equal(deleted,1);});
-testCase('040','失败清理','GitHub ref 503','retain record','返回失败并保留 KV','网络故障时删除恢复记录',async()=>{let deleted=0;const f=evaluate(currentSource,'codeWorkbenchBranchCurrent',{codeRepoOk:()=>true,codeWorkbenchBranchKey:()=> 'k',codeGitRefUrl:()=>'/ref',codeGhApi:async()=>({ok:false,status:503,msg:'unavailable'})});const r=await f.codeWorkbenchBranchCurrent({KV:{get:async()=>({branch:'code/x'}),delete:async()=>deleted++}},'u','owner/repo');assert.equal(r.ok,false);assert.equal(deleted,0);});
-testCase('041','失败清理','discard record + ref 404','recovery active','保留 discard recovery 状态','分支已删但恢复入口丢失',async()=>{const f=evaluate(currentSource,'codeWorkbenchBranchCurrent',{codeRepoOk:()=>true,codeWorkbenchBranchKey:()=> 'k',codeGitRefUrl:()=>'/ref',codeGhApi:async()=>({ok:false,status:404})});const r=await f.codeWorkbenchBranchCurrent({KV:{get:async()=>({branch:'code/x',status:'discard_history_failed'})}},'u','owner/repo');assert.equal(r.discard_recovery,true);assert.equal(r.active,true);});
+testCase('039','失败清理','GitHub ref 404','stale cleanup','删除过期记录并返回 stale_branch_record','404 后保留无效活动记录',async()=>{let deleted=0;const f=evaluate(currentSource,'codeWorkbenchBranchCurrent',{codeRepoOk:()=>true,codeWorkbenchBranchKey:()=> 'k',codeGitRefUrl:()=>'/ref',codeGhApi:async()=>({ok:false,status:404})});const r=await f.codeWorkbenchBranchCurrent({KV:{get:async()=>({task_id:'task-12345678',branch:'code/x'}),delete:async()=>deleted++}},'u','owner/repo');assert.equal(r.stale_branch_record,true);assert.equal(deleted,1);});
+testCase('040','失败清理','GitHub ref 503','retain record','返回失败并保留 KV','网络故障时删除恢复记录',async()=>{let deleted=0;const f=evaluate(currentSource,'codeWorkbenchBranchCurrent',{codeRepoOk:()=>true,codeWorkbenchBranchKey:()=> 'k',codeGitRefUrl:()=>'/ref',codeGhApi:async()=>({ok:false,status:503,msg:'unavailable'})});const r=await f.codeWorkbenchBranchCurrent({KV:{get:async()=>({task_id:'task-12345678',branch:'code/x'}),delete:async()=>deleted++}},'u','owner/repo');assert.equal(r.ok,false);assert.equal(deleted,0);});
+testCase('041','失败清理','discard record + ref 404','recovery active','保留 discard recovery 状态','分支已删但恢复入口丢失',async()=>{const f=evaluate(currentSource,'codeWorkbenchBranchCurrent',{codeRepoOk:()=>true,codeWorkbenchBranchKey:()=> 'k',codeGitRefUrl:()=>'/ref',codeGhApi:async()=>({ok:false,status:404})});const r=await f.codeWorkbenchBranchCurrent({KV:{get:async()=>({task_id:'task-12345678',branch:'code/x',status:'discard_history_failed'})}},'u','owner/repo');assert.equal(r.discard_recovery,true);assert.equal(r.active,true);});
 const deleteSource = sliceSource('async function codeDeleteBranch', 'async function codeMergeTempBranch');
 const deleteFn = evaluate(deleteSource,'codeDeleteBranch',{codeGhApi:async(_e,url,opt)=>({ok:true,url,method:opt.method})});
 testCase('042','失败清理','branch=main','reject','只允许 code/ 临时分支','删除 main 被放行',async()=>{const r=await deleteFn.codeDeleteBranch({},'owner/repo','main');assert.equal(r.ok,false);});
@@ -389,7 +396,7 @@ for(const [id,label,mode] of wb2CleanupCases){
       const status=mode==='stale'?404:mode==='forbidden'?403:mode==='rate-limit-read'?429:500;
       let removed=0;
       const fn=evaluate(currentSource,'codeWorkbenchBranchCurrent',{codeRepoOk:()=>true,codeWorkbenchBranchKey:()=> 'k',codeGitRefUrl:()=>'/ref',codeGhApi:async()=>({ok:false,status})});
-      const result=await fn.codeWorkbenchBranchCurrent({KV:{get:async()=>({branch:'code/stale'}),delete:async()=>removed++}},'owner','owner/repo');
+      const result=await fn.codeWorkbenchBranchCurrent({KV:{get:async()=>({task_id:'task-12345678',branch:'code/stale'}),delete:async()=>removed++}},'owner','owner/repo');
       if(status===404) assert.equal(result.stale_branch_record,true,label);
       else {assert.equal(result.ok,false,label);assert.equal(removed,0,label);}
     }else if(mode==='repeat'||mode==='already-absent'){

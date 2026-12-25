@@ -50,6 +50,10 @@ function loadFunction(name, deps = {}) {
       };
     },
     codeTaskRecord: async (_env, _owner, _repository, id, patch) => ({ task_id: id, ...patch }),
+    codeWorkbenchBranchRecordGet: async (env, _owner, _repository, taskId) => {
+      if (!/^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(taskId || ""))) throw new Error("task_id_required_for_branch_registry");
+      return env && env.KV ? env.KV.get(branchKey, "json") : null;
+    },
     codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target),
     codeTaskCheckpointSnapshot: async () => null,
     codeDeliveryEvidenceNormalize: value => value,
@@ -581,7 +585,7 @@ function mergeHarness(options = {}) {
   const approve = async (env, owner, body = {}) => {
     const current = await kv.get(branchKey, "json");
     return approveImpl(env, owner, {
-      ...body, repo, confirm_pr_merge: true,
+      ...body, repo, task_id: current && current.task_id || body.task_id, confirm_pr_merge: true,
       pr_number: current && current.pr_number || 1,
       expected_head_sha: current && current.pr_head_sha || headSha
     });
@@ -589,12 +593,12 @@ function mergeHarness(options = {}) {
   return { merge, approve, kv, calls, record, state };
 }
 
-test("WB-MERGE-TASK-01: legacy unbound branch cannot merge without a persisted task", async () => {
+test("WB-MERGE-TASK-01: task-bound merge rejects a missing task_id instead of using a repository-wide slot", async () => {
   const h = mergeHarness({ record: { branch, baseBranch: "workbench-candidate", baseCommit: baseSha }, taskRecord: null, omitTaskId: true });
   const result = await h.merge({ KV: h.kv }, user, { repo, branch });
   assert.equal(result.ok, false);
-  assert.equal(result.status, 403);
-  assert.equal(result.manifest_violation, true);
+  assert.equal(result.status, 400);
+  assert.match(result.msg, /必须提供 task_id/);
   assert.equal(h.calls.gh.length, 0);
   assert.equal(h.calls.merges.length, 0);
 });
@@ -816,28 +820,28 @@ test("WB-MERGE-08: a no-change branch is cleaned up without creating a merge com
 
 test("WB-DISCARD-01: a mismatched branch name cannot delete the currently recorded branch", async () => {
   let deletes = 0;
-  const kv = makeKV({ [branchKey]: { branch, baseBranch: "workbench-candidate", project: "project" } });
+  const kv = makeKV({ [branchKey]: { task_id: "task-12345678", branch, baseBranch: "workbench-candidate", project: "project" } });
   const discard = loadFunction("codeWorkbenchBranchDiscardUnlocked", {
     codeRepoOk: () => true,
     codePushGuard: () => "",
     codeWorkbenchBranchKey: () => branchKey,
     codeDeleteBranch: async () => { deletes++; return { ok: true }; }
   });
-  const result = await discard({ KV: kv }, user, { repo, branch: "code/other", confirm_delete: true });
+  const result = await discard({ KV: kv }, user, { repo, branch: "code/other", task_id: "task-12345678", confirm_delete: true });
   assert.equal(result.ok, false);
   assert.equal(deletes, 0);
   assert.ok(kv.values.has(branchKey));
 });
 
 test("WB-DISCARD-02: GitHub branch deletion failure retains the local branch record", async () => {
-  const kv = makeKV({ [branchKey]: { branch, baseBranch: "workbench-candidate", project: "project" } });
+  const kv = makeKV({ [branchKey]: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha, project: "project" } });
   const discard = loadFunction("codeWorkbenchBranchDiscardUnlocked", {
     codeRepoOk: () => true,
     codePushGuard: () => "",
     codeWorkbenchBranchKey: () => branchKey,
     codeDeleteBranch: async () => ({ ok: false, status: 502, msg: "network failure" })
   });
-  const result = await discard({ KV: kv }, user, { repo, branch, confirm_delete: true });
+  const result = await discard({ KV: kv }, user, { repo, branch, task_id: "task-12345678", confirm_delete: true });
   assert.equal(result.ok, false);
   assert.match(result.msg, /记录保留/);
   assert.ok(kv.values.has(branchKey));
@@ -851,13 +855,13 @@ test("WB-DISCARD-03: repeated discard with no branch record is idempotent", asyn
     codeWorkbenchBranchKey: () => branchKey,
     codeDeleteBranch: async () => { throw new Error("must not delete"); }
   });
-  const result = await discard({ KV: kv }, user, { repo, confirm_delete: true });
+  const result = await discard({ KV: kv }, user, { repo, task_id: "task-12345678", confirm_delete: true });
   assert.equal(result.ok, true);
   assert.equal(result.already_absent, true);
 });
 
 test("WB-DISCARD-04: audit failure after branch deletion preserves a recovery record", async () => {
-  const kv = makeKV({ [branchKey]: { branch, baseBranch: "workbench-candidate", project: "project" } });
+  const kv = makeKV({ [branchKey]: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha, project: "project" } });
   const discard = loadFunction("codeWorkbenchBranchDiscardUnlocked", {
     codeRepoOk: () => true,
     codePushGuard: () => "",
@@ -866,7 +870,7 @@ test("WB-DISCARD-04: audit failure after branch deletion preserves a recovery re
     codeHistoryLoad: async () => [],
     codeHistorySave: async () => { throw new Error("audit unavailable"); }
   });
-  const result = await discard({ KV: kv }, user, { repo, branch, confirm_delete: true });
+  const result = await discard({ KV: kv }, user, { repo, branch, task_id: "task-12345678", confirm_delete: true });
   assert.equal(result.ok, false);
   assert.equal(result.branch_deleted, true);
   assert.equal(result.audit_saved, false);

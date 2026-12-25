@@ -13,7 +13,7 @@ const user = 'owner';
 const branch = 'code/discard-runtime';
 const taskId = 'task-discard-runtime';
 const baseSha = 'a'.repeat(40);
-const branchKey = `code:workbench-branch:${user}:${repo}`;
+const branchKey = `code:workbench-branch:${user}:${repo}:${taskId}`;
 const taskKey = `code:task:${user}:${repo}:${taskId}`;
 const historyKey = `code:history:${user}:${repo}`;
 
@@ -52,9 +52,9 @@ function makeKV(initial = {}) {
   };
 }
 
-function taskRecord() {
+function taskRecord(id = taskId, branchName = branch) {
   return {
-    task_id: taskId,
+    task_id: id,
     owner_user: user,
     repo,
     status: 'running',
@@ -70,21 +70,21 @@ function taskRecord() {
       version: 1,
       base_ref: 'main',
       base_sha: baseSha,
-      branch,
+      branch: branchName,
       files: { 'README.md': { base_blob_sha: null } }
     },
     events: []
   };
 }
 
-function branchRecord() {
+function branchRecord(id = taskId, branchName = branch) {
   return {
     repo,
     project: 'discard-runtime',
-    branch,
+    branch: branchName,
     baseBranch: 'main',
     baseCommit: baseSha,
-    task_id: taskId,
+    task_id: id,
     status: 'active'
   };
 }
@@ -130,6 +130,12 @@ function request(body) {
   });
 }
 
+function currentRequest(id) {
+  return new Request('https://worker.test/api/code/branch/current?repo=' + encodeURIComponent(repo) + '&task_id=' + encodeURIComponent(id), {
+    method: 'GET', headers: { Authorization: 'Bearer owner-token' }
+  });
+}
+
 function installGitHub(branchState) {
   const originalFetch = globalThis.fetch;
   const calls = [];
@@ -141,7 +147,7 @@ function installGitHub(branchState) {
     if (target.hostname === 'api.github.com' && target.pathname === '/repos/owner/app' && method === 'GET') return new Response(JSON.stringify({ id: 101, full_name: 'owner/app', name: 'app', owner: { id: 77, login: 'owner' }, private: true, default_branch: 'main' }), { status: 200 });
     if (target.hostname === 'api.github.com' && target.pathname === '/installation/repositories') return new Response(JSON.stringify({ total_count: 1, repositories: [{ id: 101, full_name: 'owner/app', name: 'app', owner: { login: 'owner' }, private: true, default_branch: 'main' }] }), { status: 200 });
     calls.push({ url, method: init.method || 'GET' });
-    if (url.endsWith('/git/ref/heads/' + branch)) {
+    if (url.includes('/git/ref/heads/')) {
       if (branchState.deleted) return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
       return new Response(JSON.stringify({ object: { sha: baseSha } }), { status: 200 });
     }
@@ -189,12 +195,109 @@ test('S4-DISCARD-RUNTIME-02: branch-record KV read failure fails closed before G
   const runner = makeNamespace();
   const env = makeEnvironment(KV, { CODE_CLAIMS: claims, CODE_RUNNER: runner });
   try {
-    const response = await worker.fetch(request({ repo, branch, confirm_delete: true }), env, {});
+    const response = await worker.fetch(request({ repo, branch, task_id: taskId, confirm_delete: true }), env, {});
     assert.equal(response.status, 503);
     assert.match((await response.json()).msg, /读取当前任务分支授权记录失败/);
     assert.equal(github.calls.length, 0);
     assert.equal(claims.calls.length, 0);
     assert.equal(runner.calls.length, 0);
+  } finally {
+    github.restore();
+  }
+});
+
+test('S4-BRANCH-REGISTRY-01: two tasks retain independent branch records in the same user/repository', async () => {
+  const worker = await workerPromise;
+  const taskA = 'task-isolation-a';
+  const taskB = 'task-isolation-b';
+  const branchA = 'code/task-isolation-a';
+  const branchB = 'code/task-isolation-b';
+  const keyA = `code:workbench-branch:${user}:${repo}:${taskA}`;
+  const keyB = `code:workbench-branch:${user}:${repo}:${taskB}`;
+  const KV = makeKV({
+    ['token:owner-token']: user,
+    [keyA]: branchRecord(taskA, branchA),
+    [keyB]: branchRecord(taskB, branchB),
+    [`code:task:${user}:${repo}:${taskA}`]: taskRecord(taskA, branchA),
+    [`code:task:${user}:${repo}:${taskB}`]: taskRecord(taskB, branchB)
+  });
+  const github = installGitHub({ deleted: false });
+  try {
+    const env = makeEnvironment(KV, { CODE_REPOS: repo });
+    const responseA = await worker.fetch(currentRequest(taskA), env, {});
+    const responseB = await worker.fetch(currentRequest(taskB), env, {});
+    assert.equal(responseA.status, 200);
+    assert.equal(responseB.status, 200);
+    assert.equal((await responseA.json()).branch, branchA);
+    assert.equal((await responseB.json()).branch, branchB);
+    assert.equal(JSON.parse(KV.values.get(keyA)).task_id, taskA);
+    assert.equal(JSON.parse(KV.values.get(keyB)).task_id, taskB);
+  } finally {
+    github.restore();
+  }
+});
+
+test('S4-BRANCH-REGISTRY-02: exact-task legacy slot migrates once and is deleted', async () => {
+  const worker = await workerPromise;
+  const legacyKey = `code:workbench-branch:${user}:${repo}`;
+  const scopedKey = `${legacyKey}:${taskId}`;
+  const KV = makeKV({
+    ['token:owner-token']: user,
+    [legacyKey]: branchRecord(),
+    [taskKey]: taskRecord()
+  });
+  const github = installGitHub({ deleted: false });
+  try {
+    const response = await worker.fetch(currentRequest(taskId), makeEnvironment(KV, { CODE_REPOS: repo }), {});
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).branch, branch);
+    assert.equal(KV.values.has(scopedKey), true);
+    assert.equal(KV.values.has(legacyKey), false, 'legacy single-slot record must be deleted after migration');
+  } finally {
+    github.restore();
+  }
+});
+
+test('S4-BRANCH-REGISTRY-03: mismatched legacy task is never migrated or consumed', async () => {
+  const worker = await workerPromise;
+  const otherTask = 'task-other-legacy';
+  const legacyKey = `code:workbench-branch:${user}:${repo}`;
+  const requestedScopedKey = `${legacyKey}:${taskId}`;
+  const KV = makeKV({
+    ['token:owner-token']: user,
+    [legacyKey]: branchRecord(otherTask, 'code/other-legacy'),
+    [taskKey]: taskRecord()
+  });
+  const github = installGitHub({ deleted: false });
+  try {
+    const response = await worker.fetch(currentRequest(taskId), makeEnvironment(KV, { CODE_REPOS: repo }), {});
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).active, false);
+    assert.equal(KV.values.has(requestedScopedKey), false);
+    assert.equal(KV.values.has(legacyKey), true, 'mismatched legacy slot must remain untouched for its rightful task');
+  } finally {
+    github.restore();
+  }
+});
+
+test('S4-BRANCH-REGISTRY-04: legacy slot without task_id is never migrated', async () => {
+  const worker = await workerPromise;
+  const legacyKey = `code:workbench-branch:${user}:${repo}`;
+  const scopedKey = `${legacyKey}:${taskId}`;
+  const legacyRecord = branchRecord();
+  delete legacyRecord.task_id;
+  const KV = makeKV({
+    ['token:owner-token']: user,
+    [legacyKey]: legacyRecord,
+    [taskKey]: taskRecord()
+  });
+  const github = installGitHub({ deleted: false });
+  try {
+    const response = await worker.fetch(currentRequest(taskId), makeEnvironment(KV, { CODE_REPOS: repo }), {});
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).active, false);
+    assert.equal(KV.values.has(scopedKey), false);
+    assert.equal(KV.values.has(legacyKey), true);
   } finally {
     github.restore();
   }

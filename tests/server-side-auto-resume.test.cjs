@@ -294,7 +294,7 @@ async function seedRunnerAndTask({
     ]
   };
   await kv.put("code:task:" + user + ":" + repo + ":" + taskId, JSON.stringify({ ...defaultTask, ...(taskInitialState || {}) }));
-  await kv.put("code:workbench-branch:" + user + ":" + repo, JSON.stringify({
+  await kv.put("code:workbench-branch:" + user + ":" + repo + ":" + taskId, JSON.stringify({
     task_id: taskId,
     project: "openmanus-gateway",
     repo,
@@ -598,6 +598,15 @@ test("SRES-003: ZERO frontend polling — stream_complete after watchMcp success
       delivery_conclusion: "success"
     }
   });
+  // A newer task is created in the same user/repository before the older task resumes PR creation.
+  const newerTaskId = "task-sres-003-newer-4444-8444-444444444444";
+  await seedRunnerAndTask({
+    kv, runnerNs, taskId: newerTaskId,
+    branch: "code/openmanus-gateway-newer-cccc4444",
+    baseSha: "7".repeat(40), commitSha: "8".repeat(40),
+    verifyReqId: "mcp-" + "d".repeat(48), targetRunId: "510990004",
+    runnerInitialState: { status: "running" }
+  });
 
   const ghMock = makeGithubMockFetch({ branch, baseSha, commitSha, targetRunId, prNumber, prOpen: false });
   const mcpService = makeMcpServiceBinding(async (toolName, args) => {
@@ -671,6 +680,10 @@ test("SRES-003: ZERO frontend polling — stream_complete after watchMcp success
     assert.equal(savedTask.execution_sha, commitSha);
     assert.equal(savedTask.execution_run_id, targetRunId);
     assert.equal(mcpService.calls.filter(c => c.args.target_inputs.operation === "create_pr").length, 1);
+    const olderBranchKey = "code:workbench-branch:19279885917:tianxin1300/openmanus-gateway:" + taskId;
+    const newerBranchKey = "code:workbench-branch:19279885917:tianxin1300/openmanus-gateway:" + newerTaskId;
+    assert.equal((await kv.get(olderBranchKey, "json")).task_id, taskId, "older task registry remains available after its PR is created");
+    assert.equal((await kv.get(newerBranchKey, "json")).task_id, newerTaskId, "newer task registry remains independent");
 
     // Confirm frontend/studio.js buildTaskPipeline marks awaiting_approval green with these server fields
     const buildTaskPipeline = loadStudioPipeline();

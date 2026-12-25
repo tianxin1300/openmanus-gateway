@@ -13,16 +13,17 @@ function sourceBetween(startToken, endToken) {
 }
 
 const schemaSource = sourceBetween('const FS_TOOL_ARGUMENT_SCHEMAS =', 'function fsToolPolicyCheck(');
+const branchRegistrySource = sourceBetween('const codeWorkbenchBranchKey =', '\nasync function codeWorkbenchLockCall');
 
 function loadWorkflowContext({ task = validTask(), branchRecord = null, repoAllowed = true } = {}) {
-  const source = sourceBetween('function workbenchPolicyScopeResolve(', '\nconst codeTaskKey');
+  const source = branchRegistrySource + '\n' + sourceBetween('function workbenchPolicyScopeResolve(', '\nconst codeTaskKey');
   const sandbox = {
     URL, Date, String, JSON, Object, Array, Set, Number, RegExp,
     codeVerifyRef: value => typeof value === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(value) && !value.includes('..') ? value : null,
     codeRepoOk: (_env, repo) => repoAllowed && ['owner/repo', 'owner/other'].includes(repo),
     codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
     codeNewTaskId: () => { generatedTaskIds++; return 'task-newtaskid123'; },
-    codeTaskMatches: (stored, supplied) => !stored || !supplied || stored === supplied,
+    codeTaskMatches: (stored, supplied) => !!stored && !!supplied && stored === supplied,
     codeTaskManifestNormalize: value => value && value.version === 1 && typeof value.base_ref === 'string' && Array.isArray(value.allowed_paths) ? value : null,
     codeTaskLoad: async (_env, _user, repo, taskId) => task && task.repo.toLowerCase() === repo.toLowerCase() && task.task_id === taskId ? task : null,
     codeTaskRecord: async () => ({ task_id: 'task-legacyid123' }),
@@ -361,9 +362,9 @@ test('TSP-030: a branch-policy KV read failure cannot downgrade a request to the
     codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
     codeWorkbenchBranchKey: () => 'branch-record'
   };
-  vm.runInNewContext(source + '\nglobalThis.resolve = codeWorkflowContext;', sandbox);
+  vm.runInNewContext(branchRegistrySource + '\n' + source + '\nglobalThis.resolve = codeWorkflowContext;', sandbox);
   const env = { KV: { get: async () => { throw new Error('simulated KV outage'); } } };
-  const result = await sandbox.resolve(env, 'user-1', { repo: 'owner/repo', ref: 'code/legacy-branch' });
+  const result = await sandbox.resolve(env, 'user-1', { repo: 'owner/repo', ref: 'code/legacy-branch', task_id: 'task-abcdefgh1234' });
   assert.equal(result.ok, false);
   assert.equal(result.status, 503);
   assert.match(result.msg, /拒绝继续或降级到 legacy/);
@@ -401,7 +402,7 @@ test('TSP-017: real verification handler denies a task/ref mismatch before lock 
   };
   const kv = { get: async () => branchRecord, put: async () => { kvWrites++; } };
   const env = { KV: kv };
-  vm.runInNewContext(contextSource + '\n' + verifySource + '\nglobalThis.verify = codeVerifyStart;', sandbox);
+  vm.runInNewContext(branchRegistrySource + '\n' + contextSource + '\n' + verifySource + '\nglobalThis.verify = codeVerifyStart;', sandbox);
   const denied = await sandbox.verify(env, 'user-1', { repo: 'owner/repo', ref: 'main', task_id: 'task-abcdefgh1234', confirm_command: true });
   assert.equal(denied.ok, false);
   assert.equal(denied.status, 409);
@@ -549,7 +550,7 @@ test('TSP-025: workflow dispatch rejects checkpoint paths outside the immutable 
   };
   const kv = { get: async () => branchRecord, put: async () => { kvWrites++; } };
   const env = { KV: kv };
-  vm.runInNewContext(contextSource + '\n' + verifySource + '\nglobalThis.verify = codeVerifyStart;', sandbox);
+  vm.runInNewContext(branchRegistrySource + '\n' + contextSource + '\n' + verifySource + '\nglobalThis.verify = codeVerifyStart;', sandbox);
   const denied = await sandbox.verify(env, 'user-1', { repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', confirm_command: true });
   assert.equal(denied.ok, false);
   assert.equal(denied.status, 403);
@@ -1554,7 +1555,7 @@ test('TSP-033: an explicit task binding still requires persisted task state when
 
 
 test('TSP-034: real codeTaskLoad distinguishes KV outage from missing task and fails closed', async () => {
-  const contextSource = sourceBetween('async function codeWorkflowContext(', '\nasync function codeVerifyStart');
+  const contextSource = branchRegistrySource + '\n' + sourceBetween('async function codeWorkflowContext(', '\nasync function codeVerifyStart');
   const branchRecord = { branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' };
   const storedTask = {
     owner_user: 'user-1',
@@ -1585,7 +1586,7 @@ test('TSP-034: real codeTaskLoad distinguishes KV outage from missing task and f
   const failedReads = [];
   const outage = await sandbox.resolve({ KV: { get: async key => {
     failedReads.push(key);
-    if (key === 'branch-record') return branchRecord;
+    if (key === 'code:workbench-branch:user-1:owner/repo:task-abcdefgh1234') return branchRecord;
     throw new Error('simulated task-record KV outage');
   } } }, 'user-1', {
     repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234'
@@ -1593,16 +1594,16 @@ test('TSP-034: real codeTaskLoad distinguishes KV outage from missing task and f
   assert.equal(outage.ok, false);
   assert.equal(outage.status, 503);
   assert.match(outage.msg, /读取持久化任务记录失败/);
-  assert.deepEqual(failedReads, ['branch-record', 'code:task:user-1:owner/repo:task-abcdefgh1234']);
+  assert.deepEqual(failedReads, ['code:workbench-branch:user-1:owner/repo:task-abcdefgh1234', 'code:task:user-1:owner/repo:task-abcdefgh1234']);
 
-  const missing = await sandbox.resolve({ KV: { get: async key => key === 'branch-record' ? branchRecord : null } }, 'user-1', {
+  const missing = await sandbox.resolve({ KV: { get: async key => key === 'code:workbench-branch:user-1:owner/repo:task-abcdefgh1234' ? branchRecord : null } }, 'user-1', {
     repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234'
   });
   assert.equal(missing.ok, false);
   assert.equal(missing.status, 403);
   assert.match(missing.msg, /未形成一致的服务端授权绑定/);
 
-  const valid = await sandbox.resolve({ KV: { get: async key => key === 'branch-record' ? branchRecord : storedTask } }, 'user-1', {
+  const valid = await sandbox.resolve({ KV: { get: async key => key === 'code:workbench-branch:user-1:owner/repo:task-abcdefgh1234' ? branchRecord : storedTask } }, 'user-1', {
     repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234'
   });
   assert.equal(valid.ok, true);
@@ -1625,22 +1626,22 @@ test('TSP-035: branch creation fails closed when the existing branch authorizati
     codeWorkbenchBranchKey: () => 'branch-record',
     codeGhApi: async () => { githubCalls++; return { ok: true }; }
   };
-  vm.runInNewContext(source + '\nglobalThis.createBranch = codeWorkbenchBranchCreateUnlocked;', sandbox);
+  vm.runInNewContext(branchRegistrySource + '\n' + source + '\nglobalThis.createBranch = codeWorkbenchBranchCreateUnlocked;', sandbox);
   const result = await sandbox.createBranch({ KV: { get: async () => { throw new Error('simulated KV outage'); } } }, 'user-1', {
-    repo: 'owner/repo', base: 'main', task_objective: 'update a file', allowed_paths: ['worker.js']
+    repo: 'owner/repo', task_id: 'task-abcdefgh1234', base: 'main', task_objective: 'update a file', allowed_paths: ['worker.js']
   });
   assert.equal(result.ok, false);
   assert.equal(result.status, 503);
   assert.equal(result.checkpoint_failed, true);
   assert.equal(githubCalls, 0, 'must not create or inspect a GitHub branch after an authorization-store read failure');
   const malformed = await sandbox.createBranch({ KV: { get: async () => ({ task_id: 'bad-id', branch: 'code/valid-branch' }) } }, 'user-1', {
-    repo: 'owner/repo', base: 'main', task_objective: 'update a file', allowed_paths: ['worker.js']
+    repo: 'owner/repo', task_id: 'task-abcdefgh1234', base: 'main', task_objective: 'update a file', allowed_paths: ['worker.js']
   });
   assert.equal(malformed.ok, false);
   assert.equal(malformed.status, 503);
   assert.equal(githubCalls, 0, 'must not proceed when the persisted task binding is malformed');
   const numericTaskId = await sandbox.createBranch({ KV: { get: async () => ({ task_id: 0, branch: 'code/valid-branch' }) } }, 'user-1', {
-    repo: 'owner/repo', base: 'main', task_objective: 'update a file', allowed_paths: ['worker.js']
+    repo: 'owner/repo', task_id: 'task-abcdefgh1234', base: 'main', task_objective: 'update a file', allowed_paths: ['worker.js']
   });
   assert.equal(numericTaskId.ok, false);
   assert.equal(numericTaskId.status, 503);
@@ -1656,19 +1657,19 @@ test('TSP-036: branch-current resolver distinguishes KV outage and malformed rec
     codeWorkbenchBranchKey: () => 'branch-record',
     codeGhApi: async () => { throw new Error('GitHub must not be called'); }
   };
-  vm.runInNewContext(source + '\nglobalThis.currentBranch = codeWorkbenchBranchCurrent;', sandbox);
-  const failed = await sandbox.currentBranch({ KV: { get: async () => { throw new Error('simulated KV outage'); } } }, 'user-1', 'owner/repo');
+  vm.runInNewContext(branchRegistrySource + '\n' + source + '\nglobalThis.currentBranch = codeWorkbenchBranchCurrent;', sandbox);
+  const failed = await sandbox.currentBranch({ KV: { get: async () => { throw new Error('simulated KV outage'); } } }, 'user-1', 'owner/repo', { task_id: 'task-abcdefgh1234' });
   assert.equal(failed.ok, false);
   assert.equal(failed.status, 503);
-  const malformed = await sandbox.currentBranch({ KV: { get: async () => [] } }, 'user-1', 'owner/repo');
+  const malformed = await sandbox.currentBranch({ KV: { get: async () => [] } }, 'user-1', 'owner/repo', { task_id: 'task-abcdefgh1234' });
   assert.equal(malformed.ok, false);
   assert.equal(malformed.status, 503);
   for (const invalid of [{}, { branch: 'not a code ref' }, { branch: 'code/valid-branch', task_id: 'bad-id' }, { branch: 'code/valid-branch', task_id: 0 }, { branch: 'code/valid-branch', task_id: false }, { branch: 'code/valid-branch', task_id: ' ' }]) {
-    const denied = await sandbox.currentBranch({ KV: { get: async () => invalid } }, 'user-1', 'owner/repo');
+    const denied = await sandbox.currentBranch({ KV: { get: async () => invalid } }, 'user-1', 'owner/repo', { task_id: 'task-abcdefgh1234' });
     assert.equal(denied.ok, false);
     assert.equal(denied.status, 503);
   }
-  const absent = await sandbox.currentBranch({ KV: { get: async () => null } }, 'user-1', 'owner/repo');
+  const absent = await sandbox.currentBranch({ KV: { get: async () => null } }, 'user-1', 'owner/repo', { task_id: 'task-abcdefgh1234' });
   assert.equal(absent.ok, true);
   assert.equal(absent.active, false);
 });
@@ -1875,8 +1876,8 @@ test('TSP-040: manual branch discard distinguishes KV outage, malformed binding,
     workbenchPolicyDecision: () => ({ ok: false, reason: 'legacy deny' }),
     codeDeleteBranch: async () => { throw new Error('must not delete'); }
   };
-  vm.runInNewContext(source + '\nglobalThis.discard = codeWorkbenchBranchDiscardUnlocked;', sandbox);
-  const body = { repo: 'owner/repo', confirm_delete: true };
+  vm.runInNewContext(branchRegistrySource + '\n' + source + '\nglobalThis.discard = codeWorkbenchBranchDiscardUnlocked;', sandbox);
+  const body = { repo: 'owner/repo', task_id: 'task-abcdefgh1234', confirm_delete: true };
   const failed = await sandbox.discard({ KV: { get: async () => { throw new Error('simulated KV outage'); } } }, 'user-1', body);
   assert.equal(failed.ok, false);
   assert.equal(failed.status, 503);
@@ -1888,7 +1889,7 @@ test('TSP-040: manual branch discard distinguishes KV outage, malformed binding,
   assert.equal(absent.already_absent, true);
   const legacyDenied = await sandbox.discard({ KV: { get: async () => ({ branch: 'code/valid-branch', task_id: '' }) } }, 'user-1', body);
   assert.equal(legacyDenied.ok, false);
-  assert.equal(legacyDenied.status, 403);
+  assert.equal(legacyDenied.status, 503, 'unbound record under a scoped key is malformed, not a legacy compatibility path');
 });
 
 test('TSP-041: manual branch merge fails closed on KV outage and malformed branch/task bindings', async () => {
@@ -1904,8 +1905,8 @@ test('TSP-041: manual branch merge fails closed on KV outage and malformed branc
     codeTaskManifestNormalize: () => null,
     codeWorkbenchPolicyEvaluate: () => ({ ok: false })
   };
-  vm.runInNewContext(source + '\nglobalThis.merge = codeWorkbenchBranchMergeUnlocked;', sandbox);
-  const body = { repo: 'owner/repo' };
+  vm.runInNewContext(branchRegistrySource + '\n' + source + '\nglobalThis.merge = codeWorkbenchBranchMergeUnlocked;', sandbox);
+  const body = { repo: 'owner/repo', task_id: 'task-abcdefgh1234' };
   const failed = await sandbox.merge({ KV: { get: async () => { throw new Error('simulated KV outage'); } } }, 'user-1', body);
   assert.equal(failed.ok, false);
   assert.equal(failed.status, 503);
@@ -2044,10 +2045,10 @@ test('TSP-066: branch-current task lookup propagates KV outage as 503 instead of
     codeTaskManifestNormalize: value => value || null,
     codePreviewConfig: () => null
   };
-  vm.runInNewContext(source + '\n' + 'globalThis.currentBranch = codeWorkbenchBranchCurrent;', sandbox);
+  vm.runInNewContext(branchRegistrySource + '\n' + source + '\n' + 'globalThis.currentBranch = codeWorkbenchBranchCurrent;', sandbox);
   const result = await sandbox.currentBranch({
     KV: { get: async () => ({ branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', baseCommit: 'a'.repeat(40), baseBranch: 'main' }) }
-  }, 'user-1', 'owner/repo');
+  }, 'user-1', 'owner/repo', { task_id: 'task-abcdefgh1234' });
   assert.equal(lookupOptions.strictRead, true, 'branch resolver must request strict persisted-task reads');
   assert.equal(result.ok, false);
   assert.equal(result.status, 503);
@@ -2080,7 +2081,7 @@ test('TSP-067: recovery, confirmation and task-detail authorization readers use 
 });
 
 
-test('TSP-069: non-read-only branch actions cannot auto-promote a legacy branch into an unmanifested task', async () => {
+test('TSP-069: unbound records under task-scoped keys cannot be promoted into branch authority', async () => {
   const source = sourceBetween('async function codeWorkbenchBranchCurrent(', '\nasync function codeWorkbenchBranchCreateUnlocked(');
   let githubCalls = 0, taskRecordWrites = 0;
   const sandbox = {
@@ -2094,11 +2095,11 @@ test('TSP-069: non-read-only branch actions cannot auto-promote a legacy branch 
     codeTaskRecord: async () => { taskRecordWrites++; return { checkpoint: {}, task_manifest: null }; },
     codePreviewConfig: () => null
   };
-  vm.runInNewContext(source + '\n' + 'globalThis.currentBranch = codeWorkbenchBranchCurrent;', sandbox);
-  const result = await sandbox.currentBranch({ KV: { get: async () => ({ branch: 'code/legacy-task', baseCommit: 'a'.repeat(40), baseBranch: 'main' }) } }, 'user-1', 'owner/repo');
+  vm.runInNewContext(branchRegistrySource + '\n' + source + '\n' + 'globalThis.currentBranch = codeWorkbenchBranchCurrent;', sandbox);
+  const result = await sandbox.currentBranch({ KV: { get: async () => ({ branch: 'code/legacy-task', baseCommit: 'a'.repeat(40), baseBranch: 'main' }) } }, 'user-1', 'owner/repo', { task_id: 'task-abcdefgh1234' });
   assert.equal(result.ok, false);
-  assert.equal(result.status, 409);
-  assert.match(result.msg, /禁止.*自动补造任务授权/);
-  assert.equal(githubCalls, 1, 'only a read-only branch-ref lookup may occur; no branch write or delete is permitted');
+  assert.equal(result.status, 503);
+  assert.match(result.msg, /task_id 绑定无效/);
+  assert.equal(githubCalls, 0, 'invalid scoped record must be rejected before GitHub reads or writes');
   assert.equal(taskRecordWrites, 0, 'legacy promotion must not create orphan task/checkpoint state');
 });

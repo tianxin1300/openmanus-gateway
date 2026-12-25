@@ -8965,7 +8965,7 @@ async function ensureWorkbenchBranch() {
   const taskId = currentChatTaskId();
   const objective = currentChatTaskObjective();
   if (!taskId || !objective) throw new Error("当前聊天缺少原始 task_id 或任务指令，已停止创建分支；不得用编辑器文件或临时占位 ID 推断任务范围。");
-  const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(repo), { cache: "no-store" });
+  const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(repo) + "&task_id=" + encodeURIComponent(taskId), { cache: "no-store" });
   if (current.active && String(current.task_id || "") !== taskId) throw new Error("当前活动分支绑定其他 task_id，拒绝跨任务复用；请先完成或丢弃原任务。");
   let record = current.active ? current : null;
   if (!record) {
@@ -9020,7 +9020,7 @@ async function loadWorkbenchChanges() {
   if (!activeBranchRecord) { host.textContent = "创建临时分支后，这里会逐文件显示改动。"; workbenchChanges = []; return; }
   host.textContent = "正在读取改动…";
   try {
-    const data = await wbApi("/api/code/branch/diff?repo=" + encodeURIComponent(workbenchRepoFull()), { cache: "no-store" });
+    const data = await wbApi("/api/code/branch/diff?repo=" + encodeURIComponent(workbenchRepoFull()) + "&task_id=" + encodeURIComponent(activeBranchRecord.task_id || ""), { cache: "no-store" });
     workbenchChanges = Array.isArray(data.files) ? data.files : [];
     renderWorkbenchChanges();
   } catch (error) { host.textContent = "改动读取失败：" + (error.message || String(error)); }
@@ -9112,7 +9112,7 @@ async function mergeWorkbenchBranch() {
     const result = await wbApi("/api/code/branch/merge", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, task_id: activeBranchRecord.task_id || "", accepted_paths: accepted, confirm_delete: rejectedFiles.length > 0, summary: "Workbench: " + accepted.length + " files" }) });
     say(result.reply || result.msg || (result.merged ? "已合并到 main" : "没有待合并改动"));
     if (result.branch_deleted === false) {
-      const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(workbenchRepoFull()), { cache: "no-store" });
+      const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(workbenchRepoFull()) + "&task_id=" + encodeURIComponent(activeBranchRecord.task_id || ""), { cache: "no-store" });
       activeBranchRecord = current.active ? current : null;
       REPO.branch = activeBranchRecord ? activeBranchRecord.branch : "main";
     } else { activeBranchRecord = null; REPO.branch = "main"; }
@@ -9130,7 +9130,7 @@ async function mergeWorkbenchBranch() {
         : "\n\n临时分支与恢复记录已保留。可再次点击「推」完成恢复清理，不会重复创建合并提交。"), true);
       if (branchDeleted) {
         try {
-          const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(workbenchRepoFull()), { cache: "no-store" });
+          const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(workbenchRepoFull()) + "&task_id=" + encodeURIComponent(activeBranchRecord.task_id || ""), { cache: "no-store" });
           activeBranchRecord = current.active ? current : null;
           REPO.branch = activeBranchRecord ? activeBranchRecord.branch : "main";
           if (!activeBranchRecord) {
@@ -9176,7 +9176,7 @@ async function waitForWorkbenchPreview() {
   for (let attempt = 0; attempt < 20; attempt++) {
     await new Promise(resolve => setTimeout(resolve, 3000));
     const repo = workbenchRepoFull();
-    const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(repo), { cache: "no-store" });
+    const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(repo) + "&task_id=" + encodeURIComponent(activeBranchRecord.task_id || ""), { cache: "no-store" });
     if (!current.active) throw new Error("临时分支已不存在，停止等待预览");
     activeBranchRecord = current;
     updateWorkbenchBranchUI();
